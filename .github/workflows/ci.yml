@@ -35,6 +35,26 @@ jobs:
       # contract, section 18.3) and tests/test_image_config.py (section 19).
       - run: pytest -v
 
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run build
+      - run: npm --prefix frontend run check
+      - run: git diff --exit-code -- fleet/static/ui/thermoctl-ui*
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -e ".[dev,fleet,agent,docs]"
+      - run: playwright install --with-deps chromium
+      - run: pytest -q --no-cov tests/test_ui_theme_browser.py
+
   docker-build:
     runs-on: ubuntu-latest
     steps:

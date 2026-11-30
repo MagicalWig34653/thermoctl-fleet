@@ -19,6 +19,7 @@
     <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
 </div>
 
+<div id="fleet-apartments" data-ui-view="{{ view | ui_view | tojson | forceescape }}">
 <form class="toolbar" method="get" action="/ui/apartments" role="search" data-autosubmit>
     <label class="search" for="apartments-q">
         {{ icons.icon("search") }}
@@ -40,4 +41,5 @@
 {% set filtered = view.query or (view.property_options | selectattr("selected", "equalto", true) | selectattr("value", "ne", "") | list) or (view.state_options | selectattr("selected", "equalto", true) | selectattr("value", "ne", "") | list) %}
 {{ cards.apartment_table(view.rows, "Keine Wohnung entspricht dieser Suche." if filtered else "Noch keine Wohnungen eingerichtet.") }}
 <p class="tiny muted results-count">{{ view.rows | length }} von {{ view.total_count }} {{ "Wohnung" if view.total_count == 1 else "Wohnungen" }}{% if filtered %} · <a href="/ui/apartments">Filter zurücksetzen</a>{% endif %}</p>
+</div>
 {% endblock %}

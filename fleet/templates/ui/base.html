@@ -17,9 +17,13 @@
     #}
     <link rel="icon" type="image/svg+xml" href="/ui/static/favicon.svg">
     <link rel="apple-touch-icon" href="/ui/static/apple-touch-icon.png">
+    <script src="/ui/static/theme.js"></script>
+    <link rel="stylesheet" href="/ui/static/thermoctl-ui.css">
+    <link rel="stylesheet" href="/ui/static/fleet-theme.css">
     <link rel="stylesheet" href="/ui/static/legacy.css">
     <link rel="stylesheet" href="/ui/static/fleet-ui.css">
     <script src="/ui/static/shell.js"></script>
+    <script type="module" src="/ui/static/thermoctl-ui.js"></script>
 </head>
 <body>
 {% import "_icons.html" as icons %}
@@ -67,25 +71,15 @@ one helper from real data, never hard-coded.
         <span>Meine Liegenschaften<small>Portfolio{% if nav %} · {{ nav.properties }} Gebäude{% endif %}</small></span>
     </div>
     <div class="eyebrow nav-caption">Verwaltung</div>
-    <nav id="nav" aria-label="Hauptnavigation">
-        {% for area, href, icon_name, label in [
-            ("uebersicht", "/ui/", "grid", "Übersicht"),
-            ("wohnungen", "/ui/apartments", "home", "Wohnungen"),
-            ("aufgaben", "/ui/tasks", "tasks", "Aufgaben"),
-            ("einrichtung", "/ui/inventory", "box", "Einrichtung"),
-            ("updates", "/ui/rollouts", "update", "Updates")] %}
-        {% set badge = (nav.tasks if area == "aufgaben" else nav.updates if area == "updates" else 0) if nav else 0 %}
-        <a class="nav-link{% if active_area == area %} active{% endif %}" href="{{ href }}" {% if active_area == area %}aria-current="page"{% endif %}>
-            {{ icons.icon(icon_name) }}{{ label }}
-            {% if badge %}<span class="count">{{ badge }}<span class="visually-hidden"> offen</span></span>{% endif %}
+    {% set links = nav_links(ui_session.permissions, nav) %}
+    <nav id="nav" aria-label="Hauptnavigation" data-active-area="{{ active_area or '' }}"
+         data-ui-view="{{ links | ui_view | tojson | forceescape }}">
+        {% for link in links %}
+        <a class="nav-link{% if active_area == link.area %} active{% endif %}" href="{{ link.href }}" {% if active_area == link.area %}aria-current="page"{% endif %}>
+            {{ icons.icon(link.icon) }}{{ link.label }}
+            {% if link.count %}<span class="count">{{ link.count }}<span class="visually-hidden"> offen</span></span>{% endif %}
         </a>
         {% endfor %}
-        {# Convenience only: the routes under /ui/users check `users.manage` themselves. #}
-        {% if "users.manage" in ui_session.permissions %}
-        <a class="nav-link{% if active_area == "nutzer" %} active{% endif %}" href="/ui/users" {% if active_area == "nutzer" %}aria-current="page"{% endif %}>
-            {{ icons.icon("key") }}Nutzer und Rollen
-        </a>
-        {% endif %}
     </nav>
     <div class="sidebar-bottom">
         <div class="service-note"><span class="dot"></span>Fleet-Dienst erreichbar<br><span class="service-stand">Letzter Stand{% if nav %} · {{ nav.stand }}{% endif %}</span></div>
@@ -107,12 +101,13 @@ one helper from real data, never hard-coded.
         <a class="icon-button mobile-menu" href="#sidebar" data-action="menu" aria-label="Menü öffnen" aria-controls="sidebar">{{ icons.icon("menu") }}</a>
         <div class="breadcrumb"><span>Arbeitsbereich <span class="crumb-sep">/</span></span><b>{% block crumb %}{{ crumb_labels.get(active_area, "") }}{% endblock %}</b></div>
         <div class="top-actions">
+            <div id="fleet-appearance"></div>
             <a class="icon-button{% if nav and nav.tasks %} bell-dot{% endif %}" href="/ui/tasks" aria-label="Offene Aufgaben{% if nav and nav.tasks %} ({{ nav.tasks }}){% endif %}">{{ icons.icon("bell") }}</a>
             <a href="/ui/account/webauthn" class="avatar" aria-label="Konto öffnen">{{ initials }}</a>
         </div>
     </header>
 {% endif %}
-    <main id="main" class="main{% block main_class %} legacy{% endblock %}">
+    <main id="main" tabindex="-1" class="main{% block main_class %} legacy{% endblock %}">
     {% block content %}{% endblock %}
     {% if ui_session %}
     <div class="footer"><span>thermoctl fleet &nbsp;·&nbsp; Mit Ruhe verwalten.</span>{% if nav %}<span>Stand · {{ nav.stand }}</span>{% endif %}</div>

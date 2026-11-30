@@ -133,7 +133,15 @@ include = ["protocol*", "fleet*", "agent*", "tools*"]
 # listed explicitly -- `packages.find` above only picks up `.py` files.
 # `docker/Dockerfile.fleet` only `COPY`s `fleet/`, so anything the running
 # service needs must be inside this package, not alongside it.
-fleet = ["templates/ui/*.html", "static/ui/*.css"]
+fleet = [
+    "templates/ui/*.html",
+    "static/ui/*.css",
+    "static/ui/*.js",
+    "static/ui/*.svg",
+    "static/ui/*.png",
+    "static/ui/*-licenses.md",
+    "static/ui/vendor/*.js",
+]
 
 [tool.ruff]
 line-length = 100

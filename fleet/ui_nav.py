@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 
 from fastapi import Request
 
+from fleet.permissions import Permission
 from fleet.storage import Storage, get_storage
 from fleet.ui_overview import OverviewData, build_overview
 from fleet.ui_portfolio import format_stand
@@ -37,6 +38,28 @@ class NavCounts:
     updates: int
     properties: int
     stand: str
+
+
+@dataclass(frozen=True)
+class NavLink:
+    area: str
+    href: str
+    icon: str
+    label: str
+    count: int = 0
+
+
+def nav_links(permissions: frozenset[Permission], counts: NavCounts | None) -> list[NavLink]:
+    links = [
+        NavLink("uebersicht", "/ui/", "grid", "Übersicht"),
+        NavLink("wohnungen", "/ui/apartments", "home", "Wohnungen"),
+        NavLink("aufgaben", "/ui/tasks", "tasks", "Aufgaben", counts.tasks if counts else 0),
+        NavLink("einrichtung", "/ui/inventory", "box", "Einrichtung"),
+        NavLink("updates", "/ui/rollouts", "update", "Updates", counts.updates if counts else 0),
+    ]
+    if Permission.USERS_MANAGE in permissions:
+        links.append(NavLink("nutzer", "/ui/users", "key", "Nutzer und Rollen"))
+    return links
 
 
 def build_nav_counts(storage: Storage, now: datetime) -> NavCounts:
@@ -82,12 +105,12 @@ def _resolve(request: Request) -> NavCounts | None:
     return counts
 
 
-def nav_context(request: Request) -> dict[str, Callable[[], NavCounts | None]]:
+def nav_context(request: Request) -> dict[str, Callable[..., object]]:
     """Jinja2 context processor: `nav_counts` is a callable so the work is
     only done for pages that actually render the sidebar (a logged-in
     session) -- the login page never calls it."""
 
-    return {"nav_counts": lambda: _resolve(request)}
+    return {"nav_counts": lambda: _resolve(request), "nav_links": nav_links}
 
 
 __all__ = [

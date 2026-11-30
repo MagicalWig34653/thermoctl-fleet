@@ -1,0 +1,19 @@
+@layer theme, base, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '../.thermoctl/theme.css';
+@import '../.thermoctl/styles/base.css';
+
+@source './';
+@source '../.thermoctl/lib/components/ui';
+
+@custom-variant dark {
+  &:is([data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:is(:root:not([data-theme]) *) { @slot; }
+  }
+}
+
+@layer base {
+  button[data-slot="button"] { background-color: transparent; color: inherit; }
+}

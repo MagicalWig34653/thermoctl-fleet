@@ -1,0 +1,24 @@
+{
+  "name": "thermoctl-fleet-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node prepare-thermoctl.mjs && vite build",
+    "check": "svelte-check --tsconfig tsconfig.json"
+  },
+  "dependencies": {
+    "@lucide/svelte": "1.57.0",
+    "clsx": "2.1.1",
+    "svelte": "5.57.2",
+    "tailwind-merge": "3.7.0",
+    "tailwind-variants": "3.3.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tailwindcss/vite": "4.3.3",
+    "svelte-check": "4.7.6",
+    "tailwindcss": "4.3.3",
+    "typescript": "5.9.3",
+    "vite": "8.3.4"
+  }
+}

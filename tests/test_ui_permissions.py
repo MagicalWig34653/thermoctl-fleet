@@ -301,3 +301,24 @@ def test_pilot_checkbox_is_hidden_without_permission(
     page = real_client.get(f"/ui/inventory/apartments/{APARTMENT_ID}/edit")
 
     assert 'name="pilot_mode"' not in page.text
+
+
+def test_read_only_ui_apis_respect_role_changes(real_client: TestClient, storage: Storage) -> None:
+    role = storage.create_ui_role("Lesen", {Permission.VIEW})
+    login_with_role(real_client, storage, role.id)
+    shell_path = "/ui/api/v1/shell"
+    apartments_path = "/ui/api/v1/apartments"
+
+    shell = real_client.get(shell_path)
+    assert shell.status_code == 200
+    assert all(link["area"] != "nutzer" for link in shell.json()["links"])
+    assert real_client.get(apartments_path).status_code == 200
+
+    storage.set_ui_role_permissions(role.id, {Permission.VIEW, Permission.USERS_MANAGE})
+    shell = real_client.get(shell_path)
+    assert any(link["area"] == "nutzer" for link in shell.json()["links"])
+
+    storage.set_ui_role_permissions(role.id, {Permission.VIEW})
+    shell = real_client.get(shell_path)
+    assert shell.status_code == 200
+    assert all(link["area"] != "nutzer" for link in shell.json()["links"])
