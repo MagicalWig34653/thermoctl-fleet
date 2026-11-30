@@ -1,0 +1,12 @@
+/* Fleet domain status pairs, kept distinct from neutral thermoctl controls. */
+:root {
+    --sidebar-width: 16rem;
+    --fleet-muted-text: color-mix(in oklch, var(--muted-foreground), var(--foreground) 34%);
+    --success: light-dark(#166534, #86efac);
+    --success-surface: light-dark(#dcfce7, #123921);
+    --warning: light-dark(#854d0e, #fde68a);
+    --warning-surface: light-dark(#fef3c7, #442b0f);
+    --danger: light-dark(#9f241c, #fca5a5);
+    --danger-surface: light-dark(#fee2e2, #481917);
+    --shade: rgb(0 0 0 / 30%);
+}

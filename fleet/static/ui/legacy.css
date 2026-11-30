@@ -5,13 +5,7 @@
  * Phase 2 deletes rules from this file page by page and removes it at the end.
  * Colours come from the draft tokens (fleet-ui.css) via the aliases below. */
 
-:root {
-    --surface: #ffffff;
-    --flame: #2f513e;
-    --teal: #31755d;
-    --signal: #b74c40;
-    --focus-ring: #76b49b;
-}
+:root{--surface:var(--background);--flame:var(--primary);--teal:var(--success);--signal:var(--danger);--focus-ring:var(--ring)}
 
 .legacy .hint {
     border: 1px solid currentColor;
@@ -250,7 +244,7 @@ ul.task-list {
 }
 
 .task-list li {
-    border: 1px solid #8888;
+    border: 1px solid color-mix(in oklch, var(--foreground) 53%, transparent);
     border-radius: 0.25rem;
     padding: 0.5rem 0.75rem;
 }
@@ -281,7 +275,7 @@ ul.task-list {
     gap: 0.5rem;
 }
 
-    border: 1px solid #8888;
+    border: 1px solid var(--border);
     border-radius: 0.25rem;
     padding: 0.5rem 0.75rem;
 }

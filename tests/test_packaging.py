@@ -94,9 +94,9 @@ def test_wheel_contains_the_ui_stylesheet(built_wheel: Path) -> None:
     with zipfile.ZipFile(built_wheel) as archive:
         names = set(archive.namelist())
 
-    assert "fleet/static/ui/fleet-ui.css" in names, (
-        f"fleet/static/ui/fleet-ui.css missing from wheel contents: {sorted(names)}"
-    )
+    for asset in ("fleet-ui.css", "fleet-theme.css", "theme.js",
+                  "thermoctl-ui.css", "thermoctl-ui.js", "thermoctl-ui-licenses.md"):
+        assert f"fleet/static/ui/{asset}" in names, asset
 
 
 def test_wheel_still_contains_the_migration_scripts(built_wheel: Path) -> None:

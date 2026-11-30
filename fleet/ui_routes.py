@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from datetime import time as time_of_day
 from pathlib import Path
@@ -51,7 +52,7 @@ from fleet.ui_apartment import (
     DesiredStateServiceDisplay,
     build_apartment_detail,
 )
-from fleet.ui_apartments_list import build_apartments_list_view
+from fleet.ui_apartments_list import ApartmentsListView, build_apartments_list_view
 from fleet.ui_auth import (
     MIN_PASSWORD_LENGTH,
     PRE_SESSION_CSRF_COOKIE_NAME,
@@ -98,8 +99,16 @@ from fleet.ui_inventory import (
     build_inventory_view,
     build_replace_device_view,
 )
-from fleet.ui_nav import nav_context, remember_overview
+from fleet.ui_nav import (
+    NavCounts,
+    NavLink,
+    nav_context,
+    nav_counts_from_overview,
+    nav_links,
+    remember_overview,
+)
 from fleet.ui_overview import build_overview
+from fleet.ui_portfolio import PortfolioMetrics
 from fleet.ui_rollout import (
     ROLLOUT_SERVICE_LABELS,
     build_rollout_detail,
@@ -795,6 +804,27 @@ def webauthn_delete_credential(
     return RedirectResponse(url="/ui/account/webauthn", status_code=303)
 
 
+@dataclass(frozen=True)
+class ShellView:
+    links: list[NavLink]
+    counts: NavCounts
+    metrics: PortfolioMetrics
+
+
+@router.get("/api/v1/shell")
+def shell_view(
+    response: Response,
+    authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> ShellView:
+    """Read-only display contract for the Fleet navigation and overview."""
+    now = datetime.now(UTC)
+    overview = build_overview(storage, now)
+    counts = nav_counts_from_overview(overview, now)
+    response.headers["Cache-Control"] = "no-store"
+    return ShellView(nav_links(authenticated.permissions, counts), counts, overview.metrics)
+
+
 @router.get("/", response_class=HTMLResponse)
 def index(
     request: Request,
@@ -865,6 +895,28 @@ def tasks_page(
     return response
 
 
+def _apartments_view(
+    storage: Storage, q: str, property_filter: str, state: str,
+) -> ApartmentsListView:
+    tiles = build_house_overview(storage, datetime.now(UTC))
+    return build_apartments_list_view(tiles, query=q, property_filter=property_filter,
+                                     state_filter=state)
+
+
+@router.get("/api/v1/apartments")
+def apartments_view(
+    response: Response,
+    q: str = "",
+    property: str = "",  # noqa: A002 -- same query as the HTML view
+    state: str = "",
+    authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> ApartmentsListView:
+    """The same sorted, filtered apartment list used by the HTML view."""
+    response.headers["Cache-Control"] = "no-store"
+    return _apartments_view(storage, q, property, state)
+
+
 @router.get("/apartments", response_class=HTMLResponse)
 def apartments_list(
     request: Request,
@@ -882,8 +934,7 @@ def apartments_list(
     without JavaScript, a plain `<form method="get">` round-trips exactly
     these three parameters."""
 
-    tiles = build_house_overview(storage, datetime.now(UTC))
-    view = build_apartments_list_view(tiles, query=q, property_filter=property, state_filter=state)
+    view = _apartments_view(storage, q, property, state)
     response = templates.TemplateResponse(
         request,
         "apartments_list.html",

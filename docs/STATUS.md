@@ -1,6 +1,22 @@
 # Status
 
-Last updated: 2026-10-18.
+Last updated: 2026-11-30.
+
+## Fleet UI in the thermoctl style (2026-11-30)
+
+All Fleet pages use the thermoctl palette and system typography. Fleet follows the
+system colour scheme by default. The appearance control can persist a browser-local
+light or dark choice. Status colours are paired with readable text in both themes.
+Apartment maintenance groups hashes and decrypt commands under “Technische Details”.
+When a heartbeat has aggregate measurements only, the battery panel describes that
+summary without reporting a zero device count.
+
+The Svelte navigation, portfolio metrics and apartment list use versioned read APIs
+under `/ui/api/v1/`. The server renders the same links, metrics and apartment table
+as a fallback. Existing role checks, form submissions and URLs continue to use the
+Fleet backend. The Rust backend can implement the same read contracts as views are
+migrated. See [the frontend build instructions](../frontend/README.md).
+
 
 ## UI roles, review fixes (F11, 2026-10-18)
 

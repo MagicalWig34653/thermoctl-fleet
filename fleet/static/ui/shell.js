@@ -1,66 +1,53 @@
-// Progressive enhancement for the fleet UI shell. Everything works without
-// this file: the mobile menu is the `:target` of the hamburger link, the
-// filter form has a submit button. Loaded synchronously in <head> (see
-// base.html) so the `js` class is set before the first paint.
+// The links and GET forms remain usable if this file is unavailable.
 (function () {
-  "use strict";
-  document.documentElement.classList.add("js");
+    "use strict";
+    document.documentElement.classList.add("js");
 
-  function ready(fn) {
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", fn);
-    } else {
-      fn();
-    }
-  }
+    document.addEventListener("DOMContentLoaded", function () {
+        const sidebar = document.getElementById("sidebar");
+        const shell = document.querySelector(".shell");
+        const opener = document.querySelector('[data-action="menu"]');
+        const mobile = window.matchMedia("(max-width: 1023px)");
 
-  ready(function () {
-    var body = document.body;
-    var opener = document.querySelector('[data-action="menu"]');
+        if (sidebar && shell && opener) {
+            function setMenu(open) {
+                document.body.classList.toggle("menu-open", open);
+                sidebar.inert = mobile.matches && !open;
+                shell.inert = open;
+                opener.setAttribute("aria-expanded", String(open));
+                if (open) sidebar.querySelector(".sidebar-close").focus();
+            }
 
-    function setMenu(open) {
-      body.classList.toggle("menu-open", open);
-      if (opener) {
-        opener.setAttribute("aria-expanded", open ? "true" : "false");
-      }
-    }
+            function closeMenu() {
+                const wasOpen = document.body.classList.contains("menu-open");
+                setMenu(false);
+                if (wasOpen && mobile.matches) opener.focus();
+            }
 
-    // The links keep their href (#sidebar / #main) for the no-JS case; with
-    // JS the same click toggles a class instead of changing the URL hash.
-    document.querySelectorAll('[data-action="menu"]').forEach(function (link) {
-      link.addEventListener("click", function (event) {
-        event.preventDefault();
-        setMenu(true);
-      });
-    });
-    document.querySelectorAll('[data-action="menu-close"]').forEach(function (link) {
-      link.addEventListener("click", function (event) {
-        event.preventDefault();
-        setMenu(false);
-      });
-    });
-    document.querySelectorAll("#sidebar a.nav-link, #sidebar a.account").forEach(function (link) {
-      link.addEventListener("click", function () {
-        setMenu(false);
-      });
-    });
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && body.classList.contains("menu-open")) {
-        setMenu(false);
-        if (opener) {
-          opener.focus();
+            setMenu(false);
+            mobile.addEventListener("change", closeMenu);
+            opener.addEventListener("click", function (event) {
+                event.preventDefault();
+                setMenu(true);
+            });
+            document.querySelectorAll('[data-action="menu-close"]').forEach(function (link) {
+                link.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    closeMenu();
+                });
+            });
+            document.addEventListener("keydown", function (event) {
+                if (event.key === "Escape" && document.body.classList.contains("menu-open")) {
+                    closeMenu();
+                }
+            });
         }
-      }
-    });
 
-    // Filter forms (Wohnungen): changing a select submits the form, the
-    // plain GET round trip the page already supports.
-    document.querySelectorAll("form[data-autosubmit]").forEach(function (form) {
-      form.querySelectorAll("select").forEach(function (select) {
-        select.addEventListener("change", function () {
-          form.submit();
+        // A select change performs the same GET as the visible submit button.
+        document.querySelectorAll("form[data-autosubmit] select").forEach(function (select) {
+            select.addEventListener("change", function () {
+                select.form.submit();
+            });
         });
-      });
     });
-  });
 })();

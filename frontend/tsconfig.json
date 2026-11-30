@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "paths": { "$lib/*": ["./.thermoctl/lib/*"] }
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte"]
+}

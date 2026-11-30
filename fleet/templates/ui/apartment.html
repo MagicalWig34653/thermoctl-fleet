@@ -147,7 +147,11 @@
 <section class="panel panel-wide" aria-labelledby="devices-heading">
     <div class="section-head">
         <h2 id="devices-heading">Batterie &amp; Signal</h2>
-        {% if not detail.never_reported %}<span class="tiny muted">{{ detail.per_device | length }} {{ "Gerät" if detail.per_device | length == 1 else "Geräte" }} · letzter gemeldeter Stand</span>{% endif %}
+        {% if detail.per_device %}
+        <span class="tiny muted">{{ detail.per_device | length }} {{ "Gerät" if detail.per_device | length == 1 else "Geräte" }} · letzter gemeldeter Stand</span>
+        {% elif not detail.never_reported %}
+        <span class="tiny muted">Zusammenfassung vom Heartbeat</span>
+        {% endif %}
     </div>
     {% if detail.never_reported %}
     <div class="empty-state">{{ icons.icon("battery") }}<p>Noch keine Daten.</p></div>
@@ -254,9 +258,13 @@
             {% if cmd.bundle %}
             <div class="log-block">
                 <p class="tiny muted">Diagnosepaket erstellt {{ cmd.bundle.created_text }}, {{ cmd.bundle.size_text }}</p>
-                <p class="tiny muted">Hash: <code class="id-text">{{ cmd.bundle.content_hash }}</code></p>
                 {% if "commands.send" in perms %}<a class="button mt-12" href="/ui/apartments/{{ apartment_id | urlpath }}/commands/{{ cmd.bundle.command_id | urlpath }}/bundle/download">{{ icons.icon("download") }}Herunterladen</a>{% endif %}
-                <p class="tiny muted mt-12">Entschlüsseln: <code class="id-text">{{ cmd.bundle.age_decrypt_command }}</code></p>
+                <details class="technical-details">
+                    <summary>Technische Details</summary>
+                    <p class="tiny muted">Zur Prüfung und Entschlüsselung des Diagnosepakets.</p>
+                    <p>Hash: <code class="id-text">{{ cmd.bundle.content_hash }}</code></p>
+                    <p>Entschlüsseln: <code class="id-text">{{ cmd.bundle.age_decrypt_command }}</code></p>
+                </details>
             </div>
             {% endif %}
         </li>
@@ -279,12 +287,20 @@
     </div>
     {% if detail.backups %}
     {% for backup in detail.backups %}
-    <div class="list-row">
-        <span>{{ backup.kind_label }}<small>{{ backup.created_text }} · {{ backup.size_text }}</small><small>Hash: <code class="id-text" title="{{ backup.content_hash }}">{{ backup.content_hash | shortdigest }}</code></small>{% if backup.age_decrypt_command %}<small><details class="inline-details"><summary>Entschlüsseln</summary><code class="id-text">{{ backup.age_decrypt_command }}</code></details></small>{% endif %}</span>
-        <span class="row-actions-tight">
-        <button type="button" class="button small copy-button" data-copy="{{ backup.content_hash }}" aria-label="Hash kopieren">Hash kopieren</button>
-        {% if "backups.manage" in perms %}<a class="icon-button" href="/ui/apartments/{{ apartment_id | urlpath }}/backups/{{ backup.backup_id | urlpath }}/download" aria-label="{{ backup.kind_label }} vom {{ backup.created_text }} herunterladen">{{ icons.icon("download") }}</a>{% endif %}
-        </span>
+    <div class="backup-entry">
+        <div class="list-row">
+            <span>{{ backup.kind_label }}<small>{{ backup.created_text }} · {{ backup.size_text }}</small></span>
+            {% if "backups.manage" in perms %}<a class="icon-button" href="/ui/apartments/{{ apartment_id | urlpath }}/backups/{{ backup.backup_id | urlpath }}/download" aria-label="{{ backup.kind_label }} vom {{ backup.created_text }} herunterladen">{{ icons.icon("download") }}</a>{% endif %}
+        </div>
+        <details class="technical-details">
+            <summary>Technische Details</summary>
+            <p class="tiny muted">Zur Prüfung der Sicherungsdatei{% if backup.age_decrypt_command %} und Entschlüsselung mit dem Wiederherstellungsschlüssel{% endif %}.</p>
+            <p>Hash: <code class="id-text" title="{{ backup.content_hash }}">{{ backup.content_hash | shortdigest }}</code></p>
+            <button type="button" class="button small copy-button" data-copy="{{ backup.content_hash }}" aria-label="Hash kopieren">Hash kopieren</button>
+            {% if backup.age_decrypt_command %}
+            <p class="mt-12">Entschlüsseln: <code class="id-text">{{ backup.age_decrypt_command }}</code></p>
+            {% endif %}
+        </details>
     </div>
     {% endfor %}
     {% else %}
