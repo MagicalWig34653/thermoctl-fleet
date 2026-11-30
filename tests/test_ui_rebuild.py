@@ -80,6 +80,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 
 TEMPLATES = ui_routes._TEMPLATES_DIR
 STATIC = ui_routes._STATIC_DIR
+REBUILT_MAIN = re.compile(r'<main\b(?=[^>]*\sid="main")(?=[^>]*\sclass="main")[^>]*>')
 
 
 def _seed_property(storage: Storage, *ids: str) -> int:
@@ -335,16 +336,20 @@ def test_rebuilt_pages_drop_the_legacy_wrapper(
     client: TestClient, password: str, totp_secret: str, user_id: int, path: str
 ) -> None:
     html = _login_and_get(client, password, totp_secret, path)
-    assert '<main id="main" class="main">' in html
+    assert REBUILT_MAIN.search(html)
     assert "/ui/static/legacy.css" in html
 
     rebuilt = client.get("/ui/").text  # same session: a TOTP code may not be replayed
-    assert '<main id="main" class="main">' in rebuilt
+    assert REBUILT_MAIN.search(rebuilt)
 
 
 def test_static_assets_of_the_rebuild_are_served_same_origin(client: TestClient) -> None:
     for name, content_type in (
         ("fleet-ui.css", "text/css"),
+        ("fleet-theme.css", "text/css"),
+        ("thermoctl-ui.css", "text/css"),
+        ("thermoctl-ui.js", "javascript"),
+        ("theme.js", "javascript"),
         ("legacy.css", "text/css"),
         ("auth.css", "text/css"),
         ("shell.js", "javascript"),
@@ -360,18 +365,17 @@ def test_static_assets_of_the_rebuild_are_served_same_origin(client: TestClient)
     assert client.get("/ui/static/fonts/Archivo-Regular.ttf").status_code == 404
 
 
-def test_design_system_stylesheet_is_light_only_with_the_draft_tokens() -> None:
+def test_design_system_uses_the_shared_thermoctl_tokens_in_both_themes() -> None:
     css = (STATIC / "fleet-ui.css").read_text(encoding="utf-8")
+    shared = (STATIC / "thermoctl-ui.css").read_text(encoding="utf-8")
 
-    for token in (
-        "--bg:#f5f6f3",
-        "--paper:#fff",
-        "--ink:#243d37",
-        "--green:#31755d",
-        "--red:#b74c40",
-    ):
-        assert token in css
-    assert "prefers-color-scheme" not in css
+    assert "--bg:var(--background)" in css
+    assert "--ink:var(--foreground)" in css
+    assert "--green:var(--success)" in css
+    assert "--red:var(--danger)" in css
+    assert "prefers-color-scheme: dark" in shared
+    assert "color-scheme: dark" in shared
+    assert "ui-sans-serif" in shared
     assert "Archivo" not in css
     assert "@font-face" not in css
     assert "INTERAKTIVER" not in css
@@ -586,7 +590,7 @@ def test_apartment_page_is_rebuilt_with_a_human_heading_and_the_id_as_secondary_
 
     html = _login_and_get(client, password, totp_secret, f"/ui/apartments/{APARTMENT_B}")
 
-    assert '<main id="main" class="main">' in html  # no legacy wrapper any more
+    assert REBUILT_MAIN.search(html)  # no legacy wrapper any more
     assert "<h1>Lindenstraße 12 · Wohnung 2</h1>" in html
     assert f'<code class="id-text">{APARTMENT_B}</code>' in html
     assert '<div class="eyebrow">1. OG</div>' in html
@@ -644,7 +648,7 @@ def test_confirmation_pages_are_rebuilt_cards_with_csrf_and_a_cancel_link(
     _seed_property(storage, APARTMENT_A)
     html = _login_and_get(client, password, totp_secret, f"/ui/apartments/{APARTMENT_A}{suffix}")
 
-    assert '<main id="main" class="main">' in html
+    assert REBUILT_MAIN.search(html)
     assert 'class="confirm-card' in html
     assert re.search(r'<form method="post" action="/ui/apartments/[^"]+"', html)
     assert 'name="csrf_token"' in html
