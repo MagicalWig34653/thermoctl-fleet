@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 import pydantic
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Form, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -142,6 +143,7 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates" / "ui"
 # `nav_context` (fleet.ui_nav) provides the lazy `nav_counts()` the base
 # template's sidebar badges read -- on every page, without each route passing it.
 templates = Jinja2Templates(directory=str(_TEMPLATES_DIR), context_processors=[nav_context])
+templates.env.filters["ui_view"] = jsonable_encoder
 # P3.2 review of P3.1's tile link: `urllib.parse.quote(value, safe="")`
 # as a Jinja filter, not Jinja's own built-in `urlencode` (which leaves "/"
 # unescaped -- fine for a query string, wrong for a path *segment* that may
@@ -899,8 +901,9 @@ def _apartments_view(
     storage: Storage, q: str, property_filter: str, state: str,
 ) -> ApartmentsListView:
     tiles = build_house_overview(storage, datetime.now(UTC))
-    return build_apartments_list_view(tiles, query=q, property_filter=property_filter,
-                                     state_filter=state)
+    return build_apartments_list_view(
+        tiles, query=q, property_filter=property_filter, state_filter=state,
+    )
 
 
 @router.get("/api/v1/apartments")

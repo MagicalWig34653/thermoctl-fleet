@@ -13,6 +13,7 @@
  * ====================================================================== */
 :root{--bg:var(--background);--paper:var(--background);--ink:var(--foreground);--line:var(--border);--green:var(--success);--mint:var(--success-surface);--red:var(--danger);--redbg:var(--danger-surface);--amber:var(--warning);--amberbg:var(--warning-surface);--side:var(--sidebar-width)}
 *{box-sizing:border-box}
+html{scroll-padding-top:60px}
 body{margin:0;background:var(--bg);color:var(--ink)}
 button,input,select{font:inherit}
 button,a,input,select{-webkit-tap-highlight-color:transparent}

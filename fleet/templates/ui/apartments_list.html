@@ -19,7 +19,7 @@
     <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
 </div>
 
-<div id="fleet-apartments">
+<div id="fleet-apartments" data-ui-view="{{ view | ui_view | tojson | forceescape }}">
 <form class="toolbar" method="get" action="/ui/apartments" role="search" data-autosubmit>
     <label class="search" for="apartments-q">
         {{ icons.icon("search") }}

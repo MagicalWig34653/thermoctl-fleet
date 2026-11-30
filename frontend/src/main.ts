@@ -10,33 +10,41 @@ type Shell = {
   metrics: PortfolioMetrics;
 };
 
-async function enhance() {
+async function readView<T>(url: string): Promise<T | undefined> {
+  const response = await fetch(url, { redirect: 'error' });
+  if (response.ok) return response.json();
+}
+
+async function enhanceShell() {
   const appearance = document.getElementById('fleet-appearance');
   if (appearance) mount(Appearance, { target: appearance });
 
   const nav = document.getElementById('nav');
   if (!nav) return;
+  const metrics = document.getElementById('fleet-metrics');
 
   try {
-    const response = await fetch('/ui/api/v1/shell', { redirect: 'error' });
-    if (!response.ok) return;
-    const shell: Shell = await response.json();
-
-    // Keep the functional server-rendered controls until the replacement exists.
-    // Avoid stealing focus when the request completed after the user began navigating.
-    if (!nav.contains(document.activeElement)) {
-      const navigation = document.createElement('div');
+    const initialLinks = nav.dataset.uiView;
+    const initialMetrics = metrics?.dataset.uiView;
+    const shell = !initialLinks || (metrics && !initialMetrics)
+      ? await readView<Shell>('/ui/api/v1/shell')
+      : undefined;
+    const links: NavLink[] | undefined = initialLinks ? JSON.parse(initialLinks) : shell?.links;
+    if (links && !nav.contains(document.activeElement)) {
+      // Keep the existing links until the replacement exists and respect keyboard focus.
+      const content = document.createElement('div');
       mount(Navigation, {
-        target: navigation,
-        props: { links: shell.links, active: nav.dataset.activeArea ?? '' },
+        target: content,
+        props: { links, active: nav.dataset.activeArea ?? '' },
       });
-      nav.replaceChildren(navigation);
+      nav.replaceChildren(content);
     }
 
-    const metrics = document.getElementById('fleet-metrics');
-    if (metrics) {
+    const values: PortfolioMetrics | undefined =
+      initialMetrics ? JSON.parse(initialMetrics) : shell?.metrics;
+    if (metrics && values) {
       const cards = document.createElement('div');
-      mount(Metrics, { target: cards, props: { metrics: shell.metrics } });
+      mount(Metrics, { target: cards, props: { metrics: values } });
       metrics.replaceChildren(cards);
       metrics.classList.remove('metrics');
     }
@@ -45,15 +53,13 @@ async function enhance() {
   }
 }
 
-void enhance();
-
 async function enhanceApartments(target: HTMLElement) {
   try {
-    const response = await fetch('/ui/api/v1/apartments' + location.search, { redirect: 'error' });
-    if (!response.ok) return;
-    const view: ApartmentsView = await response.json();
-
-    if (!target.contains(document.activeElement)) {
+    const initial = target.dataset.uiView;
+    const view: ApartmentsView | undefined = initial
+      ? JSON.parse(initial)
+      : await readView<ApartmentsView>('/ui/api/v1/apartments' + location.search);
+    if (view && !target.contains(document.activeElement)) {
       const content = document.createElement('div');
       mount(Apartments, { target: content, props: { view } });
       target.replaceChildren(content);
@@ -63,5 +69,6 @@ async function enhanceApartments(target: HTMLElement) {
   }
 }
 
+void enhanceShell();
 const apartments = document.getElementById('fleet-apartments');
 if (apartments) void enhanceApartments(apartments);

@@ -6,6 +6,7 @@
     document.addEventListener("DOMContentLoaded", function () {
         const sidebar = document.getElementById("sidebar");
         const shell = document.querySelector(".shell");
+        const skip = document.querySelector(".skip");
         const opener = document.querySelector('[data-action="menu"]');
         const mobile = window.matchMedia("(max-width: 1023px)");
 
@@ -14,6 +15,7 @@
                 document.body.classList.toggle("menu-open", open);
                 sidebar.inert = mobile.matches && !open;
                 shell.inert = open;
+                if (skip) skip.inert = open;
                 opener.setAttribute("aria-expanded", String(open));
                 if (open) sidebar.querySelector(".sidebar-close").focus();
             }

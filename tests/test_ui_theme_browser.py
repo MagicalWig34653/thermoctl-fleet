@@ -20,7 +20,7 @@ from fleet.ui_users import create_invitation
 from tools import docs_screenshots as demo
 
 pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import expect, sync_playwright  # noqa: E402
+from playwright.sync_api import Route, expect, sync_playwright  # noqa: E402
 
 MAIN_PAGES = (
     *demo._REBUILT_PAGES,
@@ -201,6 +201,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 menu.click()
                 nav = page.get_by_role("navigation", name="Hauptnavigation")
                 expect(nav.get_by_role("link", name="Nutzer und Rollen")).to_be_visible()
+                expect(page.locator("a.skip")).to_have_attribute("inert", "")
                 page.keyboard.press("Escape")
                 expect(menu).to_be_focused()
 
@@ -224,6 +225,26 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     assert response is not None and response.status == status
                     expect(login.locator("main h1")).to_be_visible()
                     assert login.evaluate("document.documentElement.scrollWidth") == width
+
+        fetched: list[str] = []
+        page.on("request", lambda request: fetched.append(request.url)
+                if "/ui/api/v1/" in request.url else None)
+        page.goto(base + "/ui/apartments")
+        expect(page.locator("[data-fleet-apartments]")).to_be_visible()
+        assert fetched == []
+
+        # A separate frontend can use the same components with the HTTP view contracts.
+        def without_initial_views(route: Route) -> None:
+            response = route.fetch()
+            html = re.sub(r' data-ui-view="[^"]*"', '', response.text())
+            route.fulfill(response=response, body=html)
+
+        page.route(base + "/ui/apartments", without_initial_views)
+        page.reload()
+        expect(page.locator("[data-fleet-apartments]")).to_be_visible()
+        expect(page.locator("[data-fleet-navigation]")).to_be_attached()
+        assert set(fetched) == {base + "/ui/api/v1/shell", base + "/ui/api/v1/apartments"}
+        page.unroute(base + "/ui/apartments", without_initial_views)
 
         with browser.new_context(
             java_script_enabled=False,

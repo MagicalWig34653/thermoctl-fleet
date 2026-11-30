@@ -135,13 +135,13 @@ button:disabled{opacity:.5;cursor:default}
 .code-box:nth-child(4){--digit:3}
 .code-box:nth-child(5){--digit:4}
 .code-box:nth-child(6){--digit:5}
-.code-area.verified .code-box{background:var(--muted);border-color:var(--border);color:var(--foreground);animation:code-confirm .4s ease-out both;animation-delay:calc(var(--digit,0) * 35ms)}
+.code-area.verified .code-box{background:var(--success-surface);border-color:var(--success);color:var(--success);animation:code-confirm .4s ease-out both;animation-delay:calc(var(--digit,0) * 35ms)}
 .code-area.checking:focus-within,.code-area.verified:focus-within{outline-color:var(--ring)}
 .code-area.checking .code-box.current,.code-area.verified .code-box.current{box-shadow:none}
 #verify-form[aria-busy=true] .button{opacity:1;cursor:wait}
 .code-help{min-height:34px}
-@keyframes code-check{0%,100%{background:var(--muted)}
-50%{background:var(--muted);border-color:var(--border)}
+@keyframes code-check{0%,100%{background:var(--background);border-color:var(--border)}
+50%{background:var(--muted);border-color:var(--ring)}
 }
 @keyframes code-confirm{0%{transform:translateY(0)}
 50%{transform:translateY(-3px)}

@@ -7278,41 +7278,42 @@ function Pu(e, t) {
 	}), P(r), W(e, r), Ue();
 }
 // src/main.ts
-async function Fu() {
+async function Fu(e) {
+	let t = await fetch(e, { redirect: "error" });
+	if (t.ok) return t.json();
+}
+async function Iu() {
 	let e = document.getElementById("fleet-appearance");
 	e && Wr(Cu, { target: e });
 	let t = document.getElementById("nav");
-	if (t) try {
-		let e = await fetch("/ui/api/v1/shell", { redirect: "error" });
-		if (!e.ok) return;
-		let n = await e.json();
-		if (!t.contains(document.activeElement)) {
+	if (!t) return;
+	let n = document.getElementById("fleet-metrics");
+	try {
+		let e = t.dataset.uiView, r = n?.dataset.uiView, i = !e || n && !r ? await Fu("/ui/api/v1/shell") : void 0, a = e ? JSON.parse(e) : i?.links;
+		if (a && !t.contains(document.activeElement)) {
 			let e = document.createElement("div");
 			Wr(Pu, {
 				target: e,
 				props: {
-					links: n.links,
+					links: a,
 					active: t.dataset.activeArea ?? ""
 				}
 			}), t.replaceChildren(e);
 		}
-		let r = document.getElementById("fleet-metrics");
-		if (r) {
+		let o = r ? JSON.parse(r) : i?.metrics;
+		if (n && o) {
 			let e = document.createElement("div");
 			Wr(Au, {
 				target: e,
-				props: { metrics: n.metrics }
-			}), r.replaceChildren(e), r.classList.remove("metrics");
+				props: { metrics: o }
+			}), n.replaceChildren(e), n.classList.remove("metrics");
 		}
 	} catch {}
 }
-Fu();
-async function Iu(e) {
+async function Lu(e) {
 	try {
-		let t = await fetch("/ui/api/v1/apartments" + location.search, { redirect: "error" });
-		if (!t.ok) return;
-		let n = await t.json();
-		if (!e.contains(document.activeElement)) {
+		let t = e.dataset.uiView, n = t ? JSON.parse(t) : await Fu("/ui/api/v1/apartments" + location.search);
+		if (n && !e.contains(document.activeElement)) {
 			let t = document.createElement("div");
 			Wr(xu, {
 				target: t,
@@ -7321,5 +7322,6 @@ async function Iu(e) {
 		}
 	} catch {}
 }
-var Lu = document.getElementById("fleet-apartments");
-Lu && Iu(Lu);
+Iu();
+var Ru = document.getElementById("fleet-apartments");
+Ru && Lu(Ru);

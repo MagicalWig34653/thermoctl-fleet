@@ -25,7 +25,8 @@
     <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
 </div>
 
-<section id="fleet-metrics" class="metrics" aria-label="Portfolio in Zahlen">
+<section id="fleet-metrics" class="metrics" aria-label="Portfolio in Zahlen"
+         data-ui-view="{{ m | ui_view | tojson | forceescape }}">
     <div class="metric">
         <div class="metric-label">Wohnungen {{ icons.icon("home") }}</div>
         <div class="metric-number">{{ m.apartment_count }}</div>

@@ -17,7 +17,8 @@ against a fresh build.
 
 The Svelte components consume the authenticated read-only JSON endpoints at
 `/ui/api/v1/shell` and `/ui/api/v1/apartments`. Each endpoint returns the same
-view data as the server-rendered page. Templates and ordinary HTML form actions
+view data as the server-rendered page. The templates pass their existing data to
+Svelte on first render, avoiding a second read of the Fleet database. Templates and ordinary HTML form actions
 support browsers with JavaScript disabled and keep the original URLs and
 permission checks.
 
