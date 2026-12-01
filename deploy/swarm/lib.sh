@@ -97,5 +97,5 @@ data_run() {
 }
 
 migrate() {
-  data_run "$1" -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])'
+  data_run "$1" -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])' </dev/null
 }

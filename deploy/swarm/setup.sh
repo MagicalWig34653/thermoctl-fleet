@@ -40,7 +40,7 @@ docker run --rm --pull never --network none --user 0:0 \
   -ec 'chown 10001:10001 /data; chmod 0700 /data'
 # Initialise a new database. Existing databases have a separate maintenance
 # path so recreating a lost configuration cannot change their schema.
-snapshot_exists=$(data_run "$image" -c 'from pathlib import Path; print(Path("/data/fleet.sqlite3").is_file())')
+snapshot_exists=$(data_run "$image" -c 'from pathlib import Path; print(Path("/data/fleet.sqlite3").is_file())' </dev/null)
 if [[ "$snapshot_exists" == False ]]; then
   migrate "$image"
 fi
