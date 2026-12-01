@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+
+swarm_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+env_file=${FLEET_SWARM_ENV:-"$swarm_dir/stack.env"}
+database_url=sqlite:////data/fleet.sqlite3
+
+fail() { echo "$*" >&2; exit 1; }
+
+valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; }
+
+local_node() {
+  local manager node
+  read -r manager node <<< "$(docker info --format '{{.Swarm.ControlAvailable}} {{.Swarm.NodeID}}')"
+  [[ "$manager" == true && -n "$node" ]] || fail 'Ein lokaler Swarm-Manager ist erforderlich.'
+  printf '%s\n' "$node"
+}
+
+check_proxy() {
+  [[ "$(docker network inspect --format '{{.Driver}} {{.Scope}}' "$1")" == 'overlay swarm' ]] ||
+    fail 'Das Proxy-Overlay muss im Swarm bereits vorhanden sein.'
+}
+
+load_settings() {
+  [[ -f "$env_file" ]] || fail "Fehlende Konfiguration: $env_file"
+  local line key
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    key=${line%%=*}
+    case "$line" in
+      ''|'#'*) continue ;;
+      *=*) ;;
+      *) fail 'Ungültige Zeile in der Swarm-Konfiguration.' ;;
+    esac
+    case "$key" in
+      FLEET_IMAGE_REF|FLEET_STACK|FLEET_NODE_ID|FLEET_PROXY_NETWORK|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|\
+      FLEET_PUBLIC_URL|FLEET_CERT_FINGERPRINT|FLEET_UI_TRUSTED_PROXIES|\
+      FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|\
+      FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|\
+      FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE)
+        if [[ -n "${line#*=}" ]]; then export "$key=${line#*=}"; else unset "$key"; fi ;;
+      *) fail "Unbekannter Konfigurationsschlüssel: $key" ;;
+    esac
+  done < "$env_file"
+  : "${FLEET_IMAGE_REF:?}" "${FLEET_STACK:?}" "${FLEET_NODE_ID:?}" "${FLEET_PROXY_NETWORK:?}"
+  : "${FLEET_TOTP_SECRET:?}" "${FLEET_ALERTS_SECRET:?}"
+  valid_name "$FLEET_STACK" || fail 'Ungültiger Stack-Name.'
+  [[ "$(local_node)" == "$FLEET_NODE_ID" ]] || fail 'Befehl auf dem konfigurierten Daten-Manager ausführen.'
+  service="${FLEET_STACK}_fleet"
+  volume="${FLEET_STACK}_data"
+}
+
+resolve_image() {
+  local requested=$1 repository=ghcr.io/magicalwig34653/thermoctl-fleet output digest
+  if [[ "${FLEET_SWARM_LOCAL_IMAGES:-0}" == 1 ]]; then
+    docker image inspect "$requested" >/dev/null
+    printf '%s\n' "$requested"
+    return
+  fi
+  if [[ "$requested" =~ ^(sha-[0-9a-f]{7,40}|[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?)$ ]]; then
+    requested="$repository:$requested"
+  fi
+  if [[ "$requested" == "$repository"@sha256:* && "${requested#*@sha256:}" =~ ^[0-9a-f]{64}$ ]]; then
+    docker pull "$requested" >&2
+    printf '%s\n' "$requested"
+    return
+  fi
+  [[ "$requested" == "$repository":* && "${requested##*:}" =~ ^(sha-[0-9a-f]{7,40}|[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?)$ ]] ||
+    fail 'Vollständige Version, sha-Tag oder SHA256-Digest des Fleet-Images angeben.'
+  output=$(docker pull "$requested") || return
+  printf '%s\n' "$output" >&2
+  digest=$(awk '/^Digest: / { print $2 }' <<< "$output")
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Kein Fleet-Registry-Digest gefunden.'
+  printf '%s@%s\n' "$repository" "$digest"
+}
+
+local_task() {
+  docker ps --quiet --filter "label=com.docker.swarm.service.name=$service" --filter status=running
+}
+
+healthy_task() {
+  local task
+  task=$(local_task)
+  [[ -n "$task" && "$task" != *$'\n'* ]] &&
+    [[ "$(docker inspect --format '{{.State.Health.Status}}' "$task" 2>/dev/null)" == healthy ]]
+}
+
+service_image() {
+  docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$service"
+}
+
+data_run() {
+  local image=$1
+  shift
+  docker run --rm -i --pull never --network none --user 10001:10001 \
+    --mount "type=volume,source=$volume,target=/data" -e "FLEET_DATABASE_URL=$database_url" \
+    --entrypoint python "$image" "$@"
+}
+
+migrate() {
+  data_run "$1" -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])' </dev/null
+}

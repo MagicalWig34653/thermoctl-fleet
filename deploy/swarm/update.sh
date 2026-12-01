@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+set -euo pipefail
+# shellcheck source=deploy/swarm/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+[[ $# -le 1 ]] || fail 'Aufruf: update.sh [IMAGE_REF]'
+load_settings
+check_proxy "$FLEET_PROXY_NETWORK"
+docker volume inspect "$volume" >/dev/null
+docker secret inspect "$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET" >/dev/null
+FLEET_IMAGE=$(resolve_image "${1:-$FLEET_IMAGE_REF}")
+export FLEET_IMAGE
+
+revision=$(openssl dgst -sha256 "$swarm_dir/entrypoint.sh" | awk '{print substr($NF,1,16)}')
+export FLEET_ENTRYPOINT_CONFIG="${FLEET_STACK}_entry_$revision"
+if ! docker config inspect "$FLEET_ENTRYPOINT_CONFIG" >/dev/null 2>&1; then
+  docker config create "$FLEET_ENTRYPOINT_CONFIG" "$swarm_dir/entrypoint.sh" >/dev/null
+fi
+
+# Compare a revision of the whole rollout so a config-only rollback is also
+# reported as failure when its image remained the same.
+FLEET_ROLLOUT_REV=$(
+  { cat "$env_file" "$swarm_dir/stack.yaml"; printf '\n%s\n%s\n' "$FLEET_IMAGE" "$FLEET_ENTRYPOINT_CONFIG"; } |
+    openssl dgst -sha256 | awk '{print $NF}'
+)
+export FLEET_ROLLOUT_REV
+docker stack deploy --detach=true --compose-file "$swarm_dir/stack.yaml" \
+  --resolve-image never --with-registry-auth "$FLEET_STACK"
+for (( attempt=0; attempt<90; attempt++ )); do
+  status=$(docker service inspect --format \
+    '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{else}}initial{{end}} {{.Spec.TaskTemplate.ContainerSpec.Image}} {{index .Spec.TaskTemplate.ContainerSpec.Labels "org.thermoctl-fleet.rollout"}}' "$service")
+  read -r state image deployed_revision <<< "$status"
+  case "$state" in
+    paused|rollback_paused) fail "$service: $state. Task-Logs prüfen." ;;
+    initial|completed|rollback_completed)
+      if healthy_task; then
+        [[ "$image" == "$FLEET_IMAGE" && "$deployed_revision" == "$FLEET_ROLLOUT_REV" ]] ||
+          fail "$service: Rückfall abgeschlossen, gesund mit $image."
+        echo "$service: gesund mit $image."
+        exit 0
+      fi ;;
+  esac
+  sleep 2
+done
+fail "$service: kein gesundes Ergebnis innerhalb von 180 Sekunden. Task-Logs prüfen."

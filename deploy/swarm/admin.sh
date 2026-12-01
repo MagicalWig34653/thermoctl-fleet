@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+set -euo pipefail
+# shellcheck source=deploy/swarm/lib.sh
+source "$(dirname "$0")/lib.sh"
+# shellcheck source=scripts/db-common.sh
+source "$swarm_dir/../../scripts/db-common.sh"
+
+load_settings
+docker volume inspect "$volume" >/dev/null
+mode=${1:-}
+if [[ $# -gt 0 ]]; then shift; fi
+
+sqlite_container() { data_run "$image" "$@"; }
+
+maintenance_image() {
+  if image=$(service_image 2>/dev/null); then
+    docker image inspect "$image" >/dev/null || image=$(resolve_image "$image")
+  else
+    image=$(resolve_image "$FLEET_IMAGE_REF")
+  fi
+}
+
+stop_fleet() {
+  if ! docker service inspect "$service" >/dev/null 2>&1; then
+    [[ -z "$(local_task)" ]] || fail 'Fleet läuft noch. Daten bleiben unverändert.'
+    return
+  fi
+  docker service scale --detach=true "$service=0"
+  local active state states
+  for (( attempt=0; attempt<45; attempt++ )); do
+    states=$(docker service ps --format '{{.CurrentState}}' "$service")
+    active=0
+    while IFS= read -r state; do
+      case "$state" in
+        ''|Complete\ *|Shutdown\ *|Failed\ *|Rejected\ *|Remove\ *) ;;
+        *) active=1 ;;
+      esac
+    done <<< "$states"
+    if (( active == 0 )) && [[ -z "$(local_task)" ]]; then return 0; fi
+    sleep 2
+  done
+  fail 'Fleet läuft noch. Daten bleiben unverändert.'
+}
+
+case "$mode" in
+  exec)
+    [[ $# -gt 0 ]] || fail 'Aufruf: admin.sh exec COMMAND [ARGUMENTE]'
+    healthy_task || fail 'Ein gesunder Fleet-Task ist erforderlich.'
+    tty=()
+    if [[ -t 0 && -t 1 ]]; then tty=(-t); fi
+    docker exec -i "${tty[@]}" "$(local_task)" /bin/sh /fleet-entrypoint.sh "$@"
+    ;;
+  stop)
+    [[ $# == 0 ]] || fail 'Aufruf: admin.sh stop'
+    stop_fleet
+    ;;
+  backup)
+    [[ $# == 1 && ! -e "$1" && ! -L "$1" ]] || fail 'Aufruf: admin.sh backup NEUE_SNAPSHOT_DATEI'
+    maintenance_image
+    save_snapshot "$1"
+    ;;
+  restore)
+    [[ $# == 2 && "$1" == --replace && -f "$2" && -r "$2" && -s "$2" ]] ||
+      fail 'Aufruf: admin.sh restore --replace SNAPSHOT_DATEI'
+    maintenance_image
+    stop_fleet
+    trap 'echo "Restore fehlgeschlagen. Fleet bleibt gestoppt." >&2' ERR
+    sqlite_transfer restore < "$2"
+    echo 'DB wiederhergestellt. Fleet bleibt gestoppt. Erst Dateien zurückspielen, dann update.sh.'
+    ;;
+  migrate)
+    [[ $# == 1 ]] || fail 'Aufruf: admin.sh migrate IMAGE_REF'
+    [[ "$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$service")" == 0 &&
+       -z "$(local_task)" ]] || fail 'Vor der Migration Fleet mit admin.sh stop anhalten.'
+    image=$(resolve_image "$1")
+    migrate "$image"
+    echo 'Migration abgeschlossen. Fleet bleibt bis update.sh gestoppt.'
+    ;;
+  *)
+    fail 'Aufruf: admin.sh exec|stop|backup|restore|migrate ...'
+    ;;
+esac

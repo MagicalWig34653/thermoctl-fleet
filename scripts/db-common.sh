@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 
-compose_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../deploy/compose" && pwd)"
+db_scripts_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 compose() {
+  local compose_dir="$db_scripts_dir/../deploy/compose"
   docker compose --env-file "$compose_dir/.env" -f "$compose_dir/compose.yaml" "$@"
 }
 
@@ -11,6 +12,10 @@ prepare_volume() {
   # The image runs as UID 10001. A new named volume is initially owned by root.
   compose run --rm -T --no-deps --pull never --user 0:0 fleet sh -ec \
     'chown 10001 /data && chmod 0700 /data'
+}
+
+sqlite_container() {
+  compose run --rm -T --no-deps --pull never fleet python "$@"
 }
 
 sqlite_transfer() {
@@ -53,5 +58,16 @@ with tempfile.TemporaryDirectory() as work:
                 source.backup(target)
 PY
   )
-  compose run --rm -T --no-deps --pull never fleet python -c "$program" "$1"
+  sqlite_container -c "$program" "$1"
 }
+
+save_snapshot() (
+  set -e
+  umask 077
+  local snapshot=$1 temp
+  temp=$(mktemp -- "$(dirname -- "$snapshot")/.fleet-backup.XXXXXX")
+  trap 'rm -f -- "$temp"' EXIT
+  sqlite_transfer backup </dev/null > "$temp"
+  ln -- "$temp" "$snapshot"
+  printf 'Fleet database snapshot saved to %s\n' "$snapshot"
+)

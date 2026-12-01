@@ -15,7 +15,9 @@ RENAMED = {"deploy/branch/README.md": "README.md", "deploy/branch/.gitignore": "
 BASE_FILES = {
     "LICENSE",
     "docs/BETRIEB.md",
+    "docs/SWARM.md",
     str(TEMPLATE),
+    "deploy/swarm/stack.env.example",
     "deploy/compose/compose.yaml",
     "deploy/compose/setup.sh",
     "deploy/compose/settings.sh",
