@@ -1,0 +1,70 @@
+# Technician access: USB-C gadget and console only
+
+Decision of the project owner (2026-12-01, board question 763F0B77): a
+technician reaches a base station only locally, through the USB-C port or a
+serial console. The Ethernet port accepts nothing inbound, neither IPv4 nor
+IPv6 link-local. Access works without internet, LTE or tenant Wi-Fi.
+`image/common/install.sh` step 4b installs everything here;
+`tests/test_image_technician_access.py` checks it.
+
+| File | On the device | Purpose |
+|---|---|---|
+| `nftables.conf` | `/etc/nftables.conf` | Inbound default drop on every interface; SSH and ping only on `usb0`; no new forwarded connections from `eth*`/`en*`. Replaces only its own table, never Docker's. |
+| `thermoctl-usb-gadget.sh` + `.service` | `/usr/local/bin/thermoctl-usb-gadget` | USB-C as a composite gadget: CDC-NCM network (`usb0`, `192.168.7.1/24`) and CDC-ACM console (`ttyGS0`). Fails without a USB device controller, which keeps sshd off. |
+| `sshd-technician.conf` | `/etc/ssh/sshd_config.d/10-thermoctl-technician.conf` | sshd binds `192.168.7.1` only; certificates only, user `techniker`, no passwords, no root. |
+| `ssh-after-gadget.conf` | `/etc/systemd/system/ssh.service.d/` | sshd requires the gadget unit and starts after it. |
+| `networkmanager-usb-gadget.conf` | `/etc/NetworkManager/conf.d/` | NetworkManager leaves `usb0` alone. |
+| `sysusers-technician.conf` | `/etc/sysusers.d/` | Account `techniker`, password locked until the emergency key is set. |
+| `thermoctl-firstboot-emergency-key.sh` + `.service` | `/usr/local/bin/thermoctl-firstboot-emergency-key` | First boot: the hash of the per-device emergency key from the boot partition becomes the `techniker` password; the file is erased. |
+| `console-access.conf` | `/etc/security/thermoctl-console-access.conf` | pam_access, used by `/etc/pam.d/login` only: `techniker` logs in with a password on `ttyGS0`, `ttyAMA0`, `ttyAMA10` and `ttyS0`, nowhere else. |
+
+On the Pi target, step 4b also adds `dtoverlay=dwc2,dr_mode=peripheral` and
+`enable_uart=1` to `config.txt` and `console=serial0,115200` to `cmdline.txt`.
+The serial console on `ttyGS0` (USB-C) is always there; the GPIO UART only
+where the carrier board brings it out.
+
+## Connecting
+
+1. Laptop to the gateway's USB-C port. It appears as a USB network adapter
+   (NCM; Linux, macOS and Windows 11 need no driver) and as a serial port.
+2. Give the laptop `192.168.7.2/24` on that adapter (no DHCP on the gadget).
+3. `ssh -i <key> techniker@192.168.7.1` with a certificate signed by the
+   technician CA for the principal `techniker`
+   (`ssh-keygen -s ca -I <name> -n techniker -V +8h <key>.pub`).
+
+Without internet the certificate is still checked: sshd reads the CA's
+public key from `/etc/ssh/thermoctl-technician-ca.pub`. That file is
+deposited at preparation time and is **not** shipped in the image; until it
+exists no login is accepted (fail closed). The CA's private key never goes
+onto a device.
+
+## Emergency key
+
+Project owner, 2026-12-01, board question EA358503: "Notschlüssel je
+Gerät, versiegelt im Kasten (nur USB-C/Konsole)".
+
+1. The flash tool (`tools/flash_image.py flash` or the TUI) generates a new
+   key for every device it writes, six groups of four characters
+   (`k7m2-9xqd-...`, about 119 bits; the dashes belong to it), and shows it
+   once. Write it on the sheet and seal the sheet in the enclosure.
+2. Only a salted SHA-512-crypt hash goes onto the boot partition
+   (`thermoctl/emergency-key.sha512`). On first boot
+   `thermoctl-firstboot-emergency-key` makes it the `techniker` password and
+   erases the file. The image itself carries no key and no hash.
+3. The key opens a login only on a serial console: the USB-C gadget's
+   `ttyGS0` or a UART (pam_access in `/etc/pam.d/login`). SSH stays
+   certificate-only, and Ethernet stays closed.
+
+Without the key (a device written before this change, or the sheet is lost)
+the console shows a login prompt that accepts no password; the device is
+then reachable only with a technician certificate.
+
+## Open
+
+- Waveshare CM5-IO-WIRELESS-BASE: the documentation states USB OTG/slave
+  mode on the Type-C port, which is also the 5 V power input. Not yet
+  measured on a sample: behaviour when the board runs from the DC jack while
+  a laptop is attached, and whether any of its six GPIO terminals carry the
+  UART.
+- Development VMs (`tools/mac-test-vm.lima.yaml`, `tools/sim`) are managed
+  over their own SSH and pass `--no-access-lockdown`, which skips step 4b.

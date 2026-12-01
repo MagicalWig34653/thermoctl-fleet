@@ -127,7 +127,8 @@ file but needs a real build step (see `docs/STATUS.md`):
   build, not at runtime).
 - WireGuard **installed but not configured** (section 14).
 - No SSH password access; keys are deposited during preparation or not at
-  all (section 19.3).
+  all (section 19.3). Implemented as technician access over the USB-C
+  gadget and console only, see [`technician/README.md`](technician/README.md).
 - **`/var/lib/thermoctl-watchdog` created and owned by uid/gid 10002**
   (P5.7 hot-fix, `docs/STATUS.md`) -- matching `docker/Dockerfile.agent`'s
   pinned `agent` user/group exactly, the same requirement

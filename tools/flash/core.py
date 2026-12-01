@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import lzma
 import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,23 @@ CHUNK_SIZE = 4 * 1024 * 1024
 REGISTRATION_FILE_NAME = "agent-registration.json"
 BACKUP_RECIPIENTS_RELATIVE_PATH = "thermoctl/backup-recipients.txt"
 WIFI_CONFIG_RELATIVE_PATH = "thermoctl/wifi.env"
+EMERGENCY_KEY_RELATIVE_PATH = "thermoctl/emergency-key.sha512"
+# 24 symbols from 31 letters and digits without 0/o/1/l/i (read off a sheet
+# and typed on a serial console): log2(31) * 24 = about 119 bits.
+EMERGENCY_KEY_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+EMERGENCY_KEY_PATTERN = re.compile(r"[2-9a-hjkmnp-z]{4}(?:-[2-9a-hjkmnp-z]{4}){5}")
+# Rounds of the on-device hash. The key's entropy carries the security; the
+# rounds only add margin without slowing a console login noticeably.
+EMERGENCY_KEY_ROUNDS = 100_000
+_CRYPT_ALPHABET = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+# Byte order of the SHA-512-crypt output encoding (Drepper, "Unix crypt using
+# SHA-256 and SHA-512", step 22e).
+_SHA512_CRYPT_ORDER = (
+    (0, 21, 42), (22, 43, 1), (44, 2, 23), (3, 24, 45), (25, 46, 4), (47, 5, 26),
+    (6, 27, 48), (28, 49, 7), (50, 8, 29), (9, 30, 51), (31, 52, 10), (53, 11, 32),
+    (12, 33, 54), (34, 55, 13), (56, 14, 35), (15, 36, 57), (37, 58, 16), (59, 17, 38),
+    (18, 39, 60), (40, 61, 19), (62, 20, 41),
+)  # fmt: skip
 
 
 class FlashError(Exception):
@@ -153,6 +171,80 @@ def write_wifi_config(boot_mount_point: Path, *, ssid: str, password: str) -> Pa
     return path
 
 
+def generate_emergency_key() -> str:
+    """A fresh per-device emergency key (board question EA358503: one key
+    per device, sealed in the enclosure, usable only on USB-C/console).
+    Six groups of four, e.g. `k7m2-9xqd-...`; the dashes are part of it."""
+
+    symbols = "".join(secrets.choice(EMERGENCY_KEY_ALPHABET) for _ in range(24))
+    return "-".join(symbols[i : i + 4] for i in range(0, 24, 4))
+
+
+def sha512_crypt(password: str, salt: str, *, rounds: int = 5000) -> str:
+    """SHA-512-crypt (`$6$`), the format `/etc/shadow` and `usermod -p`
+    take. Pure Python because `crypt` left the standard library in 3.13 and
+    the flash tool also runs on macOS and Windows."""
+
+    pw = password.encode("utf-8")
+    salt_bytes = salt.encode("ascii")[:16]
+    rounds = min(max(rounds, 1000), 999_999_999)
+
+    alternate = hashlib.sha512(pw + salt_bytes + pw).digest()
+    first = hashlib.sha512(pw + salt_bytes)
+    remaining = len(pw)
+    while remaining > 64:
+        first.update(alternate)
+        remaining -= 64
+    first.update(alternate[:remaining])
+    length = len(pw)
+    while length:
+        first.update(alternate if length & 1 else pw)
+        length >>= 1
+    digest = first.digest()
+
+    p_digest = hashlib.sha512(pw * len(pw)).digest()
+    p_bytes = (p_digest * (len(pw) // 64 + 1))[: len(pw)]
+    s_bytes = hashlib.sha512(salt_bytes * (16 + digest[0])).digest()[: len(salt_bytes)]
+
+    for i in range(rounds):
+        step = hashlib.sha512(p_bytes if i & 1 else digest)
+        if i % 3:
+            step.update(s_bytes)
+        if i % 7:
+            step.update(p_bytes)
+        step.update(digest if i & 1 else p_bytes)
+        digest = step.digest()
+
+    def encode(value: int, count: int) -> str:
+        chars = []
+        for _ in range(count):
+            chars.append(_CRYPT_ALPHABET[value & 0x3F])
+            value >>= 6
+        return "".join(chars)
+
+    encoded = "".join(
+        encode((digest[a] << 16) | (digest[b] << 8) | digest[c], 4)
+        for a, b, c in _SHA512_CRYPT_ORDER
+    ) + encode(digest[63], 2)
+    rounds_part = "" if rounds == 5000 else f"rounds={rounds}$"
+    return f"$6${rounds_part}{salt_bytes.decode('ascii')}${encoded}"
+
+
+def write_emergency_key(boot_mount_point: Path, key: str) -> Path:
+    """Writes only the salted SHA-512-crypt hash of `key`; the plain key
+    goes onto the sealed sheet, never onto the disk.
+    `image/common/technician/thermoctl-firstboot-emergency-key.sh` makes
+    it the `techniker` password on first boot and erases the file."""
+
+    if not EMERGENCY_KEY_PATTERN.fullmatch(key):
+        raise ValueError("emergency key has the wrong format.")
+    salt = "".join(secrets.choice(_CRYPT_ALPHABET) for _ in range(16))
+    path = boot_mount_point / EMERGENCY_KEY_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(sha512_crypt(key, salt, rounds=EMERGENCY_KEY_ROUNDS) + "\n", encoding="utf-8")
+    return path
+
+
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -262,6 +354,7 @@ def execute_flash(
     backup_recipients: list[str],
     wifi_ssid: str = "",
     wifi_password: str = "",
+    emergency_key: str = "",
     dry_run: bool = False,
     progress: Callable[[str, int, int], None] | None = None,
 ) -> None:
@@ -318,3 +411,5 @@ def execute_flash(
         write_backup_recipients(boot, backup_recipients)
     if wifi_ssid:
         write_wifi_config(boot, ssid=wifi_ssid, password=wifi_password)
+    if emergency_key:
+        write_emergency_key(boot, emergency_key)

@@ -1,0 +1,355 @@
+"""Technician access on the base station: USB-C gadget and console only.
+
+Decision of the project owner (2026-12-01, board question 763F0B77): a
+technician reaches the gateway only through the USB-C gadget (network and
+serial console over the same cable) or a serial console. The Ethernet port
+accepts nothing inbound -- neither IPv4 nor IPv6 link-local -- and sshd never
+listens on it. Access must work without internet, LTE or tenant Wi-Fi, and
+the SSH login is an SSH certificate checked offline against a CA *public*
+key on the device.
+
+These tests run the real `image/common/install.sh` (dry run, `--skip-apt`)
+and the real gadget script against a fake configfs; the sshd test feeds the
+shipped drop-in to the host's real `sshd -T` so a typo or an option sshd
+does not know fails here and not on a device.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+INSTALL_SH = REPO_ROOT / "image" / "common" / "install.sh"
+GADGET_SH = REPO_ROOT / "image" / "common" / "technician" / "thermoctl-usb-gadget.sh"
+PACKAGES_TXT = REPO_ROOT / "image" / "common" / "packages.txt"
+LIMA_YAML = REPO_ROOT / "tools" / "mac-test-vm.lima.yaml"
+BASH = shutil.which("bash") or "/bin/bash"
+DIGEST = "sha256:" + "b" * 64
+GADGET_ADDRESS = "192.168.7.1"
+
+
+def _install(root: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 -- fixed argument list
+        [
+            BASH,
+            str(INSTALL_SH),
+            "--root",
+            str(root),
+            "--arch",
+            "arm64",
+            "--skip-apt",
+            "--skip-watchdog-build",
+            "--agent-digest",
+            DIGEST,
+            *extra,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _pi_boot_files(root: Path) -> tuple[Path, Path]:
+    boot = root / "boot" / "firmware"
+    boot.mkdir(parents=True)
+    config = boot / "config.txt"
+    cmdline = boot / "cmdline.txt"
+    config.write_text("# pi-gen default\narm_64bit=1\n")
+    cmdline.write_text(
+        "console=tty1 root=PARTUUID=1234-02 rootfstype=ext4 fsck.repair=yes rootwait\n"
+    )
+    return config, cmdline
+
+
+@pytest.fixture
+def installed(tmp_path: Path) -> Path:
+    _pi_boot_files(tmp_path)
+    result = _install(tmp_path)
+    assert result.returncode == 0, result.stderr
+    return tmp_path
+
+
+# ---------------------------------------------------------------------------
+# Packages
+# ---------------------------------------------------------------------------
+
+
+def test_image_installs_openssh_server_and_nftables() -> None:
+    names = {
+        line.strip()
+        for line in PACKAGES_TXT.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert {"openssh-server", "nftables"} <= names
+
+
+# ---------------------------------------------------------------------------
+# Firewall: Ethernet accepts nothing inbound
+# ---------------------------------------------------------------------------
+
+
+def _chain(ruleset: str, name: str) -> str:
+    match = re.search(r"chain " + name + r" \{(.*?)\n\t\}", ruleset, flags=re.S)
+    assert match, f"chain {name} missing"
+    return match.group(1)
+
+
+def _rules(chain: str) -> list[str]:
+    return [
+        line.strip()
+        for line in chain.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path) -> None:
+    ruleset = (installed / "etc" / "nftables.conf").read_text()
+    statements = [line.strip() for line in ruleset.splitlines() if not line.strip().startswith("#")]
+    # Docker keeps its own nftables tables; flushing the whole ruleset at
+    # boot would wipe them (and theirs would never come back).
+    assert not any("flush" in statement for statement in statements)
+    assert "table inet thermoctl_access" in ruleset
+
+    input_rules = _rules(_chain(ruleset, "input"))
+    assert "type filter hook input priority filter; policy drop;" in input_rules
+    accepts = [rule for rule in input_rules if rule.endswith("accept")]
+    allowed_without_gadget = {
+        'iifname "lo" accept',
+        "ct state established,related accept",
+    }
+    for rule in accepts:
+        if rule in allowed_without_gadget:
+            continue
+        if rule.startswith('iifname "usb0" '):
+            continue
+        # Neighbour discovery and DHCP replies keep the gateway's own
+        # *outgoing* connectivity working on Ethernet/Wi-Fi; they open no
+        # service. Anything else must be bound to the gadget.
+        assert rule.startswith(
+            ("icmpv6 type {", "udp sport 67 udp dport 68", "udp sport 547 udp dport 546")
+        ), rule
+        assert "tcp" not in rule, rule
+    # SSH only on the gadget, and never on Ethernet or link-local.
+    ssh_rules = [rule for rule in accepts if "dport 22" in rule]
+    assert ssh_rules == ['iifname "usb0" tcp dport 22 accept']
+    assert not any(re.search(r'"(eth|en)', rule) for rule in accepts)
+    assert not any("fe80" in rule for rule in accepts)
+
+
+def test_firewall_blocks_new_inbound_forwarding_from_ethernet(installed: Path) -> None:
+    ruleset = (installed / "etc" / "nftables.conf").read_text()
+    forward_rules = _rules(_chain(ruleset, "forward"))
+    # Policy accept keeps container egress (Docker's own forward rules)
+    # working; published container ports are unreachable from Ethernet.
+    assert "type filter hook forward priority filter; policy accept;" in forward_rules
+    assert 'iifname { "eth*", "en*" } ct state new drop' in forward_rules
+
+
+def test_firewall_and_gadget_units_are_enabled(installed: Path) -> None:
+    wants = installed / "etc" / "systemd" / "system"
+    lib, etc = "/lib/systemd/system", "/etc/systemd/system"
+    gadget = "thermoctl-usb-gadget.service"
+    expected = {
+        "sysinit.target.wants/nftables.service": f"{lib}/nftables.service",
+        f"multi-user.target.wants/{gadget}": f"{etc}/{gadget}",
+        "multi-user.target.wants/ssh.service": f"{lib}/ssh.service",
+        "getty.target.wants/serial-getty@ttyGS0.service": f"{lib}/serial-getty@.service",
+    }
+    for link, target in expected.items():
+        path = wants / link
+        assert path.is_symlink(), f"{link} not enabled"
+        assert os.readlink(path) == target
+
+
+# ---------------------------------------------------------------------------
+# sshd: gadget address only, certificate only
+# ---------------------------------------------------------------------------
+
+
+def _effective_sshd_config(drop_in: Path, tmp_path: Path) -> dict[str, list[str]]:
+    sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    keygen = shutil.which("ssh-keygen")
+    if not Path(sshd).exists() or keygen is None:
+        pytest.skip("sshd/ssh-keygen not installed on this host")
+    host_key = tmp_path / "host_ed25519"
+    subprocess.run(  # noqa: S603 -- fixed argument list
+        [keygen, "-q", "-t", "ed25519", "-N", "", "-f", str(host_key)], check=True
+    )
+    config = tmp_path / "sshd_config"
+    config.write_text(drop_in.read_text() + f"\nHostKey {host_key}\n")
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [sshd, "-T", "-f", str(config), "-C", "user=techniker,host=laptop,addr=192.168.7.2"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    effective: dict[str, list[str]] = {}
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        # Linux sshd prints keys in lower case, macOS's in CamelCase.
+        effective.setdefault(key.lower(), []).append(value)
+    return effective
+
+
+def test_sshd_listens_only_on_the_gadget_and_takes_only_certificates(
+    installed: Path, tmp_path: Path
+) -> None:
+    drop_in = installed / "etc" / "ssh" / "sshd_config.d" / "10-thermoctl-technician.conf"
+    effective = _effective_sshd_config(drop_in, tmp_path)
+    assert effective["listenaddress"] == [f"{GADGET_ADDRESS}:22"]
+    assert effective["passwordauthentication"] == ["no"]
+    assert effective["kbdinteractiveauthentication"] == ["no"]
+    assert effective["permitrootlogin"] == ["no"]
+    assert effective["pubkeyauthentication"] == ["yes"]
+    # `sshd -T` omits AuthorizedKeysFile when it is "none"; the default
+    # (".ssh/authorized_keys .ssh/authorized_keys2") would be printed.
+    assert effective.get("authorizedkeysfile", ["none"]) == ["none"]
+    assert effective["trustedusercakeys"] == ["/etc/ssh/thermoctl-technician-ca.pub"]
+    assert effective["authorizedprincipalsfile"] == ["/etc/ssh/thermoctl-principals/%u"]
+    assert effective["allowusers"] == ["techniker"]
+
+
+def test_ssh_starts_only_after_the_gadget_is_up(installed: Path) -> None:
+    drop_in = (
+        installed / "etc" / "systemd" / "system" / "ssh.service.d" / "10-thermoctl-usb-gadget.conf"
+    ).read_text()
+    assert "Requires=thermoctl-usb-gadget.service" in drop_in
+    assert "After=thermoctl-usb-gadget.service" in drop_in
+
+
+def test_no_ca_private_key_and_no_ca_public_key_shipped(installed: Path) -> None:
+    # Fail closed: without a CA public key deposited at preparation time no
+    # certificate is accepted at all. A private key never belongs on a device.
+    assert not (installed / "etc" / "ssh" / "thermoctl-technician-ca.pub").exists()
+    for path in installed.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            assert b"PRIVATE KEY" not in path.read_bytes(), path
+
+
+def test_technician_account_and_principal(installed: Path) -> None:
+    sysusers = (installed / "etc" / "sysusers.d" / "thermoctl-technician.conf").read_text()
+    assert re.search(r"^u techniker - ", sysusers, flags=re.M)
+    principals = installed / "etc" / "ssh" / "thermoctl-principals" / "techniker"
+    assert principals.read_text().split() == ["techniker"]
+    assert stat.S_IMODE(principals.stat().st_mode) == 0o644
+
+
+def test_networkmanager_leaves_the_gadget_alone(installed: Path) -> None:
+    conf = (
+        installed / "etc" / "NetworkManager" / "conf.d" / "90-thermoctl-usb-gadget.conf"
+    ).read_text()
+    assert "unmanaged-devices=interface-name:usb0" in conf
+
+
+# ---------------------------------------------------------------------------
+# Pi boot configuration
+# ---------------------------------------------------------------------------
+
+
+def test_pi_boot_config_enables_gadget_and_uart_once(tmp_path: Path) -> None:
+    config, cmdline = _pi_boot_files(tmp_path)
+    for _ in range(2):
+        result = _install(tmp_path)
+        assert result.returncode == 0, result.stderr
+    config_lines = config.read_text().splitlines()
+    assert config_lines.count("dtoverlay=dwc2,dr_mode=peripheral") == 1
+    assert config_lines.count("enable_uart=1") == 1
+    cmdline_text = cmdline.read_text()
+    assert cmdline_text.count("\n") == 1, "cmdline.txt must stay one line"
+    assert cmdline_text.split().count("console=serial0,115200") == 1
+
+
+# ---------------------------------------------------------------------------
+# Development VMs keep their own SSH
+# ---------------------------------------------------------------------------
+
+
+def test_development_vm_opt_out_installs_no_lockdown(tmp_path: Path) -> None:
+    result = _install(tmp_path, "--no-access-lockdown")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "etc" / "nftables.conf").exists()
+    assert not (
+        tmp_path / "etc" / "ssh" / "sshd_config.d" / "10-thermoctl-technician.conf"
+    ).exists()
+    assert not (tmp_path / "etc" / "systemd" / "system" / "ssh.service.d").exists()
+
+
+def test_lima_test_vm_uses_the_opt_out() -> None:
+    lines = [line for line in LIMA_YAML.read_text().splitlines() if "install.sh --root /" in line]
+    assert lines
+    assert all("--no-access-lockdown" in line for line in lines)
+
+
+# ---------------------------------------------------------------------------
+# The gadget script itself, against a fake configfs
+# ---------------------------------------------------------------------------
+
+
+def _fake_system(tmp_path: Path, *, with_udc: bool) -> tuple[Path, Path, Path, dict[str, str]]:
+    configfs = tmp_path / "configfs"
+    (configfs / "usb_gadget").mkdir(parents=True)
+    udc_dir = tmp_path / "udc"
+    udc_dir.mkdir()
+    if with_udc:
+        (udc_dir / "1000480000.usb").mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    for tool in ("ip", "modprobe"):
+        stub = bin_dir / tool
+        stub.write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n')
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "THERMOCTL_GADGET_CONFIGFS": str(configfs),
+        "THERMOCTL_GADGET_UDC_DIR": str(udc_dir),
+    }
+    return configfs, udc_dir, log, env
+
+
+def test_gadget_script_builds_network_and_console_and_sets_the_address(tmp_path: Path) -> None:
+    configfs, _, log, env = _fake_system(tmp_path, with_udc=True)
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(GADGET_SH)], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    gadget = configfs / "usb_gadget" / "thermoctl"
+    assert (gadget / "functions" / "ncm.usb0").is_dir()
+    assert (gadget / "functions" / "acm.usb0").is_dir()
+    assert (gadget / "configs" / "c.1" / "ncm.usb0").is_symlink()
+    assert (gadget / "configs" / "c.1" / "acm.usb0").is_symlink()
+    assert (gadget / "UDC").read_text().strip() == "1000480000.usb"
+    calls = log.read_text().splitlines()
+    assert "modprobe libcomposite" in calls
+    assert f"ip addr replace {GADGET_ADDRESS}/24 dev usb0" in calls
+    assert "ip link set usb0 up" in calls
+
+
+def test_gadget_script_fails_without_a_device_controller(tmp_path: Path) -> None:
+    # No UDC (x86 mini PC, or a board without OTG): fail, so ssh.service
+    # (Requires=) never starts -- the serial console is what remains.
+    _, _, log, env = _fake_system(tmp_path, with_udc=False)
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(GADGET_SH)], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode != 0
+    assert "Kein USB-Device-Controller" in result.stderr
+    assert not log.exists() or "ip addr" not in log.read_text()
+
+
+def test_gadget_script_is_idempotent(tmp_path: Path) -> None:
+    _, _, _, env = _fake_system(tmp_path, with_udc=True)
+    for _ in range(2):
+        result = subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(GADGET_SH)], env=env, capture_output=True, text=True, check=False
+        )
+        assert result.returncode == 0, result.stderr

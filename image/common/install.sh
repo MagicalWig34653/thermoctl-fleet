@@ -44,6 +44,12 @@ set -euo pipefail
 #                    "$ROOT/usr/local/bin/" by some earlier step.
 #   --skip-apt       Do not call `apt-get` at all (dry run / tests, or a
 #                    non-Debian host this script is only being linted on).
+#   --no-access-lockdown
+#                    Development VMs only (tools/mac-test-vm.lima.yaml):
+#                    skip step 4b, the technician-access lockdown (firewall
+#                    default drop, sshd on the USB-C gadget only). Those VMs
+#                    are managed over their own SSH, which the lockdown
+#                    would cut off at the next boot. Never for a real image.
 #
 # Must be run as root (or under `chroot`/`systemd-nspawn` as root) for every
 # step except --skip-apt --skip-watchdog-build, which only copies files and
@@ -54,6 +60,7 @@ ARCH=""
 REPO_ROOT=""
 SKIP_WATCHDOG_BUILD=0
 SKIP_APT=0
+ACCESS_LOCKDOWN=1
 # Digest of the agent image shipped in this image (section 22.5), for the
 # pre-set watchdog state file. Also read from THERMOCTL_AGENT_DIGEST.
 AGENT_DIGEST="${THERMOCTL_AGENT_DIGEST:-}"
@@ -62,7 +69,7 @@ usage() {
   cat <<'EOF'
 Usage: install.sh --arch {arm64|amd64} [--root PATH] [--repo-root PATH]
                    [--skip-watchdog-build] [--skip-apt]
-                   [--agent-digest sha256:<64 hex>]
+                   [--agent-digest sha256:<64 hex>] [--no-access-lockdown]
 EOF
 }
 
@@ -86,6 +93,10 @@ while [ $# -gt 0 ]; do
       ;;
     --skip-apt)
       SKIP_APT=1
+      shift
+      ;;
+    --no-access-lockdown)
+      ACCESS_LOCKDOWN=0
       shift
       ;;
     --agent-digest)
@@ -329,6 +340,95 @@ if [ "$(id -u)" -eq 0 ] && [ "$SKIP_APT" -eq 0 ] && command -v systemd-sysusers 
     # <root>/etc/sysusers.d/ (idempotent).
     systemd-sysusers --root="$ROOT"
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# 4b. Technician access: USB-C gadget and console only
+#     (image/common/technician/README.md; project owner, 2026-12-01,
+#     board question 763F0B77). Enabled with plain symlinks rather than
+#     `systemctl enable`, so the result is the same in a chroot, on a live
+#     system and in a dry run.
+# ---------------------------------------------------------------------------
+
+TECH_DIR="$COMMON_DIR/technician"
+enable_unit() {
+  # enable_unit <target>.wants <unit name> <unit file path on the target>
+  install -d -m 0755 "$UNIT_DIR/$1"
+  ln -sfn "$3" "$UNIT_DIR/$1/$2"
+}
+
+if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
+  install -m 0644 "$TECH_DIR/nftables.conf" "$(root_path /etc/nftables.conf)"
+  enable_unit sysinit.target.wants nftables.service /lib/systemd/system/nftables.service
+
+  install -m 0755 "$TECH_DIR/thermoctl-usb-gadget.sh" "$BIN_DIR/thermoctl-usb-gadget"
+  install -m 0644 "$TECH_DIR/thermoctl-usb-gadget.service" "$UNIT_DIR/"
+  enable_unit multi-user.target.wants thermoctl-usb-gadget.service \
+    /etc/systemd/system/thermoctl-usb-gadget.service
+  enable_unit getty.target.wants serial-getty@ttyGS0.service /lib/systemd/system/serial-getty@.service
+
+  install -d -m 0755 "$(root_path /etc/ssh/sshd_config.d)" "$UNIT_DIR/ssh.service.d"
+  install -m 0644 "$TECH_DIR/sshd-technician.conf" \
+    "$(root_path /etc/ssh/sshd_config.d)/10-thermoctl-technician.conf"
+  install -m 0644 "$TECH_DIR/ssh-after-gadget.conf" "$UNIT_DIR/ssh.service.d/10-thermoctl-usb-gadget.conf"
+  # pi-gen disables ssh.service unless ENABLE_SSH is set; here it is wanted,
+  # bound to the gadget address by the two files above.
+  enable_unit multi-user.target.wants ssh.service /lib/systemd/system/ssh.service
+
+  install -d -m 0755 "$(root_path /etc/ssh/thermoctl-principals)"
+  printf 'techniker\n' >"$(root_path /etc/ssh/thermoctl-principals)/techniker"
+  chmod 0644 "$(root_path /etc/ssh/thermoctl-principals)/techniker"
+  install -m 0644 "$TECH_DIR/sysusers-technician.conf" \
+    "$(root_path /etc/sysusers.d)/thermoctl-technician.conf"
+
+  # Per-device emergency key (board question EA358503): the flash tool puts
+  # its hash on the boot partition, this unit sets it once as the techniker
+  # password, and pam_access accepts that password on serial consoles only.
+  install -m 0755 "$TECH_DIR/thermoctl-firstboot-emergency-key.sh" \
+    "$BIN_DIR/thermoctl-firstboot-emergency-key"
+  install -m 0644 "$TECH_DIR/thermoctl-firstboot-emergency-key.service" "$UNIT_DIR/"
+  enable_unit multi-user.target.wants thermoctl-firstboot-emergency-key.service \
+    /etc/systemd/system/thermoctl-firstboot-emergency-key.service
+  install -d -m 0755 "$(root_path /etc/security)"
+  install -m 0644 "$TECH_DIR/console-access.conf" \
+    "$(root_path /etc/security)/thermoctl-console-access.conf"
+  # Without /etc/pam.d/login there is no console login at all (closed).
+  PAM_LOGIN="$(root_path /etc/pam.d/login)"
+  PAM_ACCESS_LINE="account required pam_access.so accessfile=/etc/security/thermoctl-console-access.conf"
+  if [ -f "$PAM_LOGIN" ] && ! grep -qxF "$PAM_ACCESS_LINE" "$PAM_LOGIN"; then
+    awk -v line="$PAM_ACCESS_LINE" '
+      !done && $0 == "@include common-account" { print line; done = 1 }
+      { print }
+      END { if (!done) print line }
+    ' "$PAM_LOGIN" >"$PAM_LOGIN.thermoctl-new"
+    chmod --reference="$PAM_LOGIN" "$PAM_LOGIN.thermoctl-new" 2>/dev/null \
+      || chmod 0644 "$PAM_LOGIN.thermoctl-new"
+    mv -- "$PAM_LOGIN.thermoctl-new" "$PAM_LOGIN"
+  fi
+
+  install -d -m 0755 "$(root_path /etc/NetworkManager/conf.d)"
+  install -m 0644 "$TECH_DIR/networkmanager-usb-gadget.conf" \
+    "$(root_path /etc/NetworkManager/conf.d)/90-thermoctl-usb-gadget.conf"
+
+  # Pi only: USB-C in device mode (dwc2 peripheral) and the GPIO UART as a
+  # second console where the carrier board brings it out. pi-gen has
+  # already written both files by the time this stage runs.
+  PI_CONFIG="$(root_path /boot/firmware/config.txt)"
+  PI_CMDLINE="$(root_path /boot/firmware/cmdline.txt)"
+  if [ "$ARCH" = "arm64" ] && [ -f "$PI_CONFIG" ]; then
+    for setting in "dtoverlay=dwc2,dr_mode=peripheral" "enable_uart=1"; do
+      grep -qxF "$setting" "$PI_CONFIG" || printf '%s\n' "$setting" >>"$PI_CONFIG"
+    done
+  fi
+  if [ "$ARCH" = "arm64" ] && [ -f "$PI_CMDLINE" ]; then
+    cmdline="$(tr -d '\n' <"$PI_CMDLINE")"
+    case " $cmdline " in
+      *" console=serial0,115200 "*) ;;
+      *) printf 'console=serial0,115200 %s\n' "$cmdline" >"$PI_CMDLINE" ;;
+    esac
+  fi
+else
+  echo "install.sh: --no-access-lockdown given, technician-access lockdown NOT installed (development VM only)" >&2
 fi
 
 # ---------------------------------------------------------------------------

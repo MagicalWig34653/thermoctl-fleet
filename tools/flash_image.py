@@ -29,8 +29,10 @@ from tools.flash.core import (
     confirm_disk as confirm_disk,
 )
 from tools.flash.core import (
+    generate_emergency_key,
     image_size,
     validate_settings,
+    write_emergency_key,
 )
 from tools.flash.core import (
     validate_wifi_credentials as validate_wifi_credentials,
@@ -211,8 +213,15 @@ def _run_flash(args: argparse.Namespace) -> int:
         write_backup_recipients(boot_mount_point, args.backup_recipients)
     if args.wifi_ssid:
         write_wifi_config(boot_mount_point, ssid=args.wifi_ssid, password=args.wifi_password or "")
+    emergency_key = generate_emergency_key()
+    write_emergency_key(boot_mount_point, emergency_key)
 
     print(f"tools/flash_image.py: done, boot partition at {boot_mount_point}.")  # noqa: T201
+    print(  # noqa: T201
+        "tools/flash_image.py: emergency key of this device (console login 'techniker' on "
+        "USB-C or the serial console only) -- write it on the sheet, seal it in the "
+        f"enclosure; it is shown only now:\n\n    {emergency_key}\n"
+    )
     return 0
 
 

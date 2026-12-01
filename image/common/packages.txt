@@ -76,3 +76,10 @@ ca-certificates
 # Laufzeitumgebung -- deshalb kein "python3" oder Ähnliches hier. Das
 # Binärprogramm selbst wird nicht über apt installiert, sondern von der CI
 # gebaut und in dieses Abbild gelegt (Abschnitt 19.4).
+
+# Technikerzugang nur über USB-C-Gadget und Konsole (Entscheidung des
+# Projekteigners, 1.12.2026, Frage 763F0B77; image/common/technician/).
+# openssh-server lauscht nur auf der Gadget-Adresse und nimmt nur Zertifikate;
+# nftables sperrt alles Eingehende außer usb0 -- Ethernet nimmt nichts an.
+openssh-server
+nftables
