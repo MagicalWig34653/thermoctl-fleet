@@ -11,6 +11,9 @@ dist/
 .env
 .env.*
 !.env.example
+/deploy/swarm/stack.env
+/deploy/swarm/stack.env.*
+!/deploy/swarm/stack.env.example
 
 # Test / Linting
 .pytest_cache/

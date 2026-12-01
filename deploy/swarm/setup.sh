@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+set -euo pipefail
+# shellcheck source=deploy/swarm/lib.sh
+source "$(dirname "$0")/lib.sh"
+umask 077
+
+[[ $# == 3 ]] || fail 'Aufruf: setup.sh IMAGE_REF STACK PROXY_NETWORK'
+image_ref=$1
+stack=$2
+proxy=$3
+if ! valid_name "$stack" || ! valid_name "$proxy"; then
+  fail 'Ungültiger Stack- oder Netzwerkname.'
+fi
+[[ ! -e "$env_file" && ! -L "$env_file" ]] || fail "Vorhandene Konfiguration bleibt erhalten: $env_file"
+node=$(local_node)
+check_proxy "$proxy"
+image=$(resolve_image "$image_ref")
+volume="${stack}_data"
+totp="${stack}_totp_v1"
+alerts="${stack}_alerts_v1"
+
+if docker service inspect "${stack}_fleet" >/dev/null 2>&1; then
+  fail 'Der Stack läuft bereits. Die zugehörige stack.env wiederherstellen.'
+fi
+
+if ! docker secret inspect "$totp" >/dev/null 2>&1; then
+  if docker volume inspect "$volume" >/dev/null 2>&1; then
+    fail "Zum bestehenden Volume fehlt das TOTP-Secret $totp. Originalschlüssel wiederherstellen."
+  fi
+  openssl rand -base64 32 | LC_ALL=C tr '/+' '_-' | docker secret create "$totp" - >/dev/null
+fi
+if ! docker secret inspect "$alerts" >/dev/null 2>&1; then
+  printf '# Fleet-Benachrichtigungen\n' | docker secret create "$alerts" - >/dev/null
+fi
+
+docker volume create "$volume" >/dev/null
+docker run --rm --pull never --network none --user 0:0 \
+  --mount "type=volume,source=$volume,target=/data" --entrypoint sh "$image" \
+  -ec 'chown 10001:10001 /data; chmod 0700 /data'
+# Initialise a new database. Existing databases have a separate maintenance
+# path so recreating a lost configuration cannot change their schema.
+snapshot_exists=$(data_run "$image" -c 'from pathlib import Path; print(Path("/data/fleet.sqlite3").is_file())' </dev/null)
+if [[ "$snapshot_exists" == False ]]; then
+  migrate "$image"
+fi
+
+tmp=$(mktemp "$env_file.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+while IFS= read -r line; do
+  case "${line%%=*}" in
+    FLEET_IMAGE_REF) printf 'FLEET_IMAGE_REF=%s\n' "$image_ref" ;;
+    FLEET_STACK) printf 'FLEET_STACK=%s\n' "$stack" ;;
+    FLEET_NODE_ID) printf 'FLEET_NODE_ID=%s\n' "$node" ;;
+    FLEET_PROXY_NETWORK) printf 'FLEET_PROXY_NETWORK=%s\n' "$proxy" ;;
+    FLEET_TOTP_SECRET) printf 'FLEET_TOTP_SECRET=%s\n' "$totp" ;;
+    FLEET_ALERTS_SECRET) printf 'FLEET_ALERTS_SECRET=%s\n' "$alerts" ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done < "$swarm_dir/stack.env.example" > "$tmp"
+ln "$tmp" "$env_file"
+echo "Konfiguration erstellt: $env_file. HTTPS/Proxy ergänzen, dann update.sh ausführen."

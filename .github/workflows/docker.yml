@@ -6,9 +6,29 @@ on:
   pull_request:
 
 jobs:
+  swarm:
+    name: Fleet Swarm (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          interface=$(ip route show default | awk 'NR == 1 {print $5}')
+          docker swarm init --advertise-addr "$interface" >/dev/null
+      - run: tools/swarm-check.sh ${{ matrix.arch }}
+
   # Two images from one repository (README.md, "One repository, two
   # images") -- a matrix instead of two nearly identical jobs.
   build:
+    needs: swarm
     runs-on: ubuntu-latest
     permissions:
       contents: read

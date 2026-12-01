@@ -7,6 +7,7 @@ name: Deploy branch
       - deploy/**
       - scripts/**
       - docs/BETRIEB.md
+      - docs/SWARM.md
       - LICENSE
       - .github/workflows/deploy-branch.yml
   workflow_dispatch:
@@ -57,6 +58,7 @@ jobs:
           files = {
               "LICENSE": "LICENSE",
               "docs/BETRIEB.md": "docs/BETRIEB.md",
+              "docs/SWARM.md": "docs/SWARM.md",
               "deploy/branch/README.md": "README.md",
               "deploy/branch/.gitignore": ".gitignore",
               "deploy/compose/.env.example": "deploy/compose/.env.example",
@@ -64,6 +66,15 @@ jobs:
               "deploy/compose/setup.sh": "deploy/compose/setup.sh",
               "deploy/compose/settings.sh": "deploy/compose/settings.sh",
               "deploy/compose/update.sh": "deploy/compose/update.sh",
+              "deploy/swarm/admin.sh": "deploy/swarm/admin.sh",
+              "deploy/swarm/entrypoint.sh": "deploy/swarm/entrypoint.sh",
+              "deploy/swarm/healthcheck.sh": "deploy/swarm/healthcheck.sh",
+              "deploy/swarm/lib.sh": "deploy/swarm/lib.sh",
+              "deploy/swarm/settings.sh": "deploy/swarm/settings.sh",
+              "deploy/swarm/setup.sh": "deploy/swarm/setup.sh",
+              "deploy/swarm/stack.env.example": "deploy/swarm/stack.env.example",
+              "deploy/swarm/stack.yaml": "deploy/swarm/stack.yaml",
+              "deploy/swarm/update.sh": "deploy/swarm/update.sh",
               "scripts/backup-db.sh": "scripts/backup-db.sh",
               "scripts/restore-db.sh": "scripts/restore-db.sh",
               "scripts/db-common.sh": "scripts/db-common.sh",
