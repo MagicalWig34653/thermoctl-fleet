@@ -20,6 +20,16 @@
 set -u
 export LC_ALL=C
 
+# Running as root: trust nothing from the caller's environment. sudo's
+# env_reset already drops these, but the menu does not rely on that alone --
+# a later `env_keep` or SETENV must not turn a test variable into a root
+# `rm`/`find` under a chosen prefix, nor a technician-owned PATH into root
+# code execution. /usr/bin/id by path: PATH is not trusted yet.
+if [ "$(/usr/bin/id -u)" = 0 ]; then
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  export PATH
+  unset THERMOCTL_CONSOLE_ROOT
+fi
 ROOT="${THERMOCTL_CONSOLE_ROOT:-}"
 AGENT_DATA="$ROOT/var/lib/thermoctl-agent"
 WATCHDOG_STATE="$ROOT/var/lib/thermoctl-watchdog/state.env"
@@ -34,6 +44,9 @@ NA="not available"
 trap '' INT
 
 say() { printf '%s\n' "$*"; }
+# Log text is not ours: drop control characters (terminal escape sequences)
+# before it reaches the technician's terminal. Keeps newline and tab.
+plain() { tr -d '\000-\010\013-\037\177'; }
 ask() { # ask <prompt> -> $REPLY ; returns 1 at end of input
   printf '%s' "$1"
   IFS= read -r REPLY
@@ -210,14 +223,21 @@ network_menu() {
 # ---------------------------------------------------------------------------
 
 stop_agent() {
+  local found
   if docker stop "$AGENT_CONTAINER" >/dev/null 2>&1; then return 0; fi
+  # A container that does not exist is not running either: that is exactly
+  # when a reset is wanted. Docker itself being down is not "absent".
+  if found=$(docker ps -a --filter "name=^${AGENT_CONTAINER}\$" --format '{{.ID}}' 2>/dev/null) \
+    && [ -z "$found" ]; then
+    return 0
+  fi
   say "Failed: could not stop the agent container; nothing was changed."
   return 1
 }
 
 remove_pairing_files() {
   rm -f -- "$AGENT_DATA/device_private_key.pem" "$AGENT_DATA/agent_token" \
-    "$AGENT_DATA/registration_status"
+    "$AGENT_DATA/registration_status" 2>/dev/null
 }
 
 reset_pairing() {
@@ -225,7 +245,10 @@ reset_pairing() {
   say "with the fleet server until it registers again (boot-partition code)."
   if ! confirm_word RESET; then say "Cancelled."; return; fi
   stop_agent || return
-  remove_pairing_files
+  if ! remove_pairing_files; then
+    say "Failed: could not remove the pairing files; the pairing may be incomplete."
+    return
+  fi
   say "Fleet pairing removed. Start the agent again under 'Restart services'."
 }
 
@@ -234,7 +257,13 @@ factory_reset() {
   say "the stored Wi-Fi profiles, then reboots. The shipped image stays."
   if ! confirm_word FACTORY-RESET; then say "Cancelled."; return; fi
   stop_agent || return
+  # Judge by what is left, not by find's exit status (BSD find returns 0
+  # after a failed unlink).
   find "$AGENT_DATA" -mindepth 1 -delete 2>/dev/null
+  if [ -n "$(ls -A "$AGENT_DATA" 2>/dev/null)" ]; then
+    say "Failed: could not empty the agent's data directory; not rebooting."
+    return
+  fi
   nmcli connection delete "$WIFI_PROFILE" >/dev/null 2>&1
   nmcli connection delete "$FIRSTBOOT_WIFI_PROFILE" >/dev/null 2>&1
   say "Rebooting..."
@@ -284,9 +313,9 @@ logs_menu() {
     say " 0) Back"
     ask "Choice: " || exit 0
     case "$REPLY" in
-      1) docker logs --tail 200 "$AGENT_CONTAINER" 2>&1 || say "$NA" ;;
-      2) journalctl --no-pager -n 200 -u thermoctl-watchdog 2>&1 || say "$NA" ;;
-      3) journalctl --no-pager -n 200 2>&1 || say "$NA" ;;
+      1) docker logs --tail 200 "$AGENT_CONTAINER" 2>&1 | plain ;;
+      2) journalctl --no-pager -n 200 -u thermoctl-watchdog 2>&1 | plain ;;
+      3) journalctl --no-pager -n 200 2>&1 | plain ;;
       0) return ;;
       "") ;;
       *) say "Unknown choice." ;;
@@ -308,14 +337,20 @@ power() { # power <verb> <systemctl action>
 }
 
 emergency_shell() {
-  say "WARNING: this is a plain shell as '${SUDO_USER:-$(id -un)}'. Changes made here are not"
+  local target=${SUDO_USER:-techniker} home
+  say "WARNING: this is a plain shell as '$target', not root. Changes made here are not"
   say "checked by the console and can break the gateway. Type 'exit' to return."
   confirm_yes "Open the shell?" || { say "Cancelled."; return; }
-  export THERMOCTL_CONSOLE_ACTIVE=1
-  if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ]; then
-    (trap - INT; runuser -u "$SUDO_USER" -- bash -l)
+  if [ "$(id -u)" = 0 ]; then
+    # Never a root shell: drop to the technician with that user's own HOME.
+    home=$(getent passwd "$target" 2>/dev/null | cut -d: -f6)
+    (
+      trap - INT
+      runuser -u "$target" -- env HOME="${home:-/home/$target}" USER="$target" \
+        LOGNAME="$target" SHELL=/bin/bash THERMOCTL_CONSOLE_ACTIVE=1 bash -l
+    )
   else
-    (trap - INT; bash -l)
+    (trap - INT; THERMOCTL_CONSOLE_ACTIVE=1 bash -l)
   fi
 }
 

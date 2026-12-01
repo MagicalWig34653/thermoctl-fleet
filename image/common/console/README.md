@@ -36,6 +36,13 @@ Installed by `image/common/install.sh` step 4b, so not with
 0. **Shell**: warning and `yes/no`, then `bash -l` **as `techniker`, not as
    root** (`runuser`); `exit` returns to the menu.
 
+The menu runs as root and trusts nothing it is given: as uid 0 it resets
+`PATH` and ignores `THERMOCTL_CONSOLE_ROOT` (a test-only path prefix), whatever
+sudo passes on. Log text is stripped of control characters before it reaches
+the terminal. A reset or wipe that leaves files behind says so and does not
+reboot. Known limit: a Wi-Fi passphrase is passed to `nmcli` as an argument and
+is visible in `ps` for a moment to the local technician account.
+
 Ctrl-C does not end the console; Ctrl-D (end of input, a dropped serial line)
 does.
 

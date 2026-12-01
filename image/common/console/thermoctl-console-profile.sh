@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # /etc/profile.d/thermoctl-console.sh -- read by the login shell of every user
 # (POSIX sh syntax). Only the technician's interactive login is handed to the

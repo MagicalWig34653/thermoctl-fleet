@@ -633,6 +633,61 @@ def test_reset_pairing_deletes_nothing_when_the_agent_cannot_be_stopped(menu) ->
     assert all(path.exists() for path in files.values())
 
 
+def test_reset_pairing_goes_ahead_when_the_agent_container_does_not_exist(menu) -> None:  # type: ignore[no-untyped-def]
+    """`docker stop` fails for a missing container -- exactly when a reset is wanted."""
+    console = menu()
+    console.can("docker", "stop", "thermoctl-agent", rc=1)  # empty `docker ps -a`: no container
+    files = _agent_files(console)
+    console.start()
+    console.expect("Choice: ")
+    console.type("3")
+    console.expect("Type RESET")
+    console.type("RESET")
+    console.expect("pairing removed")
+    console.expect("Choice: ")
+    console.type("q")
+    console.finish()
+    assert not files["key"].exists()
+    assert console.calls()[0] == "docker stop thermoctl-agent"
+    assert console.calls()[1].startswith("docker ps -a --filter name=^thermoctl-agent$")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_a_pairing_that_cannot_be_removed_is_reported_not_claimed(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    files = _agent_files(console)
+    files["key"].parent.chmod(0o500)  # rm cannot unlink here
+    console.start()
+    console.expect("Choice: ")
+    console.type("3")
+    console.expect("Type RESET")
+    console.type("RESET")
+    console.expect("could not remove the pairing files")
+    console.expect("Choice: ")
+    console.type("q")
+    console.finish()
+    files["key"].parent.chmod(0o700)
+    assert "pairing removed" not in console.screen
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_factory_reset_does_not_reboot_after_a_failed_wipe(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    files = _agent_files(console)
+    files["key"].parent.chmod(0o500)
+    console.start()
+    console.expect("Choice: ")
+    console.type("6")
+    console.expect("Type FACTORY-RESET")
+    console.type("FACTORY-RESET")
+    console.expect("could not empty the agent's data directory")
+    console.expect("Choice: ")
+    console.type("q")
+    console.finish()
+    files["key"].parent.chmod(0o700)
+    assert "systemctl reboot" not in console.calls()
+
+
 # ---------------------------------------------------------------------------
 # 4) Restart services
 # ---------------------------------------------------------------------------
@@ -708,6 +763,29 @@ def test_logs_are_printed_without_a_pager(menu, choice, expected) -> None:  # ty
     console.type("q")
     assert console.finish() == 0
     assert console.calls() == [expected]
+
+
+def test_log_text_cannot_smuggle_terminal_escape_sequences(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    console.can(
+        "docker", "logs", "--tail", "200", "thermoctl-agent", out="\x1b[31mRED\x1b]0;pwned\x07 ok\n"
+    )
+    console.start()
+    console.expect("Choice: ")
+    console.type("5")
+    console.expect("Choice: ")
+    console.type("1")
+    console.expect("Choice: ")
+    console.type("0")
+    console.expect("Choice: ")
+    console.type("q")
+    console.finish()
+    assert "RED" in console.screen
+    assert "\x1b" not in console.screen.replace(
+        "\x1b[", ""
+    )  # no ESC the script did not print itself
+    assert "\x07" not in console.screen
+    assert "\x1b[31m" not in console.screen
 
 
 # ---------------------------------------------------------------------------
@@ -834,6 +912,22 @@ def test_shell_opens_a_login_shell_that_does_not_start_the_menu_again(menu) -> N
     assert console.finish() == 0
 
 
+def test_shell_without_sudo_user_as_root_still_is_not_a_root_shell(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu(stubs=("id", "runuser"))
+    console.can("id", "-u", out="0\n")
+    console.start()
+    console.expect("Choice: ")
+    console.type("0")
+    console.expect("(yes/no)")
+    console.type("yes")
+    console.expect("Choice: ")
+    console.type("q")
+    console.finish()
+    (call,) = [c for c in console.calls() if c.startswith("runuser")]
+    assert call.startswith("runuser -u techniker -- env HOME=")
+    assert "THERMOCTL_CONSOLE_ACTIVE=1 bash -l" in call
+
+
 def test_shell_started_through_sudo_drops_back_to_the_technician(menu) -> None:  # type: ignore[no-untyped-def]
     """The menu runs as root (its actions need it); the shell must not."""
     console = menu(stubs=("id", "runuser"))
@@ -847,7 +941,10 @@ def test_shell_started_through_sudo_drops_back_to_the_technician(menu) -> None: 
     console.expect("Choice: ")
     console.type("q")
     console.finish()
-    assert any(c.startswith("runuser -u techniker -- ") for c in console.calls())
+    (call,) = [c for c in console.calls() if c.startswith("runuser")]
+    # Own HOME/USER, not root's, and the menu's marker so /etc/profile.d stays quiet.
+    assert call.startswith("runuser -u techniker -- env HOME=")
+    assert "USER=techniker" in call and "THERMOCTL_CONSOLE_ACTIVE=1 bash -l" in call
 
 
 # ---------------------------------------------------------------------------
