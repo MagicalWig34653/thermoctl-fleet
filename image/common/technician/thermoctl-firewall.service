@@ -1,0 +1,17 @@
+[Unit]
+Description=thermoctl firewall: technician access only over the USB-C gadget
+# Loads only the table inet thermoctl_access. No ExecStop/ExecReload: unlike
+# Debian's nftables.service (masked) nothing here ever empties the ruleset,
+# so Docker's tables survive and the filter never goes away while running.
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/thermoctl/nftables.conf
+
+[Install]
+WantedBy=sysinit.target

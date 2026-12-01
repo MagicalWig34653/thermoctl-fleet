@@ -8,8 +8,9 @@
 #
 # The flash tool (tools/flash/core.py, write_emergency_key) puts only a
 # salted SHA-512-crypt hash on the boot partition; the plain key is on the
-# sealed sheet. This script checks that the file holds exactly one such
-# hash, sets it with `usermod -p` and erases the file. Where the password
+# sealed sheet. This script checks that the file holds exactly one hash in
+# the flash tool's own format (100000 rounds, tools/flash/core.py), sets
+# it with `usermod -p` and erases the file. Where the password
 # is accepted is decided elsewhere: pam_access lets `techniker` log in on
 # the serial consoles only (console-access.conf), and sshd takes
 # certificates only (sshd-technician.conf).
@@ -23,7 +24,7 @@ export LC_ALL=C
 key_file="${THERMOCTL_EMERGENCY_KEY_FILE:-/boot/firmware/thermoctl/emergency-key.sha512}"
 account=techniker
 # shellcheck disable=SC2016 # a literal regex, nothing to expand
-hash_pattern='^\$6\$rounds=[0-9]{4,9}\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$'
+hash_pattern='^\$6\$rounds=100000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$'
 
 erase_file() {
   # FAT has no useful permissions; overwrite before unlinking, as

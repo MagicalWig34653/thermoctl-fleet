@@ -35,7 +35,7 @@ DIGEST = "sha256:" + "b" * 64
 GADGET_ADDRESS = "192.168.7.1"
 
 
-def _install(root: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+def _install(root: Path, *extra: str, arch: str = "arm64") -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 -- fixed argument list
         [
             BASH,
@@ -43,7 +43,7 @@ def _install(root: Path, *extra: str) -> subprocess.CompletedProcess[str]:
             "--root",
             str(root),
             "--arch",
-            "arm64",
+            arch,
             "--skip-apt",
             "--skip-watchdog-build",
             "--agent-digest",
@@ -109,8 +109,11 @@ def _rules(chain: str) -> list[str]:
     ]
 
 
+RULESET = Path("etc") / "thermoctl" / "nftables.conf"
+
+
 def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path) -> None:
-    ruleset = (installed / "etc" / "nftables.conf").read_text()
+    ruleset = (installed / RULESET).read_text()
     statements = [line.strip() for line in ruleset.splitlines() if not line.strip().startswith("#")]
     # Docker keeps its own nftables tables; flushing the whole ruleset at
     # boot would wipe them (and theirs would never come back).
@@ -143,13 +146,37 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
     assert not any("fe80" in rule for rule in accepts)
 
 
-def test_firewall_blocks_new_inbound_forwarding_from_ethernet(installed: Path) -> None:
-    ruleset = (installed / "etc" / "nftables.conf").read_text()
+def test_firewall_blocks_new_inbound_forwarding_from_every_uplink(installed: Path) -> None:
+    ruleset = (installed / RULESET).read_text()
     forward_rules = _rules(_chain(ruleset, "forward"))
     # Policy accept keeps container egress (Docker's own forward rules)
-    # working; published container ports are unreachable from Ethernet.
+    # working; a published container port is unreachable from Ethernet,
+    # Wi-Fi or LTE (cross review PR #5).
     assert "type filter hook forward priority filter; policy accept;" in forward_rules
-    assert 'iifname { "eth*", "en*" } ct state new drop' in forward_rules
+    for prefix in ("eth*", "en*", "wl*", "ww*", "ppp*"):
+        assert f'iifname "{prefix}" ct state new drop' in forward_rules, prefix
+
+
+def test_firewall_unit_manages_only_its_own_table(installed: Path) -> None:
+    # Debian's nftables.service flushes the WHOLE ruleset on stop/restart
+    # (also on a package upgrade): Docker's tables would be gone and the
+    # input filter open for a moment, or for good if the reload fails
+    # (cross review PR #5). It is masked; this unit loads the table and
+    # never unloads it.
+    unit_dir = installed / "etc" / "systemd" / "system"
+    unit = (unit_dir / "thermoctl-firewall.service").read_text()
+    lines = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
+    assert lines["ExecStart"] == "/usr/sbin/nft -f /etc/thermoctl/nftables.conf"
+    assert "ExecStop" not in lines
+    assert "ExecReload" not in lines
+    assert "flush" not in unit
+    assert lines["DefaultDependencies"] == "no"
+    assert "network-pre.target" in lines["Before"].split()
+    assert lines["Wants"] == "network-pre.target"
+    assert lines["RemainAfterExit"] == "yes"
+    for masked in ("nftables.service", "ssh.socket"):
+        assert os.readlink(unit_dir / masked) == "/dev/null", masked
+    assert not (unit_dir / "sysinit.target.wants" / "nftables.service").exists()
 
 
 def test_firewall_and_gadget_units_are_enabled(installed: Path) -> None:
@@ -157,7 +184,7 @@ def test_firewall_and_gadget_units_are_enabled(installed: Path) -> None:
     lib, etc = "/lib/systemd/system", "/etc/systemd/system"
     gadget = "thermoctl-usb-gadget.service"
     expected = {
-        "sysinit.target.wants/nftables.service": f"{lib}/nftables.service",
+        "sysinit.target.wants/thermoctl-firewall.service": f"{etc}/thermoctl-firewall.service",
         f"multi-user.target.wants/{gadget}": f"{etc}/{gadget}",
         "multi-user.target.wants/ssh.service": f"{lib}/ssh.service",
         "getty.target.wants/serial-getty@ttyGS0.service": f"{lib}/serial-getty@.service",
@@ -267,6 +294,20 @@ def test_pi_boot_config_enables_gadget_and_uart_once(tmp_path: Path) -> None:
     assert cmdline_text.split().count("console=serial0,115200") == 1
 
 
+def test_amd64_gets_a_serial_login_on_ttys0(tmp_path: Path) -> None:
+    # An x86 box has no USB device controller, so no gadget and no SSH; the
+    # serial port is its only technician access (cross review PR #5).
+    result = _install(tmp_path, arch="amd64")
+    assert result.returncode == 0, result.stderr
+    link = tmp_path / "etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service"
+    assert os.readlink(link) == "/lib/systemd/system/serial-getty@.service"
+
+
+def test_arm64_does_not_add_a_ttys0_login(installed: Path) -> None:
+    link = installed / "etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service"
+    assert not link.is_symlink()
+
+
 # ---------------------------------------------------------------------------
 # Development VMs keep their own SSH
 # ---------------------------------------------------------------------------
@@ -275,7 +316,8 @@ def test_pi_boot_config_enables_gadget_and_uart_once(tmp_path: Path) -> None:
 def test_development_vm_opt_out_installs_no_lockdown(tmp_path: Path) -> None:
     result = _install(tmp_path, "--no-access-lockdown")
     assert result.returncode == 0, result.stderr
-    assert not (tmp_path / "etc" / "nftables.conf").exists()
+    assert not (tmp_path / RULESET).exists()
+    assert not (tmp_path / "etc" / "systemd" / "system" / "thermoctl-firewall.service").exists()
     assert not (
         tmp_path / "etc" / "ssh" / "sshd_config.d" / "10-thermoctl-technician.conf"
     ).exists()

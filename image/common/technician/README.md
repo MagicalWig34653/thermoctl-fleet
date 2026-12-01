@@ -9,19 +9,21 @@ IPv6 link-local. Access works without internet, LTE or tenant Wi-Fi.
 
 | File | On the device | Purpose |
 |---|---|---|
-| `nftables.conf` | `/etc/nftables.conf` | Inbound default drop on every interface; SSH and ping only on `usb0`; no new forwarded connections from `eth*`/`en*`. Replaces only its own table, never Docker's. |
+| `nftables.conf` + `thermoctl-firewall.service` | `/etc/thermoctl/nftables.conf` | Inbound default drop on every interface; SSH and ping only on `usb0`; no new forwarded connections from Ethernet, Wi-Fi or LTE (`eth*`, `en*`, `wl*`, `ww*`, `ppp*`). The unit loads only its own table and never unloads it; Debian's `nftables.service`, whose stop/restart empties the whole ruleset including Docker's tables, is masked. |
 | `thermoctl-usb-gadget.sh` + `.service` | `/usr/local/bin/thermoctl-usb-gadget` | USB-C as a composite gadget: CDC-NCM network (`usb0`, `192.168.7.1/24`) and CDC-ACM console (`ttyGS0`). Fails without a USB device controller, which keeps sshd off. |
 | `sshd-technician.conf` | `/etc/ssh/sshd_config.d/10-thermoctl-technician.conf` | sshd binds `192.168.7.1` only; certificates only, user `techniker`, no passwords, no root. |
-| `ssh-after-gadget.conf` | `/etc/systemd/system/ssh.service.d/` | sshd requires the gadget unit and starts after it. |
+| `ssh-after-gadget.conf` | `/etc/systemd/system/ssh.service.d/` | sshd requires the gadget unit and starts after it; `ssh.socket` is masked so nothing listens on port 22 without the gadget. |
 | `networkmanager-usb-gadget.conf` | `/etc/NetworkManager/conf.d/` | NetworkManager leaves `usb0` alone. |
 | `sysusers-technician.conf` | `/etc/sysusers.d/` | Account `techniker`, password locked until the emergency key is set. |
 | `thermoctl-firstboot-emergency-key.sh` + `.service` | `/usr/local/bin/thermoctl-firstboot-emergency-key` | First boot: the hash of the per-device emergency key from the boot partition becomes the `techniker` password; the file is erased. |
-| `console-access.conf` | `/etc/security/thermoctl-console-access.conf` | pam_access, used by `/etc/pam.d/login` only: `techniker` logs in with a password on `ttyGS0`, `ttyAMA0`, `ttyAMA10` and `ttyS0`, nowhere else. |
+| `console-access.conf` | `/etc/security/thermoctl-console-access.conf` | pam_access, used by `/etc/pam.d/login` and `/etc/pam.d/su`: the `techniker` password works on `ttyGS0`, `ttyAMA0`, `ttyAMA10` and `ttyS0` only, also for `su techniker`. |
 
 On the Pi target, step 4b also adds `dtoverlay=dwc2,dr_mode=peripheral` and
 `enable_uart=1` to `config.txt` and `console=serial0,115200` to `cmdline.txt`.
 The serial console on `ttyGS0` (USB-C) is always there; the GPIO UART only
-where the carrier board brings it out.
+where the carrier board brings it out. An x86 (amd64) box has no USB device
+controller, so neither gadget nor SSH: step 4b enables a login on `ttyS0`
+there instead.
 
 ## Connecting
 

@@ -239,6 +239,10 @@ def test_firstboot_without_a_key_file_changes_nothing(tmp_path: Path) -> None:
         "$1$saltsalt$abcdefghijklmnopqrstuv\n",
         "$6$rounds=100000$abcdefghijklmnop$" + "a" * 86 + "\n$6$second\n",
         "$6$rounds=100000$abcdefghijklmnop$" + "a" * 85 + ":\n",
+        # Only the flash tool's own format: a huge round count would make
+        # every console login hang (cross review PR #5).
+        "$6$rounds=999999999$abcdefghijklmnop$" + "a" * 86 + "\n",
+        "$6$abcdefghijklmnop$" + "a" * 86 + "\n",
     ],
 )
 def test_firstboot_rejects_anything_but_one_sha512_crypt_hash(tmp_path: Path, content: str) -> None:
@@ -304,10 +308,20 @@ def _install(root: Path, *extra: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+DEBIAN_SU_PAM = """\
+auth       sufficient pam_rootok.so
+# account  required   pam_access.so
+@include common-auth
+@include common-account
+@include common-session
+"""
+
+
 def _root_with_login_pam(tmp_path: Path) -> Path:
     pam = tmp_path / "etc" / "pam.d"
     pam.mkdir(parents=True)
     (pam / "login").write_text(DEBIAN_LOGIN_PAM)
+    (pam / "su").write_text(DEBIAN_SU_PAM)
     return tmp_path
 
 
@@ -334,9 +348,12 @@ def test_technician_password_login_is_limited_to_the_serial_consoles(tmp_path: P
     root = _root_with_login_pam(tmp_path)
     assert _install(root).returncode == 0
     assert _install(root).returncode == 0  # idempotent
-    login = (root / "etc" / "pam.d" / "login").read_text().splitlines()
-    assert login.count(PAM_LINE) == 1
-    assert login.index(PAM_LINE) < login.index("@include common-account")
+    # login (the console prompt) and su (switching user from any session,
+    # cross review PR #5) both check where the password is typed.
+    for service in ("login", "su"):
+        stack = (root / "etc" / "pam.d" / service).read_text().splitlines()
+        assert stack.count(PAM_LINE) == 1, service
+        assert stack.index(PAM_LINE) < stack.index("@include common-account"), service
     access = root / "etc" / "security" / "thermoctl-console-access.conf"
     rules = [
         line
@@ -357,3 +374,4 @@ def test_opt_out_installs_no_emergency_key_handling(tmp_path: Path) -> None:
     assert not (root / "usr/local/bin/thermoctl-firstboot-emergency-key").exists()
     assert not (root / "etc/security/thermoctl-console-access.conf").exists()
     assert (root / "etc" / "pam.d" / "login").read_text() == DEBIAN_LOGIN_PAM
+    assert (root / "etc" / "pam.d" / "su").read_text() == DEBIAN_SU_PAM
