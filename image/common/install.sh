@@ -439,6 +439,18 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
     fi
   done
 
+  # Guided console menu (image/common/console/README.md): the technician's
+  # interactive login is handed to it by /etc/profile.d; it runs as root
+  # through one sudoers rule (sudo ignores a sudoers file that is not 0440).
+  CONSOLE_DIR="$COMMON_DIR/console"
+  install -m 0755 "$CONSOLE_DIR/thermoctl-console.sh" "$BIN_DIR/thermoctl-console"
+  install -d -m 0755 "$(root_path /etc/profile.d)"
+  install -m 0644 "$CONSOLE_DIR/thermoctl-console-profile.sh" \
+    "$(root_path /etc/profile.d)/thermoctl-console.sh"
+  install -d -m 0755 "$(root_path /etc/sudoers.d)"
+  install -m 0440 "$CONSOLE_DIR/thermoctl-console.sudoers" \
+    "$(root_path /etc/sudoers.d)/thermoctl-console"
+
   install -d -m 0755 "$(root_path /etc/NetworkManager/conf.d)"
   install -m 0644 "$TECH_DIR/networkmanager-usb-gadget.conf" \
     "$(root_path /etc/NetworkManager/conf.d)/90-thermoctl-usb-gadget.conf"

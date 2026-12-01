@@ -83,3 +83,6 @@ ca-certificates
 # nftables sperrt alles Eingehende außer tcgadget0 -- Ethernet nimmt nichts an.
 openssh-server
 nftables
+# Konsolenmenü (image/common/console/): das Menü läuft als root, der Techniker
+# erreicht es über genau eine sudoers-Regel (Karte 14C1F65B).
+sudo

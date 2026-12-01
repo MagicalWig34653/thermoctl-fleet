@@ -19,6 +19,7 @@ IPv6 link-local. Access works without internet, LTE or tenant Wi-Fi.
 | `sysusers-technician.conf` | `/etc/sysusers.d/` | Account `techniker`, password locked until the emergency key is set. |
 | `thermoctl-firstboot-emergency-key.sh` + `.service` | `/usr/local/bin/thermoctl-firstboot-emergency-key` | First boot: the hash of the per-device emergency key from the boot partition becomes the `techniker` password; the file is erased. |
 | `console-access.conf` | `/etc/security/thermoctl-console-access.conf` | pam_access, used by `/etc/pam.d/login` and `/etc/pam.d/su`: the `techniker` password works on `ttyGS0`, `ttyAMA0`, `ttyAMA10` and `ttyS0` only, also for `su techniker`. |
+| `console/` (own README) | `/usr/local/bin/thermoctl-console`, `/etc/profile.d/thermoctl-console.sh`, `/etc/sudoers.d/thermoctl-console` | The technician's login lands in a guided menu (status, network, fleet pairing, services, logs, factory reset, reboot) with an unprivileged shell as emergency exit. |
 
 On the Pi target, step 4b also adds `dtoverlay=dwc2,dr_mode=peripheral` and
 `enable_uart=1` to `config.txt` and `console=serial0,115200` to `cmdline.txt`.
