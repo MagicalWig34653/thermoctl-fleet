@@ -311,6 +311,66 @@ def test_arm64_does_not_add_a_ttys0_login(installed: Path) -> None:
     assert not link.is_symlink()
 
 
+SERIAL_DROP_IN = Path(
+    "etc/systemd/system/serial-getty@ttyS0.service.d/10-thermoctl-optional-port.conf"
+)
+
+
+def _unit_lines(path: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def test_amd64_ttys0_login_is_skipped_quietly_without_a_real_port(tmp_path: Path) -> None:
+    # N1 (re-review PR #5): many x86 boxes have a /dev/ttyS0 node but no UART
+    # behind it. A getty that waits 90 s for dev-ttyS0.device and then fails
+    # leaves the whole system "degraded". The drop-in drops the hard device
+    # binding and skips the unit (not fails it) unless the kernel found a UART.
+    result = _install(tmp_path, arch="amd64")
+    assert result.returncode == 0, result.stderr
+    lines = _unit_lines(tmp_path / SERIAL_DROP_IN)
+    assert lines[0] == "[Unit]"
+    assert "BindsTo=" in lines, "an empty BindsTo= resets the hard device dependency"
+    assert not any(line.startswith(("Requires=", "BindsTo=dev-")) for line in lines)
+    conditions = [line for line in lines if line.startswith("ExecCondition=")]
+    assert len(conditions) == 1
+    # sysfs `type` is 0 (PORT_UNKNOWN) for an 8250 port without a UART.
+    assert "/sys/class/tty/ttyS0/type" in conditions[0]
+
+
+def test_amd64_ttys0_condition_tells_a_real_port_from_a_missing_one(tmp_path: Path) -> None:
+    result = _install(tmp_path, arch="amd64")
+    assert result.returncode == 0, result.stderr
+    (condition,) = [
+        line for line in _unit_lines(tmp_path / SERIAL_DROP_IN) if line.startswith("ExecCondition=")
+    ]
+    command = condition.removeprefix("ExecCondition=")
+    sysfs = tmp_path / "sysfs" / "ttyS0"
+    sysfs.mkdir(parents=True)
+
+    def run(port_type: str | None) -> int:
+        (sysfs / "type").unlink(missing_ok=True)
+        if port_type is not None:
+            (sysfs / "type").write_text(port_type + "\n")
+        local = command.replace("/sys/class/tty/ttyS0", str(sysfs))
+        return subprocess.run(  # noqa: S602 -- command comes from the shipped drop-in
+            local, shell=True, check=False
+        ).returncode
+
+    assert run("0") != 0, "port type 0 = no UART: skip"
+    assert run(None) != 0, "no sysfs entry: skip"
+    assert run("4") == 0, "a probed 16550A: start the login"
+    # ExecCondition= skips the unit only for exit codes 1..254 (255 fails it).
+    assert run("0") < 255 and run(None) < 255
+
+
+def test_arm64_gets_no_ttys0_drop_in(installed: Path) -> None:
+    assert not (installed / SERIAL_DROP_IN).exists()
+
+
 # ---------------------------------------------------------------------------
 # Development VMs keep their own SSH
 # ---------------------------------------------------------------------------

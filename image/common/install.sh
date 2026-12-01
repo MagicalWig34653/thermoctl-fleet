@@ -382,6 +382,11 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
   # is the technician's access. On the Pi console=serial0 brings the getty.
   if [ "$ARCH" = "amd64" ]; then
     enable_unit getty.target.wants serial-getty@ttyS0.service /lib/systemd/system/serial-getty@.service
+    # Many x86 boxes have no UART behind /dev/ttyS0: without this drop-in the
+    # getty waits 90 s for the device, fails, and the system is "degraded".
+    install -d -m 0755 "$UNIT_DIR/serial-getty@ttyS0.service.d"
+    install -m 0644 "$TECH_DIR/serial-getty-ttys0-optional.conf" \
+      "$UNIT_DIR/serial-getty@ttyS0.service.d/10-thermoctl-optional-port.conf"
   fi
 
   install -d -m 0755 "$(root_path /etc/ssh/sshd_config.d)" "$UNIT_DIR/ssh.service.d"
