@@ -1,6 +1,11 @@
 # Status
 
-Last updated: 2026-11-30.
+Last updated: 2026-12-01.
+
+## Fleet deployment files (2026-12-01)
+
+A main-branch workflow exports Fleet's Compose files, operations guide and
+SQLite backup and restore scripts to the source-free `deploy` branch.
 
 ## Fleet UI in the thermoctl style (2026-11-30)
 

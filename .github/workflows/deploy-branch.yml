@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Deploy branch
+"on":
+  push:
+    branches: [main]
+    paths:
+      - deploy/**
+      - scripts/**
+      - docs/BETRIEB.md
+      - LICENSE
+      - .github/workflows/deploy-branch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-branch
+  cancel-in-progress: false
+
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate, export and append one commit when the tree changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check-deploy.py
+          source_sha=$(git rev-parse HEAD)
+          temp_dir=$(mktemp -d)
+          target_dir="$temp_dir/target"
+          cleanup() {
+            if [[ -f "$target_dir/.git" ]]; then
+              git worktree remove "$target_dir" || true
+            fi
+            rm -rf -- "$temp_dir"
+          }
+          trap cleanup EXIT
+          export EXPORT_DIR="$temp_dir/export"
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          out = Path(os.environ["EXPORT_DIR"])
+          # Explicit allowlist of source and destination paths.
+          files = {
+              "LICENSE": "LICENSE",
+              "docs/BETRIEB.md": "docs/BETRIEB.md",
+              "deploy/branch/README.md": "README.md",
+              "deploy/branch/.gitignore": ".gitignore",
+              "deploy/compose/.env.example": "deploy/compose/.env.example",
+              "deploy/compose/compose.yaml": "deploy/compose/compose.yaml",
+              "deploy/compose/setup.sh": "deploy/compose/setup.sh",
+              "deploy/compose/settings.sh": "deploy/compose/settings.sh",
+              "deploy/compose/update.sh": "deploy/compose/update.sh",
+              "scripts/backup-db.sh": "scripts/backup-db.sh",
+              "scripts/restore-db.sh": "scripts/restore-db.sh",
+              "scripts/db-common.sh": "scripts/db-common.sh",
+              "scripts/check-deploy.py": "scripts/check-deploy.py",
+          }
+          for source, target in files.items():
+              destination = out / target
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(source, destination)
+          PY
+          if git ls-remote --exit-code --heads origin refs/heads/deploy >/dev/null; then
+            git fetch origin refs/heads/deploy:refs/remotes/origin/deploy
+            git worktree add --detach "$target_dir" origin/deploy
+          else
+            status=$?
+            if [[ "$status" != 2 ]]; then
+              exit "$status"
+            fi
+            git worktree add --detach "$target_dir" HEAD
+            git -C "$target_dir" switch --orphan deploy-export
+          fi
+          find "$target_dir" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf -- {} +
+          cp -a "$EXPORT_DIR/." "$target_dir/"
+          git -C "$target_dir" add --all
+          if ! git -C "$target_dir" diff --cached --quiet; then
+            git -C "$target_dir" -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Deploy files from main (${source_sha:0:12})"
+            git -C "$target_dir" push origin HEAD:refs/heads/deploy
+          fi
