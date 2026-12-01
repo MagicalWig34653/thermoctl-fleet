@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 set -euo pipefail
-# shellcheck source=deploy/swarm/lib.sh
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
 [[ $# -le 1 ]] || fail 'Aufruf: update.sh [IMAGE_REF]'
@@ -37,8 +37,12 @@ for (( attempt=0; attempt<90; attempt++ )); do
       if healthy_task; then
         [[ "$image" == "$FLEET_IMAGE" && "$deployed_revision" == "$FLEET_ROLLOUT_REV" ]] ||
           fail "$service: Rückfall abgeschlossen, gesund mit $image."
-        echo "$service: gesund mit $image."
-        exit 0
+        # The spec is new, but the healthy container may still be the old
+        # one: success only once the NEW task runs and is healthy.
+        if [[ "$(running_revision)" == "$FLEET_ROLLOUT_REV" ]]; then
+          echo "$service: gesund mit $image."
+          exit 0
+        fi
       fi ;;
   esac
   sleep 2
