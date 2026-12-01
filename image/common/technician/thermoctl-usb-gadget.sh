@@ -4,9 +4,13 @@
 # thermoctl-usb-gadget -- turns the USB-C port into the technician's access:
 # one cable, two functions (image/common/technician/README.md):
 #
-#   - CDC-NCM network (usb0, 192.168.7.1/24) for SSH with a certificate;
+#   - CDC-NCM network (tcgadget0, 192.168.7.1/24) for SSH with a certificate;
 #     NCM rather than ECM/RNDIS because Linux, macOS and Windows 11 all
-#     drive it without an extra driver;
+#     drive it without an extra driver. The interface name is fixed in
+#     configfs (`ifname`): the kernel's default `usb%d` goes to whichever USB
+#     network device appears first, and a USB adapter in host mode could take
+#     `usb0` before the gadget, so the firewall rule, NetworkManager's
+#     exclusion and the address would sit on the wrong device;
 #   - CDC-ACM serial (ttyGS0) with a login console (serial-getty@ttyGS0).
 #
 # Fails when the board has no USB device controller (an x86 mini PC, or a
@@ -20,7 +24,7 @@ set -euo pipefail
 CONFIGFS="${THERMOCTL_GADGET_CONFIGFS:-/sys/kernel/config}"
 UDC_DIR="${THERMOCTL_GADGET_UDC_DIR:-/sys/class/udc}"
 GADGET="$CONFIGFS/usb_gadget/thermoctl"
-IFACE="usb0"
+IFACE="tcgadget0"
 ADDRESS="192.168.7.1/24"
 
 modprobe libcomposite
@@ -56,6 +60,8 @@ if [ -z "$bound" ]; then
   echo "NCM + Konsole" >"$GADGET/configs/c.1/strings/0x409/configuration"
   echo 250 >"$GADGET/configs/c.1/MaxPower"
   mkdir -p "$GADGET/functions/ncm.$IFACE" "$GADGET/functions/acm.$IFACE"
+  # Only writable before the function is bound to a UDC (below).
+  echo "$IFACE" >"$GADGET/functions/ncm.$IFACE/ifname"
   for function in "ncm.$IFACE" "acm.$IFACE"; do
     if [ ! -e "$GADGET/configs/c.1/$function" ]; then
       ln -s "$GADGET/functions/$function" "$GADGET/configs/c.1/$function"

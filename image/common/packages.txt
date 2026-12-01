@@ -80,6 +80,6 @@ ca-certificates
 # Technikerzugang nur über USB-C-Gadget und Konsole (Entscheidung des
 # Projekteigners, 1.12.2026, Frage 763F0B77; image/common/technician/).
 # openssh-server lauscht nur auf der Gadget-Adresse und nimmt nur Zertifikate;
-# nftables sperrt alles Eingehende außer usb0 -- Ethernet nimmt nichts an.
+# nftables sperrt alles Eingehende außer tcgadget0 -- Ethernet nimmt nichts an.
 openssh-server
 nftables

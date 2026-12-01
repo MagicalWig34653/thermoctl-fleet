@@ -33,6 +33,9 @@ LIMA_YAML = REPO_ROOT / "tools" / "mac-test-vm.lima.yaml"
 BASH = shutil.which("bash") or "/bin/bash"
 DIGEST = "sha256:" + "b" * 64
 GADGET_ADDRESS = "192.168.7.1"
+# Fixed in the gadget's configfs (`ifname`), so a USB network adapter in host
+# mode cannot claim the name the firewall and NetworkManager rely on (N3).
+GADGET_IFACE = "tcgadget0"
 
 
 def _install(root: Path, *extra: str, arch: str = "arm64") -> subprocess.CompletedProcess[str]:
@@ -130,7 +133,7 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
     for rule in accepts:
         if rule in allowed_without_gadget:
             continue
-        if rule.startswith('iifname "usb0" '):
+        if rule.startswith(f'iifname "{GADGET_IFACE}" '):
             continue
         # Neighbour discovery and DHCP replies keep the gateway's own
         # *outgoing* connectivity working on Ethernet/Wi-Fi; they open no
@@ -141,7 +144,7 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
         assert "tcp" not in rule, rule
     # SSH only on the gadget, and never on Ethernet or link-local.
     ssh_rules = [rule for rule in accepts if "dport 22" in rule]
-    assert ssh_rules == ['iifname "usb0" tcp dport 22 accept']
+    assert ssh_rules == [f'iifname "{GADGET_IFACE}" tcp dport 22 accept']
     assert not any(re.search(r'"(eth|en)', rule) for rule in accepts)
     assert not any("fe80" in rule for rule in accepts)
 
@@ -273,7 +276,7 @@ def test_networkmanager_leaves_the_gadget_alone(installed: Path) -> None:
     conf = (
         installed / "etc" / "NetworkManager" / "conf.d" / "90-thermoctl-usb-gadget.conf"
     ).read_text()
-    assert "unmanaged-devices=interface-name:usb0" in conf
+    assert f"unmanaged-devices=interface-name:{GADGET_IFACE}" in conf
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +309,81 @@ def test_amd64_gets_a_serial_login_on_ttys0(tmp_path: Path) -> None:
 def test_arm64_does_not_add_a_ttys0_login(installed: Path) -> None:
     link = installed / "etc/systemd/system/getty.target.wants/serial-getty@ttyS0.service"
     assert not link.is_symlink()
+
+
+SERIAL_DROP_IN = Path(
+    "etc/systemd/system/serial-getty@ttyS0.service.d/10-thermoctl-optional-port.conf"
+)
+
+
+def _unit_lines(path: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def test_amd64_ttys0_login_is_skipped_quietly_without_a_real_port(tmp_path: Path) -> None:
+    # N1 (re-review PR #5): many x86 boxes have a /dev/ttyS0 node but no UART
+    # behind it. A getty that waits 90 s for dev-ttyS0.device and then fails
+    # leaves the whole system "degraded". The drop-in drops the hard device
+    # binding and skips the unit (not fails it) unless the kernel found a UART.
+    result = _install(tmp_path, arch="amd64")
+    assert result.returncode == 0, result.stderr
+    lines = _unit_lines(tmp_path / SERIAL_DROP_IN)
+    assert lines[0] == "[Unit]"
+    assert "BindsTo=" in lines, "an empty BindsTo= resets the hard device dependency"
+    assert not any(line.startswith(("Requires=", "BindsTo=dev-")) for line in lines)
+    conditions = [line for line in lines if line.startswith("ExecCondition=")]
+    assert len(conditions) == 1
+    # sysfs `type` is 0 (PORT_UNKNOWN) for an 8250 port without a UART.
+    assert "/sys/class/tty/ttyS0/type" in conditions[0]
+
+
+def test_amd64_ttys0_condition_tells_a_real_port_from_a_missing_one(tmp_path: Path) -> None:
+    result = _install(tmp_path, arch="amd64")
+    assert result.returncode == 0, result.stderr
+    (condition,) = [
+        line for line in _unit_lines(tmp_path / SERIAL_DROP_IN) if line.startswith("ExecCondition=")
+    ]
+    command = condition.removeprefix("ExecCondition=")
+    sysfs = tmp_path / "sysfs" / "ttyS0"
+    sysfs.mkdir(parents=True)
+
+    def run(port_type: str | None) -> int:
+        (sysfs / "type").unlink(missing_ok=True)
+        if port_type is not None:
+            (sysfs / "type").write_text(port_type + "\n")
+        local = command.replace("/sys/class/tty/ttyS0", str(sysfs))
+        return subprocess.run(  # noqa: S602 -- command comes from the shipped drop-in
+            local, shell=True, check=False
+        ).returncode
+
+    assert run("0") != 0, "port type 0 = no UART: skip"
+    assert run(None) != 0, "no sysfs entry: skip"
+    assert run("4") == 0, "a probed 16550A: start the login"
+    # ExecCondition= skips the unit only for exit codes 1..254 (255 fails it).
+    assert run("0") < 255 and run(None) < 255
+
+
+def test_arm64_gets_no_ttys0_drop_in(installed: Path) -> None:
+    assert not (installed / SERIAL_DROP_IN).exists()
+
+
+def test_ssh_generator_is_masked_so_sshd_has_no_second_door(installed: Path) -> None:
+    # N2 (re-review PR #5): Debian 13's systemd-ssh-generator would hand sshd
+    # to AF_UNIX/AF_VSOCK sockets, past ListenAddress and the firewall.
+    generator = installed / "etc" / "systemd" / "system-generators" / "systemd-ssh-generator"
+    assert generator.is_symlink()
+    assert os.readlink(generator) == "/dev/null"
+
+
+def test_development_vm_keeps_the_ssh_generator(tmp_path: Path) -> None:
+    result = _install(tmp_path, "--no-access-lockdown")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "etc" / "systemd" / "system-generators").exists()
+    assert not (tmp_path / SERIAL_DROP_IN).exists()
 
 
 # ---------------------------------------------------------------------------
@@ -365,15 +443,15 @@ def test_gadget_script_builds_network_and_console_and_sets_the_address(tmp_path:
     )
     assert result.returncode == 0, result.stderr
     gadget = configfs / "usb_gadget" / "thermoctl"
-    assert (gadget / "functions" / "ncm.usb0").is_dir()
-    assert (gadget / "functions" / "acm.usb0").is_dir()
-    assert (gadget / "configs" / "c.1" / "ncm.usb0").is_symlink()
-    assert (gadget / "configs" / "c.1" / "acm.usb0").is_symlink()
+    assert (gadget / "functions" / f"ncm.{GADGET_IFACE}").is_dir()
+    assert (gadget / "functions" / f"acm.{GADGET_IFACE}").is_dir()
+    assert (gadget / "configs" / "c.1" / f"ncm.{GADGET_IFACE}").is_symlink()
+    assert (gadget / "configs" / "c.1" / f"acm.{GADGET_IFACE}").is_symlink()
     assert (gadget / "UDC").read_text().strip() == "1000480000.usb"
     calls = log.read_text().splitlines()
     assert "modprobe libcomposite" in calls
-    assert f"ip addr replace {GADGET_ADDRESS}/24 dev usb0" in calls
-    assert "ip link set usb0 up" in calls
+    assert f"ip addr replace {GADGET_ADDRESS}/24 dev {GADGET_IFACE}" in calls
+    assert f"ip link set {GADGET_IFACE} up" in calls
 
 
 def test_gadget_script_fails_without_a_device_controller(tmp_path: Path) -> None:
@@ -395,3 +473,49 @@ def test_gadget_script_is_idempotent(tmp_path: Path) -> None:
             [BASH, str(GADGET_SH)], env=env, capture_output=True, text=True, check=False
         )
         assert result.returncode == 0, result.stderr
+
+
+def test_gadget_script_names_the_network_interface_in_configfs(tmp_path: Path) -> None:
+    # N3 (re-review PR #5): the kernel's `usb%d` is first come, first served --
+    # a USB network adapter in host mode could take `usb0` before the gadget
+    # and the firewall rule and the address would then sit on the wrong device.
+    configfs, _, _, env = _fake_system(tmp_path, with_udc=True)
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(GADGET_SH)], env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    gadget = configfs / "usb_gadget" / "thermoctl"
+    assert (gadget / "functions" / f"ncm.{GADGET_IFACE}" / "ifname").read_text().strip() == (
+        GADGET_IFACE
+    )
+
+
+def test_gadget_ifname_is_set_before_the_gadget_is_bound() -> None:
+    # configfs makes `ifname` read-only once the function is bound to a UDC.
+    script = GADGET_SH.read_text().splitlines()
+    ifname_line = next(i for i, line in enumerate(script) if "/ifname" in line)
+    bind_line = next(i for i, line in enumerate(script) if '>"$GADGET/UDC"' in line)
+    assert ifname_line < bind_line
+
+
+def test_interface_name_is_the_same_everywhere_and_not_kernel_default() -> None:
+    technician = REPO_ROOT / "image" / "common" / "technician"
+    script = GADGET_SH.read_text()
+    match = re.search(r'^IFACE="([^"]+)"$', script, flags=re.M)
+    assert match
+    iface = match.group(1)
+    assert iface == GADGET_IFACE
+    assert not re.fullmatch(r"usb\d+", iface), "kernel default pattern: a host-mode adapter gets it"
+    assert len(iface) <= 15, "IFNAMSIZ"
+    assert f'iifname "{iface}"' in (technician / "nftables.conf").read_text()
+    assert f"interface-name:{iface}" in (technician / "networkmanager-usb-gadget.conf").read_text()
+    # No file that acts on the interface may still name the kernel default.
+    for name in (
+        "nftables.conf",
+        "networkmanager-usb-gadget.conf",
+        "thermoctl-usb-gadget.sh",
+        "sshd-technician.conf",
+    ):
+        for line in (technician / name).read_text().splitlines():
+            if not line.lstrip().startswith("#"):
+                assert not re.search(r"\busb\d\b", line), (name, line)

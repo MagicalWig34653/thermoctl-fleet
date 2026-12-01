@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Technician access over USB-C: network (usb0) and serial console (ttyGS0).
+# Technician access over USB-C: network (tcgadget0) and serial console (ttyGS0).
 # See image/common/technician/README.md.
 [Unit]
 Description=thermoctl USB-C Technikerzugang (NCM-Netz und Konsole)
