@@ -7,11 +7,24 @@ laufen separat auf den Basisstationen.
 
 ## Installation im Docker Swarm
 
-Klone den Branch wie unter „Betriebsdateien beziehen“ beschrieben.
-Die [Swarm-Anleitung](docs/SWARM.md) führt durch Setup auf dem
-Daten-Manager, Docker-Secrets, Proxy/TLS, die Anlage des ersten
-Administrators, Updates und Wiederherstellung. Die folgenden
-Abschnitte beschreiben die Installation mit Docker Compose.
+Klone den Deploy-Branch auf dem Swarm-Daten-Manager wie unter
+„Betriebsdateien beziehen“ beschrieben. Lege ein Overlay für Fleet und
+den vorhandenen TLS-Proxy an. Verwende als Image einen veröffentlichten
+`sha-…`-Tag oder einen Digest.
+
+```bash
+docker network create --driver overlay fleet-proxy
+./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet fleet-proxy
+./deploy/swarm/settings.sh
+./deploy/swarm/update.sh
+./deploy/swarm/healthcheck.sh
+```
+
+Hänge den Proxy an das Overlay und route HTTPS an
+`http://thermoctl-fleet:8000`. Die [Swarm-Anleitung](docs/SWARM.md) führt
+durch die Proxy-Konfiguration, den ersten Administrator, Docker-Secrets,
+Updates und Wiederherstellung. Die folgenden Abschnitte beschreiben
+Docker Compose.
 
 ## Voraussetzungen
 
