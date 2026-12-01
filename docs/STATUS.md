@@ -6,6 +6,9 @@ Last updated: 2026-12-01.
 
 A main-branch workflow exports Fleet's Compose files, operations guide and
 SQLite backup and restore scripts to the source-free `deploy` branch.
+The exported German README covers installation, TLS, updates, rollback and
+recovery. Deployment tests verify its sections, paths, links and environment
+variables against the actual export.
 
 ## Fleet UI in the thermoctl style (2026-11-30)
 

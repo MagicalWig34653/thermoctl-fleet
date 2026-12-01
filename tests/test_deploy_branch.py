@@ -110,6 +110,30 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
     tree = run("git", "ls-tree", "-r", "--name-only", "deploy", cwd=target)
     names = set(tree.stdout.splitlines())
     assert names == {BRANCH_FILES.get(name, name) for name in files}
+    readme = (target / "README.md").read_text()
+    assert readme == (ROOT / "deploy/branch/README.md").read_text()
+    env_example = (target / COMPOSE / ".env.example").read_text()
+    variables = set(re.findall(r"^#?\s*(FLEET_[A-Z0-9_]+)=", env_example, re.M))
+    assert set(re.findall(r"\bFLEET_[A-Z0-9_]+\b", readme)) <= variables
+
+    links = set(re.findall(r"\[[^\]\n]+\]\(([^)\s]+)\)", readme))
+    assert links <= names
+    paths = {path.rstrip(".") for path in re.findall(r"(?:deploy|scripts|docs)/[\w./-]+", readme)}
+    generated = {str(COMPOSE / ".env")}
+    directories = {str(parent) for name in names for parent in Path(name).parents}
+    assert paths - generated <= names | directories
+
+    sections = set(re.findall(r"^## (.+)$", readme, re.M))
+    assert {
+        "Voraussetzungen",
+        "Betriebsdateien beziehen",
+        "Konfiguration",
+        "TLS-Reverse-Proxy",
+        "Start und erster UI-Account",
+        "Update",
+        "Rollback",
+        "Sicherung und Wiederherstellung",
+    } <= sections
     for path in (COMPOSE / "setup.sh", Path("scripts/backup-db.sh")):
         assert (target / path).stat().st_mode & stat.S_IXUSR
 
