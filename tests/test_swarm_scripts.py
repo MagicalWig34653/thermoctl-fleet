@@ -163,3 +163,76 @@ def test_update_reports_a_completed_rollback_as_failure(stub: dict[str, str]) ->
     result = _run("update.sh", stub, NEW_IMAGE)
     assert result.returncode != 0
     assert "Rückfall abgeschlossen" in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# admin.sh migrate: a snapshot first, always
+# ---------------------------------------------------------------------------
+
+
+def test_migrate_saves_a_snapshot_before_it_migrates(stub: dict[str, str], tmp_path: Path) -> None:
+    snapshot = tmp_path / "vor-migration.sqlite3"
+    stub["STUB_TASK"] = "none"
+    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(snapshot))
+    assert result.returncode == 0, result.stderr
+    assert snapshot.read_text().strip() == "SNAPSHOT-BYTES"
+    runs = [line for line in _calls(stub) if line.startswith("RUN ")]
+    assert runs == ["RUN backup", "RUN migrate"]
+
+
+def test_migrate_requires_a_snapshot_path(stub: dict[str, str]) -> None:
+    stub["STUB_TASK"] = "none"
+    result = _run("admin.sh", stub, "migrate", NEW_IMAGE)
+    assert result.returncode != 0
+    assert "NEUE_SNAPSHOT_DATEI" in result.stderr
+    assert not any(line.startswith("RUN ") for line in _calls(stub))
+
+
+def test_migrate_refuses_an_existing_snapshot_file(stub: dict[str, str], tmp_path: Path) -> None:
+    snapshot = tmp_path / "alt.sqlite3"
+    snapshot.write_text("nicht überschreiben")
+    stub["STUB_TASK"] = "none"
+    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(snapshot))
+    assert result.returncode != 0
+    assert snapshot.read_text() == "nicht überschreiben"
+    assert not any(line.startswith("RUN ") for line in _calls(stub))
+
+
+def test_migrate_does_not_run_when_the_snapshot_fails(stub: dict[str, str], tmp_path: Path) -> None:
+    snapshot = tmp_path / "vor-migration.sqlite3"
+    stub["STUB_TASK"] = "none"
+    stub["STUB_BACKUP_FAIL"] = "1"
+    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(snapshot))
+    assert result.returncode != 0
+    assert not snapshot.exists()
+    runs = [line for line in _calls(stub) if line.startswith("RUN ")]
+    assert "RUN migrate" not in runs
+
+
+def test_migrate_still_requires_a_stopped_fleet(stub: dict[str, str], tmp_path: Path) -> None:
+    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(tmp_path / "s.sqlite3"))
+    assert result.returncode != 0
+    assert "admin.sh stop" in result.stderr
+    assert not any(line.startswith("RUN ") for line in _calls(stub))
+
+
+# ---------------------------------------------------------------------------
+# shellcheck finds the sourced files from any directory
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not installed")
+@pytest.mark.parametrize(
+    "script", ["update.sh", "admin.sh", "setup.sh", "settings.sh", "healthcheck.sh"]
+)
+def test_shellcheck_follows_sourced_files_from_any_directory(script: str, tmp_path: Path) -> None:
+    # `source-path` hint: without it shellcheck reports SC1091/SC2154 unless
+    # it is started from the repository root.
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [shutil.which("shellcheck") or "shellcheck", "-x", str(SWARM / script)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout

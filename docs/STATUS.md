@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-01.
 
+## Swarm: update.sh checks the new task, migrate takes a snapshot (2026-12-01)
+
+`deploy/swarm/update.sh` reports success only once the *new* task runs and is
+healthy: right after `docker stack deploy` the old container can still be up,
+so it compares the running container's `org.thermoctl-fleet.rollout` label
+with the rollout revision. `admin.sh migrate IMAGE_REF NEUE_SNAPSHOT_DATEI`
+now saves a snapshot itself first (never over an existing file) and does not
+migrate if that fails. The swarm scripts carry a `source-path` hint so
+`shellcheck -x` works from any directory. `tests/test_swarm_scripts.py` runs
+the real scripts against a `docker` stand-in; the invitation-link fallback to
+the request origin without `FLEET_PUBLIC_URL` has a test.
+
 ## Technician access: USB-C gadget and console only (2026-12-01)
 
 Base station images lock technician access to the USB-C gadget (CDC-NCM

@@ -325,6 +325,18 @@ def test_invitation_link_uses_public_https_origin_behind_proxy(
     assert 'value="https://fleet.example.invalid/ui/invite/' in response.text
 
 
+def test_invitation_link_falls_back_to_the_request_origin_without_public_url(
+    client: TestClient, storage: Storage, me: UiUserRecord, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Cross review PR #4: with no FLEET_PUBLIC_URL (Compose, development) the
+    # link is built from the origin the request arrived on.
+    monkeypatch.delenv("FLEET_PUBLIC_URL", raising=False)
+    reader = storage.create_ui_role("Leser", set()).id
+    response = post(client, "/ui/users/invite", username="Neu", role_id=reader)
+    assert response.status_code == 200  # type: ignore[attr-defined]
+    assert 'value="https://testserver/ui/invite/' in response.text  # type: ignore[attr-defined]
+
+
 def test_invitation_errors_are_german(
     client: TestClient, storage: Storage, me: UiUserRecord
 ) -> None:
