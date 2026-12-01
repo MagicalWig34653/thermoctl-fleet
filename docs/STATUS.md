@@ -5,11 +5,15 @@ Last updated: 2026-12-01.
 ## Technician access: USB-C gadget and console only (2026-12-01)
 
 Base station images lock technician access to the USB-C gadget (CDC-NCM
-network on `usb0`, 192.168.7.1, plus a CDC-ACM console) and the serial
-console. nftables drops everything inbound except on `usb0`, so Ethernet
+network on `tcgadget0`, 192.168.7.1, plus a CDC-ACM console) and the serial
+console. nftables drops everything inbound except on `tcgadget0`, so Ethernet
 accepts nothing, IPv6 link-local included; its own unit loads only its table
 (Debian's `nftables.service` and `ssh.socket` are masked). x86 boxes get a
-serial login on `ttyS0` instead of the gadget. sshd binds the gadget address
+serial login on `ttyS0` instead of the gadget, started only if a UART
+is really there (otherwise skipped, not failed, so the system is not
+`degraded`). The gadget's interface name is fixed in configfs, so a USB
+adapter in host mode cannot take it, and Debian 13's `systemd-ssh-generator`
+is masked so sshd has no AF_UNIX/AF_VSOCK door. sshd binds the gadget address
 only and accepts certificates checked offline against a CA public key that
 is deposited at preparation time; without it no login works. Each device
 also gets its own emergency key: the flash tool generates and shows it once

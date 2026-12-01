@@ -398,6 +398,12 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
   enable_unit multi-user.target.wants ssh.service /lib/systemd/system/ssh.service
   # Socket activation would listen on port 22 independent of the gadget.
   mask_unit ssh.socket
+  # Debian 13's systemd-ssh-generator would hand sshd to AF_UNIX/AF_VSOCK
+  # sockets, past ListenAddress and the firewall. A symlink to /dev/null in
+  # /etc/systemd/system-generators is the documented way to switch a
+  # generator off (no kernel command line needed).
+  install -d -m 0755 "$(root_path /etc/systemd/system-generators)"
+  ln -sfn /dev/null "$(root_path /etc/systemd/system-generators)/systemd-ssh-generator"
 
   install -d -m 0755 "$(root_path /etc/ssh/thermoctl-principals)"
   printf 'techniker\n' >"$(root_path /etc/ssh/thermoctl-principals)/techniker"

@@ -371,6 +371,21 @@ def test_arm64_gets_no_ttys0_drop_in(installed: Path) -> None:
     assert not (installed / SERIAL_DROP_IN).exists()
 
 
+def test_ssh_generator_is_masked_so_sshd_has_no_second_door(installed: Path) -> None:
+    # N2 (re-review PR #5): Debian 13's systemd-ssh-generator would hand sshd
+    # to AF_UNIX/AF_VSOCK sockets, past ListenAddress and the firewall.
+    generator = installed / "etc" / "systemd" / "system-generators" / "systemd-ssh-generator"
+    assert generator.is_symlink()
+    assert os.readlink(generator) == "/dev/null"
+
+
+def test_development_vm_keeps_the_ssh_generator(tmp_path: Path) -> None:
+    result = _install(tmp_path, "--no-access-lockdown")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "etc" / "systemd" / "system-generators").exists()
+    assert not (tmp_path / SERIAL_DROP_IN).exists()
+
+
 # ---------------------------------------------------------------------------
 # Development VMs keep their own SSH
 # ---------------------------------------------------------------------------
