@@ -84,6 +84,13 @@ healthy_task() {
     [[ "$(docker inspect --format '{{.State.Health.Status}}' "$task" 2>/dev/null)" == healthy ]]
 }
 
+# Rollout revision the running container was started with (service label
+# org.thermoctl-fleet.rollout, set by stack.yaml). Directly after `stack
+# deploy` the old container can still run, healthy, with the previous one.
+running_revision() {
+  docker inspect --format '{{index .Config.Labels "org.thermoctl-fleet.rollout"}}' "$(local_task)"
+}
+
 service_image() {
   docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$service"
 }
