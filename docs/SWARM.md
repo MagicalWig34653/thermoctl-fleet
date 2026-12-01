@@ -104,9 +104,13 @@ erwartete Alembic-Schema und führt keine Migration aus.
 ```bash
 ./deploy/swarm/admin.sh stop
 ./deploy/swarm/admin.sh backup /geschuetzt/fleet-vor-migration.sqlite3
-./deploy/swarm/admin.sh migrate '<NEUER_IMAGE_REF>'
+./deploy/swarm/admin.sh migrate '<NEUER_IMAGE_REF>' /geschuetzt/fleet-vor-migration-2.sqlite3
 ./deploy/swarm/update.sh '<NEUER_IMAGE_REF>'
 ```
+
+`migrate` legt vor der Migration selbst einen Snapshot unter dem
+angegebenen neuen Pfad an (eine vorhandene Datei wird nie überschrieben)
+und migriert nicht, wenn der Snapshot fehlschlägt.
 
 Nach einer Schemaänderung stellt ein Image-Rückfall die SQLite-DB
 nicht wieder her. Spiele vor dem Start des alten Images den zu
