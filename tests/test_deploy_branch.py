@@ -41,6 +41,7 @@ def operation_files():
     return {
         "LICENSE",
         "docs/BETRIEB.md",
+        "docs/SWARM.md",
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
         "scripts/db-common.sh",
@@ -58,6 +59,7 @@ def test_workflow_triggers_and_permissions():
         "scripts/**",
         "LICENSE",
         "docs/BETRIEB.md",
+        "docs/SWARM.md",
         str(WORKFLOW),
     } <= set(triggers["push"]["paths"])
     assert "workflow_dispatch" in triggers
@@ -134,7 +136,14 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
         "Rollback",
         "Sicherung und Wiederherstellung",
     } <= sections
-    for path in (COMPOSE / "setup.sh", Path("scripts/backup-db.sh")):
+    swarm = Path("deploy/swarm")
+    assert str(swarm / "stack.yaml") in names
+    swarm_scripts = ("setup", "settings", "update", "admin", "healthcheck")
+    for path in (
+        COMPOSE / "setup.sh",
+        Path("scripts/backup-db.sh"),
+        *(swarm / f"{script}.sh" for script in swarm_scripts),
+    ):
         assert (target / path).stat().st_mode & stat.S_IXUSR
 
 

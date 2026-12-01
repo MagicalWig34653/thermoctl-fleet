@@ -308,6 +308,23 @@ def test_invitation_link_is_shown_once_and_never_stored_raw(
     assert anonymous.get(f"/ui/invite/{token}").status_code == 200
 
 
+def test_invitation_link_uses_public_https_origin_behind_proxy(
+    client: TestClient, storage: Storage, me: UiUserRecord, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FLEET_PUBLIC_URL", "https://fleet.example.invalid/")
+    reader = storage.create_ui_role("Leser", set()).id
+    # The outer TLS proxy forwards the browser's secure session cookie over HTTP.
+    browser_cookie = client.build_request("GET", "/ui/users").headers["cookie"]
+    response = client.post(
+        "http://testserver/ui/users/invite",
+        headers={"cookie": browser_cookie},
+        data={"csrf_token": csrf(client), "role_id": reader, "username": "Neu"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 200
+    assert 'value="https://fleet.example.invalid/ui/invite/' in response.text
+
+
 def test_invitation_errors_are_german(
     client: TestClient, storage: Storage, me: UiUserRecord
 ) -> None:

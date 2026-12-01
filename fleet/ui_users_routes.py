@@ -13,6 +13,7 @@ functions from `fleet.ui_users` are only called first for friendlier texts
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -31,7 +32,7 @@ from fleet.storage import (
 )
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, require_permission
 from fleet.ui_format import format_local_datetime
-from fleet.ui_routes import router, templates
+from fleet.ui_routes import FLEET_PUBLIC_URL_ENV, router, templates
 from fleet.ui_users import (
     BUSY,
     PERMISSION_LABELS,
@@ -330,7 +331,8 @@ def users_invite_submit(
         return _users_response(request, storage, authenticated, error=str(error), status_code=400)
     invitation = storage.get_ui_invitation_by_hash(hash_token(token))
     role = storage.get_ui_role(role_id)
-    link = f"{str(request.base_url).rstrip('/')}/ui/invite/{token}"
+    base_url = os.environ.get(FLEET_PUBLIC_URL_ENV) or str(request.base_url)
+    link = f"{base_url.rstrip('/')}/ui/invite/{token}"
     return _render(
         request,
         "invite_created.html",

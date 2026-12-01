@@ -138,6 +138,10 @@ Alternatively, run the bare service (no database, no authentication; see
 
 ### Docker
 
+For a server installation use the [Compose and Swarm deployment files](https://github.com/MagicalWig34653/thermoctl-fleet/tree/deploy).
+The [Swarm guide](docs/SWARM.md) covers Docker Secrets, the TLS proxy,
+image rollback, and recovery.
+
 Two independent images come from one repository:
 
 ```bash

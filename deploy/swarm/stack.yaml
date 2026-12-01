@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+version: "3.8"
+
+services:
+  fleet:
+    image: ${FLEET_IMAGE:?Run update.sh}
+    user: "10001:10001"
+    entrypoint: ["/bin/sh", "/fleet-entrypoint.sh"]
+    command: [serve]
+    labels:
+      org.thermoctl-fleet.rollout: "${FLEET_ROLLOUT_REV}"
+    environment:
+      FLEET_DATABASE_URL: sqlite:////data/fleet.sqlite3
+      FLEET_BACKUP_STORAGE_DIR: /data/apartment-backups
+      FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR: /data/diagnostic-bundles
+      FLEET_PUBLIC_URL:
+      FLEET_CERT_FINGERPRINT:
+      FLEET_UI_TRUSTED_PROXIES:
+      FLEET_WEBAUTHN_ORIGIN:
+      FLEET_WEBAUTHN_RP_ID:
+      FLEET_WEBAUTHN_RP_NAME:
+      FLEET_ALERT_SMTP_HOST:
+      FLEET_ALERT_SMTP_PORT:
+      FLEET_ALERT_SMTP_FROM:
+      FLEET_ALERT_SMTP_TO:
+      FLEET_ALERT_SMTP_TLS_MODE:
+    volumes:
+      - data:/data
+    secrets:
+      - { source: totp, target: fleet_totp_key, uid: "10001", gid: "10001", mode: 0400 }
+      - { source: alerts, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
+    configs:
+      - { source: entrypoint, target: /fleet-entrypoint.sh }
+    networks:
+      proxy:
+        aliases: ["${FLEET_STACK}"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ["node.id == ${FLEET_NODE_ID}"]
+      update_config:
+        parallelism: 1
+        order: stop-first
+        monitor: 35s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        order: stop-first
+        monitor: 35s
+        failure_action: pause
+      restart_policy:
+        condition: any
+        delay: 5s
+
+volumes:
+  data: { external: true, name: "${FLEET_STACK}_data" }
+networks:
+  proxy: { external: true, name: "${FLEET_PROXY_NETWORK}" }
+secrets:
+  totp: { external: true, name: "${FLEET_TOTP_SECRET}" }
+  alerts: { external: true, name: "${FLEET_ALERTS_SECRET}" }
+configs:
+  entrypoint: { external: true, name: "${FLEET_ENTRYPOINT_CONFIG}" }

@@ -1393,7 +1393,7 @@ def apartment_edit_submit(
 # unset, the result page shows a clear hint instead of inventing one.
 # -----------------------------------------------------------------------------
 
-_FLEET_PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
+FLEET_PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
 # Format (fixed by P5.0, docs/STATUS.md's own P5.0 section):
 # `sha256:<64 lowercase hex characters>` -- the SHA-256 digest of the fleet
 # server's own leaf certificate's raw DER bytes. This value is passed
@@ -1481,7 +1481,7 @@ def device_prepare_submit(
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    fleet_address = os.environ.get(_FLEET_PUBLIC_URL_ENV)
+    fleet_address = os.environ.get(FLEET_PUBLIC_URL_ENV)
     certificate_fingerprint = os.environ.get(_FLEET_CERT_FINGERPRINT_ENV)
     registration_file_json: str | None = None
     if fleet_address and certificate_fingerprint:

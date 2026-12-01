@@ -1,9 +1,17 @@
 # thermoctl-fleet auf dem Deploy-Branch
 
-Diese Anleitung installiert Fleet auf einem einzelnen Server mit Docker Compose.
-Das veröffentlichte Image `ghcr.io/magicalwig34653/thermoctl-fleet` enthält den
-Dienst samt Weboberfläche und verwendet SQLite im Docker-Volume `fleet-data`.
-Die Wohnungsagenten laufen separat auf den Basisstationen.
+Fleet lässt sich mit Docker Compose oder Docker Swarm betreiben. Beide
+Wege verwenden das veröffentlichte Image
+`ghcr.io/magicalwig34653/thermoctl-fleet` und SQLite. Die Wohnungsagenten
+laufen separat auf den Basisstationen.
+
+## Installation im Docker Swarm
+
+Klone den Branch wie unter „Betriebsdateien beziehen“ beschrieben.
+Die [Swarm-Anleitung](docs/SWARM.md) führt durch Setup auf dem
+Daten-Manager, Docker-Secrets, Proxy/TLS, die Anlage des ersten
+Administrators, Updates und Wiederherstellung. Die folgenden
+Abschnitte beschreiben die Installation mit Docker Compose.
 
 ## Voraussetzungen
 
