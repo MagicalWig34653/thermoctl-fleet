@@ -28,6 +28,7 @@ NEW_IMAGE = "fleet-new:1"
 #                    container carries the new revision; `never` = it never does
 #   STUB_SPEC        `new` (default) or `old`: what the service spec says
 #                    (`old` = Swarm rolled the stack back)
+#   STUB_LABEL       `missing` = the running container has no rollout label
 #   STUB_TASK        `none` = no running container (service scaled to 0)
 #   STUB_BACKUP_FAIL `1` = the snapshot run fails
 DOCKER_STUB = r"""#!/usr/bin/env bash
@@ -59,9 +60,11 @@ case "$1" in
   inspect)
     case "$args" in
       *Health.Status*) echo healthy ;;
-      *Labels*)
+      *'.Config.Labels "org.thermoctl-fleet.rollout"'*)
         polls=$(cat "$STUB/polls")
-        if [[ "${STUB_SPEC:-new}" == old ]]; then
+        if [[ "${STUB_LABEL:-}" == missing ]]; then
+          echo ""
+        elif [[ "${STUB_SPEC:-new}" == old ]]; then
           echo "$STUB_OLD_REVISION"
         elif [[ "${STUB_NEW_AFTER:-0}" != never ]] && (( polls > STUB_NEW_AFTER )); then
           cat "$STUB/deployed_revision"
@@ -158,6 +161,18 @@ def test_update_accepts_a_task_that_is_already_the_new_one(stub: dict[str, str])
     assert int((Path(stub["STUB"]) / "polls").read_text()) == 1
 
 
+def test_update_fails_when_the_running_container_has_no_rollout_label(
+    stub: dict[str, str],
+) -> None:
+    # An old container from before the label existed must never count as the
+    # new task (and must not wait forever: the 180 s limit ends it).
+    stub["STUB_LABEL"] = "missing"
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode != 0
+    assert "kein gesundes Ergebnis" in result.stderr
+    assert "gesund mit" not in result.stdout
+
+
 def test_update_reports_a_completed_rollback_as_failure(stub: dict[str, str]) -> None:
     stub["STUB_SPEC"] = "old"
     result = _run("update.sh", stub, NEW_IMAGE)
@@ -183,6 +198,14 @@ def test_migrate_saves_a_snapshot_before_it_migrates(stub: dict[str, str], tmp_p
 def test_migrate_requires_a_snapshot_path(stub: dict[str, str]) -> None:
     stub["STUB_TASK"] = "none"
     result = _run("admin.sh", stub, "migrate", NEW_IMAGE)
+    assert result.returncode != 0
+    assert "NEUE_SNAPSHOT_DATEI" in result.stderr
+    assert not any(line.startswith("RUN ") for line in _calls(stub))
+
+
+def test_migrate_rejects_extra_arguments(stub: dict[str, str], tmp_path: Path) -> None:
+    stub["STUB_TASK"] = "none"
+    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(tmp_path / "s"), "zuviel")
     assert result.returncode != 0
     assert "NEUE_SNAPSHOT_DATEI" in result.stderr
     assert not any(line.startswith("RUN ") for line in _calls(stub))
