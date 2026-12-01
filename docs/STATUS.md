@@ -2,6 +2,24 @@
 
 Last updated: 2026-12-01.
 
+## Technician access: USB-C gadget and console only (2026-12-01)
+
+Base station images lock technician access to the USB-C gadget (CDC-NCM
+network on `usb0`, 192.168.7.1, plus a CDC-ACM console) and the serial
+console. nftables drops everything inbound except on `usb0`, so Ethernet
+accepts nothing, IPv6 link-local included; its own unit loads only its table
+(Debian's `nftables.service` and `ssh.socket` are masked). x86 boxes get a
+serial login on `ttyS0` instead of the gadget. sshd binds the gadget address
+only and accepts certificates checked offline against a CA public key that
+is deposited at preparation time; without it no login works. Each device
+also gets its own emergency key: the flash tool generates and shows it once
+for the sealed sheet in the enclosure and writes only its hash to the boot
+partition. On first boot the hash becomes the `techniker` password, which
+pam_access accepts on serial consoles only (USB-C `ttyGS0` or a UART), never
+over SSH. Details and the open measurement on a Waveshare sample are in
+`image/common/technician/README.md`. Development VMs pass
+`--no-access-lockdown`.
+
 ## Fleet deployment files (2026-12-01)
 
 A main-branch workflow exports Fleet's Compose and Swarm files and the

@@ -1,0 +1,13 @@
+[Unit]
+Description=Set the per-device thermoctl emergency key for the technician account
+ConditionPathExists=/boot/firmware/thermoctl/emergency-key.sha512
+RequiresMountsFor=/boot/firmware
+After=systemd-sysusers.service
+Before=serial-getty@ttyGS0.service getty.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/thermoctl-firstboot-emergency-key
+
+[Install]
+WantedBy=multi-user.target

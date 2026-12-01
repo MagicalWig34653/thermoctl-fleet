@@ -82,7 +82,7 @@ provision:
         x86_64) ARCH=amd64 ;;
         *) echo "unsupported VM architecture: $(uname -m)" >&2; exit 1 ;;
       esac
-      bash /thermoctl-fleet/image/common/install.sh --root / --arch "$ARCH"
+      bash /thermoctl-fleet/image/common/install.sh --root / --arch "$ARCH" --no-access-lockdown
   - mode: system
     script: |
       #!/bin/bash

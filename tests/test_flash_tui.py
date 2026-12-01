@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import lzma
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -132,6 +133,7 @@ async def _dry_run(tmp_path: Path) -> None:
             assert "Kein Datenträger beschrieben" in str(
                 app.screen.query_one("#result", Static).content
             )
+            assert not app.screen.query("#emergency-key")  # nothing written, no key shown
             await pilot.press("d")
             assert app.dry_run  # frozen once work has started
             backend.require_write_access.assert_not_called()
@@ -169,6 +171,10 @@ async def _success(tmp_path: Path) -> None:
             assert isinstance(app.screen, ResultScreen)
             assert "Boot-Dateien" in str(app.screen.query_one("#result", Static).content)
             assert execute.call_args.kwargs["dry_run"] is False
+            # Board question EA358503: one emergency key per device, shown once.
+            key = execute.call_args.kwargs["emergency_key"]
+            assert re.fullmatch(r"[2-9a-hjkmnp-z]{4}(?:-[2-9a-hjkmnp-z]{4}){5}", key)
+            assert key in str(app.screen.query_one("#emergency-key", Static).content)
             backend.flash_image.assert_not_called()
 
 

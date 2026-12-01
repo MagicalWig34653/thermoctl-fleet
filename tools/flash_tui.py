@@ -21,6 +21,7 @@ from tools.flash.core import (
     RemovableDisk,
     checksum_status,
     execute_flash,
+    generate_emergency_key,
     validate_settings,
 )
 from tools.flash_image import _backend
@@ -269,6 +270,7 @@ class SettingsScreen(WizardScreen):
             backup_recipients=recipients,
             wifi_ssid=values["ssid"],
             wifi_password=values["password"],
+            emergency_key=generate_emergency_key(),
         )
         app.push_screen(SummaryScreen())
 
@@ -341,7 +343,14 @@ class WorkScreen(WizardScreen):
         except (FlashError, OSError, ValueError, ValidationError, lzma.LZMAError) as exc:
             self.app.call_from_thread(self.app.push_screen, ResultScreen(friendly_error(exc)))
             return
-        self.app.call_from_thread(self.app.push_screen, ResultScreen(None, dry_run=app.dry_run))
+        self.app.call_from_thread(
+            self.app.push_screen,
+            ResultScreen(
+                None,
+                dry_run=app.dry_run,
+                emergency_key="" if app.dry_run else app.settings["emergency_key"],
+            ),
+        )
 
     def _progress(self, stage: str, count: int, total: int, speed: float, eta: float) -> None:
         self.query_one("#progress", ProgressBar).update(progress=100 * count / max(total, 1))
@@ -351,10 +360,13 @@ class WorkScreen(WizardScreen):
 
 
 class ResultScreen(WizardScreen):
-    def __init__(self, error: str | None, *, dry_run: bool = False) -> None:
+    def __init__(
+        self, error: str | None, *, dry_run: bool = False, emergency_key: str = ""
+    ) -> None:
         super().__init__()
         self.error = error
         self.dry_run = dry_run
+        self.emergency_key = emergency_key
 
     def fields(self) -> ComposeResult:
         yield Label("Fehler" if self.error else "Fertig")
@@ -367,6 +379,13 @@ class ResultScreen(WizardScreen):
             ),
             id="result",
         )
+        if self.emergency_key:
+            yield Static(
+                "Notschlüssel dieses Geräts (Login 'techniker' nur an USB-C oder serieller "
+                f"Konsole), nur jetzt sichtbar:\n\n    {self.emergency_key}\n\n"
+                "Auf das Blatt schreiben und versiegelt in den Kasten legen.",
+                id="emergency-key",
+            )
         yield Static(
             "Datenträger prüfen und erneut versuchen."
             if self.error
