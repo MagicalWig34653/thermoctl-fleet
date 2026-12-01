@@ -1,0 +1,339 @@
+"""Deployment checks that run without a registry, server or Docker daemon."""
+
+import base64
+import os
+import re
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = Path(".github/workflows/deploy-branch.yml")
+COMPOSE = Path("deploy/compose")
+CHECKER = Path("scripts/check-deploy.py")
+BRANCH_FILES = {"deploy/branch/README.md": "README.md", "deploy/branch/.gitignore": ".gitignore"}
+
+
+def run(*args, cwd=ROOT, env=None, **kwargs):
+    # The test controls the commands and arguments, including the temporary Git origin.
+    return subprocess.run(  # noqa: S603
+        args, cwd=cwd, env=env, check=True, capture_output=True, text=True, **kwargs
+    )
+
+
+def yaml_file(path):
+    return yaml.safe_load(path.read_text())
+
+
+def export_python():
+    step = yaml_file(ROOT / WORKFLOW)["jobs"]["export"]["steps"][-1]["run"]
+    return step.split("python3 - <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+
+
+def operation_files():
+    return {
+        "LICENSE",
+        "docs/BETRIEB.md",
+        "scripts/backup-db.sh",
+        "scripts/restore-db.sh",
+        "scripts/db-common.sh",
+        str(CHECKER),
+        *(str(path.relative_to(ROOT)) for path in (ROOT / "deploy").rglob("*") if path.is_file()),
+    }
+
+
+def test_workflow_triggers_and_permissions():
+    workflow = yaml_file(ROOT / WORKFLOW)
+    triggers = workflow.get("on", workflow.get(True))
+    assert triggers["push"]["branches"] == ["main"]
+    assert {
+        "deploy/**",
+        "scripts/**",
+        "LICENSE",
+        "docs/BETRIEB.md",
+        str(WORKFLOW),
+    } <= set(triggers["push"]["paths"])
+    assert "workflow_dispatch" in triggers
+    assert workflow["permissions"] == {"contents": "write"}
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    assert workflow["jobs"]["export"]["if"] == "github.ref == 'refs/heads/main'"
+    script = workflow["jobs"]["export"]["steps"][-1]["run"]
+    assert "python3 scripts/check-deploy.py" in script
+    assert "--force" not in script
+    assert "push origin HEAD:refs/heads/deploy" in script
+
+
+def test_export_contents_in_temporary_git_repo(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    files = operation_files()
+    for name in files:
+        dest = source / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, dest)
+    for name in ["fleet/app.py", "agent/app.py", "deploy/compose/.env", "backups/snapshot.sqlite3"]:
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    run("git", "init", "-q", cwd=source)
+    run("git", "init", "-q", "-b", "deploy", cwd=target)
+    run(
+        sys.executable,
+        "-c",
+        export_python(),
+        cwd=source,
+        env=os.environ
+        | {
+            "EXPORT_DIR": str(target),
+        },
+    )
+    run("git", "add", ".", cwd=target)
+    run(
+        "git",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@invalid",
+        "commit",
+        "-qm",
+        "Export",
+        cwd=target,
+    )
+    tree = run("git", "ls-tree", "-r", "--name-only", "deploy", cwd=target)
+    names = set(tree.stdout.splitlines())
+    assert names == {BRANCH_FILES.get(name, name) for name in files}
+    for path in (COMPOSE / "setup.sh", Path("scripts/backup-db.sh")):
+        assert (target / path).stat().st_mode & stat.S_IXUSR
+
+
+def test_env_example_covers_fleet_variables_and_contains_only_secret_placeholders():
+    template = (ROOT / COMPOSE / ".env.example").read_text()
+    names = set(re.findall(r"^#?\s*(\w+)=", template, re.M))
+    code = "\n".join(path.read_text() for path in (ROOT / "fleet").rglob("*.py"))
+    assert set(re.findall(r"""["'](FLEET_[A-Z0-9_]+)["']""", code)) <= names
+    for name in (
+        "FLEET_TOTP_KEY",
+        "FLEET_TOTP_KEY_NEW",
+        "FLEET_ALERT_SMTP_PASSWORD",
+        "FLEET_ALERT_WEBHOOK_URLS",
+    ):
+        value = re.search(rf"^#?\s*{name}=(.*)$", template, re.M)[1]
+        assert value == "" or re.fullmatch(r"<[A-Z_]+>", value)
+
+
+def test_compose_structure():
+    compose = yaml_file(ROOT / COMPOSE / "compose.yaml")
+    assert set(compose["services"]) == {"fleet"}
+    fleet = compose["services"]["fleet"]
+    assert re.fullmatch(
+        r"ghcr\.io/[^/]+/thermoctl-fleet:\$\{FLEET_IMAGE_TAG:\?[^}]+}", fleet["image"]
+    )
+    assert fleet["ports"] == ["127.0.0.1:8100:8000"]
+    assert "/healthz" in " ".join(fleet["healthcheck"]["test"])
+    assert fleet["volumes"] == ["fleet-data:/data"]
+    assert "fleet-data" in compose["volumes"]
+
+
+def test_shell_scripts():
+    scripts = sorted(path for path in operation_files() if path.endswith(".sh"))
+    assert len(scripts) >= 5
+    for script in scripts:
+        run("bash", "-n", script)
+    if shutil.which("shellcheck"):
+        run("shellcheck", "-x", *scripts)
+
+
+@pytest.fixture
+def configured_compose(tmp_path):
+    shutil.copytree(ROOT / COMPOSE, tmp_path, dirs_exist_ok=True)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("FLEET_")}
+    run("bash", "setup.sh", "1.2.3", cwd=tmp_path, env=env)
+    return tmp_path, env
+
+
+def test_setup_generates_valid_key_and_preserves_existing_file(configured_compose):
+    directory, env = configured_compose
+    path = directory / ".env"
+    contents = path.read_text()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    entries = dict(
+        line.split("=", 1)
+        for line in contents.splitlines()
+        if not line.startswith("#") and "=" in line
+    )
+    assert entries["FLEET_IMAGE_TAG"] == "1.2.3"
+    assert len(base64.b64decode(entries["FLEET_TOTP_KEY"], altchars=b"-_", validate=True)) == 32
+    assert all("<" not in value for value in entries.values())
+    with pytest.raises(subprocess.CalledProcessError):
+        run("bash", "setup.sh", "1.2.4", cwd=directory, env=env)
+    assert contents == path.read_text()
+
+
+def test_docker_compose_config(configured_compose):
+    if not shutil.which("docker"):
+        pytest.skip("Docker CLI unavailable")
+    try:
+        run("docker", "compose", "version")
+    except subprocess.CalledProcessError:
+        pytest.skip("Docker Compose unavailable")
+    directory, env = configured_compose
+    run("docker", "compose", "config", "--quiet", cwd=directory, env=env)
+
+
+@pytest.mark.parametrize(
+    "violation", ["missing", "extra", "env", "new-reader", "secret", "symlink"]
+)
+def test_checker_rejects_invalid_export(tmp_path, violation):
+    for name in operation_files() | {str(WORKFLOW)}:
+        dest = tmp_path / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, dest)
+    shutil.copytree(ROOT / "fleet", tmp_path / "fleet")
+    run(sys.executable, str(CHECKER), cwd=tmp_path)
+    template = tmp_path / COMPOSE / ".env.example"
+    if violation == "missing":
+        (tmp_path / "docs/BETRIEB.md").unlink()
+    elif violation == "extra":
+        (tmp_path / COMPOSE / "extra.yaml").touch()
+    elif violation == "env":
+        template.write_text(
+            re.sub(r"^#?\s*FLEET_TOTP_KEY=.*\n", "", template.read_text(), flags=re.M)
+        )
+    elif violation == "new-reader":
+        (tmp_path / "fleet/new_reader.py").write_text('import os\nos.getenv("NEW_SETTING")\n')
+    elif violation == "secret":
+        key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+        with (tmp_path / "docs/BETRIEB.md").open("a") as doc:
+            doc.write(f"\nFLEET_TOTP_KEY={key}\n")
+    else:
+        template.unlink()
+        template.symlink_to(tmp_path / "LICENSE")
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        run(sys.executable, str(CHECKER), cwd=tmp_path)
+    assert failure.value.returncode == 1
+    assert failure.value.stderr
+
+
+def test_settings_checks_without_opening_editor(configured_compose):
+    directory, env = configured_compose
+    if not shutil.which("docker"):
+        pytest.skip("Docker CLI unavailable")
+    try:
+        run("docker", "compose", "version")
+    except subprocess.CalledProcessError:
+        pytest.skip("Docker Compose unavailable")
+    output = run("bash", "settings.sh", "--check", cwd=directory, env=env | {"EDITOR": "false"})
+    assert "Compose configuration is valid." in output.stdout
+
+
+@pytest.fixture
+def local_deployment(tmp_path):
+    """Run the actual script payloads with SQLite and a stub for Docker orchestration."""
+    for name in operation_files():
+        dest = tmp_path / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, dest)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+if [[ $1 == image ]]; then
+  echo 'test-image@sha256:test-digest'
+  exit 0
+fi
+shift 5 # compose, --env-file PATH, -f PATH
+printf '%s\n' "$1" >> "$TEST_DOCKER_LOG"
+case "$1" in
+  config) echo test-image ;;
+  pull|stop|ps) ;;
+  up) exit "${TEST_UP_EXIT:-0}" ;;
+  run)
+    shift 5 # run, --rm, -T, --no-deps, --pull never handled below
+    shift
+    if [[ $1 == fleet && $# == 5 ]]; then
+      # Real snapshot Python using the temporary database from the test.
+      shift 2
+      exec "$TEST_PYTHON" "$@"
+    fi
+    ;;
+  *) exit 99 ;;
+esac
+"""
+    )
+    docker.chmod(0o700)
+    db = tmp_path / "fleet.sqlite3"
+    log = tmp_path / "docker.log"
+    env = os.environ | {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "TEST_DOCKER_LOG": str(log),
+        "FLEET_DATABASE_URL": f"sqlite:///{db}",
+        "TEST_PYTHON": sys.executable,
+    }
+    run("bash", str(COMPOSE / "setup.sh"), "1.2.3", cwd=tmp_path, env=env)
+    return tmp_path, db, log, env
+
+
+def test_sqlite_backup_and_restore(local_deployment):
+    directory, db, log, env = local_deployment
+    snapshot = directory / "snapshot.sqlite3"
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE alembic_version(version_num TEXT)")
+        conn.execute("INSERT INTO alembic_version VALUES ('test-revision')")
+        conn.execute("CREATE TABLE observed(value TEXT)")
+        conn.execute("INSERT INTO observed VALUES ('original')")
+        conn.commit()
+
+        run("bash", "scripts/backup-db.sh", str(snapshot), cwd=directory, env=env)
+        assert stat.S_IMODE(snapshot.stat().st_mode) == 0o600
+        with closing(sqlite3.connect(snapshot)) as saved:
+            assert saved.execute("SELECT value FROM observed").fetchone() == ("original",)
+        with pytest.raises(subprocess.CalledProcessError):
+            run("bash", "scripts/backup-db.sh", str(snapshot), cwd=directory, env=env)
+
+        conn.execute("UPDATE observed SET value = 'changed'")
+        conn.commit()
+        bad_snapshot = directory / "corrupt.sqlite3"
+        bad_snapshot.write_bytes(b"invalid snapshot")
+        with pytest.raises(subprocess.CalledProcessError):
+            run(
+                "bash",
+                "scripts/restore-db.sh",
+                "--replace",
+                str(bad_snapshot),
+                cwd=directory,
+                env=env,
+            )
+        assert conn.execute("SELECT value FROM observed").fetchone() == ("changed",)
+
+    run("bash", "scripts/restore-db.sh", "--replace", str(snapshot), cwd=directory, env=env)
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT value FROM observed").fetchone() == ("original",)
+    assert log.read_text().splitlines()[-4:] == ["pull", "stop", "run", "run"]
+
+
+@pytest.mark.parametrize("exit_status", ["0", "1"])
+def test_update_reports_health_result(local_deployment, exit_status):
+    directory, _, log, env = local_deployment
+    command = ("bash", str(COMPOSE / "update.sh"))
+    env = env | {"TEST_UP_EXIT": exit_status}
+    if exit_status == "0":
+        result = run(*command, cwd=directory, env=env)
+        assert "test-image@sha256:test-digest" in result.stdout
+        assert "Fleet passed /healthz." in result.stdout
+    else:
+        with pytest.raises(subprocess.CalledProcessError) as failure:
+            run(*command, cwd=directory, env=env)
+        assert "Fleet failed to start or pass /healthz" in failure.value.stderr
+    steps = ["pull", "config", "stop", "run", "run", "up"]
+    assert log.read_text().splitlines() == steps + (["ps"] if exit_status == "1" else [])
