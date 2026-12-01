@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# /etc/sudoers.d/thermoctl-console (mode 0440)
+# The technician may run the console menu as root -- that one program, with no
+# arguments, and nothing else. The menu starts the emergency shell as the
+# technician again, so this rule is not a root shell.
+techniker ALL=(root) NOPASSWD: /usr/local/bin/thermoctl-console ""

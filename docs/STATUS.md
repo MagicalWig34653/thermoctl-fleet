@@ -1,6 +1,19 @@
 # Status
 
-Last updated: 2026-12-01.
+Last updated: 2026-12-02.
+
+## Gateway console menu (2026-12-02, card 14C1F65B)
+
+The technician's login (serial console or SSH certificate) lands in a guided
+menu, `image/common/console/`: status, network (Wi-Fi, LAN static/DHCP), reset
+fleet pairing, restart services, logs, factory reset, reboot, power off, and
+an unprivileged shell as emergency exit. Plain bash, runs as root through one
+sudoers rule, needs no network, Docker or running agent (each part falls back
+to "not available"). The profile hook fails open: without the menu, sudo or
+the rule the technician keeps a plain shell. `tests/test_image_console.py`
+drives the real script on a pty. Left out and listed in the console README:
+LTE/APN, update/rollback, local backup, failed-login lockout, login log to
+fleet (a `protocol/` change), HDMI, a root shell. Hardware not measured.
 
 ## Swarm: update.sh checks the new task, migrate takes a snapshot (2026-12-01)
 
