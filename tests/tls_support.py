@@ -19,7 +19,7 @@ import socket
 import ssl
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -211,7 +211,7 @@ def run_recording_tls_server(
     tmp_path: Path,
     *,
     common_name: str = "127.0.0.1",
-    status_code: int = 204,
+    status_code: int | Callable[[], int] = 204,
 ) -> Iterator[tuple[str, str, str, list[dict[str, str]]]]:
     """A minimal, real TLS server (stdlib `http.server`, not `fleet.app`)
     that records every request it actually receives -- method, path, and
@@ -246,7 +246,7 @@ def run_recording_tls_server(
             received.append(
                 {"method": self.command, "path": self.path, **dict(self.headers.items())}
             )
-            self.send_response(status_code)
+            self.send_response(status_code() if callable(status_code) else status_code)
             self.end_headers()
 
         def do_GET(self) -> None:

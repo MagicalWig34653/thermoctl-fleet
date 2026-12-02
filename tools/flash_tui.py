@@ -73,6 +73,8 @@ def settings_error_message(error: ValueError | ValidationError) -> str:
             "fleet_address": "Fleet-Adresse",
             "certificate_fingerprint": "Zertifikats-Fingerabdruck",
             "registration_code": "Registrierungscode",
+            "fallback_fleet_address": "Ersatzweg-Adresse",
+            "fallback_certificate_fingerprint": "Ersatzweg-Fingerabdruck",
         }
         return "; ".join(
             f"{names.get(str(issue['loc'][0]), str(issue['loc'][0]))}: ungültiger Wert"
@@ -83,6 +85,8 @@ def settings_error_message(error: ValueError | ValidationError) -> str:
         return "WLAN-Passwort: 8–63 druckbare ASCII-Zeichen oder 64 Hex-Zeichen eingeben."
     if "ssid" in detail:
         return "WLAN SSID: 1–32 Bytes ohne Steuerzeichen eingeben."
+    if "ersatzweg" in detail:
+        return "Ersatzweg: https-Adresse auf einem anderen Host mit eigenem Fingerabdruck eingeben."
     if "recipient" in detail:
         return "Backup-Empfänger: nur öffentliche age1-Schlüssel eingeben."
     return "Einstellungen prüfen und erneut versuchen."
@@ -230,6 +234,8 @@ class SettingsScreen(WizardScreen):
             ("fleet", "Fleet-Adresse"),
             ("fingerprint", "Zertifikats-Fingerabdruck"),
             ("code", "Registrierungscode"),
+            ("fallback", "Ersatzweg: zweite Fleet-Adresse (optional)"),
+            ("fallback_fingerprint", "Ersatzweg: Fingerabdruck (optional)"),
             ("backup", "Backup-Empfänger (optional)"),
             ("ssid", "WLAN SSID (optional)"),
             ("password", "WLAN Passwort (optional)"),
@@ -245,7 +251,16 @@ class SettingsScreen(WizardScreen):
         assert isinstance(app, FlashApp)
         values = {
             name: self.query_one(f"#{name}", Input).value
-            for name in ("fleet", "fingerprint", "code", "backup", "ssid", "password")
+            for name in (
+                "fleet",
+                "fingerprint",
+                "code",
+                "fallback",
+                "fallback_fingerprint",
+                "backup",
+                "ssid",
+                "password",
+            )
         }
         recipients = [line.strip() for line in values["backup"].splitlines() if line.strip()]
         try:
@@ -256,6 +271,8 @@ class SettingsScreen(WizardScreen):
                 recipients,
                 values["ssid"],
                 values["password"],
+                values["fallback"],
+                values["fallback_fingerprint"],
             )
         except ValidationError as exc:
             self.query_one("#settings-error", Static).update(settings_error_message(exc))
@@ -267,6 +284,8 @@ class SettingsScreen(WizardScreen):
             fleet_address=values["fleet"],
             certificate_fingerprint=values["fingerprint"],
             registration_code=values["code"],
+            fallback_fleet_address=values["fallback"],
+            fallback_certificate_fingerprint=values["fallback_fingerprint"],
             backup_recipients=recipients,
             wifi_ssid=values["ssid"],
             wifi_password=values["password"],
@@ -283,6 +302,11 @@ class SummaryScreen(WizardScreen):
         yield Static("", id="confirm-error")
         yield Button("Schreiben / Probelauf", id="start", variant="warning")
 
+    @staticmethod
+    def _fallback_line(app: FlashApp) -> str:
+        address = app.settings.get("fallback_fleet_address")
+        return f"\nErsatzweg: {address}" if address else ""
+
     def on_mount(self) -> None:
         app = self.app
         assert isinstance(app, FlashApp)
@@ -291,6 +315,7 @@ class SummaryScreen(WizardScreen):
         self.query_one("#summary", Static).update(
             f"Image: {app.image_path}\nDatenträger: {disk.device} · {disk.name} · {disk.size_human}"
             f"\nFleet: {app.settings['fleet_address']}\nRegistrierungscode: ••••"
+            f"{self._fallback_line(app)}"
             f"\nWLAN: {app.settings['wifi_ssid'] or 'ohne'}\n"
             f"{'PROBELAUF · kein Schreiben' if app.dry_run else 'ALLE DATEN WERDEN GELÖSCHT'}\n"
             f"Zur Bestätigung exakt {disk.device} eingeben."

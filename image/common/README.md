@@ -17,6 +17,15 @@ twice, "take a finished Debian, apply this to it".
 | `agent-compose.yml` | Fixed run configuration for the agent container (P5.6, cross-review R5; volumes corrected to directory mounts by the P5.7 hot-fix, see `docs/STATUS.md`) -- shipped at `/etc/thermoctl-agent/compose.yml`, **owner/mode `root:root 0644`** (`install -m 0644 image/common/agent-compose.yml /etc/thermoctl-agent/compose.yml`), the watchdog's `-runtime-compose` default; the watchdog only tags a digest and re-applies this file, never edits or generates one (section 13's "no arbitrary compose files" is about what the cloud may hand the agent, not about this fixed, locally shipped one). Readable by the watchdog user (group `docker`, per `watchdog/thermoctl-watchdog.service`'s own `User=`/`Group=`) and by `docker compose` itself (invoked as root or via the `docker` group, per the container runtime); writable by nobody but root, the same as any other file this image ships that only ever changes with an image update. Since P5.5a, also bind-mounts (all three **read-only**) the boot-partition backup-recipients file's directory, thermoctl's data directory, and Zigbee2MQTT's data directory -- see below. |
 | `tmpfiles.d/thermoctl-agent.conf` | `systemd-tmpfiles` snippet (P5.7 hot-fix) recreating `/run/thermoctl-agent` on every boot, installed as `/etc/tmpfiles.d/thermoctl-agent.conf` -- `agent-compose.yml`'s bind mount for that directory needs it to exist before the container starts |
 
+## Second fleet address (card B307C101)
+
+`agent-registration.json` may carry `fallback_fleet_address` and
+`fallback_certificate_fingerprint` (both or neither): a second, independent way
+to the fleet service, written by the preparation tool and **never taken from
+the cloud**. Rules and operation: `docs/BETRIEB.md`, "Two independent
+addresses". `agent-registration.empty.json` keeps the three original fields --
+the optional ones are only present when set.
+
 ## Backups (P5.5a, sections 15.1, 15.3)
 
 `/boot/firmware/thermoctl/backup-recipients.txt` -- the landlord's two age

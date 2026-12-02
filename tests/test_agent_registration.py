@@ -15,6 +15,7 @@ file".
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -860,3 +861,76 @@ def test_apartment_id_from_token_rejects_anything_not_in_that_shape() -> None:
     assert apartment_id_from_token(f"agent_apt_{random_part[:-1]}") is None  # short
     assert apartment_id_from_token(f"agent_apt_{random_part[:-1]}!") is None  # bad char
     assert apartment_id_from_token("") is None
+
+
+def test_registration_reaches_the_fleet_over_the_fallback_when_the_primary_is_down(
+    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
+) -> None:
+    """Card B307C101: a base station whose main address is unreachable at
+    first boot registers over its second address. The request that carries
+    the one-time code really arrives at the fleet app, pinned and verified
+    like on the main path."""
+
+    _make_apartment_and_device(landlord_storage)
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+        raw_code = landlord_storage.prepare_device(
+            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
+        )
+        registration_file = tmp_path / "agent-registration.json"
+        registration_file.write_text(
+            json.dumps(
+                {
+                    "fleet_address": "https://localhost:1",  # nothing listens here
+                    "certificate_fingerprint": "sha256:" + "ab" * 32,
+                    "registration_code": raw_code,
+                    "fallback_fleet_address": base_url,
+                    "fallback_certificate_fingerprint": fingerprint,
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(RegistrationError):
+            register(
+                registration_file_path=registration_file,
+                data_dir=tmp_path / "data",
+                ca_file=ca_file,
+                max_polls=1,
+                sleep=lambda _seconds: None,
+            )
+        registration = landlord_storage.get_active_registration_for_device(DEVICE)
+        assert registration is not None
+        assert registration.public_key is not None  # the request arrived via the fallback
+
+
+def test_registration_over_the_fallback_still_refuses_a_wrong_pin(
+    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
+) -> None:
+    _make_apartment_and_device(landlord_storage)
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, _fingerprint):
+        raw_code = landlord_storage.prepare_device(
+            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
+        )
+        registration_file = tmp_path / "agent-registration.json"
+        registration_file.write_text(
+            json.dumps(
+                {
+                    "fleet_address": "https://localhost:1",
+                    "certificate_fingerprint": "sha256:" + "ab" * 32,
+                    "registration_code": raw_code,
+                    "fallback_fleet_address": base_url,
+                    "fallback_certificate_fingerprint": "sha256:" + "0" * 64,
+                }
+            ),
+            encoding="utf-8",
+        )
+        with pytest.raises(httpx.TransportError):
+            register(
+                registration_file_path=registration_file,
+                data_dir=tmp_path / "data",
+                ca_file=ca_file,
+                max_polls=1,
+            )
+        assert load_token(tmp_path / "data") is None
+        device = landlord_storage.get_device(DEVICE)
+        assert device is not None
+        assert device.state == "prepared"
