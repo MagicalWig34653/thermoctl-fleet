@@ -11,6 +11,11 @@ gets an optional `fleet_path` report (active path, state of both paths);
 `PROTOCOL_VERSION` 10. The fallback address comes only from that file on the
 device, never from the cloud (security principle 5). Next: switching state
 machine and transport in the agent, fleet display, flash tool, operations doc.
+Step 2/3 (done): `agent/endpoints.py` (`FleetConnection`): 3 path failures in a
+row switch to the fallback, but only after its immediate `/healthz` probe with
+its own pin succeeds; way back after 3 good probes (every 60 s) and 300 s on
+the fallback; the standby is probed every 15 min. Only connection/timeout/pin
+errors and 502/503/504 count, never 401/403. Not wired into `__main__` yet.
 
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 
