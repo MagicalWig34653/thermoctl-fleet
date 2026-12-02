@@ -26,6 +26,15 @@ the cloud**. Rules and operation: `docs/BETRIEB.md`, "Two independent
 addresses". `agent-registration.empty.json` keeps the three original fields --
 the optional ones are only present when set.
 
+## External Zigbee2MQTT instance (card 8B15C424)
+
+The fleet's desired state may name an external Zigbee2MQTT broker for the
+thermoctl container. The agent applies it only if the host is listed in
+`/var/lib/thermoctl-agent/z2m-external-hosts` (inside the agent's existing data
+mount, created by hand on the base station) and `password_file`/`ca_cert` lie
+below `/run/secrets/` and are mounted into the thermoctl container. Details:
+`docs/BETRIEB.md`, "External Zigbee2MQTT instance".
+
 ## Backups (P5.5a, sections 15.1, 15.3)
 
 `/boot/firmware/thermoctl/backup-recipients.txt` -- the landlord's two age

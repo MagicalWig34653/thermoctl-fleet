@@ -2,6 +2,33 @@
 
 Last updated: 2026-12-02.
 
+## External Zigbee2MQTT instance in the desired state (2026-12-02, card 8B15C424)
+
+`DesiredState.z2m_external` (`protocol.desired_state.Z2mExternalConfig`, optional,
+`PROTOCOL_VERSION` 11) carries host, port, TLS, CA file, user, password *file*,
+client id, base topic, device allow-list and `allow_switching` -- exactly the ten
+`THERMOCTL_Z2M_EXTERNAL_*` start parameters of thermoctl card 24C621AA. No
+password field exists (`extra="forbid"`); the pentest check lists `password_file`
+as a reference, not a secret. `None` = fleet states nothing (local setting
+stays), empty host = explicitly off.
+Step 1 (done): protocol model and validation. Step 2 (done): audit summary
+(no secret), rollout keeps the setting, **migration**: no SQL migration needed
+(`state_json` is the JSON envelope), a row written before the field loads with
+`None` and is delivered unchanged (tested). Step 3 (done): `agent/gateway_config.py`
++ `agent.loop._reconcile_gateway_config`: the agent (security boundary,
+principle 5) applies it only if the host is in the locally created
+`/var/lib/thermoctl-agent/z2m-external-hosts`, files lie below the hard-coded
+`/run/secrets/` and are mounted; same pre-check as image updates; the thermoctl
+container is recreated with the same image and the merged env, unhealthy ->
+rollback, a rolled-back revision is not retried; `…_PASSWORD` is never touched.
+Drift is re-applied by `_DesiredStateReconciler`. Step 4 (done): section in the
+desired-state form and confirmation page (light/dark checked), no password input.
+Step 5 (done): `docs/BETRIEB.md`, `image/common/README.md`.
+**Known limits:** the effect starts only with the container restart; an agent
+restart mid health-wait is not persisted (next check re-compares, idempotent);
+the thermoctl side (PR #12 of thermoctl) must be merged and its image used before
+the variables do anything. `CommandType` unchanged, watchdog untouched.
+
 ## Two independent fleet addresses: main and fallback path (2026-12-02, card B307C101)
 
 Step 1 (done): `agent-registration.json` takes an optional
