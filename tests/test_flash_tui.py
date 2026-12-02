@@ -33,7 +33,10 @@ from tools.flash_tui import (
 
 def _disk(size: int = 32_000_000_000) -> RemovableDisk:
     return RemovableDisk(
-        "/dev/disk4", "/dev/rdisk4", "USB card", size,
+        "/dev/disk4",
+        "/dev/rdisk4",
+        "USB card",
+        size,
         volumes=(("BOOT", 1024),),
     )
 
@@ -195,9 +198,7 @@ async def _error(tmp_path: Path) -> None:
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert isinstance(app.screen, ResultScreen)
-            assert "Prüfung fehlgeschlagen" in str(
-                app.screen.query_one("#result", Static).content
-            )
+            assert "Prüfung fehlgeschlagen" in str(app.screen.query_one("#result", Static).content)
 
 
 def test_pilot_image_selection_and_rejection(tmp_path: Path) -> None:
@@ -303,9 +304,7 @@ async def _select_settings(tmp_path: Path) -> None:
             app.screen.query_one("#ssid", Input).value = "Home"
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
-            assert "Passwort" in str(
-                app.screen.query_one("#settings-error", Static).content
-            )
+            assert "Passwort" in str(app.screen.query_one("#settings-error", Static).content)
             app.screen.query_one("#password", Input).value = "placeholder-password"
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
@@ -313,13 +312,63 @@ async def _select_settings(tmp_path: Path) -> None:
             assert app.settings["backup_recipients"] == ["age1public"]
 
 
+# The real home directory, captured at import time -- before any fixture runs.
+_REAL_HOME = Path.home()
+
+
+@pytest.fixture(autouse=True)
+def _temporary_home(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Every test here gets an empty temporary home (see the test just below)."""
+
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr("tools.flash_tui.Path.home", lambda: home)
+    return home
+
+
+def test_flash_tui_tests_never_look_at_the_real_home(tmp_path: Path) -> None:
+    """The ImageScreen globs `~/Downloads` on mount. On a Mac whose privacy settings
+    (TCC) have not granted access to that folder, the readdir blocks forever and the
+    pilot tests hang at 0 % CPU (brain validation of feacb1d and a635436). Every test
+    in this module must therefore see a temporary home instead."""
+
+    from tools import flash_tui
+
+    assert Path.home() != _REAL_HOME
+    assert flash_tui.Path.home() != _REAL_HOME
+    assert flash_tui.Path.home().is_relative_to(tmp_path.parent.parent)
+    assert not (flash_tui.Path.home() / "Downloads").exists()
+
+
+def test_image_choices_reads_only_the_given_folders(tmp_path: Path) -> None:
+    first, second, ignored = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    for folder in (first, second, ignored):
+        folder.mkdir()
+    one, two = _image(first), _image(second)
+    _image(ignored)
+    missing = tmp_path / "missing"
+    expected = sorted([one.resolve(), two.resolve()])
+    assert image_choices((first, second, missing)) == [(str(p), str(p)) for p in expected]
+    assert image_choices(()) == []
+
+
+def test_default_image_folders_are_cwd_and_downloads_of_the_home(_temporary_home: Path) -> None:
+    from tools.flash_tui import default_image_folders
+
+    assert default_image_folders() == (Path.cwd(), _temporary_home / "Downloads")
+
+
 def test_image_choices_and_messages(tmp_path: Path) -> None:
     image = _image(tmp_path)
     downloads = tmp_path / "Downloads"
     downloads.mkdir()
     second = _image(downloads)
-    with (patch("tools.flash_tui.Path.cwd", return_value=tmp_path),
-          patch("tools.flash_tui.Path.home", return_value=tmp_path)):
+    with (
+        patch("tools.flash_tui.Path.cwd", return_value=tmp_path),
+        patch("tools.flash_tui.Path.home", return_value=tmp_path),
+    ):
         expected_paths = sorted([image.resolve(), second.resolve()])
         assert image_choices() == [(str(path), str(path)) for path in expected_paths]
     messages = {
@@ -345,6 +394,7 @@ def test_image_choices_and_messages(tmp_path: Path) -> None:
     assert "Einstellungen" in settings_error_message(ValueError("unknown"))
     with pytest.raises(ValidationError) as exc:
         from protocol.registration import AgentRegistrationFile
+
         AgentRegistrationFile(fleet_address="", certificate_fingerprint="", registration_code="")
     assert "Fleet-Adresse" in settings_error_message(exc.value)
     assert "Registrierungscode" in settings_error_message(exc.value)

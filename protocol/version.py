@@ -69,4 +69,8 @@ between the two packages of this repository and future compatibility checks.
 # instances, for example the Home Assistant add-on): `ExternalPairRequest`,
 # `ExternalPairAccepted`, `ExternalStatusReport`. Wholly new models, same
 # "counts as a change to the models" reading as every prior bump above.
-PROTOCOL_VERSION = 12
+# 13: adds `protocol.external.ExternalBackupRequestState` and
+# `ExternalBackupAccepted` (card 6ADE9278, step 2: encrypted backups of an
+# external instance). Wholly new models, same "counts as a change to the
+# models" reading as every prior bump above.
+PROTOCOL_VERSION = 13

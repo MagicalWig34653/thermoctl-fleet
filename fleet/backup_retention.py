@@ -158,9 +158,29 @@ def run_backup_retention(
     return deleted_count
 
 
+def run_external_backup_retention(
+    storage: Storage, blob_storage: BackupBlobStorage, now: datetime
+) -> int:
+    """The same 14-daily + 8-weekly rule for the backups of external thermoctl
+    instances (card 6ADE9278, step 2), applied per instance. Rows first, then
+    blobs (see `Storage.delete_external_backups`). Returns how many were deleted;
+    idempotent."""
+
+    deleted_count = 0
+    for summaries in storage.list_all_external_backups_grouped().values():
+        pairs = [(summary.backup_id, summary.created_at) for summary in summaries]
+        keep = select_backups_to_keep(pairs, now)
+        to_delete = [backup_id for backup_id, _created_at in pairs if backup_id not in keep]
+        for storage_path in storage.delete_external_backups(to_delete):
+            blob_storage.delete(storage_path)
+        deleted_count += len(to_delete)
+    return deleted_count
+
+
 __all__ = [
     "DAILY_RETENTION_COUNT",
     "WEEKLY_RETENTION_COUNT",
     "run_backup_retention",
+    "run_external_backup_retention",
     "select_backups_to_keep",
 ]

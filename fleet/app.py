@@ -42,7 +42,7 @@ from fleet.auth import (
     require_apartment_token,
     require_apartment_token_by_hash,
 )
-from fleet.backup_retention import run_backup_retention
+from fleet.backup_retention import run_backup_retention, run_external_backup_retention
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.data_retention import FAULT_RETENTION_DAYS, HEARTBEAT_RETENTION_DAYS, run_data_retention
@@ -247,6 +247,15 @@ async def _backup_retention_loop(interval_s: float) -> None:  # pragma: no cover
             )
         except Exception:
             logger.exception("Backup retention cleanup failed")
+        try:
+            await asyncio.to_thread(
+                run_external_backup_retention,
+                get_storage(),
+                get_backup_storage(),
+                datetime.now(UTC),
+            )
+        except Exception:
+            logger.exception("External backup retention cleanup failed")
         await asyncio.sleep(interval_s)
 
 

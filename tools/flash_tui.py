@@ -6,6 +6,7 @@ from __future__ import annotations
 # Textual is an optional extra; the base development environment need not install it.
 import lzma
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -27,11 +28,16 @@ from tools.flash.core import (
 from tools.flash_image import _backend
 
 
-def image_choices() -> list[tuple[str, str]]:
-    """Offer compressed images from the current directory and Downloads."""
+def default_image_folders() -> tuple[Path, ...]:
+    """Where the operator usually has the image: current directory and Downloads."""
+    return (Path.cwd(), Path.home() / "Downloads")
+
+
+def image_choices(folders: Iterable[Path] | None = None) -> list[tuple[str, str]]:
+    """Offer compressed images from `folders` (default: `default_image_folders()`)."""
     found = {
         path.resolve()
-        for folder in (Path.cwd(), Path.home() / "Downloads")
+        for folder in (default_image_folders() if folders is None else folders)
         for path in folder.glob("*.img.xz")
         if path.is_file()
     }

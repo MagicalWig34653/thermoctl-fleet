@@ -5,6 +5,11 @@ A landlord creates an instance (a name) and gets a one-time pairing code that
 the owner enters in the add-on; afterwards the list shows version, state, number
 of rooms and the last report. `fleet.external_api` is the instance's side.
 
+Step 2 adds the backups of an instance: `/ui/external/{id}/backups` lists them (metadata
+only, `view`), "Backup jetzt" sets a flag the instance can read, and the ciphertext
+download (the owner decrypts it with the key only they hold) -- both behind
+`backups.manage`. The fleet cannot read a backup.
+
 Registered on the `/ui` router of `fleet.ui_routes` (imported at the bottom of
 that module), so the route-coverage test sees every route here. Viewing needs
 `view`; creating and ending a connection need `inventory.manage` (the same
@@ -23,7 +28,8 @@ from typing import Annotated, Any
 from fastapi import Depends, Form, HTTPException, Path, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from fleet.external_api import pairing_code_hash
+from fleet.backup_storage import BackupBlobStorage, get_backup_storage
+from fleet.external_api import end_instance_and_remove_backups, pairing_code_hash
 from fleet.permissions import Permission
 from fleet.storage import ExternalInstanceRecord, Storage, get_storage
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, has_permission, require_permission
@@ -40,11 +46,14 @@ from protocol.external import (
 
 _NEEDS_VIEW = Depends(require_permission(Permission.VIEW))
 _NEEDS_MANAGE = Depends(require_permission(Permission.INVENTORY_MANAGE))
+_NEEDS_BACKUPS = Depends(require_permission(Permission.BACKUPS_MANAGE))
 
 PAIRING_CODE_LIFETIME = timedelta(hours=24)
 MAX_NAME_LENGTH = 100  # mirrors migration 0021
 _STALE_AFTER_ENV = "FLEET_EXTERNAL_STALE_AFTER_S"
 _DEFAULT_STALE_AFTER_S = 20 * 60.0  # four missed reports at the 5-minute rhythm
+_BACKUP_STALE_AFTER_ENV = "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S"
+_DEFAULT_BACKUP_STALE_AFTER_S = 36 * 3600.0  # a daily backup plus a day and a half of slack
 _MAX_ID = 2**31 - 1
 _InstanceIdPath = Annotated[int, Path(ge=1, le=_MAX_ID)]
 
@@ -70,6 +79,8 @@ class ExternalRow:
     platform: str
     rooms: str
     last_seen: str
+    backup: str
+    backup_badge: str  # same CSS modifiers as `badge`
     can_end: bool
 
 
@@ -83,14 +94,46 @@ def _stale_after() -> timedelta:
     return timedelta(seconds=float(os.environ.get(_STALE_AFTER_ENV, _DEFAULT_STALE_AFTER_S)))
 
 
+def _backup_stale_after() -> timedelta:
+    return timedelta(
+        seconds=float(os.environ.get(_BACKUP_STALE_AFTER_ENV, _DEFAULT_BACKUP_STALE_AFTER_S))
+    )
+
+
+def _backup_cell(
+    record: ExternalInstanceRecord, latest: datetime | None, naive_now: datetime
+) -> tuple[str, str]:
+    """`(text, badge)` of the "Backup" cell. Only a paired, active instance can have
+    a backup state; an open request wins over the age so the landlord sees that the
+    button was pressed."""
+
+    if record.ended_at is not None or record.token_hash is None:
+        return "–", ""
+    if record.backup_requested_at is not None:
+        return "Backup angefordert", "warn"
+    if latest is None:
+        return "Noch kein Backup", "gray"
+    age = _relative_duration(naive_now, latest)
+    if naive_now - latest > _backup_stale_after():
+        return f"Backup überfällig (vor {age})", "warn"
+    return f"vor {age}", ""
+
+
 def _rooms_text(count: int | None) -> str:
     if count is None:
         return "–"
     return f"{count} Raum" if count == 1 else f"{count} Räume"
 
 
-def build_row(record: ExternalInstanceRecord, now: datetime) -> ExternalRow:
+def build_row(
+    record: ExternalInstanceRecord, now: datetime, latest_backup_at: datetime | None = None
+) -> ExternalRow:
+    """`latest_backup_at` is aware UTC (as `Storage.latest_external_backup_at_by_instance`
+    returns it)."""
+
     naive_now = now.astimezone(UTC).replace(tzinfo=None)
+    latest = latest_backup_at.astimezone(UTC).replace(tzinfo=None) if latest_backup_at else None
+    backup, backup_badge = _backup_cell(record, latest, naive_now)
     detail = ""
     if record.ended_at is not None:
         who = "Vom Besitzer" if record.ended_by == "owner" else "Von Ihnen"
@@ -128,6 +171,8 @@ def build_row(record: ExternalInstanceRecord, now: datetime) -> ExternalRow:
             if record.last_seen_at
             else "–"
         ),
+        backup=backup,
+        backup_badge=backup_badge,
         can_end=record.ended_at is None,
     )
 
@@ -165,7 +210,11 @@ def _list_response(
     status_code: int = 200,
 ) -> HTMLResponse:
     now = datetime.now(UTC)
-    rows = [build_row(record, now) for record in storage.list_external_instances()]
+    latest = storage.latest_external_backup_at_by_instance()
+    rows = [
+        build_row(record, now, latest.get(record.id))
+        for record in storage.list_external_instances()
+    ]
     return _render(
         request,
         "external.html",
@@ -235,10 +284,117 @@ def external_revoke(
     csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+    backup_storage: BackupBlobStorage = Depends(get_backup_storage),  # noqa: B008
 ) -> Response:
     _check(authenticated, csrf_token)
     if storage.get_external_instance(instance_id) is None:
         raise HTTPException(status_code=404, detail="Instanz nicht gefunden.")
-    # Already ended is fine: the page shows the same end state either way.
-    storage.end_external_instance(instance_id, ended_by="landlord", now=datetime.now(UTC))
+    # Already ended is fine: the page shows the same end state either way. Ending
+    # also deletes the instance's backups (the owner's data does not stay behind).
+    end_instance_and_remove_backups(
+        storage, backup_storage, instance_id, ended_by="landlord", now=datetime.now(UTC)
+    )
     return RedirectResponse(url="/ui/external", status_code=303)
+
+
+@dataclass(frozen=True)
+class BackupRow:
+    id: str
+    created: str
+    age: str
+    size: str
+    hash_short: str
+
+
+def _size_text(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    if size < 1024 * 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size / (1024 * 1024):.1f} MB"
+
+
+def _require_instance(storage: Storage, instance_id: int) -> ExternalInstanceRecord:
+    record = storage.get_external_instance(instance_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Instanz nicht gefunden.")
+    return record
+
+
+@router.get("/external/{instance_id}/backups", response_class=HTMLResponse)
+def external_backups_page(
+    request: Request,
+    instance_id: _InstanceIdPath,
+    authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> HTMLResponse:
+    record = _require_instance(storage, instance_id)
+    now = datetime.now(UTC)
+    naive_now = now.replace(tzinfo=None)
+    summaries = storage.list_external_backups(instance_id)
+    rows = [
+        BackupRow(
+            id=summary.backup_id,
+            created=format_local_datetime(summary.created_at),
+            age=f"vor {_relative_duration(naive_now, summary.created_at.replace(tzinfo=None))}",
+            size=_size_text(summary.size_bytes),
+            hash_short=summary.content_hash[:12],
+        )
+        for summary in summaries
+    ]
+    row = build_row(record, now, summaries[0].created_at if summaries else None)
+    return _render(
+        request,
+        "external_backups.html",
+        authenticated,
+        {
+            "instance": record,
+            "row": row,
+            "backups": rows,
+            "can_backups": has_permission(authenticated, Permission.BACKUPS_MANAGE),
+            "can_request": record.token_hash is not None and record.ended_at is None,
+        },
+    )
+
+
+@router.post("/external/{instance_id}/backups/request")
+def external_backup_request(
+    instance_id: _InstanceIdPath,
+    csrf_token: str = Form(...),
+    authenticated: AuthenticatedUiSession = _NEEDS_BACKUPS,
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> Response:
+    _check(authenticated, csrf_token)
+    _require_instance(storage, instance_id)
+    if not storage.request_external_backup(instance_id, datetime.now(UTC)):
+        raise HTTPException(
+            status_code=409, detail="Die Instanz ist nicht gekoppelt oder getrennt."
+        )
+    return RedirectResponse(url=f"/ui/external/{instance_id}/backups", status_code=303)
+
+
+@router.get("/external/{instance_id}/backups/{backup_id}/download")
+def external_backup_download(
+    instance_id: _InstanceIdPath,
+    backup_id: str,
+    authenticated: AuthenticatedUiSession = _NEEDS_BACKUPS,
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+    backup_storage: BackupBlobStorage = Depends(get_backup_storage),  # noqa: B008
+) -> Response:
+    """The stored age file, byte for byte; decryptable only with the owner's key."""
+
+    storage_path = storage.get_external_backup_storage_path(instance_id, backup_id)
+    if storage_path is None:
+        raise HTTPException(status_code=404, detail="Unbekanntes Backup.")
+    try:
+        content = backup_storage.read(storage_path)
+    except FileNotFoundError as error:  # pragma: no cover -- row without blob, a storage fault
+        raise HTTPException(status_code=404, detail="Backup-Datei fehlt.") from error
+    return Response(
+        content=content,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="external-{instance_id}-{backup_id}.age"',
+            "Cache-Control": "no-store",
+        },
+    )

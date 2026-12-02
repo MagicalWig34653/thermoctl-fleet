@@ -108,6 +108,41 @@ Things to know:
   check starts over and compares the container's variables with the desired
   ones (idempotent).
 
+## External thermoctl instances: backups (card 6ADE9278, step 2)
+
+A paired external instance (Home Assistant add-on, see "Externe Instanzen" in the UI)
+can upload an **encrypted** backup of its own data. The fleet only stores and hands
+out the ciphertext; the age key stays with the owner, so the fleet cannot read or
+restore it (a backup holds rooms and schedules, i.e. tenant data).
+
+- **Instance side (what the add-on must do):** encrypt the export with the owner's
+  age public key (`age -r age1... export.json > export.age`), then
+  `POST /v1/external/backups?content_hash=<sha256 of the file>` with the file as raw
+  body and `Authorization: Bearer <token>`. A body that is not an age file is refused
+  (`422`). Regularly (recommended: daily) and whenever `GET /v1/external/backups/request`
+  answers `{"requested": true}` (the landlord pressed "Backup jetzt"; the next upload
+  clears it; the instance may ignore it).
+- **Retention:** per instance the newest backup of each of the last 14 days plus one
+  per week for the 8 weeks before that (same rule as the apartment backups; runs in
+  the existing retention loop, `FLEET_BACKUP_RETENTION_INTERVAL_S`). Ending the
+  connection (landlord or owner) deletes all backups of that instance.
+- **Overdue marker:** `FLEET_EXTERNAL_BACKUP_STALE_AFTER_S` (default 36 h).
+- **Storage:** blobs under `FLEET_BACKUP_STORAGE_DIR/external-<id>/`, metadata in
+  `external_backups` (migration 0022). The directory is part of the normal backup of
+  the fleet host.
+- **Restore test (owner):** download the `.age` file from the instance's backup page
+  (permission `backups.manage`) and run `age -d -i key.txt file.age`. The automated
+  version is `tests/test_external_backups_e2e.py::
+  test_restore_download_decrypts_to_the_original_and_is_useless_without_the_key`.
+
+### Not yet built: move to a hardware gateway (step 3)
+
+Needs the instance side first. Planned: the owner downloads the backup and imports it
+on the gateway with their key; transferable are rooms, schedules, device assignment and
+Matter/MQTT settings; **not** transferable is the Zigbee pairing when the coordinator
+differs (devices must be re-paired, the guide lists the steps). The fleet never sees the
+key, so the import runs on the gateway/owner side, not in the cloud.
+
 ## TLS reverse proxy
 
 Forward HTTPS traffic from a host-side reverse proxy to
