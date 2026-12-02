@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 import base64
+import json
+import os
 import re
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+import httpx
 import pyotp
 import pytest
 
+from agent.zigbee_report import read_snapshot, send_snapshot
 from fleet.permissions import Permission
-from fleet.storage import create_storage
+from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
+from protocol.zigbee_topology import ZigbeeTopology
+from tests.test_zigbee_topology_e2e import snapshot
 from tools import docs_screenshots as demo
 
 pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import Route, expect, sync_playwright  # noqa: E402
+from playwright.sync_api import Locator, Route, expect, sync_playwright  # noqa: E402
 
 MAIN_PAGES = (
     *demo._REBUILT_PAGES,
@@ -178,7 +185,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     expect(page.get_by_role("heading", level=1)).to_contain_text("Wohnung 06")
 
                 if label == "wohnung-ueberblick":
-                    expect(page.get_by_text("Zusammenfassung vom Heartbeat")).to_be_visible()
+                    expect(page.get_by_text("Letzte Meldung des Gateways")).to_be_visible()
                     expect(page.get_by_text("0 Geräte", exact=False)).to_have_count(0)
                 if label == "wohnung-wartung":
                     technical = page.get_by_text("Technische Details", exact=True).first
@@ -272,3 +279,118 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         page.get_by_role("button", name="Darstellung ändern").click()
         page.get_by_label("Farbschema").select_option("system")
         expect(page.locator("html")).not_to_have_attribute("data-theme", "light")
+
+
+def test_gateway_report_reaches_zigbee_overview_and_apartment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+    database = f"sqlite:///{tmp_path / 'zigbee.db'}"
+    upgrade(database)
+    password = secrets.token_urlsafe(24)
+    secret = demo.create_ui_user(database, key, "demo", password)
+    token = secrets.token_urlsafe(32)
+    storage = create_storage(database)
+    storage.set_apartment_token("gateway-eins", token)
+    storage.set_apartment_token("gateway-zwei", secrets.token_urlsafe(32))
+    storage.engine.dispose()
+
+    monkeypatch.setenv("FLEET_TOTP_KEY", key)
+    port = demo._free_port()
+    server = demo.start_server(database, port)
+    base = f"http://127.0.0.1:{port}"
+
+    # In CI this is a protocol fixture. When run alongside thermoctl's MQTT
+    # E2E, read the file written by the actual external Zigbee2MQTT path.
+    supplied_snapshot = os.environ.get("FLEET_E2E_SNAPSHOT")
+    snapshot_path = Path(supplied_snapshot) if supplied_snapshot else tmp_path / "zigbee.json"
+    if supplied_snapshot is None:
+        snapshot_path.write_text(json.dumps(snapshot(datetime.now(UTC))))
+    report = read_snapshot(snapshot_path)
+    assert report is not None
+    assert report.worst_lqi == 40
+    shot_dir = os.environ.get("FLEET_ZIGBEE_SHOT_DIR")
+
+    try:
+        demo._wait_for_server(f"{base}/healthz")
+        with sync_playwright() as playwright, httpx.Client(
+            base_url=base, headers={"Authorization": f"Bearer {token}"},
+        ) as gateway:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(base + "/ui/login")
+            page.fill("#username", "demo")
+            page.fill("#password", password)
+            page.click("#step-next")
+            page.locator("#totp_code").press_sequentially(pyotp.TOTP(secret).now())
+            page.wait_for_url("**/ui/")
+
+            def capture(path: str, label: str, expected: Callable[[], Locator]) -> None:
+                for width in (390, 768, 1280):
+                    for mode in ("light", "dark"):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        page.emulate_media(color_scheme=mode)
+                        url = base + path
+                        response = page.reload() if page.url == url else page.goto(url)
+                        assert response is not None and response.ok
+                        expect(expected()).to_be_visible()
+                        assert page.evaluate("document.documentElement.scrollWidth") == width
+                        if path == "/ui/funk":
+                            table = page.locator(".signal-table")
+                            extent = table.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
+                            assert extent[0] <= extent[1], (label, width, mode, extent)
+                        if shot_dir:
+                            page.evaluate("window.scrollTo(0, 0)")
+                            theme = "hell" if mode == "light" else "dunkel"
+                            page.screenshot(
+                                path=str(Path(shot_dir) / f"fleet-{label}-{theme}-{width}.png"),
+                                full_page=True,
+                            )
+
+            capture("/ui/funk", "keine-angabe", lambda: page.get_by_role(
+                "heading", name="Keine Angabe"
+            ))
+            capture("/ui/apartments/gateway-eins", "keine-karte", lambda: page.get_by_text(
+                "Das Gateway hat noch keine Zigbee-Netzkarte gemeldet."
+            ))
+            send_snapshot(gateway, report)
+            capture(
+                "/ui/funk", "schwacher-empfang", lambda: page.get_by_text("LQI 40", exact=False)
+            )
+            page.get_by_role("link", name="gateway-eins").click()
+            page.wait_for_url("**/ui/apartments/gateway-eins#zigbee-netz")
+            chart = page.get_by_role("img", name=re.compile("Netzdiagramm"))
+            expect(chart).to_be_visible()
+            assert chart.locator("[data-role]").count() == len(report.nodes)
+            expect(page.get_by_text("Repeater nötig?")).to_be_visible()
+            expect(page.get_by_text("Betriebsstatus unbekannt")).to_be_visible()
+            expect(page.get_by_text("Keller Heizung", exact=False)).to_have_count(0)
+            expect(page.get_by_text("0x00124b", exact=False)).to_have_count(0)
+            page.get_by_text("Geräte und Verbindungen als Liste").click()
+            weak = re.compile(r"Endgerät \d+ · Abstand 2 Funkstationen · LQI 40")
+            expect(page.get_by_text(weak)).to_be_visible()
+            capture("/ui/apartments/gateway-eins#zigbee-netz", "netzkarte", lambda: chart)
+
+            # A second snapshot may change the whole anonymous graph.
+            chart_url = "/ui/apartments/gateway-eins#zigbee-netz"
+            rich = report.model_dump(mode="json")
+            rich["taken_at"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+            for i in range(len(rich["nodes"]), 30):
+                rich["nodes"].append({"role": "end_device", "depth": 2, "lqi": 60 + i})
+                rich["links"].append({"source": 1, "target": i, "lqi": 60 + i})
+            send_snapshot(gateway, ZigbeeTopology.model_validate(rich))
+            capture(chart_url, "viele-knoten", lambda: page.get_by_role(
+                "img", name=re.compile("Netzdiagramm mit 30")
+            ))
+
+            empty = ZigbeeTopology(
+                taken_at=datetime.now(UTC) + timedelta(seconds=2), nodes=[], links=[],
+            )
+            send_snapshot(gateway, empty)
+            capture(chart_url, "leer", lambda: page.get_by_text(
+                "Die letzte Netzkarte enthält keine Geräte."
+            ))
+            browser.close()
+    finally:
+        server.terminate()
+        server.wait(timeout=10)

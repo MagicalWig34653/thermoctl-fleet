@@ -1,22 +1,4 @@
-""""Funkempfang" -- which apartments have weak Zigbee reception, weakest first
-(card "Zigbee-Netzkarte", step Fleet).
-
-Built **only** from fields every heartbeat already carries
-(`devices.worst_signal_quality`, 0-100, and the optional
-`devices.per_device[].signal_quality` -- anonymous `device_id` plus a number).
-No protocol change, no new field, no command, no device name or room
-(specification section 6): the page names apartments the same way every
-other fleet page does, never a device.
-
-Thresholds and their reasoning live in `fleet.ui_tasks`
-(`SIGNAL_WEAK_BELOW`, `SIGNAL_BORDERLINE_BELOW`), next to the inbox rule that
-uses the same "weak" limit -- one definition for the page and the inbox.
-
-An apartment that never reported has no value at all: it is listed apart
-under "keine Angabe", not mixed into the ranking. An apartment with an open
-"not reporting" alarm keeps its last value in the ranking, marked with the
-same stale hint the Aufgaben rows use.
-"""
+"""Zigbee reception overview per apartment."""
 
 from __future__ import annotations
 
@@ -31,6 +13,8 @@ from fleet.ui_tasks import (
     _stale_hint,
     classify_signal,
 )
+from fleet.ui_zigbee import STALE_AFTER, classify_lqi
+from protocol.zigbee_topology import WEAK_BELOW
 
 _LEVEL_LABELS = {"weak": "Schwach", "borderline": "Grenzwertig", "good": "Gut"}
 
@@ -51,6 +35,7 @@ class SignalRow:
     # `devices_measured` devices are under the weak limit. `None` = unknown.
     devices_below: int | None
     devices_measured: int | None
+    worst_lqi: int | None = None
 
 
 @dataclass(frozen=True)
@@ -72,7 +57,31 @@ class SignalView:
     apartment_count: int
 
 
-def _row(overview: ApartmentOverview, now: datetime) -> SignalRow:
+def _row(overview: ApartmentOverview, now: datetime) -> SignalRow | None:
+    report = overview.zigbee_topology
+    if report is not None:
+        lqi = report.worst_lqi
+        if lqi is None:
+            return None
+        values = report.measured_lqi
+        level = classify_lqi(lqi)
+        return SignalRow(
+            apartment_id=overview.apartment_id,
+            href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
+            label=overview.label,
+            property_name=overview.property_name,
+            floor=overview.floor,
+            worst_signal_quality=round(lqi * 100 / 255),
+            level=level,
+            level_label="Mittel" if level == "borderline" else _LEVEL_LABELS[level],
+            last_contact_text=f"vor {_relative_duration(now, report.taken_at)}",
+            stale_hint="Netzkarte ist veraltet" if now - report.taken_at > STALE_AFTER else None,
+            devices_below=sum(value < WEAK_BELOW for value in values),
+            devices_measured=len(values),
+            worst_lqi=lqi,
+        )
+    if overview.latest is None:
+        return None
     assert overview.latest is not None
     devices = overview.latest.heartbeat.devices
     worst = devices.worst_signal_quality
@@ -102,7 +111,8 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
     unknown: list[UnknownRow] = []
     good = 0
     for overview in overviews:
-        if overview.latest is None:
+        row = _row(overview, now)
+        if row is None:
             unknown.append(
                 UnknownRow(
                     apartment_id=overview.apartment_id,
@@ -113,12 +123,14 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
                 )
             )
             continue
-        row = _row(overview, now)
         if row.level == "good":
             good += 1
         else:
             ranked.append(row)
-    ranked.sort(key=lambda row: (row.worst_signal_quality, row.apartment_id))
+    ranked.sort(key=lambda row: (
+        row.worst_lqi if row.worst_lqi is not None else row.worst_signal_quality * 255 / 100,
+        row.apartment_id,
+    ))
     unknown.sort(key=lambda row: row.apartment_id)
     return SignalView(
         rows=ranked,

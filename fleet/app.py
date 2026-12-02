@@ -98,6 +98,7 @@ from protocol.commands import COMMANDS_SSE_PING_INTERVAL_S
 from protocol.heartbeat import MAX_CATCH_UP_HEARTBEATS
 from protocol.registration import MIN_NONCE_BYTES, decode_bytes, encode_bytes
 from protocol.version import PROTOCOL_VERSION
+from protocol.zigbee_topology import ZigbeeTopology
 
 logger = logging.getLogger(__name__)
 
@@ -634,6 +635,18 @@ def healthz() -> dict[str, str]:
     """
 
     return {"status": "ok"}
+
+
+@app.post("/v1/zigbee-topology", status_code=204)
+def receive_zigbee_topology(
+    topology: ZigbeeTopology,
+    authenticated_apartment: str = Depends(require_apartment_token_by_hash),
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> None:
+    """Save diagnostic data independently from gateway health reports."""
+    if topology.taken_at > datetime.now(UTC) + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="Zigbee snapshot timestamp is in the future.")
+    storage.save_zigbee_topology(authenticated_apartment, topology)
 
 
 @app.post("/v1/heartbeat", status_code=204)

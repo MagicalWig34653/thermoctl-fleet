@@ -68,7 +68,11 @@
         <h1>{{ place }}</h1>
         <p class="subtitle">Kennung <code class="id-text">{{ apartment_id }}</code></p>
     </div>
+    {% if topology and detail.never_reported %}
+    <span class="badge gray">Betriebsstatus unbekannt</span>
+    {% else %}
     <span class="badge{% if tone %} {{ tone }}{% endif %}">{{ "!" if tone == "error" else "◔" if tone == "warn" else "✓" }} {{ detail.status_label }}</span>
+    {% endif %}
 </div>
 
 <nav class="tabs" aria-label="Wohnungsbereiche">
@@ -78,7 +82,10 @@
 </nav>
 
 {% if active_tab == "ueberblick" %}
-{% if detail.status != "ok" and detail.next_step_text %}
+{% include "_zigbee_topology.html" %}
+{% if topology and detail.never_reported %}
+<p class="subtitle">Das Gateway hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
+{% elif detail.status != "ok" and detail.next_step_text %}
 <div class="notice{% if tone == 'error' %} error{% endif %}">
     {{ icons.icon("alert") }}
     <div>
@@ -178,7 +185,7 @@
         {% if detail.per_device %}
         <span class="tiny muted">{{ detail.per_device | length }} {{ "Gerät" if detail.per_device | length == 1 else "Geräte" }} · letzter gemeldeter Stand</span>
         {% elif not detail.never_reported %}
-        <span class="tiny muted">Zusammenfassung vom Heartbeat</span>
+        <span class="tiny muted">Letzte Meldung des Gateways</span>
         {% endif %}
     </div>
     {% if detail.never_reported %}
@@ -186,7 +193,9 @@
     {% else %}
     <div class="stat-row">
         <div><span class="muted">Schwächste Batterie</span><b>{{ detail.weakest_battery_percent }} %</b></div>
-        <div><span class="muted">Schlechteste Signalqualität</span><b>{{ detail.worst_signal_quality }} %</b></div>
+        {% if not topology %}
+        <div><span class="muted">Signalqualität aus älteren Meldungen</span><b>{{ detail.worst_signal_quality }} von 100</b></div>
+        {% endif %}
         <div><span class="muted">Stille Geräte</span><b>{{ detail.silent_devices }}</b></div>
         <div><span class="muted">Zigbee-Bridge</span><b>{{ detail.zigbee_bridge }}</b></div>
     </div>
@@ -196,7 +205,7 @@
         <div>{{ device.label or device.device_id }}{% if device.label %}<small>{{ device.device_id }}</small>{% endif %}</div>
         <div class="row-actions">
             <span>{{ device.battery_percent ~ " % Batterie" if device.battery_percent is not none else "Batterie unbekannt" }}</span>
-            <span class="tiny muted">{{ device.signal_quality ~ " % Signal" if device.signal_quality is not none else "Signal unbekannt" }}</span>
+            {% if not topology %}<span class="tiny muted">{{ device.signal_quality ~ " von 100 (Altwert)" if device.signal_quality is not none else "Signal unbekannt" }}</span>{% endif %}
         </div>
     </div>
     {% endfor %}

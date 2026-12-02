@@ -1,0 +1,62 @@
+<section class="panel panel-wide" id="zigbee-netz" aria-labelledby="zigbee-heading">
+    <h2 id="zigbee-heading">Zigbee-Netz</h2>
+    {% if topology %}
+    <p class="subtitle">Stand <time datetime="{{ topology.taken_at.isoformat() }}">{{ topology.taken_at.strftime('%d.%m.%Y um %H:%M UTC') }}</time>{% if topology.stale %} · Veraltet{% endif %}</p>
+    {% if topology.nodes %}
+    <p class="subtitle">Empfangsstärke (LQI) von 0 bis 255. Höher ist besser. Jede Reihe zeigt Geräte mit ähnlichem Abstand zum Koordinator, der Zentrale des Netzes.</p>
+    <ul class="zigbee-legend" aria-label="Legende">
+        <li><span class="zigbee-sample good"></span>Gut, ab 130</li>
+        <li><span class="zigbee-sample borderline"></span>Mittel, 60–129</li>
+        <li><span class="zigbee-sample weak"></span>Schwach, unter 60</li>
+        <li>Raute: Koordinator · Quadrat: Router · Kreis: Endgerät</li>
+    </ul>
+    <svg class="zigbee-topology" viewBox="0 0 {{ topology.width }} {{ topology.height }}" role="img"
+        aria-label="Netzdiagramm mit {{ topology.nodes | length }} anonymen Geräten und {{ topology.links | length }} Verbindungen">
+        {% for link in topology.links %}
+        <line class="zigbee-link {{ link.quality }}" x1="{{ link.source.x }}" y1="{{ link.source.y }}"
+              x2="{{ link.target.x }}" y2="{{ link.target.y }}">
+            <title>{{ link.source.label }} – {{ link.target.label }}, LQI {{ link.lqi }}</title>
+        </line>
+        {% endfor %}
+        {% for node in topology.nodes %}
+        <g transform="translate({{ node.x }} {{ node.y }})" class="zigbee-node {{ node.quality }}" data-role="{{ node.role }}">
+            <title>{{ node.label }}{% if node.lqi is not none %}, LQI {{ node.lqi }}{% endif %}</title>
+            {% if node.role == "coordinator" %}
+            <path d="M0 -13 13 0 0 13 -13 0Z" />
+            {% elif node.role == "router" %}
+            <rect x="-10" y="-10" width="20" height="20" rx="3" />
+            {% else %}
+            <circle r="8" />
+            {% endif %}
+            <text y="27" text-anchor="middle">{{ node.index }}</text>
+            {% if node.lqi is not none and node.role != "coordinator" %}
+            <text y="-16" text-anchor="middle">{{ node.lqi }}</text>
+            {% endif %}
+        </g>
+        {% endfor %}
+    </svg>
+    {% if topology.repeater_hint %}
+    <p class="subtitle"><strong>Repeater nötig?</strong> Prüfe vor Ort die schwachen Verbindungen. Ein Zigbee-Router zwischen Zentrale und betroffenem Bereich kann helfen.</p>
+    {% endif %}
+    <details class="zigbee-values">
+        <summary>Geräte und Verbindungen als Liste</summary>
+        <ul class="list-plain">
+            {% for node in topology.nodes %}
+            <li>{{ node.label }} · {% if node.depth is none %}kein Pfad zum Koordinator{% else %}Abstand {{ node.depth }} Funkstationen{% endif %}{% if node.lqi is not none %} · LQI {{ node.lqi }}{% endif %}</li>
+            {% endfor %}
+        </ul>
+        {% if topology.links %}
+        <ul class="list-plain">
+            {% for link in topology.links %}
+            <li>{{ link.source.label }} – {{ link.target.label }} · LQI {{ link.lqi }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    </details>
+    {% else %}
+    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte.</p>
+    {% endif %}
+    {% else %}
+    <p class="subtitle">Das Gateway hat noch keine Zigbee-Netzkarte gemeldet.</p>
+    {% endif %}
+</section>

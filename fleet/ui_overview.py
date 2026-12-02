@@ -213,19 +213,20 @@ def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
 
 
 def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
+    reading = (
+        f"LQI {task.worst_lqi}" if task.worst_lqi is not None
+        else f"Signal {task.worst_signal_quality} von 100 (Altwert)"
+    )
     return InboxItem(
         kind=_KIND_WEAK_SIGNAL,
         title="Schwacher Funkempfang",
-        subtitle=(
-            f"{names.get(task.apartment_id, task.apartment_id)} – "
-            f"Signal {task.worst_signal_quality} von 100"
-        ),
+        subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {reading}",
         apartment_id=task.apartment_id,
         since_text=task.last_contact_text,
-        action_label="Funkempfang ansehen",
-        action_href="/ui/funk",
+        action_label="Zigbee-Netz ansehen",
+        action_href=task.apartment_href if task.worst_lqi is not None else "/ui/funk",
         stale_hint=task.stale_hint,
-        icon="wifi",
+        icon="network",
         warn=True,
     )
 

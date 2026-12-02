@@ -2,30 +2,25 @@
 
 Last updated: 2026-12-02.
 
-## Funkempfang: weak apartments at a glance (2026-12-02, card 1E9E3185, step Fleet)
+## Zigbee-Netz je Gateway und Wohnung (2026-12-02, Karte 1E9E3185)
 
-New page "Funkempfang" (`/ui/funk`, sidebar entry, `view` permission like every overview
-page): apartments with weak Zigbee reception, weakest first -- apartment, worst value,
-how many devices are under the limit (only when the heartbeat carried `per_device`
-values), age of the last heartbeat, link to the apartment. Good apartments are only
-counted; apartments that never reported are listed apart under "Keine Angabe". An
-apartment with an open "not reporting" alarm stays in the ranking with the same stale hint
-as the Aufgaben rows. **No protocol change** (`protocol/` untouched): data is the latest
-heartbeat's `devices.worst_signal_quality` and `per_device[].signal_quality`; no device
-name or room is read or shown (section 6).
-Thresholds (`fleet/ui_tasks.py`): weak `< 30` (specification section 8, "Signal quality
-dropping: worst value under 30"), borderline `30-49`, good `>= 50`; `classify_signal`.
-The level is always written out ("Schwach", "Grenzwertig"), colour only supports it.
-Inbox: "Schwacher Funkempfang" (kind `weak_signal`, weak only, borderline stays on the page)
-comes from `TaskOverview.weak_signals`, so it feeds the Aufgaben badge, the headline and
-the Übersicht like the other kinds without double counting (a different problem than
-fault/battery/update). Code: `fleet/ui_signal.py`, `fleet/templates/ui/signal.html`.
-Tests: `tests/test_ui_signal.py` (boundaries 29/30/49/50, ordering, per-device counts,
-unknown, stale, inbox, real route); the page is part of the browser check
-(`tests/test_ui_theme_browser.py`, light/dark, 1440/390 px). The demo seed
-(`tools/docs_screenshots.py`) has one weak and one borderline apartment now.
-Not done: the `docs/ui-redesign/` pictures were not regenerated (`funk-*` is new in the
-capture list, run `tools/docs_screenshots.py` to add it).
+`/ui/funk` zeigt schwache und mittlere Wohnungen nach Empfangsstärke. Von dort führt
+der Link zur anonymen Netzkarte auf der Wohnungsseite. Die Karte und die Textliste
+zeigen Rollen, Abstand zum Koordinator und LQI. Neues Messmaterial nutzt dieselben
+Schwellen wie thermoctl (0–255, schwach unter 60, gut ab 130). Frühere Meldungen behalten
+ihren ursprünglichen Maßstab und sind als Altwerte beschriftet.
+
+Der registrierte Gateway-Agent liest die anonyme Momentaufnahme aus dem gemeinsam
+eingebundenen thermoctl-Datenverzeichnis und schickt sie an `POST /v1/zigbee-topology`.
+Fleet übernimmt anhand des Gateway-Tokens ausschließlich die letzte Karte je Wohnung
+(Migration `0023`). Ein Mieterwechsel verwirft die alte Karte. Namen, Raumzuordnungen
+und Geräteadressen verlassen thermoctl dabei nicht (§6). Fehlender Empfangswert,
+leere Karte und veraltete Momentaufnahme sind eigene Zustände. Die Konfiguration
+beschreibt [das Gateway-Handbuch](../image/common/README.md#zigbee-netzkarte).
+
+Den Datenweg prüfen `tests/test_zigbee_topology_e2e.py` und der Live-Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment` in hell und dunkel
+bei 390, 768 und 1280 px.
 
 ## flash_tui tests no longer touch the real home (2026-12-02, cards 6ADE9278 / BD8C1085)
 

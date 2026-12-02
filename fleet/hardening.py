@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from fleet.permissions import MISSING_PERMISSION_DETAIL
+from protocol.zigbee_topology import MAX_REPORT_BYTES
 
 API_DOCS_ENV = "FLEET_ENABLE_API_DOCS"
 MAX_HEARTBEAT_BODY_ENV = "FLEET_MAX_HEARTBEAT_BODY_BYTES"
@@ -70,6 +71,8 @@ class HeartbeatBodyLimitMiddleware:
             return _int_env(MAX_HEARTBEAT_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BODY_BYTES)
         if path == "/v1/heartbeats":
             return _int_env(MAX_HEARTBEAT_BATCH_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BATCH_BODY_BYTES)
+        if path == "/v1/zigbee-topology":
+            return MAX_REPORT_BYTES
         return None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

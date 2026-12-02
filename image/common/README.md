@@ -173,3 +173,17 @@ file but needs a real build step (see `docs/STATUS.md`):
   a secret (a group id, not a credential), so plain `root:root 0644` is
   enough; no reason to restrict read access the way `agent/registration
   .py`'s private-key file does.
+
+
+## Zigbee-Netzkarte
+
+The gateway agent reads `/var/lib/thermoctl/zigbee-topology.json` through the
+existing read-only data mount. Configure the local thermoctl container to write
+to the same directory with `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT`. For example, when
+the host's `/var/lib/thermoctl` is mounted at `/data` in thermoctl, set the value
+to `/data/zigbee-topology.json`. The directory must be writable by thermoctl and
+searchable by the agent. Use `--zigbee-snapshot-file` for another local path.
+
+The agent forwards the latest file with the same registered gateway credentials
+as the rest of the agent API. It retries failed sends on the next 120-second interval.
+Fleet displays the time of the Zigbee scan and marks a snapshot stale after two hours.

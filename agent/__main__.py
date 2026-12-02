@@ -30,6 +30,7 @@ from agent.restore import DEFAULT_RESTORE_POLL_INTERVAL_S, RestoreTargets
 from agent.safe_io import UnsafeStateFileError
 from agent.token_rotation import TokenRotationError, reauthenticate
 from agent.transport import build_client
+from agent.zigbee_report import DEFAULT_SNAPSHOT_PATH
 from protocol.registration import AgentRegistrationFile
 
 # P6.1 cross-review fix (2026-10-02): the persisted re-authentication
@@ -240,6 +241,7 @@ def _run_agent(args: argparse.Namespace) -> int:
                         led_status_path=Path(args.led_status_file),
                         health_report_path=Path(args.health_report_file),
                         agent_version=AGENT_VERSION,
+                        zigbee_snapshot_path=Path(args.zigbee_snapshot_file),
                         backup_config=backup_config,
                         restore_targets=restore_targets,
                         restore_poll_interval_s=args.restore_poll_interval_s,
@@ -387,6 +389,12 @@ def main(argv: list[str] | None = None) -> int:
         "--backup-staging-dir",
         default=str(DEFAULT_DATA_DIR / "backup-staging"),
         help="Directory for temporary (plaintext and encrypted) backup files.",
+    )
+    run_parser.add_argument(
+        "--zigbee-snapshot-file",
+        type=Path,
+        default=DEFAULT_SNAPSHOT_PATH,
+        help="Path to the anonymous snapshot written by thermoctl.",
     )
     run_parser.add_argument(
         "--thermoctl-db-file",

@@ -117,6 +117,7 @@ from fleet.ui_rollout import (
 )
 from fleet.ui_signal import build_signal_view
 from fleet.ui_users import accept_invitation, get_open_invitation
+from fleet.ui_zigbee import build_topology_view
 from protocol.commands import CommandType
 from protocol.desired_state import (
     DesiredState,
@@ -910,13 +911,10 @@ def signal_page(
     authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Funkempfang" -- apartments with weak Zigbee reception, weakest first
-    (see `fleet.ui_signal`). Read-only, needs the same `view` permission as
-    every other overview page; the data is the latest heartbeat's
-    `worst_signal_quality`/`per_device` only."""
+    """Show reported Zigbee reception for every apartment with view permission."""
 
     now = datetime.now(UTC)
-    view = build_signal_view(storage.get_house_overview(), now)
+    view = build_signal_view(storage.get_house_overview(include_zigbee=True), now)
     response = templates.TemplateResponse(
         request,
         "signal.html",
@@ -3326,6 +3324,8 @@ def apartment_detail(
         except ValueError:
             command_sent_label = None
     active_tab = _normalize_apartment_tab(ansicht)
+    report = storage.get_zigbee_topology(apartment_id) if active_tab == "ueberblick" else None
+    topology = build_topology_view(report, datetime.now(UTC)) if report is not None else None
     # Human heading of the page (rebuilt UI): "Liegenschaft · Wohnung", floor
     # as eyebrow. Presentation only -- the technical id stays secondary text.
     place = apartment_id
@@ -3357,6 +3357,7 @@ def apartment_detail(
             "command_sent_label": command_sent_label,
             "command_expiry_minutes": int(COMMAND_EXPIRY.total_seconds() // 60),
             "active_tab": active_tab,
+            "topology": topology,
             "place": place,
             "floor": floor,
             "tone": tone,

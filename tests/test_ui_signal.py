@@ -292,7 +292,7 @@ def test_page_renders_rows_in_order_with_links_and_age(
 
     assert response.status_code == 200
     html = response.text
-    assert "Funkempfang" in html
+    assert "Zigbee-Netz" in html
     assert html.index("Wohnung Anna") < html.index("Wohnung Berta")
     assert 'href="/ui/apartments/h-a"' in html
     assert "Schwach" in html

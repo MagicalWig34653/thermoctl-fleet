@@ -1224,6 +1224,8 @@ def test_migration_0006_upgrade_creates_the_new_tables(tmp_path: object) -> None
         "rotation_nonce_hash",
         "rotation_nonce_expires_at",
         "rotation_nonce_consumed_at",
+        "zigbee_topology_at",
+        "zigbee_topology_json",
     }
 
 

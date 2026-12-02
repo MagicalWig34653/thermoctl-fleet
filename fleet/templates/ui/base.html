@@ -58,7 +58,7 @@ one helper from real data, never hard-coded.
     "konto" if _path.startswith("/ui/account") else
     none %}
 {% set crumb_labels = {
-    "uebersicht": "Übersicht", "wohnungen": "Wohnungen", "aufgaben": "Aufgaben", "funk": "Funkempfang",
+    "uebersicht": "Übersicht", "wohnungen": "Wohnungen", "aufgaben": "Aufgaben", "funk": "Zigbee-Netz",
     "einrichtung": "Einrichtung", "extern": "Externe Instanzen", "updates": "Updates", "nutzer": "Nutzer und Rollen", "konto": "Konto"} %}
 {% set nav = nav_counts() %}
 {% set initials = (ui_session.user.username[:2] | upper) %}

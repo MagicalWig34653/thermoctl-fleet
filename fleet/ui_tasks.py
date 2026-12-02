@@ -85,6 +85,7 @@ from urllib.parse import quote
 
 from fleet.storage import ApartmentOverview, Storage
 from fleet.ui_house import FAULT_KIND_LABELS
+from fleet.ui_zigbee import STALE_AFTER, classify_lqi
 from protocol.heartbeat import OpenFault
 
 # Section 8: "Battery low: weakest cell under 20%, collected until the
@@ -164,6 +165,7 @@ class WeakSignalTask:
     last_contact_text: str
     stale: bool
     stale_hint: str | None
+    worst_lqi: int | None = None
 
 
 @dataclass(frozen=True)
@@ -251,7 +253,23 @@ def _battery_task(overview: ApartmentOverview, now: datetime) -> BatteryTask | N
 
 
 def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalTask | None:
-    assert overview.latest is not None  # _eligible already checked this
+    topology = overview.zigbee_topology
+    if topology is not None:
+        lqi = topology.worst_lqi
+        if lqi is None or classify_lqi(lqi) != "weak":
+            return None
+        stale = now - topology.taken_at > STALE_AFTER
+        return WeakSignalTask(
+            apartment_id=overview.apartment_id,
+            apartment_href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
+            worst_signal_quality=round(lqi * 100 / 255),
+            last_contact_text=f"vor {_relative_duration(now, topology.taken_at)}",
+            stale=stale,
+            stale_hint="Netzkarte ist veraltet" if stale else None,
+            worst_lqi=lqi,
+        )
+    if not _eligible(overview) or overview.latest is None:
+        return None
     worst = overview.latest.heartbeat.devices.worst_signal_quality
     if classify_signal(worst) != "weak":
         return None
@@ -341,7 +359,8 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
     `fleet/ui_house.py`), so tests control battery-round/fault-age
     boundaries exactly, without waiting on a real clock."""
 
-    eligible = [overview for overview in storage.get_house_overview() if _eligible(overview)]
+    overviews = storage.get_house_overview(include_zigbee=True)
+    eligible = [overview for overview in overviews if _eligible(overview)]
     acknowledged_keys = frozenset(storage.list_all_fault_acknowledgement_keys())
 
     battery_rounds = sorted(
@@ -369,7 +388,7 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
         _fault_task(overview, fault, now) for overview, fault in overdue_faults
     ]
     weak_signals = sorted(
-        (task for task in (_weak_signal_task(overview, now) for overview in eligible) if task),
+        (task for task in (_weak_signal_task(overview, now) for overview in overviews) if task),
         key=lambda task: (task.worst_signal_quality, task.apartment_id),
     )
     return TaskOverview(

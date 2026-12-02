@@ -117,6 +117,7 @@ from protocol.backups import BackupKind
 from protocol.commands import Command, CommandResult, CommandType
 from protocol.desired_state import DesiredState, DesiredStateOutcomeReport
 from protocol.version import PROTOCOL_VERSION
+from protocol.zigbee_topology import ZigbeeTopology
 
 # P5.4c: the same four names `protocol.desired_state.Services` fixes --
 # duplicated here rather than imported, since `Services`'s fields are not
@@ -158,6 +159,9 @@ class ApartmentRecord(Base):
     token_hash: Mapped[str | None] = mapped_column(
         String(64), nullable=True, unique=True, index=True
     )
+
+    zigbee_topology_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    zigbee_topology_json: Mapped[str | None] = mapped_column(Text(), nullable=True)
 
     # -- inventory foundation (P4.1, section 20.1) ---------------------------
     # A legacy row created by an earlier package (P1.1-P3.x, id + token_hash
@@ -1513,6 +1517,7 @@ class ApartmentOverview:
     property_id: int | None = None
     property_name: str | None = None
     property_address: str | None = None
+    zigbee_topology: ZigbeeTopology | None = None
 
 
 def _naive_utc(value: datetime) -> datetime:
@@ -4480,7 +4485,32 @@ class Storage:
             session.expunge_all()
             return result
 
-    def get_house_overview(self) -> list[ApartmentOverview]:
+    def save_zigbee_topology(self, apartment_id: str, topology: ZigbeeTopology) -> None:
+        """Keep only the latest report, including when delivery is retried or reordered."""
+        timestamp = topology.taken_at.astimezone(UTC).replace(tzinfo=None)
+        with self.session() as session:
+            session.execute(
+                update(ApartmentRecord)
+                .where(
+                    ApartmentRecord.id == apartment_id,
+                    ApartmentRecord.token_hash.is_not(None),
+                    or_(ApartmentRecord.zigbee_topology_at.is_(None),
+                        ApartmentRecord.zigbee_topology_at < timestamp),
+                )
+                .values(zigbee_topology_at=timestamp,
+                        zigbee_topology_json=topology.model_dump_json())
+            )
+
+    def get_zigbee_topology(self, apartment_id: str) -> ZigbeeTopology | None:
+        with self.session() as session:
+            payload = session.scalar(
+                select(ApartmentRecord.zigbee_topology_json).where(
+                    ApartmentRecord.id == apartment_id
+                )
+            )
+        return ZigbeeTopology.model_validate_json(payload) if payload else None
+
+    def get_house_overview(self, *, include_zigbee: bool = False) -> list[ApartmentOverview]:
         """One `ApartmentOverview` per registered apartment (P3.1) -- the
         latest heartbeat (if any, via `get_latest_heartbeat`) plus any
         currently open "not reporting" alarm, fetched together. Order here
@@ -4498,6 +4528,7 @@ class Storage:
         still just one query per apartment, not one per displayed field.
         """
 
+        columns = (ApartmentRecord.zigbee_topology_json,) if include_zigbee else ()
         with self.session() as session:
             rows = list(
                 session.execute(
@@ -4509,6 +4540,7 @@ class Storage:
                         ApartmentRecord.property_id,
                         PropertyRecord.name,
                         PropertyRecord.address,
+                        *columns,
                     ).outerjoin(
                         PropertyRecord, ApartmentRecord.property_id == PropertyRecord.id
                     )
@@ -4526,6 +4558,8 @@ class Storage:
                 property_id=property_id,
                 property_name=property_name,
                 property_address=property_address,
+                zigbee_topology=ZigbeeTopology.model_validate_json(report[0])
+                if report and report[0] else None,
             )
             for (
                 apartment_id,
@@ -4535,6 +4569,7 @@ class Storage:
                 property_id,
                 property_name,
                 property_address,
+                *report,
             ) in rows
         ]
 
@@ -6605,11 +6640,6 @@ class Storage:
         deletes any stray history and is still audited.
         """
 
-        del now  # accepted for signature consistency with every other
-        # clock-injected `Storage` method; unused here -- this action has no
-        # time-based arithmetic of its own (`_write_inventory_audit_log`
-        # always timestamps with the real clock, like every other audited
-        # change in this module).
         with self.session() as session:
             apartment = session.get(ApartmentRecord, apartment_id)
             if apartment is None:
@@ -6618,6 +6648,9 @@ class Storage:
             old_token_hash = apartment.token_hash
             apartment.token_hash = None
             apartment.reauth_old_token_hash = old_token_hash
+            # Reject a cached report from before the rotation, even after reauthentication.
+            apartment.zigbee_topology_at = _naive_utc(now)
+            apartment.zigbee_topology_json = None
             # A tenant change always starts a fresh rotation window -- any
             # earlier, still-unconsumed rotation nonce for this apartment
             # (an interrupted previous tenant change) is discarded, the

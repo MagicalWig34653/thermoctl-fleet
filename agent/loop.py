@@ -107,6 +107,7 @@ from agent.restore import (
     run_restore_poll_loop,
 )
 from agent.safe_io import UnsafeStateFileError, append_bytes_safe, read_text_safe
+from agent.zigbee_report import report_loop as report_zigbee_loop
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
 from protocol.backups import BackupKind, BackupUploadAccepted
 from protocol.commands import CommandType
@@ -2594,6 +2595,7 @@ def run(
     health_report_path: Path = DEFAULT_HEALTH_REPORT_FILE,
     agent_version: str | None = None,
     health_report_interval_s: float = DEFAULT_HEALTH_REPORT_INTERVAL_S,
+    zigbee_snapshot_path: Path | None = None,
     exit_fn: Callable[[int], None] = lambda code: sys.exit(code),
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -2869,6 +2871,15 @@ def run(
         desired_state_thread_client,
     )
 
+    zigbee_stop_event = threading.Event()
+    if zigbee_snapshot_path is not None:
+        zigbee_client = client_factory() if client_factory is not None else client
+        _start_background_thread(
+            "thermoctl-agent-zigbee-report",
+            lambda: report_zigbee_loop(zigbee_client, zigbee_snapshot_path, zigbee_stop_event),
+            zigbee_client if client_factory is not None else None,
+        )
+
     commands = receive_commands(
         client, last_event_id_path, sleep=sleep, on_contact=_on_contact
     )
@@ -2909,6 +2920,7 @@ def run(
         backup_stop_event.set()
         restore_stop_event.set()
         health_report_stop_event.set()
+        zigbee_stop_event.set()
         desired_state_stop_event.set()
 
 
