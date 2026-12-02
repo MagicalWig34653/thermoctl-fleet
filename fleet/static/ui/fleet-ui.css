@@ -796,6 +796,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .table-wrap td.status-cell{grid-column:1;grid-row:3}
 .table-wrap td.muted:not(.muted-cell){grid-column:2;grid-row:3;font-size:11px;text-align:right}
 .table-wrap td.empty{grid-column:1/-1;grid-row:auto;padding:30px 0}
+.signal-table td.devices-cell{grid-column:1/-1;grid-row:4;font-size:11px}
 .table-wrap{position:static}
 .rollout-form-pair{grid-template-columns:1fr}
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
@@ -847,3 +848,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .list-paging{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:10px 0 4px;font-size:13px}
 .list-paging-hint{color:var(--fleet-muted-text)}
 .list-paging-links{display:flex;flex-wrap:wrap;gap:6px 16px}
+
+.signal-unknown{margin-top:22px}
+.signal-unknown h2{font-size:15px;margin:0 0 4px}
+.list-plain{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:13px}

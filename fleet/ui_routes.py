@@ -115,6 +115,7 @@ from fleet.ui_rollout import (
     build_rollout_detail,
     build_rollout_list,
 )
+from fleet.ui_signal import build_signal_view
 from fleet.ui_users import accept_invitation, get_open_invitation
 from protocol.commands import CommandType
 from protocol.desired_state import (
@@ -897,6 +898,32 @@ def tasks_page(
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "overview": overview,
+        },
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get("/funk", response_class=HTMLResponse)
+def signal_page(
+    request: Request,
+    authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> HTMLResponse:
+    """"Funkempfang" -- apartments with weak Zigbee reception, weakest first
+    (see `fleet.ui_signal`). Read-only, needs the same `view` permission as
+    every other overview page; the data is the latest heartbeat's
+    `worst_signal_quality`/`per_device` only."""
+
+    now = datetime.now(UTC)
+    view = build_signal_view(storage.get_house_overview(), now)
+    response = templates.TemplateResponse(
+        request,
+        "signal.html",
+        {
+            "ui_session": authenticated,
+            "csrf_token": authenticated.session.csrf_token,
+            "view": view,
         },
     )
     response.headers["Cache-Control"] = "no-store"

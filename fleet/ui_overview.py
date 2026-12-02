@@ -30,6 +30,12 @@ builders):
   whole-apartment level -- using the tile's own `fault`/`outdated`
   categories here as well would show the same underlying problem twice,
   once vague and once precise.
+- **Weak radio reception** -- read from `TaskOverview.weak_signals`
+  (`fleet.ui_tasks`, `worst_signal_quality` under 30). It is a different
+  problem from every other kind here (the tile's `fault`/`outdated` and the
+  battery rows say nothing about the Zigbee link), so it adds a row without
+  double-counting; the apartment still counts once in the headline. Only
+  "weak" is an inbox item -- "borderline" (30-49) lives on `/ui/funk` alone.
 - **Rollout waiting for a decision** -- a `stopped` rollout
   (`fleet.ui_rollout.RolloutListEntry.state == "stopped"`, i.e.
   `can_resume`) is, by `fleet.rollout`'s own state machine, paused because
@@ -86,7 +92,14 @@ from fleet.ui_portfolio import (
     build_rollout_card,
 )
 from fleet.ui_rollout import RolloutListEntry, build_rollout_list
-from fleet.ui_tasks import BatteryTask, FaultTask, TaskOverview, UpdateTask, build_task_overview
+from fleet.ui_tasks import (
+    BatteryTask,
+    FaultTask,
+    TaskOverview,
+    UpdateTask,
+    WeakSignalTask,
+    build_task_overview,
+)
 
 # One label per inbox item kind -- used only for the item's CSS class
 # (`.inbox-item--{{ item.kind }}`), never printed as text itself (every row
@@ -97,6 +110,7 @@ _KIND_BATTERY = "battery"
 _KIND_UPDATE = "update"
 _KIND_NEVER_REPORTED = "never_reported"
 _KIND_ROLLOUT = "rollout"
+_KIND_WEAK_SIGNAL = "weak_signal"
 
 
 @dataclass(frozen=True)
@@ -198,6 +212,24 @@ def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
     )
 
 
+def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
+    return InboxItem(
+        kind=_KIND_WEAK_SIGNAL,
+        title="Schwacher Funkempfang",
+        subtitle=(
+            f"{names.get(task.apartment_id, task.apartment_id)} – "
+            f"Signal {task.worst_signal_quality} von 100"
+        ),
+        apartment_id=task.apartment_id,
+        since_text=task.last_contact_text,
+        action_label="Funkempfang ansehen",
+        action_href="/ui/funk",
+        stale_hint=task.stale_hint,
+        icon="wifi",
+        warn=True,
+    )
+
+
 def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_UPDATE,
@@ -255,6 +287,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     inbox.extend(_fault_item(task, names) for task in task_overview.unconfirmed_faults)
     inbox.extend(_update_item(task, names) for task in task_overview.updates)
     inbox.extend(_battery_item(task, names) for task in task_overview.battery_rounds)
+    inbox.extend(_weak_signal_item(task, names) for task in task_overview.weak_signals)
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_NEVER_REPORTED)
     inbox.extend(_rollout_item(entry) for entry in rollouts if entry.state == "stopped")
 

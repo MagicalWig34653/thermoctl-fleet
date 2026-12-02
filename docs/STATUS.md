@@ -2,6 +2,31 @@
 
 Last updated: 2026-12-02.
 
+## Funkempfang: weak apartments at a glance (2026-12-02, card 1E9E3185, step Fleet)
+
+New page "Funkempfang" (`/ui/funk`, sidebar entry, `view` permission like every overview
+page): apartments with weak Zigbee reception, weakest first -- apartment, worst value,
+how many devices are under the limit (only when the heartbeat carried `per_device`
+values), age of the last heartbeat, link to the apartment. Good apartments are only
+counted; apartments that never reported are listed apart under "Keine Angabe". An
+apartment with an open "not reporting" alarm stays in the ranking with the same stale hint
+as the Aufgaben rows. **No protocol change** (`protocol/` untouched): data is the latest
+heartbeat's `devices.worst_signal_quality` and `per_device[].signal_quality`; no device
+name or room is read or shown (section 6).
+Thresholds (`fleet/ui_tasks.py`): weak `< 30` (specification section 8, "Signal quality
+dropping: worst value under 30"), borderline `30-49`, good `>= 50`; `classify_signal`.
+The level is always written out ("Schwach", "Grenzwertig"), colour only supports it.
+Inbox: "Schwacher Funkempfang" (kind `weak_signal`, weak only, borderline stays on the page)
+comes from `TaskOverview.weak_signals`, so it feeds the Aufgaben badge, the headline and
+the Übersicht like the other kinds without double counting (a different problem than
+fault/battery/update). Code: `fleet/ui_signal.py`, `fleet/templates/ui/signal.html`.
+Tests: `tests/test_ui_signal.py` (boundaries 29/30/49/50, ordering, per-device counts,
+unknown, stale, inbox, real route); the page is part of the browser check
+(`tests/test_ui_theme_browser.py`, light/dark, 1440/390 px). The demo seed
+(`tools/docs_screenshots.py`) has one weak and one borderline apartment now.
+Not done: the `docs/ui-redesign/` pictures were not regenerated (`funk-*` is new in the
+capture list, run `tools/docs_screenshots.py` to add it).
+
 ## flash_tui tests no longer touch the real home (2026-12-02, cards 6ADE9278 / BD8C1085)
 
 `tests/test_flash_tui.py` hung at ~49 % (0 % CPU) in the independent validation of

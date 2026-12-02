@@ -145,6 +145,7 @@ _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
     "alarm": ("nicht erreichbar", "nicht erreichbar"),
     "fault": ("Störung", "Störungen"),
     "battery": ("Batterie", "Batterien"),
+    "weak_signal": ("schwacher Empfang", "schwacher Empfang"),
     "update": ("veraltete Version", "veraltete Versionen"),
     "never_reported": ("ohne Meldung", "ohne Meldung"),
     "rollout": ("Rollout wartet", "Rollouts warten"),

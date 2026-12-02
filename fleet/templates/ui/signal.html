@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Funkempfang – thermoctl fleet{% endblock %}
+{% block main_class %}{% endblock %}
+
+{% block content %}
+{# "Funkempfang" -- derived by fleet/ui_signal.py::build_signal_view from the
+   latest heartbeat's worst_signal_quality (and, where sent, the anonymous
+   per-device values). No device names exist here. The level is always
+   written out ("Schwach"/"Grenzwertig"), colour only supports it. Server
+   rendered, no JavaScript. #}
+<div class="page-heading">
+    <div>
+        <div class="eyebrow">Betrieb</div>
+        <h1>Funkempfang</h1>
+        <p class="subtitle">Wohnungen mit schwachem Zigbee-Empfang, die schwächste zuerst. Grundlage ist der letzte Heartbeat.</p>
+    </div>
+</div>
+
+<p class="subtitle" id="signal-summary">
+    {% if view.rows %}{{ view.weak_count }} schwach · {{ view.borderline_count }} grenzwertig{% else %}Kein schwacher Empfang.{% endif %}
+    · {{ view.good_count }} gut{% if view.unknown_rows %} · {{ view.unknown_rows | length }} ohne Angabe{% endif %}
+</p>
+
+<div class="table-wrap signal-table">
+    <table aria-describedby="signal-summary">
+        <thead>
+            <tr><th scope="col">Wohnung</th><th scope="col">Liegenschaft</th><th scope="col">Empfang (schlechtester Wert)</th><th scope="col">Geräte unter 30</th><th scope="col">Letzte Meldung</th><th scope="col"><span class="visually-hidden">Details</span></th></tr>
+        </thead>
+        <tbody>
+            {% for row in view.rows %}
+            <tr>
+                <td>
+                    <a class="unit-title row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">
+                        <span class="unit-icon">{{ icons.icon("wifi") }}</span>
+                        <span>{{ row.label or row.apartment_id }}{% if row.floor %}<small>{{ row.floor }}</small>{% endif %}</span>
+                    </a>
+                </td>
+                <td class="muted-cell">{{ row.property_name or "Ohne Liegenschaft" }}</td>
+                <td class="status-cell"><span class="badge {{ 'error' if row.level == 'weak' else 'warn' }}"><span aria-hidden="true">{{ "!" if row.level == "weak" else "◔" }}</span> {{ row.level_label }} · {{ row.worst_signal_quality }} von 100</span></td>
+                <td class="devices-cell">{% if row.devices_measured is not none %}{{ row.devices_below }} von {{ row.devices_measured }} {{ "Gerät" if row.devices_measured == 1 else "Geräten" }}{% else %}<span class="muted">keine Einzelwerte</span>{% endif %}</td>
+                <td class="muted">{{ row.last_contact_text }}{% if row.stale_hint %}<br><small>{{ row.stale_hint }}</small>{% endif %}</td>
+                <td class="chevron-cell"><a href="{{ row.href }}" tabindex="-1" aria-hidden="true">{{ icons.icon("chevron") }}</a></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="empty">Kein schwacher Empfang – alle Wohnungen mit Meldung liegen bei 50 oder darüber.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if view.unknown_rows %}
+<section aria-labelledby="signal-unknown-heading" class="signal-unknown">
+    <h2 id="signal-unknown-heading">Keine Angabe</h2>
+    <p class="tiny muted">Diese Wohnungen haben noch nie gemeldet, es gibt keinen Empfangswert.</p>
+    <ul class="list-plain">
+        {% for row in view.unknown_rows %}
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% endblock %}

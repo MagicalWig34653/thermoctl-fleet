@@ -154,6 +154,17 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 assert actual_theme == theme
                 if path == "/ui/":
                     expect(page.locator("[data-fleet-metrics]")).to_contain_text("16")
+                if label == "funk":
+                    rows = page.locator(".signal-table tbody tr")
+                    expect(rows).to_have_count(4)  # 18 (weak), then 41, 45, 45 (borderline)
+                    expect(rows.nth(0)).to_contain_text("Schwach")
+                    expect(rows.nth(0)).to_contain_text("18 von 100")
+                    expect(rows.nth(0)).to_contain_text("2 von 3 Geräten")
+                    expect(rows.nth(1)).to_contain_text("41 von 100")
+                    for position in (1, 2, 3):
+                        expect(rows.nth(position)).to_contain_text("Grenzwertig")
+                    for tone, surface in (("--red", "--redbg"), ("--amber", "--amberbg")):
+                        assert contrast(page, tone, surface) >= 4.5, (theme, tone)
                 if label == "wohnungen":
                     enhance = page.locator("[data-fleet-apartments]")
                     expect(enhance.locator("tbody tr")).to_have_count(16)

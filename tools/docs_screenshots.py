@@ -111,6 +111,8 @@ _OK = 0  # Lindenstraße 12, Wohnung 01 -- healthy
 _ALARM = 2  # Lindenstraße 12, Wohnung 03 -- not reporting (open alarm)
 _FAULT = 5  # Lindenstraße 12, Wohnung 06 -- open sensor fault
 _BATTERY = 7  # Gartenweg 8, Wohnung 02 -- weak battery
+_WEAK_SIGNAL = 9  # Gartenweg 8, Wohnung 04 -- weak Zigbee reception (< 30)
+_BORDERLINE_SIGNAL = 12  # Parkallee 3, Wohnung 01 -- borderline reception (30-49)
 _ROLLOUT = range(6, 12)  # Gartenweg 8 -- the running rollout's apartments
 _RECOVERED = 14  # Parkallee 3, Wohnung 03 -- was unreachable, came back
 _FRESH_BACKUP = 15  # Parkallee 3, Wohnung 04 -- backup a few minutes ago
@@ -153,6 +155,7 @@ def seed(database_url: str) -> None:
         FaultKind,
         Heartbeat,
         OpenFault,
+        PerDeviceState,
         SystemState,
         ThermoctlState,
     )
@@ -179,7 +182,10 @@ def seed(database_url: str) -> None:
         )
 
     def heartbeat(
-        open_faults: list[OpenFault], weakest_battery: int, worst_signal: int
+        open_faults: list[OpenFault],
+        weakest_battery: int,
+        worst_signal: int,
+        per_device: list[PerDeviceState] | None = None,
     ) -> Heartbeat:
         return Heartbeat(
             apartment="placeholder",
@@ -198,6 +204,7 @@ def seed(database_url: str) -> None:
                 weakest_battery_percent=weakest_battery,
                 worst_signal_quality=worst_signal,
                 silent_devices=0,
+                per_device=per_device or [],
             ),
             system=SystemState(
                 uptime_s=962114, memory_free_percent=41, disk_free_percent=68, clock_drift_s=0.4
@@ -216,9 +223,22 @@ def seed(database_url: str) -> None:
             ]
         if index == _BATTERY:
             battery = 12
+        signal = 45 + (index * 5) % 40
+        per_device: list[PerDeviceState] | None = None
+        if index == _WEAK_SIGNAL:
+            signal = 18
+            per_device = [
+                PerDeviceState(device_id="0x00158d00000000a1", signal_quality=18),
+                PerDeviceState(device_id="0x00158d00000000a2", signal_quality=27),
+                PerDeviceState(device_id="0x00158d00000000a3", signal_quality=64),
+            ]
+        if index == _BORDERLINE_SIGNAL:
+            signal = 41
         storage.save_heartbeat(
             entry.id,
-            heartbeat(faults, weakest_battery=battery, worst_signal=45 + (index * 5) % 40),
+            heartbeat(
+                faults, weakest_battery=battery, worst_signal=signal, per_device=per_device
+            ),
             received_at=now - timedelta(seconds=20 + index),
         )
 
@@ -495,6 +515,7 @@ _REBUILT_PAGES: tuple[tuple[str, str], ...] = (
     ("/ui/?ansicht=liste", "uebersicht-liste"),
     ("/ui/apartments", "wohnungen"),
     ("/ui/tasks", "aufgaben"),
+    ("/ui/funk", "funk"),
     ("/ui/inventory", "einrichtung"),
     ("/ui/external", "extern"),
     ("/ui/external/1/backups", "extern-backups"),

@@ -50,6 +50,7 @@ one helper from real data, never hard-coded.
     "uebersicht" if _path == "/ui/" else
     "wohnungen" if _path.startswith("/ui/apartments") else
     "aufgaben" if _path.startswith("/ui/tasks") else
+    "funk" if _path.startswith("/ui/funk") else
     "einrichtung" if _path.startswith("/ui/inventory") else
     "extern" if _path.startswith("/ui/external") else
     "updates" if _path.startswith("/ui/rollouts") else
@@ -57,7 +58,7 @@ one helper from real data, never hard-coded.
     "konto" if _path.startswith("/ui/account") else
     none %}
 {% set crumb_labels = {
-    "uebersicht": "Übersicht", "wohnungen": "Wohnungen", "aufgaben": "Aufgaben",
+    "uebersicht": "Übersicht", "wohnungen": "Wohnungen", "aufgaben": "Aufgaben", "funk": "Funkempfang",
     "einrichtung": "Einrichtung", "extern": "Externe Instanzen", "updates": "Updates", "nutzer": "Nutzer und Rollen", "konto": "Konto"} %}
 {% set nav = nav_counts() %}
 {% set initials = (ui_session.user.username[:2] | upper) %}
