@@ -81,8 +81,9 @@ import base64
 import binascii
 import hashlib
 from datetime import datetime
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Section 14 applied analogously to registration (P4.2b, project owner
 # decision 2026-09-26): a raw Ed25519 public key is exactly 32 bytes, a raw
@@ -187,12 +188,61 @@ def verification_code_for(public_key: str) -> str:
     return f"{symbols[:4]}-{symbols[4:]}"
 
 
+def _origin_parts(address: str) -> tuple[str, str, str]:
+    """`(scheme, lowercase host, path without trailing slash)` of an address."""
+
+    parts = urlsplit(address)
+    return parts.scheme, (parts.hostname or "").lower(), parts.path.rstrip("/")
+
+
 class AgentRegistrationFile(BaseModel):
-    """Content of `agent-registration.json` on the boot partition (15.3.1)."""
+    """Content of `agent-registration.json` on the boot partition (15.3.1).
+
+    **Second, independent path (card B307C101, PROTOCOL_VERSION 10):**
+    `fallback_fleet_address` plus `fallback_certificate_fingerprint` name a
+    second way to reach the fleet service -- another host, so that the main
+    path and the fallback share no single point of failure (other domain/DNS
+    provider/hoster). Both fields or neither (a fallback without its own pin
+    would be a weaker path; there is no "reuse the primary's pin" shortcut),
+    `https://` only, a different host than the primary (the same host on
+    another port is not independent) and the same path prefix (the agent only
+    swaps the origin, never the path). **This file is the only source of the
+    fallback address**: it is written onto the device by the image tool, never
+    delivered by the cloud or by a command (CLAUDE.md security principle 5 --
+    the agent is the security boundary, and a compromised cloud must not be
+    able to steer an agent to an address of its choosing).
+    """
 
     fleet_address: str = Field(min_length=1)
     certificate_fingerprint: str = Field(min_length=1)
     registration_code: str = Field(min_length=1)
+    fallback_fleet_address: str | None = Field(default=None, min_length=1)
+    fallback_certificate_fingerprint: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _fallback_is_complete_and_independent(self) -> AgentRegistrationFile:
+        address = self.fallback_fleet_address
+        pin = self.fallback_certificate_fingerprint
+        if address is None and pin is None:
+            return self
+        if address is None or pin is None:
+            raise ValueError(
+                "fallback_fleet_address and fallback_certificate_fingerprint "
+                "must be given together."
+            )
+        scheme, host, path = _origin_parts(address)
+        if scheme != "https" or not host:
+            raise ValueError("fallback_fleet_address must be an https:// address.")
+        _primary_scheme, primary_host, primary_path = _origin_parts(self.fleet_address)
+        if host == primary_host:
+            raise ValueError(
+                "fallback_fleet_address must be on a different host than fleet_address."
+            )
+        if path != primary_path:
+            raise ValueError(
+                "fallback_fleet_address must have the same path prefix as fleet_address."
+            )
+        return self
 
 
 class RegistrationRequest(BaseModel):

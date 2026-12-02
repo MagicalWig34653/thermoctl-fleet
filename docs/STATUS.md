@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-02.
 
+## Two independent fleet addresses: main and fallback path (2026-12-02, card B307C101)
+
+In progress. Step 1 (done): `agent-registration.json` takes an optional
+`fallback_fleet_address` plus `fallback_certificate_fingerprint` (both or
+neither, https only, another host, same path prefix, own pin); the heartbeat
+gets an optional `fleet_path` report (active path, state of both paths);
+`PROTOCOL_VERSION` 10. The fallback address comes only from that file on the
+device, never from the cloud (security principle 5). Next: switching state
+machine and transport in the agent, fleet display, flash tool, operations doc.
+
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 
 The technician's login (serial console or SSH certificate) lands in a guided
