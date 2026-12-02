@@ -65,4 +65,8 @@ between the two packages of this repository and future compatibility checks.
 # password, only the reference to a local secret file). A wholly new model
 # plus an additive field -- same "counts as a change to the models" reading as
 # every prior bump above.
-PROTOCOL_VERSION = 11
+# 12: adds `protocol.external` (card 6ADE9278, step 1: external thermoctl
+# instances, for example the Home Assistant add-on): `ExternalPairRequest`,
+# `ExternalPairAccepted`, `ExternalStatusReport`. Wholly new models, same
+# "counts as a change to the models" reading as every prior bump above.
+PROTOCOL_VERSION = 12

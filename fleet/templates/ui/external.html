@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Externe Instanzen – thermoctl-fleet{% endblock %}
+{% block main_class %}{% endblock %}
+{% block crumb %}Externe Instanzen{% endblock %}
+
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Einrichtung</div><h1>Externe Instanzen.</h1><p class="subtitle">thermoctl-Installationen außerhalb Ihrer Wohnungen, zum Beispiel als Home-Assistant-Add-on. Die Instanz meldet sich von sich aus; hier sehen Sie Version, Zustand und Zahl der Räume. Die Flotte schickt nichts an die Instanz und ändert dort nichts.</p></div></div>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+<div class="stack external-page">
+<section class="panel" aria-labelledby="external-heading">
+    <h2 id="external-heading">Registrierte Instanzen</h2>
+    {% if rows %}
+    <div class="table-wrap external-table"><table>
+        <thead><tr><th>Name</th><th>Zustand</th><th>Version</th><th>Räume</th><th>Letzte Meldung</th>{% if can_manage %}<th>Aktionen</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for row in rows %}
+        <tr id="instance-{{ row.id }}">
+            <td><strong>{{ row.name }}</strong></td>
+            <td data-label="Zustand"><span class="badge {{ row.badge }}">{{ row.status }}</span>{% if row.detail %}<div class="tiny muted">{{ row.detail }}</div>{% endif %}</td>
+            <td data-label="Version">{{ row.version }}{% if row.platform != "–" %}<span class="tiny muted">{{ row.platform }}</span>{% endif %}</td>
+            <td data-label="Räume">{{ row.rooms }}</td>
+            <td data-label="Letzte Meldung">{{ row.last_seen }}</td>
+            {% if can_manage %}
+            <td data-label="Aktionen">
+                {% if row.can_end %}
+                <details><summary>Trennen</summary>
+                    <form method="post" action="/ui/external/{{ row.id }}/revoke">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <p class="tiny muted">Der Zugang von {{ row.name }} wird gelöscht. Die Instanz selbst bleibt unverändert und kann sich nur mit einem neuen Code wieder verbinden.</p>
+                        <button class="button button--danger small" type="submit">Verbindung beenden</button>
+                    </form>
+                </details>
+                {% else %}<span class="muted">–</span>{% endif %}
+            </td>
+            {% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    {% else %}
+    <p class="muted">Noch keine externe Instanz registriert.</p>
+    {% endif %}
+</section>
+
+{% if can_manage %}
+<section class="panel" aria-labelledby="register-heading">
+    <h2 id="register-heading">Instanz registrieren</h2>
+    <p class="subtitle">Sie erhalten einen Kopplungscode, den der Besitzer der Instanz in seinem Add-on einträgt. Der Code gilt 24 Stunden und nur einmal. Bitte keine Mieternamen oder Kontaktdaten im Namen angeben.</p>
+    <form class="ui-form" method="post" action="/ui/external">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="external-name"><span class="field-label-text">Name der Instanz</span>
+            <input type="text" id="external-name" name="name" maxlength="100" required autocomplete="off" value="{{ name }}" placeholder="z. B. Home Assistant Zuhause">
+        </label>
+        <button class="button primary" type="submit">Instanz registrieren</button>
+    </form>
+</section>
+{% endif %}
+</div>
+{% endblock %}

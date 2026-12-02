@@ -322,6 +322,56 @@ def seed(database_url: str) -> None:
                 rollout.id, entry.id, now=now - timedelta(hours=3 - position * 0.5)
             )
     storage.set_rollout_pilot_converged(rollout.id, now - timedelta(hours=4))
+    _seed_external_instances(storage, now)
+
+
+def _seed_external_instances(storage: Any, now: datetime) -> None:
+    """Five external instances (fictional) for the "Externe Instanzen" page:
+    healthy, restricted, silent, waiting for pairing, ended by the owner."""
+
+    def add(name: str, tag: str) -> int:
+        return int(
+            storage.create_external_instance(
+                name=name,
+                pairing_code_hash=tag * 64,
+                created_by=None,
+                created_at=now - timedelta(days=3),
+                expires_at=now + timedelta(hours=20),
+            ).id
+        )
+
+    def pair(tag: str, version: str, platform: str, when: datetime) -> None:
+        storage.pair_external_instance(
+            tag * 64,
+            tag.upper() * 64,
+            thermoctl_version=version,
+            platform=platform,
+            now=when,
+        )
+
+    def report(instance: int, health: str, rooms: int, when: datetime) -> None:
+        storage.record_external_status(
+            instance,
+            thermoctl_version="2.4.2",
+            platform="home_assistant",
+            health=health,
+            room_count=rooms,
+            now=when,
+        )
+
+    home = add("Home Assistant Zuhause", "a")
+    pair("a", "2.4.1", "home_assistant", now - timedelta(days=2))
+    report(home, "ok", 5, now - timedelta(minutes=3))
+    cabin = add("Ferienhaus", "b")
+    pair("b", "2.4.2", "home_assistant", now - timedelta(days=1))
+    report(cabin, "degraded", 3, now - timedelta(minutes=2))
+    workshop = add("Testinstanz Werkstatt", "c")
+    pair("c", "2.3.0", "standalone", now - timedelta(days=2))
+    report(workshop, "ok", 1, now - timedelta(hours=5))
+    add("Neue Instanz Büro", "d")
+    gone = add("Alte Installation", "e")
+    pair("e", "2.1.0", "home_assistant", now - timedelta(days=9))
+    storage.end_external_instance(gone, ended_by="owner", now=now - timedelta(days=1))
 
 
 def create_ui_user(database_url: str, totp_key: str, username: str, password: str) -> str:
@@ -435,6 +485,7 @@ _REBUILT_PAGES: tuple[tuple[str, str], ...] = (
     ("/ui/apartments", "wohnungen"),
     ("/ui/tasks", "aufgaben"),
     ("/ui/inventory", "einrichtung"),
+    ("/ui/external", "extern"),
     ("/ui/rollouts", "updates"),
     ("/ui/rollouts/new", "updates-neu"),
     ("/ui/account/webauthn", "konto"),

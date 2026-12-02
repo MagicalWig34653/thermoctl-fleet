@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Kopplungscode – thermoctl-fleet{% endblock %}
+{% block main_class %}{% endblock %}
+{% block crumb %}Externe Instanzen{% endblock %}
+
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Einrichtung</div><h1>Kopplungscode erstellt.</h1><p class="subtitle">Geben Sie diesen Code dem Besitzer von {{ instance.name }}. Er trägt ihn in den Einstellungen seines Add-ons ein; die Instanz verbindet sich dann von sich aus.</p></div></div>
+<div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Dieser Code wird nur jetzt angezeigt.</strong><p>Kopieren Sie ihn, bevor Sie diese Seite verlassen. Er gilt bis {{ expires_text }} und nur für eine Kopplung. Ging er verloren, beenden Sie die Verbindung in der Liste und registrieren die Instanz neu.</p></div></div>
+<section class="panel">
+    <label for="pairing-code"><span class="field-label-text">Kopplungscode</span>
+        <input type="text" id="pairing-code" value="{{ code }}" readonly>
+    </label>
+    <p><a class="text-button" href="/ui/external#instance-{{ instance.id }}" data-instance="{{ instance.id }}">&larr; Zurück zu Externe Instanzen</a></p>
+</section>
+{% endblock %}

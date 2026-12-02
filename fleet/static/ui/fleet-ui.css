@@ -771,6 +771,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .sidebar{overflow-y:auto}
 .account-text{flex:1}
 .muted-cell{color:var(--fleet-muted-text)}
+.external-page{grid-template-columns:minmax(0,1fr)}
+.external-table .tiny{display:block}
 /* Aufgaben cards: icon top-left, time top-right, same as the Übersicht cards. */
 .task-list .issue-top{float:none;gap:10px}
 
@@ -799,6 +801,10 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .rollout-table tbody td:first-child{font-weight:600}
 .rollout-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
 .rollout-list-apartments tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.external-table tbody tr{display:block}
+.external-table tbody td{padding:3px 0}
+.external-table tbody td:first-child{font-weight:600}
+.external-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
 .inventory-subnav{flex-wrap:wrap;gap:0 15px;overflow-x:visible}
 .inventory-apartment-row{flex-wrap:wrap}
 .inventory-apartment-actions{flex-direction:row;flex-wrap:wrap;text-align:left}

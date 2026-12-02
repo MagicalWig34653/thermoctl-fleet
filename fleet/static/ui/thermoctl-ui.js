@@ -7247,7 +7247,8 @@ function Pu(e, t) {
 		["home", ya],
 		["key", xa],
 		["grid", Ca],
-		["update", Da]
+		["update", Da],
+		["wifi", Fa]
 	]);
 	var r = Nu();
 	ei(r, 21, () => t.links, (e) => e.area, (e, r) => {

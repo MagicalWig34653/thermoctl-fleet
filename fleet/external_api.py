@@ -1,0 +1,125 @@
+"""`/v1/external/*`: the outgoing API of external thermoctl instances (card
+6ADE9278, step 1; wire shapes in `protocol.external`).
+
+Three endpoints, all initiated by the instance (works behind NAT):
+
+- `POST /v1/external/pair` -- spends the one-time pairing code and returns the
+  token. Every failure is one uniform `400`; per-IP throttle first, before any
+  lookup (same reasoning as `POST /v1/registration`).
+- `POST /v1/external/status` -- the periodic report (version, platform, health,
+  number of rooms), authenticated by the token.
+- `POST /v1/external/unpair` -- the owner ends the connection from the instance.
+
+**A separate token namespace.** The token is looked up in `external_instances`
+only; an apartment token never matches here and vice versa. There is no
+endpoint that hands anything *to* an external instance: no commands, no desired
+state, no backups to fetch -- the fleet can only look (the instance stays with
+its owner).
+"""
+
+from __future__ import annotations
+
+import secrets
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+
+from fleet.auth import extract_bearer_token
+from fleet.storage import ExternalInstanceRecord, Storage, get_storage, hash_token
+from fleet.ui_auth import resolve_client_ip
+from protocol.external import (
+    ExternalPairAccepted,
+    ExternalPairRequest,
+    ExternalStatusReport,
+)
+
+router = APIRouter()
+
+_NO_STORE = {"Cache-Control": "no-store"}
+_THROTTLE_PURPOSE_EXTERNAL_PAIR = "external_pair"
+
+
+def pairing_code_hash(canonical_code: str) -> str:
+    return hash_token(canonical_code)
+
+
+def _pairing_failure() -> HTTPException:
+    """The one answer for an unknown, expired, spent or ended code."""
+
+    return HTTPException(status_code=400, detail="Pairing failed.", headers=_NO_STORE)
+
+
+def _not_authorized() -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail="Not authorized.",
+        headers={**_NO_STORE, "WWW-Authenticate": "Bearer"},
+    )
+
+
+def require_external_instance(
+    authorization: str | None = Header(default=None),
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> ExternalInstanceRecord:
+    token = extract_bearer_token(authorization)
+    record = storage.get_external_instance_by_token_hash(hash_token(token))
+    if record is None:
+        raise _not_authorized()
+    return record
+
+
+@router.post("/v1/external/pair", status_code=201, response_model=ExternalPairAccepted)
+def pair_external_instance(
+    payload: ExternalPairRequest,
+    request: Request,
+    response: Response,
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> ExternalPairAccepted:
+    response.headers.update(_NO_STORE)
+    # Imported late: `fleet.app` includes this router, and the throttle
+    # helpers live there next to the registration endpoints they belong to.
+    from fleet.app import _enforce_registration_throttle
+
+    ip = resolve_client_ip(request)
+    now = datetime.now(UTC)
+    _enforce_registration_throttle(storage, ip, _THROTTLE_PURPOSE_EXTERNAL_PAIR, now)
+    token = secrets.token_urlsafe(32)
+    record = storage.pair_external_instance(
+        pairing_code_hash(payload.pairing_code),
+        hash_token(token),
+        thermoctl_version=payload.thermoctl_version,
+        platform=payload.platform.value,
+        now=now,
+    )
+    if record is None:
+        raise _pairing_failure()
+    storage.release_registration_throttle(ip, _THROTTLE_PURPOSE_EXTERNAL_PAIR, now)
+    return ExternalPairAccepted(instance_id=record.id, token=token)
+
+
+@router.post("/v1/external/status", status_code=204)
+def receive_external_status(
+    report: ExternalStatusReport,
+    instance: ExternalInstanceRecord = Depends(require_external_instance),  # noqa: B008
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> Response:
+    stored = storage.record_external_status(
+        instance.id,
+        thermoctl_version=report.thermoctl_version,
+        platform=report.platform.value,
+        health=report.health.value,
+        room_count=report.room_count,
+        now=datetime.now(UTC),
+    )
+    if not stored:  # ended between the token lookup and the write
+        raise _not_authorized()
+    return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.post("/v1/external/unpair", status_code=204)
+def unpair_external_instance(
+    instance: ExternalInstanceRecord = Depends(require_external_instance),  # noqa: B008
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+) -> Response:
+    storage.end_external_instance(instance.id, ended_by="owner", now=datetime.now(UTC))
+    return Response(status_code=204, headers=_NO_STORE)

@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    Box, ClipboardList, House, KeyRound, LayoutGrid, RefreshCw,
+    Box, ClipboardList, House, KeyRound, LayoutGrid, RefreshCw, Wifi,
   } from '@lucide/svelte';
 
   export type NavLink = {
@@ -15,7 +15,7 @@
 
   const icons = new Map([
     ['box', Box], ['tasks', ClipboardList], ['home', House],
-    ['key', KeyRound], ['grid', LayoutGrid], ['update', RefreshCw],
+    ['key', KeyRound], ['grid', LayoutGrid], ['update', RefreshCw], ['wifi', Wifi],
   ]);
 </script>
 

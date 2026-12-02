@@ -2,6 +2,41 @@
 
 Last updated: 2026-12-02.
 
+## External thermoctl instances: registration (2026-12-02, card 6ADE9278, step 1)
+
+A thermoctl that does not run on a base station (for example the Home Assistant
+add-on) can be registered in the fleet. Landlord: "Externe Instanzen" in the UI
+(`/ui/external`, new sidebar entry) -> name -> one-time pairing code
+(`XXXX-XXXX-XXXX`, 24 h, shown once, stored only as SHA-256). Instance (outgoing
+connection only, works behind NAT): `POST /v1/external/pair` spends the code and
+returns a token (hash only stored); `POST /v1/external/status` reports version,
+platform (`home_assistant`/`standalone`), health (`ok`/`degraded`/`fault`) and the
+**number** of rooms; `POST /v1/external/unpair` lets the owner end it. The UI shows
+version, state, rooms and the last report ("Keine Meldung seit ..." after
+`FLEET_EXTERNAL_STALE_AFTER_S`, default 1200 s); the landlord can end a connection.
+`protocol/external.py` (`PROTOCOL_VERSION` 12, `extra="forbid"`: no room names,
+temperatures, setpoints, schedules or tenant data -- section 6), migration `0021`,
+`fleet/external_api.py`, `fleet/ui_external.py`, `Storage.*_external_*`. Pairing is
+throttled per IP (reuses the registration throttle settings), every pairing failure is
+one uniform `400`. Rights: view needs `view`, create/end needs `inventory.manage`.
+The fleet sends nothing to an instance: there is no command, desired-state or backup
+endpoint for it, and `CommandType` is unchanged.
+Tests: `tests/test_external_instances_e2e.py` (UI + API end to end),
+`tests/test_protocol_external.py`, `tests/test_storage_external_instances.py`; the
+page is part of the browser contrast check (`tools/docs_screenshots.py` seeds five demo
+instances). Sidebar icon: `frontend/src/Navigation.svelte` + rebuilt bundle.
+**Decisions:** room *names* are not reported, only the count (they are not on the
+section 6 list but would be a free-text channel for tenant data; can be added with
+the owner's consent later). The status report is public-key free; the token is the
+only credential (no Ed25519 handshake: the instance is owner-run, the fleet has no
+authority over it).
+**Next steps on the card:** (2) encrypted backups of an external instance (regular +
+on demand, retention, restore test), reusing the age-recipient flow of the base
+stations; (3) move a backup onto a hardware gateway and the list of what does not
+transfer (Zigbee pairing with another coordinator); (4) short concept PDF with
+pictures (the card asks for it before the implementation; step 1 was started
+first at the brain's instruction).
+
 ## External Zigbee2MQTT instance in the desired state (2026-12-02, card 8B15C424)
 
 `DesiredState.z2m_external` (`protocol.desired_state.Z2mExternalConfig`, optional,

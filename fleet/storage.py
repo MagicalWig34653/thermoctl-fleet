@@ -453,6 +453,32 @@ class UiInvitationRecord(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
 
 
+class ExternalInstanceRecord(Base):
+    """An external thermoctl instance (card 6ADE9278), for example a Home
+    Assistant add-on. Not an apartment: no apartment id, no commands, no
+    section-6 data. Pairing code and token are stored only as SHA-256 hashes;
+    both columns are NULL once the instance is paired resp. ended."""
+
+    __tablename__ = "external_instances"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    pairing_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    pairing_expires_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    created_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    paired_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    thermoctl_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    health: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    room_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    # "landlord" (revoked in the UI) or "owner" (unpaired from the instance).
+    ended_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+
 class UiLoginThrottleRecord(Base):
     __tablename__ = "ui_login_throttle"
 
@@ -8187,6 +8213,166 @@ class Storage:
                 return None
             challenge: bytes = row[0]
             return challenge
+
+    # -- external instances (card 6ADE9278) ---------------------------------
+
+    def create_external_instance(
+        self,
+        *,
+        name: str,
+        pairing_code_hash: str,
+        created_by: int | None,
+        created_at: datetime,
+        expires_at: datetime,
+    ) -> ExternalInstanceRecord:
+        with self.session() as session:
+            record = ExternalInstanceRecord(
+                name=name,
+                pairing_code_hash=pairing_code_hash,
+                pairing_expires_at=_naive_utc(expires_at),
+                created_by=created_by,
+                created_at=_naive_utc(created_at),
+            )
+            session.add(record)
+            session.flush()
+            session.expunge(record)
+            return record
+
+    def get_external_instance(self, instance_id: int) -> ExternalInstanceRecord | None:
+        with self.session() as session:
+            record = session.get(ExternalInstanceRecord, instance_id)
+            if record is not None:
+                session.expunge(record)
+            return record
+
+    def list_external_instances(self) -> list[ExternalInstanceRecord]:
+        with self.session() as session:
+            records = list(
+                session.scalars(select(ExternalInstanceRecord).order_by(ExternalInstanceRecord.id))
+            )
+            for record in records:
+                session.expunge(record)
+            return records
+
+    def pair_external_instance(
+        self,
+        pairing_code_hash: str,
+        token_hash: str,
+        *,
+        thermoctl_version: str,
+        platform: str,
+        now: datetime,
+    ) -> ExternalInstanceRecord | None:
+        """Spends a pairing code: one atomic `UPDATE ... WHERE` (unknown,
+        expired, spent or ended all match nothing), so of two concurrent
+        callers exactly one wins. Returns the instance, or `None`."""
+
+        normalized_now = _naive_utc(now)
+        with self.session() as session:
+            result = cast(
+                CursorResult[Any],
+                session.execute(
+                    update(ExternalInstanceRecord)
+                    .where(
+                        ExternalInstanceRecord.pairing_code_hash == pairing_code_hash,
+                        ExternalInstanceRecord.token_hash.is_(None),
+                        ExternalInstanceRecord.ended_at.is_(None),
+                        ExternalInstanceRecord.pairing_expires_at >= normalized_now,
+                    )
+                    .values(
+                        token_hash=token_hash,
+                        pairing_code_hash=None,
+                        pairing_expires_at=None,
+                        paired_at=normalized_now,
+                        last_seen_at=normalized_now,
+                        thermoctl_version=thermoctl_version,
+                        platform=platform,
+                    )
+                ),
+            )
+            if result.rowcount != 1:
+                return None
+            record = session.scalar(
+                select(ExternalInstanceRecord).where(
+                    ExternalInstanceRecord.token_hash == token_hash
+                )
+            )
+            if record is None:  # pragma: no cover -- just updated in this transaction
+                return None
+            session.expunge(record)
+            return record
+
+    def get_external_instance_by_token_hash(
+        self, token_hash: str
+    ) -> ExternalInstanceRecord | None:
+        with self.session() as session:
+            record = session.scalar(
+                select(ExternalInstanceRecord).where(
+                    ExternalInstanceRecord.token_hash == token_hash,
+                    ExternalInstanceRecord.ended_at.is_(None),
+                )
+            )
+            if record is not None:
+                session.expunge(record)
+            return record
+
+    def record_external_status(
+        self,
+        instance_id: int,
+        *,
+        thermoctl_version: str,
+        platform: str,
+        health: str,
+        room_count: int,
+        now: datetime,
+    ) -> bool:
+        """Stores the latest report of a paired, not ended instance."""
+
+        with self.session() as session:
+            result = cast(
+                CursorResult[Any],
+                session.execute(
+                    update(ExternalInstanceRecord)
+                    .where(
+                        ExternalInstanceRecord.id == instance_id,
+                        ExternalInstanceRecord.token_hash.is_not(None),
+                        ExternalInstanceRecord.ended_at.is_(None),
+                    )
+                    .values(
+                        thermoctl_version=thermoctl_version,
+                        platform=platform,
+                        health=health,
+                        room_count=room_count,
+                        last_seen_at=_naive_utc(now),
+                    )
+                ),
+            )
+            return result.rowcount == 1
+
+    def end_external_instance(self, instance_id: int, *, ended_by: str, now: datetime) -> bool:
+        """Ends the connection for good: token and open pairing code are
+        deleted, the row stays for the list. `False` if unknown or already
+        ended."""
+
+        with self.session() as session:
+            result = cast(
+                CursorResult[Any],
+                session.execute(
+                    update(ExternalInstanceRecord)
+                    .where(
+                        ExternalInstanceRecord.id == instance_id,
+                        ExternalInstanceRecord.ended_at.is_(None),
+                    )
+                    .values(
+                        token_hash=None,
+                        pairing_code_hash=None,
+                        pairing_expires_at=None,
+                        ended_at=_naive_utc(now),
+                        ended_by=ended_by,
+                    )
+                ),
+            )
+            return result.rowcount == 1
 
 
 def create_engine_from_url(url: str) -> Engine:

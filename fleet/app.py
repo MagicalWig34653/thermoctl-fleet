@@ -47,6 +47,7 @@ from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.data_retention import FAULT_RETENTION_DAYS, HEARTBEAT_RETENTION_DAYS, run_data_retention
 from fleet.ed25519_checks import reject_low_order_public_key, reject_malleable_signature
+from fleet.external_api import router as external_router
 from fleet.hardening import (
     HeartbeatBodyLimitMiddleware,
     fastapi_docs_kwargs,
@@ -610,6 +611,7 @@ install_error_handlers(app)
 # versa no `/v1/...` endpoint here ever reads the `/ui` session cookie. See
 # `fleet/ui_auth.py`'s module docstring for the reasoning.
 app.include_router(ui_router)
+app.include_router(external_router)
 install_security_headers(app)
 
 

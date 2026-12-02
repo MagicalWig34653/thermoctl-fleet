@@ -55,6 +55,7 @@ def nav_links(permissions: frozenset[Permission], counts: NavCounts | None) -> l
         NavLink("wohnungen", "/ui/apartments", "home", "Wohnungen"),
         NavLink("aufgaben", "/ui/tasks", "tasks", "Aufgaben", counts.tasks if counts else 0),
         NavLink("einrichtung", "/ui/inventory", "box", "Einrichtung"),
+        NavLink("extern", "/ui/external", "wifi", "Externe Instanzen"),
         NavLink("updates", "/ui/rollouts", "update", "Updates", counts.updates if counts else 0),
     ]
     if Permission.USERS_MANAGE in permissions:

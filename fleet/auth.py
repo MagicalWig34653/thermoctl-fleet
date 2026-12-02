@@ -115,7 +115,7 @@ def _reauth_required() -> HTTPException:
     )
 
 
-def _extract_bearer_token(authorization: str | None) -> str:
+def extract_bearer_token(authorization: str | None) -> str:
     """Pulls the raw token out of an `Authorization: Bearer <token>` header.
 
     Raises 401 for anything that is not exactly that shape -- no header at
@@ -145,7 +145,7 @@ def require_apartment_token(
     the apartment named in *this* address.
     """
 
-    token = _extract_bearer_token(authorization)
+    token = extract_bearer_token(authorization)
     stored_hash = storage.get_apartment_token_hash(apartment)
     if stored_hash is not None and hmac.compare_digest(hash_token(token), stored_hash):
         return apartment
@@ -166,7 +166,7 @@ def require_apartment_token_by_hash(
     string, and returns the apartment id it resolved to.
     """
 
-    token = _extract_bearer_token(authorization)
+    token = extract_bearer_token(authorization)
     apartment = storage.get_apartment_id_by_token_hash(hash_token(token))
     if apartment is not None:
         return apartment
@@ -222,7 +222,7 @@ def require_apartment_reauth_old_token(
     apartment that was never rotated at all.
     """
 
-    token = _extract_bearer_token(authorization)
+    token = extract_bearer_token(authorization)
     stored_hash = storage.get_apartment_reauth_old_token_hash(apartment)
     if stored_hash is None or not hmac.compare_digest(hash_token(token), stored_hash):
         raise _not_authorized_for_apartment()
