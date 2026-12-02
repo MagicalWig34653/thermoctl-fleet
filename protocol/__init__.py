@@ -27,6 +27,7 @@ from protocol.desired_state import (
     Services,
     ServiceState,
     UpdateWindow,
+    Z2mExternalConfig,
 )
 from protocol.diagnostics import (
     MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES,
@@ -115,6 +116,7 @@ __all__ = [
     "TokenIssued",
     "TokenRequest",
     "UpdateWindow",
+    "Z2mExternalConfig",
     "fault_event_from_event",
     "fault_kind_from_key",
     "verification_code_for",
