@@ -3161,6 +3161,21 @@ class Storage:
                     for name in ("thermoctl", "zigbee2mqtt", "mosquitto", "agent")
                 },
                 "window": stamped.window.model_dump(mode="json"),
+                # Card 8B15C424: a summary, not the whole configuration -- what
+                # matters later is *where* the gateway reads from and whether it
+                # may switch; device names stay in `state_json`.
+                "z2m_external": (
+                    {
+                        "host": stamped.z2m_external.host,
+                        "port": stamped.z2m_external.port,
+                        "tls": stamped.z2m_external.tls,
+                        "base_topic": stamped.z2m_external.base_topic,
+                        "device_count": len(stamped.z2m_external.devices),
+                        "allow_switching": stamped.z2m_external.allow_switching,
+                    }
+                    if stamped.z2m_external is not None
+                    else None
+                ),
             },
         )
         session.flush()

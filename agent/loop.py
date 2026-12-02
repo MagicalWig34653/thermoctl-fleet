@@ -88,6 +88,7 @@ from typing import Literal
 import httpx
 import pydantic
 
+from agent import gateway_config
 from agent import sources as agent_sources
 from agent.commands_channel import (
     CommandResultError,
@@ -109,7 +110,11 @@ from agent.safe_io import UnsafeStateFileError, append_bytes_safe, read_text_saf
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
 from protocol.backups import BackupKind, BackupUploadAccepted
 from protocol.commands import CommandType
-from protocol.desired_state import DesiredStateEvent, DesiredStateOutcomeReport
+from protocol.desired_state import (
+    DesiredStateEvent,
+    DesiredStateOutcomeReport,
+    Z2mExternalConfig,
+)
 from protocol.diagnostics import DiagnosticBundleUploadAccepted
 
 logger = logging.getLogger(__name__)
@@ -804,7 +809,11 @@ def container_is_healthy(
 
 
 def _recreate_container_with_image(
-    container: str, image_ref: str, *, socket_path: Path = DEFAULT_DOCKER_SOCKET
+    container: str,
+    image_ref: str,
+    *,
+    socket_path: Path = DEFAULT_DOCKER_SOCKET,
+    env: list[str] | None = None,
 ) -> None:
     """Stops, removes, and re-creates `container` with `image_ref`
     (`"{repo}@{digest}"`), keeping its existing `Config`/`HostConfig`
@@ -837,6 +846,10 @@ def _recreate_container_with_image(
     config: dict[str, object] = dict(raw_config) if isinstance(raw_config, dict) else {}
     host_config = inspect.get("HostConfig") or {}
     config["Image"] = image_ref
+    if env is not None:
+        # Card 8B15C424: only the gateway-configuration path passes an environment;
+        # an image swap keeps the container's own `Env` exactly as it was.
+        config["Env"] = env
     create_body: dict[str, object] = {**config, "HostConfig": host_config}
 
     transport = httpx.HTTPTransport(uds=str(socket_path))
@@ -2213,6 +2226,9 @@ class _DesiredStateReconciler:
     poll_interval_s: float = field(default_factory=lambda: RECONCILE_HEALTH_POLL_INTERVAL_S)
     now: Callable[[], datetime] = field(default=lambda: datetime.now().astimezone())
     sleep: Callable[[float], None] = time.sleep
+    # Card 8B15C424: the apartment-local list of Zigbee2MQTT hosts the fleet may point
+    # the gateway at (`agent.gateway_config`).
+    z2m_hosts_release_path: Path = gateway_config.DEFAULT_HOSTS_RELEASE_PATH
     # Section 17 step 3: what `attempt()` calls, exactly once, when an
     # outcome comes back with `self_stop_required` -- i.e. the agent
     # branch above just handed a checked digest to the watchdog and must
@@ -2315,7 +2331,9 @@ class _DesiredStateReconciler:
                 drifted_service = _select_service_to_update(
                     held.desired_state, socket_path=self.socket_path
                 )
-                if drifted_service is None:
+                if drifted_service is None and not _gateway_config_drifted(
+                    held.desired_state, socket_path=self.socket_path
+                ):
                     return  # still converged, nothing to do
                 # Genuinely drifted -- forget convergence and fall through
                 # to the universal known-bad-digest guard immediately
@@ -2377,6 +2395,7 @@ class _DesiredStateReconciler:
                     health_deadline_s=self.health_deadline_s,
                     poll_interval_s=self.poll_interval_s,
                     sleep=self.sleep,
+                    z2m_hosts_release_path=self.z2m_hosts_release_path,
                 )
 
             if outcome.rolled_back_unhealthy and outcome.service is not None:
@@ -3223,6 +3242,169 @@ def _reconcile_precheck(
     return None
 
 
+def _container_env_and_mounts(
+    container: str, *, socket_path: Path
+) -> tuple[list[str], list[str]]:
+    """`Config.Env` and the mount destinations of `container` (raises
+    `httpx.HTTPError` if it cannot be inspected)."""
+
+    inspect = inspect_container_full(container, socket_path=socket_path)
+    raw_config = inspect.get("Config")
+    raw_env = raw_config.get("Env") if isinstance(raw_config, dict) else None
+    env = (
+        [entry for entry in raw_env if isinstance(entry, str)]
+        if isinstance(raw_env, list)
+        else []
+    )
+    raw_mounts = inspect.get("Mounts")
+    mounts = (
+        [
+            mount["Destination"]
+            for mount in raw_mounts
+            if isinstance(mount, dict) and isinstance(mount.get("Destination"), str)
+        ]
+        if isinstance(raw_mounts, list)
+        else []
+    )
+    return env, mounts
+
+
+def _gateway_config_drifted(desired: DesiredState, *, socket_path: Path) -> bool:
+    """Read-only: does the thermoctl container's environment differ from the
+    gateway configuration the fleet states? `False` when the fleet states none
+    or the container cannot be read right now (the full reconcile pass reports
+    that on its own)."""
+
+    config = desired.z2m_external
+    if config is None:
+        return False
+    try:
+        env, _mounts = _container_env_and_mounts(
+            SERVICE_CONTAINER_NAMES["thermoctl"], socket_path=socket_path
+        )
+    except httpx.HTTPError:
+        return False
+    return gateway_config.managed_env_of(env) != gateway_config.managed_env(config)
+
+
+def _reconcile_gateway_config(
+    desired: DesiredState,
+    config: Z2mExternalConfig,
+    *,
+    socket_path: Path,
+    hosts_release_path: Path,
+    local_log_path: Path,
+    health_deadline_s: float,
+    poll_interval_s: float,
+    sleep: Callable[[float], None],
+    now: Callable[[], datetime],
+) -> ReconcileOutcome:
+    """Applies `config` to the thermoctl container (card 8B15C424): the agent
+    checks it (`agent.gateway_config.check_config` -- released host, secret
+    directory, mounted files), recreates the container with the **same image**
+    and the merged environment, waits for health and goes back to the previous
+    environment if it does not come up.
+
+    The effect starts with the container restart, not before. A failure that
+    needed a rollback is reported as `rolled_back_unhealthy`, which makes
+    `_DesiredStateReconciler` leave this revision alone instead of restarting the
+    heating controller on every tick. Not persisted across an agent restart in
+    the middle of the health wait (the container already has the new
+    environment then, and the next pass finds nothing to do); documented in
+    docs/STATUS.md.
+    """
+
+    service = "thermoctl"
+    container = SERVICE_CONTAINER_NAMES[service]
+    try:
+        env, mounts = _container_env_and_mounts(container, socket_path=socket_path)
+    except httpx.HTTPError as error:
+        reason = f"{service}: container could not be inspected ({error})."
+        _append_local_log(local_log_path, f"reconcile_desired_state rejected: {reason}")
+        return ReconcileOutcome(successful=False, reason=reason, service=service)
+
+    target = gateway_config.managed_env(config)
+    if gateway_config.managed_env_of(env) == target:
+        return ReconcileOutcome(successful=True, reason="already at the desired revision.")
+
+    try:
+        gateway_config.check_config(
+            config, mounts=mounts, hosts_release_path=hosts_release_path
+        )
+    except gateway_config.GatewayConfigRejected as error:
+        reason = f"{service}: external Zigbee2MQTT configuration rejected: {error}"
+        _append_local_log(local_log_path, f"reconcile_desired_state rejected: {reason}")
+        return ReconcileOutcome(successful=False, reason=reason, service=service)
+
+    image_ref = f"{agent_sources.ALLOWED_SOURCES[service]}@{desired.services.thermoctl.digest}"
+    started = now().timestamp()
+    try:
+        _recreate_container_with_image(
+            container,
+            image_ref,
+            socket_path=socket_path,
+            env=gateway_config.merge_env(env, target),
+        )
+    except httpx.HTTPError as error:
+        reason = f"{service}: applying the external Zigbee2MQTT configuration failed ({error})."
+        return _roll_back_gateway_config(
+            container, image_ref, env, reason, service,
+            socket_path=socket_path, local_log_path=local_log_path, unhealthy=False,
+        )
+
+    _append_local_log(
+        local_log_path,
+        f"{service}: external Zigbee2MQTT configuration applied, waiting up to "
+        f"{health_deadline_s:.0f}s for health.",
+    )
+    while True:
+        if container_is_healthy(container, socket_path=socket_path):
+            _append_local_log(
+                local_log_path, f"{service}: gateway configuration confirmed healthy."
+            )
+            return ReconcileOutcome(
+                successful=True, reason="gateway configuration applied, healthy.", service=service
+            )
+        if now().timestamp() >= started + health_deadline_s:
+            break
+        sleep(poll_interval_s)
+
+    reason = (
+        f"{service}: did not report healthy within {health_deadline_s:.0f}s after the "
+        "external Zigbee2MQTT configuration -- rolling back to the previous environment."
+    )
+    return _roll_back_gateway_config(
+        container, image_ref, env, reason, service,
+        socket_path=socket_path, local_log_path=local_log_path, unhealthy=True,
+    )
+
+
+def _roll_back_gateway_config(
+    container: str,
+    image_ref: str,
+    previous_env: list[str],
+    reason: str,
+    service: str,
+    *,
+    socket_path: Path,
+    local_log_path: Path,
+    unhealthy: bool,
+) -> ReconcileOutcome:
+    try:
+        _recreate_container_with_image(
+            container, image_ref, socket_path=socket_path, env=previous_env
+        )
+    except httpx.HTTPError:
+        reason += " Rollback itself also failed -- manual intervention required."
+    else:
+        if not unhealthy:
+            reason += " Rolled back to the previous environment."
+    _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
+    return ReconcileOutcome(
+        successful=False, reason=reason, service=service, rolled_back_unhealthy=True
+    )
+
+
 def _select_service_to_update(
     desired: DesiredState, *, socket_path: Path = DEFAULT_DOCKER_SOCKET
 ) -> str | None:
@@ -3328,6 +3510,7 @@ def reconcile_desired_state(
     health_deadline_s: float = RECONCILE_HEALTH_DEADLINE_S,
     poll_interval_s: float = RECONCILE_HEALTH_POLL_INTERVAL_S,
     sleep: Callable[[float], None] = time.sleep,
+    z2m_hosts_release_path: Path = gateway_config.DEFAULT_HOSTS_RELEASE_PATH,
 ) -> ReconcileOutcome:
     """Reconciles the four containers against `desired` (section 13).
 
@@ -3359,6 +3542,12 @@ def reconcile_desired_state(
        persist the pending swap, then wait for health up to
        `health_deadline_s`, rolling back on timeout
        (`_await_or_rollback_pending_swap`).
+    9. **Gateway configuration** (card 8B15C424): once every image matches, a
+       `desired.z2m_external` that differs from the thermoctl container's
+       environment is checked by the agent (`agent.gateway_config`) and applied by
+       recreating the container with the same image
+       (`_reconcile_gateway_config`) -- after the same pre-check as an image swap,
+       never together with one.
 
     `pilot_mode`, `health_reader`, `outdoor_temp_reader`, and
     `disk_usage_reader` are all injected explicitly, per the implementation
@@ -3406,6 +3595,18 @@ def reconcile_desired_state(
 
     service = _select_service_to_update(desired, socket_path=socket_path)
     if service is None:
+        if desired.z2m_external is not None:
+            return _reconcile_gateway_config(
+                desired,
+                desired.z2m_external,
+                socket_path=socket_path,
+                hosts_release_path=z2m_hosts_release_path,
+                local_log_path=local_log_path,
+                health_deadline_s=health_deadline_s,
+                poll_interval_s=poll_interval_s,
+                sleep=sleep,
+                now=now,
+            )
         return ReconcileOutcome(successful=True, reason="already at the desired revision.")
 
     service_state = getattr(desired.services, service)

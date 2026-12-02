@@ -71,6 +71,43 @@ own address) for the second path -- never the same key behind a second name,
 and still no private key in the cloud. This document only fixes the
 requirement; there is no code for it yet.
 
+## External Zigbee2MQTT instance (gateway configuration, card 8B15C424)
+
+The fleet can hold the connection to an *external* Zigbee2MQTT instance for an
+apartment (technical tab, "Sollzustand bearbeiten", section "Externe
+Zigbee2MQTT-Instanz"): broker, port, TLS, base topic, device allow-list and
+whether switching is allowed. The agent turns it into the thermoctl container's
+start parameters `THERMOCTL_Z2M_EXTERNAL_HOST`, `_PORT`, `_TLS`, `_CA_CERT`,
+`_USERNAME`, `_PASSWORD_FILE`, `_CLIENT_ID`, `_BASE_TOPIC`, `_DEVICES`,
+`_ALLOW_SWITCHING` (contract of thermoctl card 24C621AA) and recreates that
+container with the same image. **The password is never transmitted**, only the
+path of a file on the base station.
+
+Three things have to be prepared on the base station -- the agent refuses
+(fail closed, reported back to the fleet) otherwise, whatever the cloud says:
+
+1. **Release the broker host**: one host name or IP per line (`#` comments) in
+   `/var/lib/thermoctl-agent/z2m-external-hosts`. No file, no entry, nothing is
+   applied. Only someone with access to the base station can create it.
+2. **Secret files below `/run/secrets/`** (`password_file`, `ca_cert`) and
+   **mounted into the thermoctl container** (the agent cannot add mounts).
+3. The usual preconditions of any change: `pilot_mode`, update window,
+   outdoor temperature, healthy services.
+
+Things to know:
+
+- The effect starts with the container restart the agent does itself; the
+  thermoctl service is briefly down. If the new container is not healthy in
+  time the agent restores the previous configuration and reports a rollback.
+  That revision is **not retried**; a new revision (any edit) is.
+- A directly set `THERMOCTL_Z2M_EXTERNAL_PASSWORD` is never touched by the
+  agent and wins over the password file (thermoctl's rule).
+- "Nicht von Fleet verwaltet" leaves the local configuration alone,
+  "Ausdrücklich aus" removes the ten variables (needs no release).
+- An agent restart during the health wait is not persisted: the next revision
+  check starts over and compares the container's variables with the desired
+  ones (idempotent).
+
 ## TLS reverse proxy
 
 Forward HTTPS traffic from a host-side reverse proxy to

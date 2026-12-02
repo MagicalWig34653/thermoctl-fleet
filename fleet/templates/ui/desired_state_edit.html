@@ -103,6 +103,59 @@
             </label>
         </fieldset>
 
+        {# Card 8B15C424: gateway configuration for an external Zigbee2MQTT instance. There is
+           deliberately no password field -- only the *path* of a secret file that already lies on
+           the apartment's base station. Whether the agent applies it is decided on the device
+           (released host list, secret directory), not here. #}
+        <fieldset class="confirm-group">
+            <legend>Externe Zigbee2MQTT-Instanz (Gateway)</legend>
+            <p class="tiny muted">Das Passwort wird nie über Fleet übertragen: Hier steht nur der Pfad einer Datei,
+            die auf der Basisstation liegt und in den thermoctl-Container eingebunden ist. Der Agent wendet die
+            Einstellung nur an, wenn der Host dort freigegeben ist; sie wirkt erst nach einem Neustart des
+            thermoctl-Containers.</p>
+            <label class="fld" for="z2m_mode"><span class="field-label-text">Verwaltung</span>
+                <select class="fld-control" id="z2m_mode" name="z2m_mode">
+                    <option value="unmanaged"{% if z2m.mode == "unmanaged" %} selected{% endif %}>Nicht von Fleet verwaltet (lokale Einstellung bleibt)</option>
+                    <option value="off"{% if z2m.mode == "off" %} selected{% endif %}>Ausdrücklich aus</option>
+                    <option value="on"{% if z2m.mode == "on" %} selected{% endif %}>Externe Instanz verwenden</option>
+                </select>
+            </label>
+            <div class="fld-grid">
+                <label class="fld" for="z2m_host"><span class="field-label-text">Broker (DNS-Name oder IP)</span>
+                    <input class="fld-control mono" type="text" id="z2m_host" name="z2m_host" value="{{ z2m.host }}" maxlength="253" autocomplete="off">
+                </label>
+                <label class="fld" for="z2m_port"><span class="field-label-text">Port</span>
+                    <input class="fld-control" type="text" id="z2m_port" name="z2m_port" value="{{ z2m.port }}" inputmode="numeric">
+                </label>
+            </div>
+            <label class="fld" for="z2m_tls"><span class="field-label-text">TLS mit Zertifikatsprüfung</span>
+                <input type="checkbox" id="z2m_tls" name="z2m_tls" value="1"{% if z2m.tls %} checked{% endif %}>
+            </label>
+            <label class="fld" for="z2m_ca_cert"><span class="field-label-text">CA-Zertifikat (Pfad im Container, optional)</span>
+                <input class="fld-control mono" type="text" id="z2m_ca_cert" name="z2m_ca_cert" value="{{ z2m.ca_cert }}" placeholder="/run/secrets/z2m_ca.pem" autocomplete="off">
+            </label>
+            <div class="fld-grid">
+                <label class="fld" for="z2m_username"><span class="field-label-text">Benutzername (optional)</span>
+                    <input class="fld-control" type="text" id="z2m_username" name="z2m_username" value="{{ z2m.username }}" maxlength="128" autocomplete="off">
+                </label>
+                <label class="fld" for="z2m_client_id"><span class="field-label-text">Client-Kennung (optional)</span>
+                    <input class="fld-control" type="text" id="z2m_client_id" name="z2m_client_id" value="{{ z2m.client_id }}" maxlength="128" autocomplete="off">
+                </label>
+            </div>
+            <label class="fld" for="z2m_password_file"><span class="field-label-text">Passwortdatei (Pfad im Container, optional)</span>
+                <input class="fld-control mono" type="text" id="z2m_password_file" name="z2m_password_file" value="{{ z2m.password_file }}" placeholder="/run/secrets/z2m_mqtt_password" autocomplete="off">
+            </label>
+            <label class="fld" for="z2m_base_topic"><span class="field-label-text">Basis-Topic</span>
+                <input class="fld-control mono" type="text" id="z2m_base_topic" name="z2m_base_topic" value="{{ z2m.base_topic }}" maxlength="128" autocomplete="off">
+            </label>
+            <label class="fld" for="z2m_devices"><span class="field-label-text">Geräte (genaue Zigbee2MQTT-Namen, einer pro Zeile)</span>
+                <textarea class="fld-control mono" id="z2m_devices" name="z2m_devices" rows="4">{{ z2m.devices }}</textarea>
+            </label>
+            <label class="fld" for="z2m_allow_switching"><span class="field-label-text">Schalten erlauben (sonst nur lesen)</span>
+                <input type="checkbox" id="z2m_allow_switching" name="z2m_allow_switching" value="1"{% if z2m.allow_switching %} checked{% endif %}>
+            </label>
+        </fieldset>
+
         <div class="dialog-actions">
             <a class="button" href="/ui/apartments/{{ apartment_id | urlpath }}?ansicht=technik">Abbrechen</a>
             <button class="button primary" type="submit">Weiter{{ icons.icon("arrow") }}</button>

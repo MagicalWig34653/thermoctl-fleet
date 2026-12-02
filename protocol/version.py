@@ -59,4 +59,10 @@ between the two packages of this repository and future compatibility checks.
 # (card B307C101: two independent fleet addresses, main and fallback path). An
 # additive model plus additive fields -- same "counts as a change to the
 # models" reading as every prior bump above.
-PROTOCOL_VERSION = 10
+# 11: adds `protocol.desired_state.Z2mExternalConfig` and
+# `DesiredState.z2m_external` (card 8B15C424: gateway configuration for an
+# external Zigbee2MQTT instance, distributed through the desired state; no
+# password, only the reference to a local secret file). A wholly new model
+# plus an additive field -- same "counts as a change to the models" reading as
+# every prior bump above.
+PROTOCOL_VERSION = 11
