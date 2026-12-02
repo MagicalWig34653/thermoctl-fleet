@@ -31,6 +31,7 @@ NEW_IMAGE = "fleet-new:1"
 #   STUB_LABEL       `missing` = the running container has no rollout label
 #   STUB_TASK        `none` = no running container (service scaled to 0)
 #   STUB_BACKUP_FAIL `1` = the snapshot run fails
+#   STUB_RESTORE_FAIL `1` = the restore run fails
 DOCKER_STUB = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB/calls.log"
 args="$*"
@@ -77,6 +78,10 @@ case "$1" in
     case "$args" in
       *"fleet.storage import upgrade"*) echo "RUN migrate" >> "$STUB/calls.log" ;;
       *)
+        if [[ "$last" == restore ]]; then
+          echo "RUN restore" >> "$STUB/calls.log"
+          [[ "${STUB_RESTORE_FAIL:-0}" == 1 ]] && { echo "snapshot ungueltig" >&2; exit 1; }
+        fi
         if [[ "$last" == backup ]]; then
           echo "RUN backup" >> "$STUB/calls.log"
           [[ "${STUB_BACKUP_FAIL:-0}" == 1 ]] && { echo "snapshot kaputt" >&2; exit 1; }
@@ -237,6 +242,24 @@ def test_migrate_still_requires_a_stopped_fleet(stub: dict[str, str], tmp_path: 
     assert result.returncode != 0
     assert "admin.sh stop" in result.stderr
     assert not any(line.startswith("RUN ") for line in _calls(stub))
+
+
+# ---------------------------------------------------------------------------
+# admin.sh restore: a failure inside sqlite_transfer still reports the ERR trap
+# ---------------------------------------------------------------------------
+
+
+def test_restore_failure_reports_that_fleet_stays_stopped(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    snapshot = tmp_path / "snap.sqlite3"
+    snapshot.write_text("bytes")
+    stub["STUB_TASK"] = "none"
+    stub["STUB_RESTORE_FAIL"] = "1"
+    result = _run("admin.sh", stub, "restore", "--replace", str(snapshot))
+    assert result.returncode != 0
+    assert result.stderr.count("Restore fehlgeschlagen. Fleet bleibt gestoppt.") == 1
+    assert "DB wiederhergestellt" not in result.stdout
 
 
 # ---------------------------------------------------------------------------

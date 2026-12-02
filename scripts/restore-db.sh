@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-set -euo pipefail
+set -Eeuo pipefail
 # shellcheck source=scripts/db-common.sh
 source "$(dirname "$0")/db-common.sh"
 

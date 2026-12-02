@@ -15,6 +15,19 @@ secret in `docs/BETRIEB.md`, which copying alone would not notice) **pushes noth
 No production change was needed. Checked with mutations of the workflow (no delete
 step, always commit, no orphan switch, no checker): each turns one of the new tests red.
 
+**Restore without `alembic_version` + ERR trap (same card).** Two gaps found by tests
+that were red first: (1) `scripts/db-common.sh`: a snapshot **without** the
+`alembic_version` table ended in a Python traceback (`no such table`); it now exits
+with the same clear message as an empty table ("SQLite snapshot has no Fleet migration
+revision."), live DB untouched. (2) `deploy/compose/update.sh`, `scripts/restore-db.sh`
+and `deploy/swarm/admin.sh` set `set -euo pipefail` without `-E`: the `ERR` trap did
+not fire for failures inside functions (`compose`, `sqlite_transfer`), so "Restore
+failed. Fleet remains stopped." / "Fleet update failed. ..." was never printed. Now
+`set -Eeuo pipefail`. Tests: `test_restore_rejects_snapshot_without_alembic_revision`
+(missing + empty table), `test_update_failure_inside_compose_function_reports_error_trap`
+(`tests/test_deploy_branch.py`), `test_restore_failure_reports_that_fleet_stays_stopped`
+(`tests/test_swarm_scripts.py`).
+
 ## External thermoctl instances: registration (2026-12-02, card 6ADE9278, step 1)
 
 A thermoctl that does not run on a base station (for example the Home Assistant

@@ -422,6 +422,7 @@ if [[ $1 == image ]]; then
 fi
 shift 5 # compose, --env-file PATH, -f PATH
 printf '%s\n' "$1" >> "$TEST_DOCKER_LOG"
+[[ ${TEST_FAIL_ON:-} == "$1" ]] && exit 1
 case "$1" in
   config) echo test-image ;;
   pull|stop|ps) ;;
@@ -491,6 +492,38 @@ def test_sqlite_backup_and_restore(local_deployment):
     assert log.read_text().splitlines()[-4:] == ["pull", "stop", "run", "run"]
 
 
+@pytest.mark.parametrize("revision_table", ["missing", "empty"])
+def test_restore_rejects_snapshot_without_alembic_revision(local_deployment, revision_table):
+    directory, db, log, env = local_deployment
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("CREATE TABLE alembic_version(version_num TEXT)")
+        conn.execute("INSERT INTO alembic_version VALUES ('test-revision')")
+        conn.execute("CREATE TABLE observed(value TEXT)")
+        conn.execute("INSERT INTO observed VALUES ('live')")
+        conn.commit()
+    snapshot = directory / "no-revision.sqlite3"
+    with closing(sqlite3.connect(snapshot)) as other:
+        other.execute("CREATE TABLE observed(value TEXT)")
+        other.execute("INSERT INTO observed VALUES ('foreign')")
+        if revision_table == "empty":
+            other.execute("CREATE TABLE alembic_version(version_num TEXT)")
+        other.commit()
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        run("bash", "scripts/restore-db.sh", "--replace", str(snapshot), cwd=directory, env=env)
+    assert failure.value.returncode != 0
+    assert "SQLite snapshot has no Fleet migration revision." in failure.value.stderr
+    assert "Traceback" not in failure.value.stderr
+    assert "Restore failed. Fleet remains stopped." in failure.value.stderr
+    assert "Database restored" not in failure.value.stdout
+    with closing(sqlite3.connect(db)) as conn:
+        assert conn.execute("SELECT value FROM observed").fetchall() == [("live",)]
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            ("test-revision",)
+        ]
+    # Fleet was stopped before the snapshot was read and is not started again.
+    assert log.read_text().splitlines()[-4:] == ["pull", "stop", "run", "run"]
+
+
 @pytest.mark.parametrize("exit_status", ["0", "1"])
 def test_update_reports_health_result(local_deployment, exit_status):
     directory, _, log, env = local_deployment
@@ -506,3 +539,18 @@ def test_update_reports_health_result(local_deployment, exit_status):
         assert "Fleet failed to start or pass /healthz" in failure.value.stderr
     steps = ["pull", "config", "stop", "run", "run", "up"]
     assert log.read_text().splitlines() == steps + (["ps"] if exit_status == "1" else [])
+
+
+@pytest.mark.parametrize("failing_step", ["pull", "stop"])
+def test_update_failure_inside_compose_function_reports_error_trap(local_deployment, failing_step):
+    # The ERR trap must also fire for failures inside functions such as `compose`.
+    directory, _, log, env = local_deployment
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        run(
+            "bash",
+            str(COMPOSE / "update.sh"),
+            cwd=directory,
+            env=env | {"TEST_FAIL_ON": failing_step},
+        )
+    assert failure.value.stderr.count("Fleet update failed. Check docker compose ps") == 1
+    assert log.read_text().splitlines()[-1] == failing_step
