@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-02.
 
+## flash_tui tests no longer touch the real home (2026-12-02, cards 6ADE9278 / BD8C1085)
+
+`tests/test_flash_tui.py` hung at ~49 % (0 % CPU) in the independent validation of
+feacb1d and a635436: `tools.flash_tui.image_choices` globbed the real
+`~/Downloads`, and `readdir` on it blocks on a Mac without folder access (TCC). Not a
+product bug. `image_choices(folders=None)` now takes the folders (default
+`default_image_folders()` = cwd + `~/Downloads`), and an autouse fixture points
+`HOME`/`Path.home` at an empty temporary directory for every test of the module.
+Tests: `test_flash_tui_tests_never_look_at_the_real_home` (red before: home was the real
+one), `test_image_choices_reads_only_the_given_folders`,
+`test_default_image_folders_are_cwd_and_downloads_of_the_home`.
+
 ## External thermoctl instances: encrypted backups (2026-12-02, card 6ADE9278, step 2)
 
 An external instance uploads **age-encrypted** backups (`POST /v1/external/backups`,
