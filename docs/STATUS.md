@@ -4,7 +4,7 @@ Last updated: 2026-12-02.
 
 ## Two independent fleet addresses: main and fallback path (2026-12-02, card B307C101)
 
-In progress. Step 1 (done): `agent-registration.json` takes an optional
+Step 1 (done): `agent-registration.json` takes an optional
 `fallback_fleet_address` plus `fallback_certificate_fingerprint` (both or
 neither, https only, another host, same path prefix, own pin); the heartbeat
 gets an optional `fleet_path` report (active path, state of both paths);
@@ -31,6 +31,9 @@ Step 6 (done): `tools/flash_image.py flash` takes `--fallback-fleet-address` and
 same validation as the agent's (https, other host, own pin, both or neither)
 runs before anything is written; without them the file keeps its three old
 fields.
+Step 7 (done): `docs/BETRIEB.md` ("Two independent addresses": what the second path
+costs and needs, the switching rules, the WireGuard requirement) and
+`image/common/README.md`.
 
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 

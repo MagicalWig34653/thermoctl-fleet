@@ -32,6 +32,45 @@ when the package requires it.
    docker compose exec fleet python -m fleet.admin create-user '<USERNAME>'
    ```
 
+## Two independent addresses: main path and fallback path
+
+A base station can know **two** fleet addresses that share no single point of
+failure: another domain/TLD, another DNS provider, another host or location,
+another IP network. Both go in `agent-registration.json` on the card (flash
+tool: `--fallback-fleet-address` plus `--fallback-certificate-fingerprint`, or
+the two optional fields of the wizard). The fallback address comes **only**
+from that file -- the cloud and commands can never set or change it (security
+principle 5).
+
+What you have to run for the second path:
+
+- A second host (or the same service behind a second, independent entrance)
+  with its **own** TLS certificate -- its own pin, its own name. The same name on
+  another port is refused (not independent). Same URL path prefix on both.
+- The same fleet service behind it (same database, so a heartbeat arriving on
+  either path lands in one place), `GET /healthz` reachable without a token.
+- Both certificates renewed in time: the agent pins each path's own
+  fingerprint, so a certificate change on either path needs the matching pin on
+  the devices *before* it goes live (two-step rotation, like the main path).
+- Cost: one more small host/entrance plus a second domain with its own DNS
+  provider. No second database.
+
+How the agent switches (fixed rules, `agent/endpoints.py`): three failed
+requests in a row (connection, timeout, pin error, 502/503/504 -- never
+401/403) switch to the fallback, but only after its own `/healthz` check with
+its own pin succeeds. It returns to the main path after three good checks (one
+per minute) and at least five minutes on the fallback. While everything is
+fine the fallback is checked every 15 minutes, so it cannot rot unnoticed.
+The apartment's technical tab shows "Hauptweg" / "Ersatzweg aktiv" and the
+state of the other path. A restart during an outage starts on whichever path
+answers.
+
+**WireGuard hub (not built yet, section 14):** when the tunnel exists, the
+base station gets a second endpoint with its **own identity** (own public key,
+own address) for the second path -- never the same key behind a second name,
+and still no private key in the cloud. This document only fixes the
+requirement; there is no code for it yet.
+
 ## TLS reverse proxy
 
 Forward HTTPS traffic from a host-side reverse proxy to
