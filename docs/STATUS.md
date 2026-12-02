@@ -12805,3 +12805,7 @@ Simulation, Task 13 (rewind fix): `rewind --yes` resets the sim fleet's time-dep
 Simulation, Task 13 (a01 stale heartbeat): standing-clock sender ticks now send `t + k ms` (k capped at 50) instead of a single +1 ms retry, which was lost over the VM TLS proxy; the settle wait prints which apartment is stale and why; runbook note in `docs/sim-findings/RUNBOOK.md`.
 
 Simulation, completed: 156-week usage run (3296 raw findings), pentest (43 checks), curated clusters and consolidated report in `docs/sim-findings/README.md`; harness in `tools/sim/`, runbook in `docs/sim-findings/RUNBOOK.md`. Findings only, no product code changed.
+
+## 2026-12-02: Alarm- und Störungslisten mit Hinweis und Seitenwechsel (Karte F67807D5)
+
+Wohnungsseite, Überblick: Die Listen „Alarme“ und „Störungen – Vergangen“ zeigen je 50 Einträge pro Seite (`fleet.ui_apartment.LIST_PAGE_SIZE`). Ab mehr als 50 Einträgen steht darüber „Zeige die letzten 50 von N“ (Gesamtzahl aus der Datenbank: `Storage.count_alarms_for_apartment` / `count_events_for_apartment`, Letzteres im gewählten Zeitraum) plus „Ältere anzeigen“ / „Neuere anzeigen“ (`?alarme_seite=` / `?stoerungen_seite=`, je Liste eigene Seite, Tab und Tage bleiben erhalten; ungültige Werte fallen auf die erste, zu große auf die letzte Seite). Leerzustand unverändert. Der Statuschip fragt offene Alarme über `has_open_alarm_for_apartment` ab, nicht über die sichtbare Seite. Karte 31A8C4A5 (Wartung: „Technische Details“) war auf main schon umgesetzt, keine Änderung.

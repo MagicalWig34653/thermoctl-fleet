@@ -3239,6 +3239,8 @@ def apartment_detail(
     apartment_id: str,
     days: str | None = None,
     ansicht: str | None = None,
+    alarme_seite: str | None = None,
+    stoerungen_seite: str | None = None,
     authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
@@ -3276,7 +3278,9 @@ def apartment_detail(
     parameter) to it and renders the template.
     """
 
-    detail = build_apartment_detail(storage, apartment_id, datetime.now(UTC), days)
+    detail = build_apartment_detail(
+        storage, apartment_id, datetime.now(UTC), days, alarme_seite, stoerungen_seite
+    )
     # Cross-review fix (2026-10-02): a one-shot notice carried via a query
     # parameter from `tenant_change_confirm_submit`'s own redirect -- the
     # tenant change itself always succeeds by the time that redirect

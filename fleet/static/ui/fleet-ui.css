@@ -839,3 +839,6 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 @media(max-width:900px){.main{padding:24px 16px}.topbar{padding-inline:16px}}
 @media(max-width:760px){.metric-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.list-paging{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:10px 0 4px;font-size:13px}
+.list-paging-hint{color:var(--fleet-muted-text)}
+.list-paging-links{display:flex;flex-wrap:wrap;gap:6px 16px}
