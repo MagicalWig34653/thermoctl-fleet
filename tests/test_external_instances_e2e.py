@@ -13,24 +13,41 @@ is the "instance stays with its owner" part.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
+from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.permissions import Permission
-from fleet.storage import ExternalInstanceRecord, Storage, UiUserRecord
+from fleet.storage import ExternalInstanceRecord, Storage, UiUserRecord, get_storage
 from tests.test_ui_desired_state import (  # noqa: F401 -- fixtures
     _extract_hidden_field,
     _login,
-    client,
     password,
     storage,
     totp_secret,
     user_id,
 )
+
+
+@pytest.fixture
+def client(storage: Storage, tmp_path: Path) -> Iterator[TestClient]:
+    """Ending a connection also removes backups, so the app needs a blob root."""
+
+    from fleet.app import app
+
+    app.dependency_overrides[get_storage] = lambda: storage
+    app.dependency_overrides[get_backup_storage] = lambda: BackupBlobStorage(tmp_path / "blobs")
+    try:
+        yield TestClient(app, base_url="https://testserver")
+    finally:
+        app.dependency_overrides.pop(get_storage, None)
+        app.dependency_overrides.pop(get_backup_storage, None)
+
 
 _CODE_RE = re.compile(r'id="pairing-code" value="([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})"')
 

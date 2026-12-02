@@ -477,6 +477,26 @@ class ExternalInstanceRecord(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     # "landlord" (revoked in the UI) or "owner" (unpaired from the instance).
     ended_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Step 2: set when the landlord presses "Backup jetzt", cleared by the next upload.
+    backup_requested_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+
+
+class ExternalBackupRecord(Base):
+    """One encrypted backup an external instance uploaded (card 6ADE9278, step 2):
+    the metadata half, like `BackupRecord`; the age file itself is on disk
+    (`fleet.backup_storage.BackupBlobStorage`, `storage_path` relative to its
+    root). `backup_id` is a random wire/URL id, not the primary key. There is
+    deliberately no column for content or key material."""
+
+    __tablename__ = "external_backups"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    backup_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    instance_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(512), nullable=False)
 
 
 class UiLoginThrottleRecord(Base):
@@ -8429,6 +8449,147 @@ class Storage:
                         ended_at=_naive_utc(now),
                         ended_by=ended_by,
                     )
+                ),
+            )
+            return result.rowcount == 1
+
+    # -- external instance backups (card 6ADE9278, step 2) ------------------
+
+    def create_external_backup_record(
+        self,
+        instance_id: int,
+        *,
+        size_bytes: int,
+        content_hash: str,
+        storage_path: str,
+        now: datetime,
+    ) -> BackupSummary:
+        """Stores the metadata of one uploaded backup and clears the "Backup jetzt"
+        flag in the same transaction. `ValueError` for an unknown, unpaired or ended
+        instance (a caller bug: the API has authenticated the token before)."""
+
+        with self.session() as session:
+            instance = session.get(ExternalInstanceRecord, instance_id)
+            if instance is None or instance.token_hash is None or instance.ended_at is not None:
+                raise ValueError(f"No active external instance {instance_id!r}.")
+            instance.backup_requested_at = None
+            backup_id = uuid.uuid4().hex
+            created_at = _naive_utc(now)
+            session.add(
+                ExternalBackupRecord(
+                    backup_id=backup_id,
+                    instance_id=instance_id,
+                    created_at=created_at,
+                    size_bytes=size_bytes,
+                    content_hash=content_hash,
+                    storage_path=storage_path,
+                )
+            )
+        return BackupSummary(
+            backup_id=backup_id,
+            kind=str(BackupKind.OPERATIONAL_DATA),
+            created_at=created_at.replace(tzinfo=UTC),
+            size_bytes=size_bytes,
+            content_hash=content_hash,
+        )
+
+    @staticmethod
+    def _external_backup_summary(row: ExternalBackupRecord) -> BackupSummary:
+        return BackupSummary(
+            backup_id=row.backup_id,
+            kind=str(BackupKind.OPERATIONAL_DATA),
+            created_at=row.created_at.replace(tzinfo=UTC),
+            size_bytes=row.size_bytes,
+            content_hash=row.content_hash,
+        )
+
+    def list_external_backups(self, instance_id: int) -> list[BackupSummary]:
+        """Backups of one instance, newest first."""
+
+        with self.session() as session:
+            rows = session.scalars(
+                select(ExternalBackupRecord)
+                .where(ExternalBackupRecord.instance_id == instance_id)
+                .order_by(ExternalBackupRecord.created_at.desc(), ExternalBackupRecord.id.desc())
+            ).all()
+            return [self._external_backup_summary(row) for row in rows]
+
+    def get_external_backup(self, instance_id: int, backup_id: str) -> BackupSummary | None:
+        """`None` for an unknown id *and* for one of another instance."""
+
+        with self.session() as session:
+            row = session.scalar(
+                select(ExternalBackupRecord).where(
+                    ExternalBackupRecord.instance_id == instance_id,
+                    ExternalBackupRecord.backup_id == backup_id,
+                )
+            )
+            return None if row is None else self._external_backup_summary(row)
+
+    def get_external_backup_storage_path(self, instance_id: int, backup_id: str) -> str | None:
+        with self.session() as session:
+            return session.scalar(
+                select(ExternalBackupRecord.storage_path).where(
+                    ExternalBackupRecord.instance_id == instance_id,
+                    ExternalBackupRecord.backup_id == backup_id,
+                )
+            )
+
+    def latest_external_backup_at_by_instance(self) -> dict[int, datetime]:
+        """`instance_id -> newest created_at (aware UTC)`, only for instances with a backup."""
+
+        with self.session() as session:
+            rows = session.execute(
+                select(ExternalBackupRecord.instance_id, func.max(ExternalBackupRecord.created_at))
+                .group_by(ExternalBackupRecord.instance_id)
+            ).all()
+            return {int(instance_id): newest.replace(tzinfo=UTC) for instance_id, newest in rows}
+
+    def list_all_external_backups_grouped(self) -> dict[int, list[BackupSummary]]:
+        """Every stored external backup by instance -- what the retention job walks."""
+
+        with self.session() as session:
+            grouped: dict[int, list[BackupSummary]] = {}
+            for row in session.scalars(select(ExternalBackupRecord)).all():
+                grouped.setdefault(row.instance_id, []).append(self._external_backup_summary(row))
+            return grouped
+
+    def delete_external_backups(self, backup_ids: list[str]) -> list[str]:
+        """Deletes the rows and returns their `storage_path`s; the caller removes the
+        blobs afterwards (row first, like `delete_backups`: a dangling blob is harmless
+        disk usage, a dangling row would break a later download)."""
+
+        if not backup_ids:
+            return []
+        with self.session() as session:
+            rows = list(
+                session.scalars(
+                    select(ExternalBackupRecord).where(
+                        ExternalBackupRecord.backup_id.in_(backup_ids)
+                    )
+                ).all()
+            )
+            paths = [row.storage_path for row in rows]
+            session.execute(
+                delete(ExternalBackupRecord).where(ExternalBackupRecord.backup_id.in_(backup_ids))
+            )
+        return paths
+
+    def request_external_backup(self, instance_id: int, now: datetime) -> bool:
+        """Sets the "Backup jetzt" flag. `False` if the instance is unknown, not
+        paired yet or ended -- nobody could answer then."""
+
+        with self.session() as session:
+            result = cast(
+                CursorResult[Any],
+                session.execute(
+                    update(ExternalInstanceRecord)
+                    .where(
+                        ExternalInstanceRecord.id == instance_id,
+                        ExternalInstanceRecord.token_hash.is_not(None),
+                        ExternalInstanceRecord.ended_at.is_(None),
+                    )
+                    .values(backup_requested_at=_naive_utc(now))
                 ),
             )
             return result.rowcount == 1

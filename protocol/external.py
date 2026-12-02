@@ -31,6 +31,7 @@ field on any model here carries a private key (CLAUDE.md principle 3).
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -114,11 +115,37 @@ class ExternalStatusReport(BaseModel):
     room_count: int = Field(ge=0, le=MAX_ROOM_COUNT)
 
 
+class ExternalBackupRequestState(BaseModel):
+    """Answer of `GET /v1/external/backups/request` (step 2): did the landlord
+    press "Backup jetzt"? One boolean and nothing else -- no command, no
+    parameter, no address. The instance is free to ignore it (the owner decides,
+    typically with a switch in the add-on); it is cleared by the next upload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    requested: bool
+
+
+class ExternalBackupAccepted(BaseModel):
+    """Answer of `POST /v1/external/backups`. The bytes travel as the raw request
+    body (an age file, encrypted on the instance with a key only the owner holds);
+    this is only the receipt."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1)
+    received_at: datetime
+    size_bytes: int = Field(ge=1)
+    content_hash: str = Field(min_length=64, max_length=64)
+
+
 __all__ = [
     "MAX_ROOM_COUNT",
     "MAX_VERSION_LENGTH",
     "PAIRING_CODE_ALPHABET",
     "PAIRING_CODE_LENGTH",
+    "ExternalBackupAccepted",
+    "ExternalBackupRequestState",
     "ExternalHealth",
     "ExternalPairAccepted",
     "ExternalPairRequest",

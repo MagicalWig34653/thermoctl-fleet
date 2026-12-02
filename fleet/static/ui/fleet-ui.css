@@ -773,6 +773,11 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .muted-cell{color:var(--fleet-muted-text)}
 .external-page{grid-template-columns:minmax(0,1fr)}
 .external-table .tiny{display:block}
+/* Seven columns for an admin: let text wrap and use tighter padding so the table
+ * fits next to the sidebar without scrolling inside its frame. */
+.external-table table{white-space:normal}
+.external-table th,.external-table td{padding-left:14px;padding-right:14px}
+.external-table a{text-decoration:underline;text-underline-offset:2px}
 /* Aufgaben cards: icon top-left, time top-right, same as the Übersicht cards. */
 .task-list .issue-top{float:none;gap:10px}
 

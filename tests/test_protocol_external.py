@@ -135,3 +135,33 @@ def test_no_external_model_field_mentions_a_private_key() -> None:
 
 def test_protocol_version_was_bumped_for_the_new_models() -> None:
     assert PROTOCOL_VERSION >= 12
+
+
+# -- backups (card 6ADE9278, step 2) ---------------------------------------------
+
+
+def test_backup_request_state_is_one_boolean_and_nothing_else() -> None:
+    from protocol.external import ExternalBackupRequestState
+
+    assert ExternalBackupRequestState(requested=True).model_dump() == {"requested": True}
+    # No command, no parameter: the fleet can only say "a backup was asked for".
+    for extra in ({"command": "restore"}, {"url": "https://x"}, {"requested": True, "key": "k"}):
+        with pytest.raises(pydantic.ValidationError):
+            ExternalBackupRequestState.model_validate(extra)
+
+
+def test_backup_accepted_describes_the_upload_and_refuses_key_material() -> None:
+    from datetime import UTC, datetime
+
+    from protocol.external import ExternalBackupAccepted
+
+    accepted = ExternalBackupAccepted(
+        id="a" * 32,
+        received_at=datetime(2026, 12, 2, tzinfo=UTC),
+        size_bytes=10,
+        content_hash="b" * 64,
+    )
+    assert ExternalBackupAccepted.model_validate_json(accepted.model_dump_json()) == accepted
+    for bad in ({"size_bytes": 0}, {"content_hash": "short"}, {"id": ""}, {"private_key": "x"}):
+        with pytest.raises(pydantic.ValidationError):
+            ExternalBackupAccepted.model_validate({**accepted.model_dump(), **bad})

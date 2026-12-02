@@ -19,15 +19,26 @@ its owner).
 
 from __future__ import annotations
 
+import hmac
+import re
 import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from fleet.auth import extract_bearer_token
+from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.storage import ExternalInstanceRecord, Storage, get_storage, hash_token
 from fleet.ui_auth import resolve_client_ip
+from fleet.upload_streaming import (
+    AGE_PLAUSIBILITY_PREFIX_BYTES,
+    looks_like_an_age_file,
+    stream_upload_body,
+)
+from protocol.backups import AGE_HEADER_MAGIC, MAX_BACKUP_UPLOAD_BYTES, BackupKind
 from protocol.external import (
+    ExternalBackupAccepted,
+    ExternalBackupRequestState,
     ExternalPairAccepted,
     ExternalPairRequest,
     ExternalStatusReport,
@@ -37,6 +48,32 @@ router = APIRouter()
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _THROTTLE_PURPOSE_EXTERNAL_PAIR = "external_pair"
+_CONTENT_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
+def blob_owner(instance_id: int) -> str:
+    """Directory of an instance's blobs under the backup root. The metadata lives in
+    its own table (`external_backups`), so this never collides with an apartment."""
+
+    return f"external-{instance_id}"
+
+
+def end_instance_and_remove_backups(
+    storage: Storage,
+    blob_storage: BackupBlobStorage,
+    instance_id: int,
+    *,
+    ended_by: str,
+    now: datetime,
+) -> bool:
+    """Ends the connection and deletes the instance's backups (rows first, then
+    blobs). The one place both ends (owner `unpair`, landlord revoke) go through."""
+
+    ended = storage.end_external_instance(instance_id, ended_by=ended_by, now=now)
+    ids = [summary.backup_id for summary in storage.list_external_backups(instance_id)]
+    for storage_path in storage.delete_external_backups(ids):
+        blob_storage.delete(storage_path)
+    return ended
 
 
 def pairing_code_hash(canonical_code: str) -> str:
@@ -120,6 +157,102 @@ def receive_external_status(
 def unpair_external_instance(
     instance: ExternalInstanceRecord = Depends(require_external_instance),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+    backup_storage: BackupBlobStorage = Depends(get_backup_storage),  # noqa: B008
 ) -> Response:
-    storage.end_external_instance(instance.id, ended_by="owner", now=datetime.now(UTC))
+    end_instance_and_remove_backups(
+        storage, backup_storage, instance.id, ended_by="owner", now=datetime.now(UTC)
+    )
     return Response(status_code=204, headers=_NO_STORE)
+
+
+@router.get("/v1/external/backups/request", response_model=ExternalBackupRequestState)
+def external_backup_requested(
+    response: Response,
+    instance: ExternalInstanceRecord = Depends(require_external_instance),  # noqa: B008
+) -> ExternalBackupRequestState:
+    response.headers.update(_NO_STORE)
+    return ExternalBackupRequestState(requested=instance.backup_requested_at is not None)
+
+
+@router.post("/v1/external/backups", status_code=201, response_model=ExternalBackupAccepted)
+async def upload_external_backup(
+    request: Request,
+    response: Response,
+    content_hash: str,
+    instance: ExternalInstanceRecord = Depends(require_external_instance),  # noqa: B008
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+    backup_storage: BackupBlobStorage = Depends(get_backup_storage),  # noqa: B008
+) -> ExternalBackupAccepted:
+    """One encrypted backup, streamed to disk. Checked in order: the claimed hash
+    is well-formed, a declared `Content-Length` over the cap is refused before a
+    byte is read, the running total is capped while streaming, the body is not
+    empty, its SHA-256 matches the claim, and it **looks like an age file**
+    (header plus a recipient stanza -- never a decrypt attempt, the fleet holds no
+    key). Anything else is removed again; nothing half-written stays."""
+
+    response.headers.update(_NO_STORE)
+    normalized_hash = content_hash.lower()
+    if not _CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
+        raise HTTPException(
+            status_code=400, detail="content_hash must be 64 hex characters (SHA-256)."
+        )
+    declared_length = request.headers.get("content-length")
+    if declared_length is not None:
+        try:
+            too_large = int(declared_length) > MAX_BACKUP_UPLOAD_BYTES
+        except ValueError:
+            too_large = False  # the streaming cap below is the real check
+        if too_large:
+            raise HTTPException(
+                status_code=413, detail=f"Backup upload exceeds {MAX_BACKUP_UPLOAD_BYTES} bytes."
+            )
+
+    pending = backup_storage.begin_upload(blob_owner(instance.id), BackupKind.OPERATIONAL_DATA)
+    try:
+        total_bytes, actual_hash = await stream_upload_body(
+            request.stream(), pending, MAX_BACKUP_UPLOAD_BYTES, what="Backup upload"
+        )
+    except BaseException:
+        pending.abort()
+        raise
+    if total_bytes == 0:
+        pending.abort()
+        raise HTTPException(status_code=400, detail="Backup upload is empty.")
+    if not hmac.compare_digest(actual_hash, normalized_hash):
+        pending.abort()
+        raise HTTPException(
+            status_code=400, detail="content_hash does not match the received body."
+        )
+    with pending.temp_path.open("rb") as handle:
+        prefix = handle.read(AGE_PLAUSIBILITY_PREFIX_BYTES)
+    if not looks_like_an_age_file(prefix):
+        pending.abort()
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Backup is not an age file (missing the {AGE_HEADER_MAGIC!r} header and a "
+                "recipient stanza) -- refusing to store unencrypted data."
+            ),
+        )
+
+    storage_path = pending.finalize()
+    try:
+        summary = storage.create_external_backup_record(
+            instance.id,
+            size_bytes=total_bytes,
+            content_hash=actual_hash,
+            storage_path=storage_path,
+            now=datetime.now(UTC),
+        )
+    except ValueError as error:  # ended between the token lookup and the write
+        backup_storage.delete(storage_path)
+        raise _not_authorized() from error
+    except Exception:  # pragma: no cover -- storage failure, blob must not be orphaned
+        backup_storage.delete(storage_path)
+        raise
+    return ExternalBackupAccepted(
+        id=summary.backup_id,
+        received_at=summary.created_at,
+        size_bytes=summary.size_bytes,
+        content_hash=summary.content_hash,
+    )

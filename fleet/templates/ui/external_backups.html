@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Backups {{ instance.name }} – thermoctl-fleet{% endblock %}
+{% block main_class %}{% endblock %}
+{% block crumb %}<a href="/ui/external">Externe Instanzen</a> / Backups{% endblock %}
+
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Externe Instanzen</div><h1>Backups von {{ instance.name }}.</h1><p class="subtitle">Die Instanz verschlüsselt ihre Sicherung selbst, bevor sie hochgeladen wird. Den Schlüssel hat nur der Besitzer; die Flotte kann den Inhalt weder lesen noch einspielen. Die Datei ist für einen Umzug auf ein Gateway gedacht, den der Besitzer mit seinem Schlüssel ausführt.</p></div></div>
+
+<div class="stack external-page">
+<section class="panel" aria-labelledby="backup-state-heading">
+    <h2 id="backup-state-heading">Stand</h2>
+    <p><span class="badge {{ row.backup_badge }}">{{ row.backup }}</span></p>
+    <p class="tiny muted">Die Instanz sichert von sich aus regelmäßig (empfohlen: täglich). Aufbewahrt werden die letzten 14 Tage und je eine Sicherung der letzten 8 Wochen; ältere werden automatisch gelöscht. Beim Trennen der Verbindung werden alle Backups dieser Instanz gelöscht.</p>
+    {% if can_request and can_backups %}
+    <form method="post" action="/ui/external/{{ instance.id }}/backups/request">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="button primary" type="submit">Backup jetzt anfordern</button>
+        <p class="tiny muted">Die Instanz sieht die Anfrage bei ihrer nächsten Abfrage und entscheidet selbst, ob sie sichert.</p>
+    </form>
+    {% endif %}
+</section>
+
+<section class="panel" aria-labelledby="backup-list-heading">
+    <h2 id="backup-list-heading">Gespeicherte Backups</h2>
+    {% if backups %}
+    <div class="table-wrap external-table"><table>
+        <thead><tr><th>Erstellt</th><th>Größe</th><th>Prüfsumme (SHA-256)</th>{% if can_backups %}<th>Datei</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for backup in backups %}
+        <tr id="backup-{{ backup.id }}">
+            <td data-label="Erstellt">{{ backup.created }}<div class="tiny muted">{{ backup.age }}</div></td>
+            <td data-label="Größe">{{ backup.size }}</td>
+            <td data-label="Prüfsumme"><code>{{ backup.hash_short }}…</code></td>
+            {% if can_backups %}<td data-label="Datei"><a href="/ui/external/{{ instance.id }}/backups/{{ backup.id }}/download" download>Herunterladen (.age)</a></td>{% endif %}
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    <p class="tiny muted">Entschlüsseln mit dem Schlüssel des Besitzers: <code>age -d -i schluessel.txt datei.age</code></p>
+    {% else %}
+    <p class="muted">Noch kein Backup hochgeladen.</p>
+    {% endif %}
+</section>
+</div>
+{% endblock %}

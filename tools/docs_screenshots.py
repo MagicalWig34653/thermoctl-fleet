@@ -35,6 +35,7 @@ exercise for real.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
 import subprocess
@@ -362,9 +363,19 @@ def _seed_external_instances(storage: Any, now: datetime) -> None:
     home = add("Home Assistant Zuhause", "a")
     pair("a", "2.4.1", "home_assistant", now - timedelta(days=2))
     report(home, "ok", 5, now - timedelta(minutes=3))
+    # Daily backups (metadata only: the page lists them, nothing is downloaded).
+    for days_back, size in ((0, 48_213), (1, 47_980), (2, 47_655), (9, 46_102)):
+        storage.create_external_backup_record(
+            home,
+            size_bytes=size,
+            content_hash=hashlib.sha256(f"demo-{days_back}".encode()).hexdigest(),
+            storage_path=f"external-{home}/operational_data/demo-{days_back}.bin",
+            now=now - timedelta(days=days_back, hours=9),
+        )
     cabin = add("Ferienhaus", "b")
     pair("b", "2.4.2", "home_assistant", now - timedelta(days=1))
     report(cabin, "degraded", 3, now - timedelta(minutes=2))
+    storage.request_external_backup(cabin, now - timedelta(minutes=1))
     workshop = add("Testinstanz Werkstatt", "c")
     pair("c", "2.3.0", "standalone", now - timedelta(days=2))
     report(workshop, "ok", 1, now - timedelta(hours=5))
@@ -486,6 +497,7 @@ _REBUILT_PAGES: tuple[tuple[str, str], ...] = (
     ("/ui/tasks", "aufgaben"),
     ("/ui/inventory", "einrichtung"),
     ("/ui/external", "extern"),
+    ("/ui/external/1/backups", "extern-backups"),
     ("/ui/rollouts", "updates"),
     ("/ui/rollouts/new", "updates-neu"),
     ("/ui/account/webauthn", "konto"),

@@ -2,6 +2,38 @@
 
 Last updated: 2026-12-02.
 
+## External thermoctl instances: encrypted backups (2026-12-02, card 6ADE9278, step 2)
+
+An external instance uploads **age-encrypted** backups (`POST /v1/external/backups`,
+token auth, instance-initiated like everything else). The fleet checks size cap
+(streamed, also without `Content-Length`), SHA-256 and that the body *looks like* an age
+file (header + recipient stanza; plaintext, also with a forged header, is `422`), stores
+the blob under `external-<id>/` and the metadata in `external_backups` (migration `0022`,
+`PROTOCOL_VERSION` 13). It holds no key and cannot decrypt (principles 3/4).
+**Knopfdruck:** "Backup jetzt anfordern" (`backups.manage`) sets
+`external_instances.backup_requested_at`; `GET /v1/external/backups/request` returns
+`{"requested": bool}` (one boolean, no command); the next upload clears it. The instance
+may ignore it, so `CommandType` stays untouched. **Retention:** `run_external_backup_retention`
+(14 daily + 8 weekly per instance, rows then blobs) in the existing retention loop; ending
+the connection from either side deletes the instance's backups. **UI:** `/ui/external`
+shows a Backup column ("vor 9 Std." / "Backup überfällig" after
+`FLEET_EXTERNAL_BACKUP_STALE_AFTER_S`, 36 h / "Noch kein Backup" / "Backup angefordert"),
+`/ui/external/{id}/backups` lists backups (view) and offers download of the ciphertext
+(`backups.manage`). Checked light/dark at 1280 and 390 px (the list table now wraps
+instead of cutting off).
+Tests: `tests/test_external_backups_e2e.py` (upload, plaintext refused, hash/size/empty,
+request flag, **restore test**: download decrypts to the original export and fails with a
+foreign key, permissions, scoping, retention with blobs, ending removes backups),
+`tests/test_storage_external_backups.py`, `tests/test_protocol_external.py`.
+**Decisions:** the fleet does not restore (no key; restore is the owner's act); one kind
+only (operational data, encrypted) -- no plain device-config kind for external instances;
+no new command type.
+**Not built (step 3, named follow-up):** the instance side (add-on code that encrypts and
+uploads), and the move to a hardware gateway: owner downloads the backup and imports it
+with their key on the gateway; transferable: rooms, schedules, device assignment,
+Matter/MQTT settings; not transferable: Zigbee pairing with a different coordinator
+(re-pair, with guided steps). Step 4 (concept PDF with pictures) is also still open.
+
 ## Deploy-branch export: tests for the Git part (2026-12-02, card BD8C1085)
 
 `tests/test_deploy_branch.py` now runs the workflow's real `run:` script
