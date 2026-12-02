@@ -52,7 +52,12 @@ with tempfile.TemporaryDirectory() as work:
         with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)) as source:
             if source.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 sys.exit("SQLite snapshot failed integrity_check.")
-            if not source.execute("SELECT version_num FROM alembic_version").fetchone():
+            has_table = source.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alembic_version'"
+            ).fetchone()
+            if not has_table or not source.execute(
+                "SELECT version_num FROM alembic_version"
+            ).fetchone():
                 sys.exit("SQLite snapshot has no Fleet migration revision.")
             with closing(sqlite3.connect(path)) as target:
                 source.backup(target)
