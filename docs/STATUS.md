@@ -15,7 +15,11 @@ Step 2/3 (done): `agent/endpoints.py` (`FleetConnection`): 3 path failures in a
 row switch to the fallback, but only after its immediate `/healthz` probe with
 its own pin succeeds; way back after 3 good probes (every 60 s) and 300 s on
 the fallback; the standby is probed every 15 min. Only connection/timeout/pin
-errors and 502/503/504 count, never 401/403. Not wired into `__main__` yet.
+errors and 502/503/504 count, never 401/403.
+Step 4 (done): `python -m agent run` and `register` use it when the registration
+file has a fallback (without one: the plain pinned client, unchanged). Both start
+on the path that answers (`select_initial_path`); `run` also keeps a daemon thread
+for the way back and the 15-minute standby probe.
 
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 

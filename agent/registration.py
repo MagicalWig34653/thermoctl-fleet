@@ -63,6 +63,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.age_identity import load_or_create_identity, recipient_for
+from agent.endpoints import FleetConnection
 from agent.transport import build_client
 from protocol.registration import (
     AgentRegistrationFile,
@@ -390,11 +391,20 @@ def register(
     age_identity = load_or_create_identity(data_dir)
     age_recipient = recipient_for(age_identity)
 
-    client = build_client(
-        registration_file.fleet_address,
-        registration_file.certificate_fingerprint,
-        ca_file=ca_file,
-    )
+    if registration_file.fallback_fleet_address is None:
+        client = build_client(
+            registration_file.fleet_address,
+            registration_file.certificate_fingerprint,
+            ca_file=ca_file,
+        )
+    else:
+        # A second address is configured (card B307C101): start on whichever
+        # path answers -- this flow is one-shot requests, so waiting for three
+        # failures in a row before switching would never get there. Same pins
+        # and verification on both paths (`agent.endpoints`).
+        connection = FleetConnection.from_registration(registration_file, ca_file=ca_file)
+        connection.select_initial_path()
+        client = connection.client()
     with client:
         accepted = _submit_registration_request(
             client, registration_file.registration_code, public_key, age_recipient

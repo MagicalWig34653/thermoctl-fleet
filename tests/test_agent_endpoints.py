@@ -638,3 +638,45 @@ def test_a_crashing_probe_does_not_end_the_maintenance_thread() -> None:
     stop.wait = wait  # type: ignore[method-assign]
     connection.run_maintenance(stop, tick_s=0.01)
     assert len(calls) >= 2
+
+
+# -- choosing the path at start-up -------------------------------------------
+
+
+def test_start_keeps_a_healthy_primary_and_does_not_touch_the_fallback() -> None:
+    connection, _clock, probe = _connection()
+    connection.select_initial_path()
+    assert probe.calls == [PRIMARY.address]
+    assert connection.active is PathRole.PRIMARY
+    assert connection.report().primary is PathState.OK
+    assert connection.report().fallback is PathState.UNKNOWN
+
+
+def test_start_with_a_dead_primary_begins_on_the_fallback() -> None:
+    """A restart during an outage must not need three failed requests first
+    -- a one-shot request such as the registration would never get there."""
+
+    connection, _clock, probe = _connection()
+    probe.healthy[PRIMARY.address] = False
+    connection.select_initial_path()
+    assert connection.active is PathRole.FALLBACK
+    assert connection.report() == FleetPathReport(
+        active=FleetPath.FALLBACK, primary=PathState.FAILING, fallback=PathState.OK
+    )
+
+
+def test_start_with_both_paths_dead_stays_on_the_primary() -> None:
+    connection, _clock, probe = _connection()
+    probe.healthy[PRIMARY.address] = False
+    probe.healthy[FALLBACK.address] = False
+    connection.select_initial_path()
+    assert connection.active is PathRole.PRIMARY
+    assert connection.report() == FleetPathReport(
+        active=FleetPath.PRIMARY, primary=PathState.FAILING, fallback=PathState.FAILING
+    )
+
+
+def test_start_without_a_fallback_probes_nothing() -> None:
+    connection, _clock, probe = _connection(fallback=None)
+    connection.select_initial_path()
+    assert probe.calls == []

@@ -310,6 +310,29 @@ class FleetConnection:
             ):
                 self._switch_to(PathRole.PRIMARY)
 
+    def select_initial_path(self) -> None:
+        """Choose the path to start on: the primary if it answers, else the
+        fallback if *that* answers, else stay on the primary. A restart during
+        an outage must not need three failed requests first -- a one-shot
+        request such as the registration would never get there."""
+
+        with self._lock:
+            primary = self._paths[PathRole.PRIMARY]
+            fallback = self._paths[PathRole.FALLBACK]
+        if fallback is None or primary is None:
+            return
+        primary_ok = self._probe(primary)
+        with self._lock:
+            self._states[PathRole.PRIMARY] = PathState.OK if primary_ok else PathState.FAILING
+        if primary_ok:
+            return
+        fallback_ok = self._probe(fallback)
+        with self._lock:
+            self._states[PathRole.FALLBACK] = PathState.OK if fallback_ok else PathState.FAILING
+            self._last_standby_probe = self._clock()
+            if fallback_ok and self._active is PathRole.PRIMARY:
+                self._switch_to(PathRole.FALLBACK)
+
     def run_maintenance(self, stop: threading.Event, tick_s: float = 5.0) -> None:
         """Blocks, running `maintenance` every `tick_s` until `stop` is set
         (the agent runs this on a daemon thread)."""

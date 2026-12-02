@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import sys
+import threading
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -14,6 +17,7 @@ import pydantic
 from agent import loop, reauth_backoff
 from agent.commands_channel import CommandStreamAuthError, CommandStreamReauthRequired
 from agent.encryption import DEFAULT_RECIPIENTS_FILE
+from agent.endpoints import FleetConnection
 from agent.registration import (
     DEFAULT_DATA_DIR,
     DEFAULT_REGISTRATION_FILE,
@@ -80,6 +84,47 @@ def _run_register(args: argparse.Namespace) -> int:
     return 0
 
 
+@contextlib.contextmanager
+def _fleet_maintenance(connection: FleetConnection | None) -> Iterator[None]:
+    """Runs the fleet path checks (way back to the primary, standby probe) on
+    a daemon thread for the lifetime of the `with` block. Nothing to run for
+    a device without a second address."""
+
+    if connection is None:
+        yield
+        return
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=connection.run_maintenance,
+        args=(stop,),
+        name="fleet-path-maintenance",
+        daemon=True,
+    )
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=10)
+
+
+def _fleet_clients(
+    config: AgentRegistrationFile,
+) -> tuple[Callable[[], httpx.Client], FleetConnection | None]:
+    """The client builder for this device's registration file. With a second
+    address (card B307C101) every client follows one shared `FleetConnection`;
+    without one it is exactly the single pinned client it always was."""
+
+    if config.fallback_fleet_address is None:
+        return (
+            lambda: build_client(config.fleet_address, config.certificate_fingerprint),
+            None,
+        )
+    connection = FleetConnection.from_registration(config)
+    connection.select_initial_path()
+    return connection.client, connection
+
+
 def _run_agent(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     # HTTP request logs include URLs with cloud-controlled IDs.
@@ -97,7 +142,8 @@ def _run_agent(args: argparse.Namespace) -> int:
         config = AgentRegistrationFile.model_validate_json(
             Path(args.registration_file).read_text(encoding="utf-8")
         )
-        with build_client(config.fleet_address, config.certificate_fingerprint) as client:
+        make_client, fleet_connection = _fleet_clients(config)
+        with _fleet_maintenance(fleet_connection), make_client() as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = None
             if args.apartment_id:
@@ -177,7 +223,7 @@ def _run_agent(args: argparse.Namespace) -> int:
             # client this factory builds for *that* call must carry the
             # new one, not the one this process started with.
             def _client_factory() -> httpx.Client:
-                thread_client = build_client(config.fleet_address, config.certificate_fingerprint)
+                thread_client = make_client()
                 thread_client.headers["Authorization"] = f"Bearer {token}"
                 return thread_client
 
