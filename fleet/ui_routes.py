@@ -31,7 +31,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from fleet import webauthn_auth
+from fleet import ui_z2m_form, webauthn_auth
 from fleet.age_key_block import AgeKeyBlockError, validate_single_x25519_stanza
 from fleet.alarms import Notifier, NotifierConfigError, load_notifiers_from_env
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
@@ -117,7 +117,13 @@ from fleet.ui_rollout import (
 )
 from fleet.ui_users import accept_invitation, get_open_invitation
 from protocol.commands import CommandType
-from protocol.desired_state import DesiredState, Services, ServiceState, UpdateWindow
+from protocol.desired_state import (
+    DesiredState,
+    Services,
+    ServiceState,
+    UpdateWindow,
+    Z2mExternalConfig,
+)
 from protocol.heartbeat import FaultKind
 from protocol.inventory import ApartmentState
 from protocol.registration import AgentRegistrationFile
@@ -2066,6 +2072,7 @@ def _desired_state_service_display_from_form(
 def _build_desired_state_from_form(
     service_versions: dict[str, str], service_digests: dict[str, str],
     window_from: str, window_until: str, window_temp: str,
+    z2m_external: Z2mExternalConfig | None = None,
 ) -> DesiredState:
     """Validates and assembles a `DesiredState` from raw form fields --
     used both by the edit step (first validation) and the confirm step
@@ -2099,7 +2106,9 @@ def _build_desired_state_from_form(
         until=_parse_window_time(window_until, "Bis"),
         not_below_outdoor_temp_c=_parse_window_temp(window_temp),
     )
-    return DesiredState(revision=0, services=services, window=window)
+    return DesiredState(
+        revision=0, services=services, window=window, z2m_external=z2m_external
+    )
 
 
 def _desired_state_edit_response(
@@ -2117,6 +2126,7 @@ def _desired_state_edit_response(
     error: str | None,
     pilot_mode: bool = True,
     status_code: int = 200,
+    z2m: ui_z2m_form.Z2mFormValues | None = None,
 ) -> HTMLResponse:
     response = templates.TemplateResponse(
         request,
@@ -2135,6 +2145,7 @@ def _desired_state_edit_response(
             "active_rollout_id": active_rollout_id,
             "error": error,
             "pilot_mode": pilot_mode,
+            "z2m": z2m if z2m is not None else ui_z2m_form.Z2mFormValues(mode="unmanaged"),
         },
         status_code=status_code,
     )
@@ -2169,7 +2180,9 @@ def desired_state_edit_form(
         window_from = desired.window.from_.strftime("%H:%M")
         window_until = desired.window.until.strftime("%H:%M")
         window_temp = str(desired.window.not_below_outdoor_temp_c)
+        z2m_prefill = ui_z2m_form.values_from_config(desired.z2m_external)
     else:
+        z2m_prefill = ui_z2m_form.values_from_config(None)
         services = [
             _desired_state_service_display_from_form(name, "", "")
             for name in DESIRED_STATE_SERVICE_ORDER
@@ -2193,6 +2206,7 @@ def desired_state_edit_form(
         active_rollout_id=active_rollout.id if active_rollout is not None else None,
         error=None,
         pilot_mode=apartment.pilot_mode,
+        z2m=z2m_prefill,
     )
 
 
@@ -2212,6 +2226,7 @@ def desired_state_edit_submit(
     window_from: str = Form(""),
     window_until: str = Form(""),
     window_temp: str = Form(""),
+    z2m: ui_z2m_form.Z2mFormValues = Depends(ui_z2m_form.form_dependency),  # noqa: B008
     authenticated: AuthenticatedUiSession = _NEEDS_DESIRED_STATE_EDIT,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -2247,6 +2262,10 @@ def desired_state_edit_submit(
     ]
     active_rollout = storage.get_active_rollout_for_apartment(apartment_id)
     active_rollout_id = active_rollout.id if active_rollout is not None else None
+    current = storage.get_desired_state(apartment_id)
+    current_state = (
+        DesiredState.model_validate_json(current.state_json) if current is not None else None
+    )
 
     def _error(message: str) -> HTMLResponse:
         return _desired_state_edit_response(
@@ -2263,6 +2282,7 @@ def desired_state_edit_submit(
             error=message,
             pilot_mode=apartment.pilot_mode,
             status_code=400,
+            z2m=ui_z2m_form.display_values(z2m, current_state),
         )
 
     if apartment.state == "retired":
@@ -2281,12 +2301,16 @@ def desired_state_edit_submit(
 
     try:
         desired = _build_desired_state_from_form(
-            service_versions, service_digests, window_from, window_until, window_temp
+            service_versions,
+            service_digests,
+            window_from,
+            window_until,
+            window_temp,
+            ui_z2m_form.config_from_form(z2m, current_state),
         )
     except (ValueError, pydantic.ValidationError) as error:
         return _error(f"Ungültige Eingabe: {error}")
 
-    current = storage.get_desired_state(apartment_id)
     both_changed = False
     if current is not None:
         previous = DesiredState.model_validate_json(current.state_json)
@@ -2320,6 +2344,8 @@ def desired_state_edit_submit(
             "active_rollout_id": active_rollout_id,
             "error": None,
             "pilot_mode": apartment.pilot_mode,
+            "z2m": ui_z2m_form.values_from_config(desired.z2m_external),
+            "z2m_summary": ui_z2m_form.summary(desired.z2m_external),
         },
     )
     response.headers["Cache-Control"] = "no-store"
@@ -2342,6 +2368,7 @@ def desired_state_confirm_submit(
     window_from: str = Form(""),
     window_until: str = Form(""),
     window_temp: str = Form(""),
+    z2m: ui_z2m_form.Z2mFormValues = Depends(ui_z2m_form.form_dependency),  # noqa: B008
     authenticated: AuthenticatedUiSession = _NEEDS_DESIRED_STATE_EDIT,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -2380,9 +2407,18 @@ def desired_state_confirm_submit(
         "mosquitto": digest_mosquitto,
         "agent": digest_agent,
     }
+    current = storage.get_desired_state(apartment_id)
+    current_state = (
+        DesiredState.model_validate_json(current.state_json) if current is not None else None
+    )
     try:
         desired = _build_desired_state_from_form(
-            service_versions, service_digests, window_from, window_until, window_temp
+            service_versions,
+            service_digests,
+            window_from,
+            window_until,
+            window_temp,
+            ui_z2m_form.config_from_form(z2m, current_state),
         )
     except (ValueError, pydantic.ValidationError) as error:
         raise HTTPException(status_code=400, detail=f"Ungültige Eingabe: {error}") from error

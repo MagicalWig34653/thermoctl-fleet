@@ -69,6 +69,7 @@
         </div>
         {% endfor %}
         <div class="list-row"><span class="muted">Fenster</span><span>{{ window_from }}–{{ window_until }} Uhr, nicht unter {{ window_temp }} °C</span></div>
+        <div class="list-row"><span class="muted">Externe Zigbee2MQTT-Instanz</span><span>{{ z2m_summary }}</span></div>
     </div>
     {# The full digest of every service stays in the page text (not only in
        the tooltip), so the landlord confirms exactly what gets written. #}
@@ -94,6 +95,18 @@
         <input type="hidden" name="window_from" value="{{ window_from }}">
         <input type="hidden" name="window_until" value="{{ window_until }}">
         <input type="hidden" name="window_temp" value="{{ window_temp }}">
+        {# Card 8B15C424: the section travels on as it was validated; no password exists here. #}
+        <input type="hidden" name="z2m_mode" value="{{ z2m.mode }}">
+        <input type="hidden" name="z2m_host" value="{{ z2m.host }}">
+        <input type="hidden" name="z2m_port" value="{{ z2m.port }}">
+        <input type="hidden" name="z2m_tls" value="{{ '1' if z2m.tls else '' }}">
+        <input type="hidden" name="z2m_ca_cert" value="{{ z2m.ca_cert }}">
+        <input type="hidden" name="z2m_username" value="{{ z2m.username }}">
+        <input type="hidden" name="z2m_password_file" value="{{ z2m.password_file }}">
+        <input type="hidden" name="z2m_client_id" value="{{ z2m.client_id }}">
+        <input type="hidden" name="z2m_base_topic" value="{{ z2m.base_topic }}">
+        <input type="hidden" name="z2m_devices" value="{{ z2m.devices }}">
+        <input type="hidden" name="z2m_allow_switching" value="{{ '1' if z2m.allow_switching else '' }}">
         <label class="fld" for="reason"><span class="field-label-text">Grund{{ confirm.required() }}</span>
             <input class="fld-control" type="text" id="reason" name="reason" required>
         </label>
