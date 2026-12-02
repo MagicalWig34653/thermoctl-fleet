@@ -303,7 +303,14 @@ def _maybe_start_next(storage: Storage, rollout_id: str, now_naive: datetime) ->
         version=rollout.version,
         digest=rollout.digest,
     ).model_dump()
-    new_state = DesiredState(revision=0, services=Services(**services), window=base.window)
+    new_state = DesiredState(
+        revision=0,
+        services=Services(**services),
+        window=base.window,
+        # Card 8B15C424: the gateway setting belongs to the apartment, not to the
+        # release being rolled out -- carry it over instead of silently dropping it.
+        z2m_external=base.z2m_external,
+    )
 
     try:
         storage.start_rollout_apartment_with_new_desired_state(
