@@ -12,6 +12,7 @@ import pytest
 
 from protocol.registration import AgentRegistrationFile
 from tests.test_flash_image import _flash_args, _safe_disk, _write_image
+from tools.flash import macos as _macos_backend
 from tools.flash.core import validate_settings, write_registration_file
 from tools.flash_image import main
 
@@ -130,7 +131,10 @@ def test_cli_dry_run_reports_the_fallback_and_refuses_a_half_configured_one(
 def test_cli_flash_writes_the_fallback_onto_the_boot_partition(tmp_path: Path) -> None:
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
+    # CI runs on Linux: pin the macOS backend like tests/test_flash_image.py does,
+    # otherwise the patched module-level names below are not the ones called.
     with (
+        patch("tools.flash_image._backend", return_value=_macos_backend),
         patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
         patch("tools.flash_image.validate_disk_identity"),
         patch("tools.flash_image.unmount_disk"),
