@@ -147,6 +147,142 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
         assert (target / path).stat().st_mode & stat.S_IXUSR
 
 
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@invalid",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_COMMITTER_EMAIL": "test@invalid",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+
+def export_shell():
+    return yaml_file(ROOT / WORKFLOW)["jobs"]["export"]["steps"][-1]["run"]
+
+
+class ExportRepos:
+    """A source checkout with a local bare repository as `origin`, running the workflow's step."""
+
+    def __init__(self, base):
+        self.source = base / "source"
+        self.origin = base / "origin.git"
+        self.env = os.environ | GIT_ENV
+        for name in operation_files() | {str(WORKFLOW)}:
+            dest = self.source / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, dest)
+        shutil.copytree(
+            ROOT / "fleet", self.source / "fleet", ignore=shutil.ignore_patterns("__pycache__")
+        )
+        run("git", "init", "-q", "--bare", "-b", "deploy", str(self.origin), env=self.env)
+        run("git", "init", "-q", "-b", "main", cwd=self.source, env=self.env)
+        run("git", "remote", "add", "origin", str(self.origin), cwd=self.source, env=self.env)
+        self.commit("Source")
+
+    def commit(self, message):
+        run("git", "add", "--all", cwd=self.source, env=self.env)
+        run("git", "commit", "-qm", message, cwd=self.source, env=self.env)
+
+    def export(self):
+        return run("bash", "-c", export_shell(), cwd=self.source, env=self.env)
+
+    def deploy(self, *args):
+        return run("git", "-C", str(self.origin), *args, env=self.env).stdout.strip()
+
+    def deploy_commits(self):
+        return self.deploy("rev-list", "deploy").splitlines()
+
+    def deploy_files(self):
+        return set(self.deploy("ls-tree", "-r", "--name-only", "deploy").splitlines())
+
+
+@pytest.fixture
+def export_repos(tmp_path):
+    return ExportRepos(tmp_path)
+
+
+def test_export_creates_orphan_deploy_branch(export_repos):
+    with pytest.raises(subprocess.CalledProcessError):
+        export_repos.deploy("rev-parse", "--verify", "deploy")
+    export_repos.export()
+    commits = export_repos.deploy_commits()
+    assert len(commits) == 1
+    assert export_repos.deploy("rev-list", "--parents", "-n1", "deploy").split() == commits
+    assert export_repos.deploy_files() == {
+        BRANCH_FILES.get(name, name) for name in operation_files()
+    }
+    source_sha = run("git", "rev-parse", "HEAD", cwd=export_repos.source, env=export_repos.env)
+    assert export_repos.deploy("log", "-1", "--format=%s", "deploy") == (
+        f"Deploy files from main ({source_sha.stdout.strip()[:12]})"
+    )
+    # The temporary worktree is gone, only the checkout itself remains.
+    worktrees = run("git", "worktree", "list", cwd=export_repos.source, env=export_repos.env)
+    assert len(worktrees.stdout.splitlines()) == 1
+
+
+def test_export_without_changes_adds_no_commit(export_repos):
+    export_repos.export()
+    tip = export_repos.deploy("rev-parse", "deploy")
+    export_repos.export()
+    assert export_repos.deploy("rev-parse", "deploy") == tip
+    # A new source commit outside the exported allowlist leaves the deploy branch untouched.
+    (export_repos.source / "fleet/unrelated.txt").write_text("not exported\n")
+    export_repos.commit("Unrelated")
+    export_repos.export()
+    assert export_repos.deploy_commits() == [tip]
+
+
+def test_export_appends_one_commit_for_a_changed_file(export_repos):
+    export_repos.export()
+    first = export_repos.deploy("rev-parse", "deploy")
+    with (export_repos.source / "docs/BETRIEB.md").open("a") as doc:
+        doc.write("\nEin neuer Absatz.\n")
+    export_repos.commit("Doc change")
+    export_repos.export()
+    commits = export_repos.deploy_commits()
+    assert len(commits) == 2
+    assert export_repos.deploy("rev-parse", "deploy^") == first
+    assert export_repos.deploy("diff", "--name-status", first, "deploy") == "M\tdocs/BETRIEB.md"
+    assert "Ein neuer Absatz." in export_repos.deploy("show", "deploy:docs/BETRIEB.md")
+
+
+def test_export_removes_files_no_longer_in_the_allowlist(export_repos):
+    export_repos.export()
+    # Someone put a file on the deploy branch by hand; the next export must not carry it along.
+    clone = export_repos.source.parent / "clone"
+    run("git", "clone", "-q", "-b", "deploy", str(export_repos.origin), str(clone))
+    (clone / "stale.txt").write_text("stale\n")
+    (clone / "deploy/stale-dir").mkdir()
+    (clone / "deploy/stale-dir/old.sh").write_text("old\n")
+    run("git", "add", "--all", cwd=clone, env=export_repos.env)
+    run("git", "commit", "-qm", "Manual", cwd=clone, env=export_repos.env)
+    run("git", "push", "-q", "origin", "deploy", cwd=clone, env=export_repos.env)
+    assert {"stale.txt", "deploy/stale-dir/old.sh"} <= export_repos.deploy_files()
+    manual = export_repos.deploy("rev-parse", "deploy")
+
+    export_repos.export()
+    assert export_repos.deploy_files() == {
+        BRANCH_FILES.get(name, name) for name in operation_files()
+    }
+    assert export_repos.deploy("rev-parse", "deploy^") == manual
+    deleted = export_repos.deploy("diff", "--name-status", manual, "deploy")
+    assert deleted.splitlines() == ["D\tdeploy/stale-dir/old.sh", "D\tstale.txt"]
+
+
+def test_export_does_not_push_when_validation_fails(export_repos):
+    # Copying would succeed; only scripts/check-deploy.py notices the secret.
+    key = base64.urlsafe_b64encode(os.urandom(32)).decode()
+    with (export_repos.source / "docs/BETRIEB.md").open("a") as doc:
+        doc.write(f"\nFLEET_TOTP_KEY={key}\n")
+    export_repos.commit("Broken export")
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        export_repos.export()
+    assert failure.value.stderr
+    with pytest.raises(subprocess.CalledProcessError):
+        export_repos.deploy("rev-parse", "--verify", "deploy")
+
+
 def test_env_example_covers_fleet_variables_and_contains_only_secret_placeholders():
     template = (ROOT / COMPOSE / ".env.example").read_text()
     names = set(re.findall(r"^#?\s*(\w+)=", template, re.M))

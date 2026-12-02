@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-02.
 
+## Deploy-branch export: tests for the Git part (2026-12-02, card BD8C1085)
+
+`tests/test_deploy_branch.py` now runs the workflow's real `run:` script
+(`.github/workflows/deploy-branch.yml`) against a source checkout with a local bare
+`origin`, instead of only the copy step: first export creates an **orphan** `deploy`
+branch (no parent, commit message with the source SHA, temporary worktree removed);
+an unchanged tree **adds no commit** (also after a source commit outside the
+allowlist); a changed file appends exactly one commit on top; files that are no longer
+in the allowlist are **deleted** on the next export; a failed `check-deploy.py` (a
+secret in `docs/BETRIEB.md`, which copying alone would not notice) **pushes nothing**.
+No production change was needed. Checked with mutations of the workflow (no delete
+step, always commit, no orphan switch, no checker): each turns one of the new tests red.
+
 ## External thermoctl instances: registration (2026-12-02, card 6ADE9278, step 1)
 
 A thermoctl that does not run on a base station (for example the Home Assistant
