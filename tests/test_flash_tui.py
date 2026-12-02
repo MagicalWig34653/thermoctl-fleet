@@ -416,3 +416,36 @@ async def _work_progress_and_events() -> None:
             work_screen._progress("Schreiben", 50, 100, 1048576, 5)
             assert "50/100" in str(work_screen.query_one("#work-status", Static).content)
             assert work_screen.query_one("#progress", ProgressBar).progress == 50
+
+
+def test_pilot_settings_take_an_optional_second_fleet_address(tmp_path: Path) -> None:
+    asyncio.run(_fallback_fields(tmp_path))
+
+
+async def _fallback_fields(tmp_path: Path) -> None:
+    image = _image(tmp_path, checksum="valid")
+    with patch("tools.flash_tui._backend", return_value=_backend()):
+        app = FlashApp()
+        async with app.run_test(size=(100, 40)) as pilot:
+            await _to_settings(app, pilot, image)
+            for field, value in {
+                "fleet": "https://fleet.example.invalid",
+                "fingerprint": "sha256:" + "a" * 64,
+                "code": "PLACEHOLDER",
+                "fallback": "https://spare.example.net",
+            }.items():
+                app.screen.query_one(f"#{field}", Input).value = value
+            await pilot.pause(0.21)
+            await _click(pilot, "#next-settings")
+            # An address without its own pin is refused, in German, no echo.
+            assert isinstance(app.screen, SettingsScreen)
+            assert "Ersatzweg" in str(app.screen.query_one("#settings-error", Static).content)
+            app.screen.query_one("#fallback_fingerprint", Input).value = "sha256:" + "b" * 64
+            await pilot.pause(0.21)
+            await _click(pilot, "#next-settings")
+            assert isinstance(app.screen, SummaryScreen)
+            assert app.settings["fallback_fleet_address"] == "https://spare.example.net"
+            assert app.settings["fallback_certificate_fingerprint"] == "sha256:" + "b" * 64
+            summary = str(app.screen.query_one("#summary", Static).content)
+            assert "Ersatzweg: https://spare.example.net" in summary
+            assert "b" * 64 not in summary

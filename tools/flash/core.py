@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from pydantic import ValidationError
+
 from protocol.registration import AgentRegistrationFile
 
 CHUNK_SIZE = 4 * 1024 * 1024
@@ -93,11 +95,15 @@ def write_registration_file(
     fleet_address: str,
     certificate_fingerprint: str,
     registration_code: str,
+    fallback_fleet_address: str = "",
+    fallback_certificate_fingerprint: str = "",
 ) -> Path:
     """Writes `agent-registration.json` at the boot partition's root --
-    exactly the three fields `protocol.registration.AgentRegistrationFile`
-    validates (validated here too, before writing, so a malformed value
-    never reaches the device at all). Overwrites
+    the fields `protocol.registration.AgentRegistrationFile` validates
+    (validated here too, before writing, so a malformed value
+    never reaches the device at all). The optional second address
+    (`fallback_*`, card B307C101) is written only when given -- without one the
+    file keeps exactly its three original fields. Overwrites
     `image/common/agent-registration.empty.json`'s placeholder, which
     `image/common/install.sh` ships there but never overwrites once a real
     file already exists -- see that script's own comment."""
@@ -106,9 +112,12 @@ def write_registration_file(
         fleet_address=fleet_address,
         certificate_fingerprint=certificate_fingerprint,
         registration_code=registration_code,
+        fallback_fleet_address=fallback_fleet_address or None,
+        fallback_certificate_fingerprint=fallback_certificate_fingerprint or None,
     )
     path = boot_mount_point / REGISTRATION_FILE_NAME
-    path.write_text(registration.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    content = registration.model_dump_json(indent=2, exclude_none=True)
+    path.write_text(content + "\n", encoding="utf-8")
     return path
 
 
@@ -255,19 +264,42 @@ def validate_settings(
     backup_recipients: list[str],
     wifi_ssid: str,
     wifi_password: str,
+    fallback_fleet_address: str = "",
+    fallback_certificate_fingerprint: str = "",
 ) -> None:
     """Validate all boot values before any disk operation."""
-    AgentRegistrationFile(
-        fleet_address=fleet_address,
-        certificate_fingerprint=certificate_fingerprint,
-        registration_code=registration_code,
-    )
+    if bool(fallback_fleet_address) != bool(fallback_certificate_fingerprint):
+        raise ValueError(
+            "Ersatzweg: Adresse und Fingerabdruck müssen gemeinsam angegeben werden"
+        )
+    try:
+        AgentRegistrationFile(
+            fleet_address=fleet_address,
+            certificate_fingerprint=certificate_fingerprint,
+            registration_code=registration_code,
+            fallback_fleet_address=fallback_fleet_address or None,
+            fallback_certificate_fingerprint=fallback_certificate_fingerprint or None,
+        )
+    except ValidationError as error:
+        # Only the second address can fail the cross-checks (https, another
+        # host, same path prefix); name it in German without echoing input.
+        if any(item["loc"] == () for item in error.errors(include_input=False)):
+            raise ValueError(
+                "Ersatzweg: https-Adresse auf einem anderen Host mit gleichem Pfad nötig"
+            ) from None
+        raise
     # `protocol/` only checks "not empty"; the agent enforces the real format
     # when it pins the certificate (agent.transport.parse_certificate_
     # fingerprint) -- on the device, after flashing. Checked here as well so
     # a typo fails before the card is written, not at the apartment.
     if not _FINGERPRINT.fullmatch(certificate_fingerprint):
         raise ValueError("Zertifikats-Fingerabdruck muss sha256:<64 Hex-Zeichen, klein> sein")
+    if fallback_certificate_fingerprint and not _FINGERPRINT.fullmatch(
+        fallback_certificate_fingerprint
+    ):
+        raise ValueError(
+            "Ersatzweg: Fingerabdruck muss sha256:<64 Hex-Zeichen, klein> sein"
+        )
     address = urlsplit(fleet_address)
     if address.scheme != "https" or not address.hostname:
         raise ValueError("Fleet-Adresse muss eine https://-Adresse sein")
@@ -355,6 +387,8 @@ def execute_flash(
     wifi_ssid: str = "",
     wifi_password: str = "",
     emergency_key: str = "",
+    fallback_fleet_address: str = "",
+    fallback_certificate_fingerprint: str = "",
     dry_run: bool = False,
     progress: Callable[[str, int, int], None] | None = None,
 ) -> None:
@@ -366,6 +400,8 @@ def execute_flash(
         backup_recipients,
         wifi_ssid,
         wifi_password,
+        fallback_fleet_address,
+        fallback_certificate_fingerprint,
     )
     if not image_path.is_file() or not image_path.name.endswith(".img.xz"):
         raise FlashError("image must be an existing .img.xz file")
@@ -406,6 +442,8 @@ def execute_flash(
         fleet_address=fleet_address,
         certificate_fingerprint=certificate_fingerprint,
         registration_code=registration_code,
+        fallback_fleet_address=fallback_fleet_address,
+        fallback_certificate_fingerprint=fallback_certificate_fingerprint,
     )
     if backup_recipients:
         write_backup_recipients(boot, backup_recipients)

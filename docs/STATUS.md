@@ -26,6 +26,11 @@ heartbeat's `fleet_path`. **Open:** the agent's heartbeat collector is still the
 `NotImplementedError` stub (`agent.loop.collect_heartbeat`), so nothing fills
 `FleetConnection.report()` into a real heartbeat yet -- whoever builds the
 collector passes it through.
+Step 6 (done): `tools/flash_image.py flash` takes `--fallback-fleet-address` and
+`--fallback-certificate-fingerprint`, the flash wizard two optional fields; the
+same validation as the agent's (https, other host, own pin, both or neither)
+runs before anything is written; without them the file keeps its three old
+fields.
 
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 
