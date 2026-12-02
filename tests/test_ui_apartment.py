@@ -1425,3 +1425,171 @@ def test_the_connection_path_report_survives_the_heartbeat_endpoint(
     assert latest is not None
     assert latest.heartbeat.fleet_path is not None
     assert latest.heartbeat.fleet_path.active.value == "fallback"
+
+
+# -- Karte F67807D5: Alarm-/Störungslisten mit Hinweis "letzte 50 von N" und Seitenwechsel --
+
+
+def _seed_alarms(storage: Storage, count: int) -> None:
+    """`count` already-cleared alarms, one per minute, plus nothing open
+    (`raise_alarm` allows only one *open* alarm per kind)."""
+
+    for index in range(count):
+        raised = RECENT_TIME - timedelta(hours=1) + timedelta(minutes=index)
+        alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", raised)
+        assert alarm is not None
+        storage.clear_alarm(alarm.id, raised + timedelta(seconds=30))
+
+
+def _seed_events(storage: Storage, count: int) -> None:
+    from protocol import Event
+
+    for index in range(count):
+        storage.save_event(
+            APARTMENT,
+            Event(schluessel=f"fenster:zone{index:03d}", schwere="warnung", titel="t", text="x"),
+            RECENT_TIME - timedelta(minutes=index),
+        )
+
+
+def _section(html: str, heading_id: str) -> str:
+    start = html.index(f'id="{heading_id}"')
+    return html[start : html.index("</section>", start)]
+
+
+def test_list_alarms_and_events_for_apartment_page_with_limit_offset_and_count(
+    storage: Storage,
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    storage.set_apartment_token("other", secrets.token_urlsafe(32))
+    _seed_alarms(storage, 5)
+    _seed_events(storage, 5)
+    storage.raise_alarm("other", "not_reporting", "high", BASE_TIME)
+    since = RECENT_TIME - timedelta(days=1)
+
+    assert storage.count_alarms_for_apartment(APARTMENT) == 5
+    assert storage.count_events_for_apartment(APARTMENT, since) == 5
+    everything = storage.list_alarms_for_apartment(APARTMENT)
+    second_page = storage.list_alarms_for_apartment(APARTMENT, limit=2, offset=2)
+    assert [row.id for row in second_page] == [row.id for row in everything][2:4]
+    events = storage.list_events_for_apartment(APARTMENT, since)
+    event_page = storage.list_events_for_apartment(APARTMENT, since, limit=2, offset=4)
+    assert [row.schluessel for row in event_page] == [row.schluessel for row in events][4:]
+    # Count is windowed like the list: nothing newer than the newest event.
+    assert storage.count_events_for_apartment(APARTMENT, RECENT_TIME + timedelta(hours=1)) == 0
+
+
+def test_long_alarm_and_fault_lists_show_a_hint_and_page_to_older_entries(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
+    _seed_alarms(storage, 75)
+    _seed_events(storage, 60)
+    _login(client, password, totp_secret)
+
+    first = client.get(f"/ui/apartments/{APARTMENT}").text
+    alarms = _section(first, "alarms-heading")
+    assert "Zeige die letzten 50 von 75" in alarms
+    assert alarms.count('class="list-row"') == 50
+    assert "Ältere anzeigen" in alarms
+    assert "Neuere anzeigen" not in alarms
+    faults = first[first.index("Vergangen") : first.index('id="devices-heading"')]
+    assert "Zeige die letzten 50 von 60" in faults
+    assert "fenster:zone049" in faults and "fenster:zone050" not in faults
+    assert "Ältere anzeigen" in faults
+
+    # The "Ältere anzeigen" link of the alarm list keeps tab and days, and
+    # leaves the fault list on its own (first) page.
+    href = re.search(r'href="([^"]*alarme_seite=2[^"]*)"', alarms)
+    assert href is not None
+    assert "ansicht=ueberblick" in href.group(1) and "days=3" in href.group(1)
+    second = client.get(f"/ui/apartments/{APARTMENT}{href.group(1).replace('&amp;', '&')}").text
+    alarms2 = _section(second, "alarms-heading")
+    assert "Zeige 51–75 von 75" in alarms2
+    assert alarms2.count('class="list-row"') == 25
+    assert "Neuere anzeigen" in alarms2
+    assert "Ältere anzeigen" not in alarms2
+    assert "Zeige die letzten 50 von 60" in second  # fault list unchanged
+
+    href_faults = re.search(r'href="([^"]*stoerungen_seite=2[^"]*)"', faults)
+    assert href_faults is not None
+    third = client.get(
+        f"/ui/apartments/{APARTMENT}{href_faults.group(1).replace('&amp;', '&')}"
+    ).text
+    faults3 = third[third.index("Vergangen") : third.index('id="devices-heading"')]
+    assert "Zeige 51–60 von 60" in faults3
+    assert "fenster:zone050" in faults3 and "fenster:zone049" not in faults3
+    assert "Neuere anzeigen" in faults3 and "Ältere anzeigen" not in faults3
+
+
+def test_short_and_empty_lists_have_no_paging_hint_and_keep_the_empty_state(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
+    _login(client, password, totp_secret)
+
+    empty = client.get(f"/ui/apartments/{APARTMENT}").text
+    assert "Keine Alarme." in empty
+    assert "Keine vergangenen Meldungen im gewählten Zeitraum." in empty
+    assert "Zeige die letzten" not in empty and "Ältere anzeigen" not in empty
+
+    _seed_alarms(storage, 50)  # exactly one full page: nothing is hidden
+    full = client.get(f"/ui/apartments/{APARTMENT}").text
+    assert "Zeige die letzten" not in full and "Ältere anzeigen" not in full
+    assert _section(full, "alarms-heading").count('class="list-row"') == 50
+
+
+def test_garbage_page_parameters_degrade_to_the_first_or_last_page(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
+    _seed_alarms(storage, 60)
+    _login(client, password, totp_secret)
+
+    newest = "Zeige die letzten 50 von 60"
+    for raw, expected in (("abc", newest), ("-3", newest), ("999", "Zeige 51–60 von 60")):
+        response = client.get(f"/ui/apartments/{APARTMENT}?alarme_seite={raw}")
+        assert response.status_code == 200
+        assert expected in response.text
+
+
+def test_clamp_list_page_degrades_garbage_and_clips_to_the_last_page() -> None:
+    from fleet.ui_apartment import clamp_list_page
+
+    assert clamp_list_page(None, 120) == 1
+    assert clamp_list_page("abc", 120) == 1
+    assert clamp_list_page(0, 120) == 1
+    assert clamp_list_page("2", 120) == 2
+    assert clamp_list_page(99, 120) == 3  # 120 rows = 3 pages of 50
+    assert clamp_list_page(5, 0) == 1
+
+
+def test_build_list_paging_hint_and_links() -> None:
+    from fleet.ui_apartment import build_list_paging
+
+    assert build_list_paging(50, 1).hint is None
+    first = build_list_paging(120, 1)
+    assert (first.hint, first.older_page, first.newer_page) == (
+        "Zeige die letzten 50 von 120",
+        2,
+        None,
+    )
+    last = build_list_paging(120, 3)
+    assert (last.hint, last.older_page, last.newer_page) == ("Zeige 101–120 von 120", None, 2)
+
+
+def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
+    storage: Storage,
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    storage.set_apartment_token("other", secrets.token_urlsafe(32))
+    assert storage.has_open_alarm_for_apartment(APARTMENT) is False
+    storage.raise_alarm("other", "not_reporting", "high", BASE_TIME)
+    alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", BASE_TIME)
+    assert alarm is not None
+    assert storage.has_open_alarm_for_apartment(APARTMENT) is True
+    storage.clear_alarm(alarm.id, BASE_TIME + timedelta(minutes=1))
+    assert storage.has_open_alarm_for_apartment(APARTMENT) is False

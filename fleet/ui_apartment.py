@@ -740,6 +740,61 @@ class PastFaultDisplay:
     severity_label: str = ""
 
 
+# Karte F67807D5: the alarm and past-fault lists show this many rows per page;
+# older rows are reached with "Ältere anzeigen" (query parameters
+# `alarme_seite` / `stoerungen_seite`), the total comes from the database.
+LIST_PAGE_SIZE = 50
+
+
+@dataclass(frozen=True)
+class ListPaging:
+    """The "Zeige die letzten 50 von N" line of one list plus its page
+    links. `hint` is `None` while the whole list fits on one page (nothing is
+    hidden, so nothing needs saying). `older_page`/`newer_page` are the page
+    numbers the template links to (`None` = no such link)."""
+
+    page: int
+    total: int
+    hint: str | None
+    older_page: int | None
+    newer_page: int | None
+
+
+def clamp_list_page(page: int | str | None, total: int) -> int:
+    """1-based page number, never a hard error: garbage or < 1 degrades to
+    the newest page, a page past the end to the oldest one (same "stale or
+    hand-typed URL" rule as `clamp_history_days`)."""
+
+    last_page = max(1, -(-total // LIST_PAGE_SIZE))
+    if isinstance(page, str):
+        try:
+            page = int(page)
+        except ValueError:
+            return 1
+    if page is None or page < 1:
+        return 1
+    return min(page, last_page)
+
+
+def build_list_paging(total: int, page: int) -> ListPaging:
+    if total <= LIST_PAGE_SIZE:
+        return ListPaging(page=1, total=total, hint=None, older_page=None, newer_page=None)
+    first = (page - 1) * LIST_PAGE_SIZE + 1
+    last = min(page * LIST_PAGE_SIZE, total)
+    hint = (
+        f"Zeige die letzten {LIST_PAGE_SIZE} von {total}"
+        if page == 1
+        else f"Zeige {first}–{last} von {total}"
+    )
+    return ListPaging(
+        page=page,
+        total=total,
+        hint=hint,
+        older_page=page + 1 if last < total else None,
+        newer_page=page - 1 if page > 1 else None,
+    )
+
+
 @dataclass(frozen=True)
 class AlarmDisplay:
     kind_label: str
@@ -898,6 +953,9 @@ class ApartmentDetail:
     # Which fleet address the agent uses (card B307C101); `None` until an agent
     # that reports it has sent a heartbeat.
     fleet_path: FleetPathDisplay | None = None
+    # Karte F67807D5: "Zeige die letzten 50 von N" + page links of the two lists.
+    alarms_paging: ListPaging | None = None
+    past_faults_paging: ListPaging | None = None
 
 
 def _close_run(run_rows: list[HeartbeatHistoryEntry], now: datetime) -> tuple[TimelineEntry, float]:
@@ -1089,7 +1147,12 @@ def _detail_status(
 
 
 def build_apartment_detail(
-    storage: Storage, apartment_id: str, now: datetime, days: int | str | None
+    storage: Storage,
+    apartment_id: str,
+    now: datetime,
+    days: int | str | None,
+    alarm_page: int | str | None = None,
+    fault_page: int | str | None = None,
 ) -> ApartmentDetail | None:
     """`None` for an apartment unknown to storage (`fleet/ui_routes.py`
     turns that into a 404) -- existence is checked via
@@ -1206,6 +1269,8 @@ def build_apartment_detail(
         else []
     )
 
+    faults_total = storage.count_events_for_apartment(apartment_id, since)
+    faults_paging = build_list_paging(faults_total, clamp_list_page(fault_page, faults_total))
     past_faults = [
         PastFaultDisplay(
             kind_label=_fault_kind_label(event.fault_kind),
@@ -1214,14 +1279,27 @@ def build_apartment_detail(
             received_text=f"vor {_relative_duration(now, event.received_at)}",
             severity_label=SEVERITY_LABELS.get(event.schwere, event.schwere),
         )
-        for event in storage.list_events_for_apartment(apartment_id, since)
+        for event in storage.list_events_for_apartment(
+            apartment_id,
+            since,
+            limit=LIST_PAGE_SIZE,
+            offset=(faults_paging.page - 1) * LIST_PAGE_SIZE,
+        )
     ]
 
+    alarms_total = storage.count_alarms_for_apartment(apartment_id)
+    alarms_paging = build_list_paging(alarms_total, clamp_list_page(alarm_page, alarms_total))
     alarms = [
         _build_alarm_display(alarm, now)
-        for alarm in storage.list_alarms_for_apartment(apartment_id)
+        for alarm in storage.list_alarms_for_apartment(
+            apartment_id,
+            limit=LIST_PAGE_SIZE,
+            offset=(alarms_paging.page - 1) * LIST_PAGE_SIZE,
+        )
     ]
-    has_open_alarm = any(alarm.open for alarm in alarms)
+    # The status chip must see an open alarm even when only an older page
+    # is on screen, so it asks the database instead of the visible page.
+    has_open_alarm = storage.has_open_alarm_for_apartment(apartment_id)
 
     if latest is None:
         status, status_label, next_step_text = _detail_status(
@@ -1314,6 +1392,8 @@ def build_apartment_detail(
         zones_without_reading=heartbeat.control.zones_without_reading,
         zones_with_heat_demand=heartbeat.control.zones_with_heat_demand,
         alarms=alarms,
+        alarms_paging=alarms_paging,
+        past_faults_paging=faults_paging,
         retired=retired,
         available_commands=available_commands(),
         commands=commands,
@@ -1333,6 +1413,10 @@ def build_apartment_detail(
 
 
 __all__ = [
+    "LIST_PAGE_SIZE",
+    "ListPaging",
+    "build_list_paging",
+    "clamp_list_page",
     "ALARM_KIND_LABELS",
     "BACKUP_KIND_LABELS",
     "COMMAND_TYPE_LABELS",

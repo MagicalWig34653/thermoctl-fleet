@@ -1,6 +1,33 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 
+{# Karte F67807D5: "Zeige die letzten 50 von N" + "Ältere anzeigen"/"Neuere
+   anzeigen" for the alarm and past-fault lists. Plain links (no JavaScript),
+   each list pages on its own query parameter and keeps the other list's page,
+   the tab and the days window. Nothing is rendered while the list fits on one
+   page. #}
+{% macro list_paging(detail, which) -%}
+{% set paging = detail.alarms_paging if which == "alarms" else detail.past_faults_paging %}
+{% if paging and paging.hint %}
+{% set anchor = "alarms-heading" if which == "alarms" else "past-faults-heading" %}
+{% set alarm_page = (paging.older_page if which == "alarms" else detail.alarms_paging.page) %}
+{% set fault_page = (paging.older_page if which != "alarms" else detail.past_faults_paging.page) %}
+<div class="list-paging">
+    <span class="list-paging-hint">{{ paging.hint }}</span>
+    <span class="list-paging-links">
+        {% if paging.newer_page %}
+        {% set newer_alarm = paging.newer_page if which == "alarms" else detail.alarms_paging.page %}
+        {% set newer_fault = paging.newer_page if which != "alarms" else detail.past_faults_paging.page %}
+        <a class="text-button" href="?ansicht=ueberblick&amp;days={{ detail.history_days }}&amp;alarme_seite={{ newer_alarm }}&amp;stoerungen_seite={{ newer_fault }}#{{ anchor }}">Neuere anzeigen</a>
+        {% endif %}
+        {% if paging.older_page %}
+        <a class="text-button" href="?ansicht=ueberblick&amp;days={{ detail.history_days }}&amp;alarme_seite={{ alarm_page }}&amp;stoerungen_seite={{ fault_page }}#{{ anchor }}">Ältere anzeigen</a>
+        {% endif %}
+    </span>
+</div>
+{% endif %}
+{%- endmacro %}
+
 {% block title %}{{ place or apartment_id }} – thermoctl fleet{% endblock %}
 {% block main_class %}{% endblock %}
 {% block crumb %}Wohnungen <span class="crumb-sep">/</span> {{ place or apartment_id }}{% endblock %}
@@ -131,8 +158,9 @@
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine offenen Störungen.</p></div>
     {% endif %}
 
-    <h3 class="sub-head">Vergangen</h3>
+    <h3 class="sub-head" id="past-faults-heading">Vergangen</h3>
     {% if detail.past_faults %}
+    {{ list_paging(detail, "faults") }}
     {% for fault in detail.past_faults %}
     <div class="list-row">
         <span>{{ fault.kind_label }}<small>{{ fault.key }} · {{ fault.received_text }}</small></span>
@@ -181,6 +209,7 @@
 <section class="panel panel-wide" aria-labelledby="alarms-heading">
     <h2 id="alarms-heading">Alarme</h2>
     {% if detail.alarms %}
+    {{ list_paging(detail, "alarms") }}
     {% for alarm in detail.alarms %}
     <div class="list-row">
         <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small></span>
