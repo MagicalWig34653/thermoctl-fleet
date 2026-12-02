@@ -1459,3 +1459,46 @@ def test_report_desired_state_outcome_non_204_is_logged_not_raised() -> None:
 
     # Must not raise.
     _report_desired_state_outcome(client, 1, outcome)
+
+
+def test_reconciler_attempt_reapplies_a_drifted_gateway_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card 8B15C424: a converged revision whose images still match, but whose
+    thermoctl environment no longer carries the gateway configuration, falls
+    back to a full reconcile -- with the apartment's own release file path."""
+
+    path = tmp_path / "held"
+    _save_held_desired_state(path, _event(revision=1, pilot_mode=True))
+
+    seen: list[object] = []
+    outcomes = [
+        ReconcileOutcome(successful=True, reason="already at the desired revision."),
+        ReconcileOutcome(successful=True, reason="gateway configuration applied, healthy.",
+                         service="thermoctl"),
+    ]
+
+    def _fake_reconcile(*args: object, **kwargs: object) -> ReconcileOutcome:
+        seen.append(kwargs.get("z2m_hosts_release_path"))
+        return outcomes[len(seen) - 1]
+
+    monkeypatch.setattr(loop_module, "reconcile_desired_state", _fake_reconcile)
+    monkeypatch.setattr(loop_module, "_select_service_to_update", lambda *a, **k: None)
+    drifted = iter([False, True])
+    monkeypatch.setattr(loop_module, "_gateway_config_drifted", lambda *a, **k: next(drifted))
+
+    client = _FakeClient()
+    reconciler = _reconciler(
+        tmp_path,
+        client=client,
+        backup_config=_backup_config(tmp_path, client),
+        held_state_path=path,
+    )
+    reconciler.z2m_hosts_release_path = tmp_path / "hosts"
+
+    reconciler.attempt()  # converges
+    reconciler.attempt()  # images and environment in sync -- nothing
+    reconciler.attempt()  # environment drifted -- full reconcile again
+
+    assert seen == [tmp_path / "hosts", tmp_path / "hosts"]
+    assert client.calls[-1]["json"]["service"] == "thermoctl"  # type: ignore[index]
