@@ -38,6 +38,7 @@ class NavCounts:
     updates: int
     properties: int
     stand: str
+    weak_signals: int = 0
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ def nav_links(permissions: frozenset[Permission], counts: NavCounts | None) -> l
         NavLink("uebersicht", "/ui/", "grid", "Übersicht"),
         NavLink("wohnungen", "/ui/apartments", "home", "Wohnungen"),
         NavLink("aufgaben", "/ui/tasks", "tasks", "Aufgaben", counts.tasks if counts else 0),
+        NavLink("funk", "/ui/funk", "wifi", "Funkempfang", counts.weak_signals if counts else 0),
         NavLink("einrichtung", "/ui/inventory", "box", "Einrichtung"),
         NavLink("extern", "/ui/external", "wifi", "Externe Instanzen"),
         NavLink("updates", "/ui/rollouts", "update", "Updates", counts.updates if counts else 0),
@@ -72,6 +74,7 @@ def nav_counts_from_overview(overview: OverviewData, now: datetime) -> NavCounts
     return NavCounts(
         tasks=len(overview.inbox),
         updates=overview.active_rollouts,
+        weak_signals=overview.kind_counts.get("weak_signal", 0),
         properties=overview.property_count,
         stand=format_stand(now),
     )

@@ -79,7 +79,7 @@ here, and no event `titel`/`text` is read at all (not stored since P1.3).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -95,6 +95,27 @@ BATTERY_LOW_PERCENT = 20
 # longer than, matching the table's own wording (exactly 2 h is not yet
 # "longer than").
 FAULT_OPEN_THRESHOLD = timedelta(hours=2)
+
+# Funkempfang (Karte "Zigbee-Netzkarte", Schritt Fleet). `worst_signal_quality`
+# is thermoctl's own aggregate over all Zigbee devices of an apartment, 0-100
+# (`protocol.heartbeat.DeviceState`) -- not a raw LQI. Specification section 8
+# ("Signal quality dropping: worst value under 30") already names 30 as the
+# value that is worth an alarm, so "weak" is strictly under 30. 30-49 is
+# "borderline": still working, but one more wall away from a dropout, shown
+# on the Funkempfang page only and deliberately *not* an inbox item (it would
+# bury the real tasks). 50 and above is "good" and only counted.
+SIGNAL_WEAK_BELOW = 30
+SIGNAL_BORDERLINE_BELOW = 50
+
+
+def classify_signal(worst_signal_quality: int) -> str:
+    """`"weak"` (< 30), `"borderline"` (30-49) or `"good"` (>= 50)."""
+
+    if worst_signal_quality < SIGNAL_WEAK_BELOW:
+        return "weak"
+    if worst_signal_quality < SIGNAL_BORDERLINE_BELOW:
+        return "borderline"
+    return "good"
 
 
 def _naive_utc(value: datetime) -> datetime:
@@ -136,6 +157,16 @@ class BatteryTask:
 
 
 @dataclass(frozen=True)
+class WeakSignalTask:
+    apartment_id: str
+    apartment_href: str
+    worst_signal_quality: int
+    last_contact_text: str
+    stale: bool
+    stale_hint: str | None
+
+
+@dataclass(frozen=True)
 class UpdateTask:
     apartment_id: str
     apartment_href: str
@@ -166,6 +197,7 @@ class TaskOverview:
     battery_rounds: list[BatteryTask]
     updates: list[UpdateTask]
     unconfirmed_faults: list[FaultTask]
+    weak_signals: list[WeakSignalTask] = field(default_factory=list)
 
 
 def _apartment_href(apartment_id: str) -> str:
@@ -212,6 +244,21 @@ def _battery_task(overview: ApartmentOverview, now: datetime) -> BatteryTask | N
         apartment_id=overview.apartment_id,
         apartment_href=_apartment_href(overview.apartment_id),
         battery_percent=battery_percent,
+        last_contact_text=f"vor {_relative_duration(now, overview.latest.received_at)}",
+        stale=overview.open_alarm is not None,
+        stale_hint=_stale_hint(now, overview),
+    )
+
+
+def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalTask | None:
+    assert overview.latest is not None  # _eligible already checked this
+    worst = overview.latest.heartbeat.devices.worst_signal_quality
+    if classify_signal(worst) != "weak":
+        return None
+    return WeakSignalTask(
+        apartment_id=overview.apartment_id,
+        apartment_href=_apartment_href(overview.apartment_id),
+        worst_signal_quality=worst,
         last_contact_text=f"vor {_relative_duration(now, overview.latest.received_at)}",
         stale=overview.open_alarm is not None,
         stale_hint=_stale_hint(now, overview),
@@ -321,7 +368,12 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
     unconfirmed_faults = [
         _fault_task(overview, fault, now) for overview, fault in overdue_faults
     ]
+    weak_signals = sorted(
+        (task for task in (_weak_signal_task(overview, now) for overview in eligible) if task),
+        key=lambda task: (task.worst_signal_quality, task.apartment_id),
+    )
     return TaskOverview(
+        weak_signals=weak_signals,
         battery_rounds=battery_rounds,
         updates=updates,
         unconfirmed_faults=unconfirmed_faults,
@@ -331,9 +383,13 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
 __all__ = [
     "BATTERY_LOW_PERCENT",
     "FAULT_OPEN_THRESHOLD",
+    "SIGNAL_BORDERLINE_BELOW",
+    "SIGNAL_WEAK_BELOW",
     "BatteryTask",
     "FaultTask",
     "TaskOverview",
     "UpdateTask",
+    "WeakSignalTask",
     "build_task_overview",
+    "classify_signal",
 ]
