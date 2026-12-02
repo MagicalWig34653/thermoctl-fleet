@@ -6,6 +6,7 @@ from threading import Event
 
 import httpx
 
+from agent.safe_io import read_bytes_safe
 from protocol.zigbee_topology import MAX_REPORT_BYTES, ZigbeeTopology
 
 log = logging.getLogger(__name__)
@@ -15,14 +16,15 @@ REPORT_INTERVAL_S = 120
 
 
 def read_snapshot(path: Path) -> ZigbeeTopology | None:
+    # thermoctl (another user) writes this file: read it like the agent's other state
+    # files -- no symlink, no FIFO, bounded size.
     try:
-        with path.open("rb") as file:
-            body = file.read(MAX_REPORT_BYTES + 1)
+        body = read_bytes_safe(path, MAX_REPORT_BYTES)
+        if body is None:
+            return None
         if len(body) > MAX_REPORT_BYTES:
             raise ValueError("Zigbee snapshot exceeds the size limit")
         return ZigbeeTopology.model_validate_json(body)
-    except FileNotFoundError:
-        return None
     except (OSError, ValueError):
         log.warning("The local anonymous Zigbee snapshot could not be read.")
         return None

@@ -14,7 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from agent.safe_io import UnsafeStateFileError, append_bytes_safe, read_text_safe
+from agent.safe_io import (
+    UnsafeStateFileError,
+    append_bytes_safe,
+    read_bytes_safe,
+    read_text_safe,
+)
 
 
 class _AlarmGuard:
@@ -202,3 +207,33 @@ def test_append_bytes_safe_refuses_a_fifo_quickly_not_a_hang(tmp_path: Path) -> 
 
     with _AlarmGuard(5):
         assert append_bytes_safe(path, b"data") is False
+
+
+# --- read_bytes_safe --------------------------------------------------------
+
+
+def test_read_bytes_safe_returns_none_for_a_missing_path(tmp_path: Path) -> None:
+    assert read_bytes_safe(tmp_path / "missing", 10) is None
+
+
+def test_read_bytes_safe_reads_at_most_limit_plus_one(tmp_path: Path) -> None:
+    path = tmp_path / "state"
+    path.write_bytes(b"0123456789")
+    assert read_bytes_safe(path, 10) == b"0123456789"
+    assert read_bytes_safe(path, 4) == b"01234"  # one byte over: the caller sees "too large"
+
+
+def test_read_bytes_safe_refuses_a_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.write_bytes(b"secret")
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    with pytest.raises(UnsafeStateFileError):
+        read_bytes_safe(link, 10)
+
+
+def test_read_bytes_safe_refuses_a_fifo_without_blocking(tmp_path: Path) -> None:
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    with _AlarmGuard(5), pytest.raises(UnsafeStateFileError):
+        read_bytes_safe(fifo, 10)

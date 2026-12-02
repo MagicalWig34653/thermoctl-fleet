@@ -18,6 +18,10 @@ und Geräteadressen verlassen thermoctl dabei nicht (§6). Fehlender Empfangswer
 leere Karte und veraltete Momentaufnahme sind eigene Zustände. Die Konfiguration
 beschreibt [das Gateway-Handbuch](../image/common/README.md#zigbee-netzkarte).
 
+Die Datei schreibt thermoctl als anderer Benutzer. Der Agent liest sie daher wie seine übrigen
+Zustandsdateien über `agent.safe_io.read_bytes_safe` (kein Symlink, keine FIFO, höchstens
+256 KiB); Kreuzreview 2026-12-02.
+
 Den Datenweg prüfen `tests/test_zigbee_topology_e2e.py` und der Live-Browsertest
 `test_gateway_report_reaches_zigbee_overview_and_apartment` in hell und dunkel
 bei 390, 768 und 1280 px.

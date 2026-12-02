@@ -106,6 +106,21 @@ def read_text_safe(path: Path) -> str | None:
         os.close(fd)
 
 
+def read_bytes_safe(path: Path, limit: int) -> bytes | None:
+    """Like `read_text_safe`, but for a file another (less trusted) process writes:
+    returns at most `limit + 1` bytes, so the caller can tell "too large" from "fits"
+    without ever holding more than that in memory. `None` if the path does not exist;
+    `UnsafeStateFileError` for a symlink or a non-regular file."""
+
+    if not path.exists() and not path.is_symlink():
+        return None
+    fd = _open_safe(path, os.O_RDONLY)
+    try:
+        return os.read(fd, limit + 1)
+    finally:
+        os.close(fd)
+
+
 def append_bytes_safe(path: Path, data: bytes) -> bool:
     """Appends `data` to `path` (created if absent), refusing to write
     through a symlink or a non-regular file -- returns `False` (writes
