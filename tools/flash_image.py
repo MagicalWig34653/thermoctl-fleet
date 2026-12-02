@@ -106,6 +106,13 @@ def _add_flash_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--certificate-fingerprint", required=True)
     parser.add_argument("--registration-code", required=True)
     parser.add_argument(
+        "--fallback-fleet-address",
+        default="",
+        help="Second, independent fleet address (https, another host) -- needs "
+        "--fallback-certificate-fingerprint.",
+    )
+    parser.add_argument("--fallback-certificate-fingerprint", default="")
+    parser.add_argument(
         "--backup-recipient",
         action="append",
         default=[],
@@ -137,6 +144,8 @@ def _run_flash(args: argparse.Namespace) -> int:
             args.backup_recipients,
             args.wifi_ssid or "",
             args.wifi_password or "",
+            args.fallback_fleet_address,
+            args.fallback_certificate_fingerprint,
         )
     except ValidationError as error:
         fields = ", ".join(str(item["loc"][0]) for item in error.errors(include_input=False))
@@ -167,6 +176,8 @@ def _run_flash(args: argparse.Namespace) -> int:
     if args.dry_run:
         print("[dry-run] registration: code=<redacted>")  # noqa: T201
         print(f"[dry-run] fleet address: {args.fleet_address}")  # noqa: T201
+        if args.fallback_fleet_address:
+            print(f"[dry-run] fallback fleet address: {args.fallback_fleet_address}")  # noqa: T201
         print(f"[dry-run] backup recipients: {len(args.backup_recipients)}")  # noqa: T201
         if args.wifi_ssid:
             print(f"[dry-run] Wi-Fi SSID: {args.wifi_ssid}; password=<redacted>")  # noqa: T201
@@ -208,6 +219,8 @@ def _run_flash(args: argparse.Namespace) -> int:
         fleet_address=args.fleet_address,
         certificate_fingerprint=args.certificate_fingerprint,
         registration_code=args.registration_code,
+        fallback_fleet_address=args.fallback_fleet_address,
+        fallback_certificate_fingerprint=args.fallback_certificate_fingerprint,
     )
     if args.backup_recipients:
         write_backup_recipients(boot_mount_point, args.backup_recipients)

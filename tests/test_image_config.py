@@ -114,6 +114,22 @@ def test_agent_registration_template_with_missing_field_is_rejected(
         check_agent_registration_template(path)
 
 
+def test_agent_registration_template_may_omit_the_optional_fallback_fields(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "agent-registration.empty.json"
+    required = {"fleet_address": "", "certificate_fingerprint": "", "registration_code": ""}
+    path.write_text(json.dumps(required), encoding="utf-8")
+    check_agent_registration_template(path)  # the card's second address is optional
+
+    path.write_text(json.dumps({**required, "fallback_fleet_address": ""}), encoding="utf-8")
+    check_agent_registration_template(path)  # present is fine too
+
+    path.write_text(json.dumps({**required, "unknown_field": ""}), encoding="utf-8")
+    with pytest.raises(ImageError):
+        check_agent_registration_template(path)  # but nothing the protocol does not know
+
+
 def test_leds_unit_missing_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ImageError):
         check_leds_unit(tmp_path / "does-not-exist.service")

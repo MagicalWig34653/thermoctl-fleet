@@ -135,6 +135,34 @@ class SystemState(BaseModel):
     clock_drift_s: float = Field(allow_inf_nan=False)
 
 
+class FleetPath(StrEnum):
+    """Which of the two independent fleet addresses the agent currently uses
+    (card B307C101)."""
+
+    PRIMARY = "primary"
+    FALLBACK = "fallback"
+
+
+class PathState(StrEnum):
+    """Result of the agent's own last checks of one path: `unknown` until the
+    first check, then `ok` or `failing`."""
+
+    OK = "ok"
+    FAILING = "failing"
+    UNKNOWN = "unknown"
+
+
+class FleetPathReport(BaseModel):
+    """Which fleet path the agent uses and how both paths look from the
+    apartment (card B307C101: "state and active path visible in Fleet").
+    `fallback` is `None` when the device has no second address configured.
+    Only the path *role* is reported, never an address."""
+
+    active: FleetPath
+    primary: PathState
+    fallback: PathState | None = None
+
+
 class Heartbeat(BaseModel):
     """A single heartbeat, as the agent sends it every 120 s.
 
@@ -159,3 +187,5 @@ class Heartbeat(BaseModel):
     devices: DeviceState
     system: SystemState
     open_faults: list[OpenFault] = Field(default_factory=list)
+    # PROTOCOL_VERSION 10 (card B307C101): additive, absent from older agents.
+    fleet_path: FleetPathReport | None = None

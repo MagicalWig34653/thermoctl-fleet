@@ -260,8 +260,8 @@ def check_udev_rule(path: Path) -> None:
 
 
 def check_agent_registration_template(path: Path) -> None:
-    """Checks that the empty template carries exactly the fields of
-    `AgentRegistrationFile`.
+    """Checks that the empty template carries every required field of
+    `AgentRegistrationFile` and nothing the protocol does not know.
 
     The actual purpose: a drift between `protocol/registration.py` and this
     template shows up here, instead of only at the preparation tool (section
@@ -269,12 +269,17 @@ def check_agent_registration_template(path: Path) -> None:
     """
 
     content = json.loads(path.read_text(encoding="utf-8"))
-    expected_fields = set(AgentRegistrationFile.model_fields)
+    fields = AgentRegistrationFile.model_fields
+    known_fields = set(fields)
+    required_fields = {name for name, field in fields.items() if field.is_required()}
     actual_fields = set(content)
-    if actual_fields != expected_fields:
+    # Optional fields (the second fleet address, card B307C101) may be present
+    # or absent -- the preparation tool writes them only when it has a value.
+    if not required_fields <= actual_fields <= known_fields:
         raise ImageError(
             f"{path}: fields {sorted(actual_fields)!r} do not match "
-            f"protocol.registration.AgentRegistrationFile {sorted(expected_fields)!r}."
+            f"protocol.registration.AgentRegistrationFile {sorted(known_fields)!r} "
+            f"(required: {sorted(required_fields)!r})."
         )
 
 

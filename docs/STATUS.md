@@ -13,6 +13,38 @@ the hex check sat in the browser module and was skipped without it. The
 contrast check (>= 4.5:1, both themes, 1440/390) stays in
 `test_ui_theme_browser.py`. Known, not dark-specific: at 390 px the legend of
 the apartment fieldset on "Neuer Rollout" wraps over the fieldset border.
+## Two independent fleet addresses: main and fallback path (2026-12-02, card B307C101)
+
+Step 1 (done): `agent-registration.json` takes an optional
+`fallback_fleet_address` plus `fallback_certificate_fingerprint` (both or
+neither, https only, another host, same path prefix, own pin); the heartbeat
+gets an optional `fleet_path` report (active path, state of both paths);
+`PROTOCOL_VERSION` 10. The fallback address comes only from that file on the
+device, never from the cloud (security principle 5). Next: switching state
+machine and transport in the agent, fleet display, flash tool, operations doc.
+Step 2/3 (done): `agent/endpoints.py` (`FleetConnection`): 3 path failures in a
+row switch to the fallback, but only after its immediate `/healthz` probe with
+its own pin succeeds; way back after 3 good probes (every 60 s) and 300 s on
+the fallback; the standby is probed every 15 min. Only connection/timeout/pin
+errors and 502/503/504 count, never 401/403.
+Step 4 (done): `python -m agent run` and `register` use it when the registration
+file has a fallback (without one: the plain pinned client, unchanged). Both start
+on the path that answers (`select_initial_path`); `run` also keeps a daemon thread
+for the way back and the 15-minute standby probe.
+Step 5 (done): the technical tab of an apartment shows a "Verbindungsweg" row
+("Hauptweg" / "Ersatzweg aktiv" plus the state of the other path) from the
+heartbeat's `fleet_path`. **Open:** the agent's heartbeat collector is still the
+`NotImplementedError` stub (`agent.loop.collect_heartbeat`), so nothing fills
+`FleetConnection.report()` into a real heartbeat yet -- whoever builds the
+collector passes it through.
+Step 6 (done): `tools/flash_image.py flash` takes `--fallback-fleet-address` and
+`--fallback-certificate-fingerprint`, the flash wizard two optional fields; the
+same validation as the agent's (https, other host, own pin, both or neither)
+runs before anything is written; without them the file keeps its three old
+fields.
+Step 7 (done): `docs/BETRIEB.md` ("Two independent addresses": what the second path
+costs and needs, the switching rules, the WireGuard requirement) and
+`image/common/README.md`.
 
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 

@@ -54,4 +54,9 @@ between the two packages of this repository and future compatibility checks.
 # wholly new model plus an additive field on an existing one -- same
 # "counts as a change to the models" reading as every prior bump above; see
 # `protocol/heartbeat.py` and `docs/STATUS.md`'s P6.3 section.
-PROTOCOL_VERSION = 9
+# 10: adds `protocol.heartbeat.FleetPathReport`/`Heartbeat.fleet_path` and the
+# optional `fallback_*` fields of `protocol.registration.AgentRegistrationFile`
+# (card B307C101: two independent fleet addresses, main and fallback path). An
+# additive model plus additive fields -- same "counts as a change to the
+# models" reading as every prior bump above.
+PROTOCOL_VERSION = 10

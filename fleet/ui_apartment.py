@@ -116,7 +116,7 @@ from protocol import FaultKind
 from protocol.backups import BackupKind
 from protocol.commands import CommandType
 from protocol.desired_state import DesiredState
-from protocol.heartbeat import OpenFault
+from protocol.heartbeat import FleetPath, FleetPathReport, OpenFault, PathState
 
 # P5.5a, section 15.1/15.2 -- German label per `protocol.backups.BackupKind`
 # value, the same "covers exactly the enum" reasoning
@@ -749,6 +749,43 @@ class AlarmDisplay:
 
 
 @dataclass(frozen=True)
+class FleetPathDisplay:
+    """The "Verbindungsweg" row of the technical tab (card B307C101): which of
+    the base station's two fleet addresses it uses and how both look from the
+    apartment. `badge` is the CSS modifier of the existing `.badge`: `""`
+    (fine), `"warn"` (needs a look) or `"gray"` (nothing to judge)."""
+
+    label: str
+    state_text: str
+    badge: str
+
+
+_PRIMARY_STATE_TEXT = {
+    PathState.OK: "Hauptweg wieder erreichbar",
+    PathState.FAILING: "Hauptweg gestört",
+    PathState.UNKNOWN: "Hauptweg ungeprüft",
+}
+_STANDBY_STATE_TEXT = {
+    PathState.OK: "Ersatzweg bereit",
+    PathState.FAILING: "Ersatzweg gestört",
+    PathState.UNKNOWN: "Ersatzweg ungeprüft",
+}
+
+
+def _fleet_path_display(report: FleetPathReport | None) -> FleetPathDisplay | None:
+    """`None` for an agent that does not send the report (older versions)."""
+
+    if report is None:
+        return None
+    if report.active is FleetPath.FALLBACK:
+        return FleetPathDisplay("Ersatzweg aktiv", _PRIMARY_STATE_TEXT[report.primary], "warn")
+    if report.fallback is None:
+        return FleetPathDisplay("Hauptweg", "kein Ersatzweg eingerichtet", "gray")
+    badge = "" if report.fallback is PathState.OK else "warn"
+    return FleetPathDisplay("Hauptweg", _STANDBY_STATE_TEXT[report.fallback], badge)
+
+
+@dataclass(frozen=True)
 class ApartmentDetail:
     """Everything `fleet/templates/ui/apartment.html` needs, already
     derived and rendered into German text -- the template only iterates and
@@ -858,6 +895,9 @@ class ApartmentDetail:
     # Age of the newest stored heartbeat ("vor 3 Min."), `None` before the
     # first one -- real data, shown as the draft's "Letzter Kontakt" row.
     last_contact_text: str | None = None
+    # Which fleet address the agent uses (card B307C101); `None` until an agent
+    # that reports it has sent a heartbeat.
+    fleet_path: FleetPathDisplay | None = None
 
 
 def _close_run(run_rows: list[HeartbeatHistoryEntry], now: datetime) -> tuple[TimelineEntry, float]:
@@ -1288,6 +1328,7 @@ def build_apartment_detail(
         desired_state_outcome=desired_state_outcome_display,
         desired_state_active=False,
         last_contact_text=f"vor {_relative_duration(now, latest.received_at)}",
+        fleet_path=_fleet_path_display(heartbeat.fleet_path),
     )
 
 

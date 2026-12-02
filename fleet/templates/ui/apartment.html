@@ -387,6 +387,9 @@
     <div class="list-row"><span class="muted">Freier Speicher</span><span>{{ detail.memory_free_percent }} %</span></div>
     <div class="list-row"><span class="muted">Freier Plattenplatz</span><span>{{ detail.disk_free_percent }} %</span></div>
     <div class="list-row"><span class="muted">Uhrabweichung</span><span>{{ detail.clock_drift_s }} s</span></div>
+    {% if detail.fleet_path %}
+    <div class="list-row"><span class="muted">Verbindungsweg</span><span>{{ detail.fleet_path.label }} <span class="badge{% if detail.fleet_path.badge %} {{ detail.fleet_path.badge }}{% endif %}">{{ detail.fleet_path.state_text }}</span></span></div>
+    {% endif %}
     <div class="list-row"><span class="muted">Letzte Regelentscheidung</span><span>{{ detail.last_decision_text }}</span></div>
     <div class="list-row"><span class="muted">Zonen</span><span>{{ detail.zones }}</span></div>
     <div class="list-row"><span class="muted">Zonen ohne Messwert</span><span>{{ detail.zones_without_reading }}</span></div>
