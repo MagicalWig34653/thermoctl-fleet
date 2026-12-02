@@ -4532,10 +4532,19 @@ class Storage:
                 for row in rows
             ]
 
-    def list_events_for_apartment(self, apartment_id: str, since: datetime) -> list[EventRecord]:
+    def list_events_for_apartment(
+        self,
+        apartment_id: str,
+        since: datetime,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[EventRecord]:
         """Recent fault-report events for `apartment_id` (P3.2's "past
         faults" section) with `received_at >= since`, newest first, bounded
-        by `_MAX_EVENT_HISTORY_ROWS` above. Detached `EventRecord` rows,
+        by `limit` (default `_MAX_EVENT_HISTORY_ROWS` above, never more) and
+        skipping the `offset` newest -- the page window of the UI's "Ältere
+        anzeigen" (Karte F67807D5); `count_events_for_apartment` is the
+        matching total. Detached `EventRecord` rows,
         mirroring `list_events` above -- `titel`/`text` are not columns on
         this table at all (see the module docstring), so there is
         structurally nothing to leak here, not merely "left out of this
@@ -4548,17 +4557,64 @@ class Storage:
                     EventRecord.apartment_id == apartment_id,
                     EventRecord.received_at >= _naive_utc(since),
                 )
-                .order_by(EventRecord.received_at.desc())
-                .limit(self._MAX_EVENT_HISTORY_ROWS)
+                .order_by(EventRecord.received_at.desc(), EventRecord.id.desc())
+                .limit(min(limit or self._MAX_EVENT_HISTORY_ROWS, self._MAX_EVENT_HISTORY_ROWS))
+                .offset(max(offset, 0))
             ).all()
             result = list(rows)
             session.expunge_all()
             return result
 
-    def list_alarms_for_apartment(self, apartment_id: str) -> list[AlarmRecord]:
+    def count_events_for_apartment(self, apartment_id: str, since: datetime) -> int:
+        """Total of the rows `list_events_for_apartment` pages through (same
+        `since` window) -- the "N" of "Zeige die letzten 50 von N"."""
+
+        with self.session() as session:
+            return session.scalar(
+                select(func.count())
+                .select_from(EventRecord)
+                .where(
+                    EventRecord.apartment_id == apartment_id,
+                    EventRecord.received_at >= _naive_utc(since),
+                )
+            ) or 0
+
+    def has_open_alarm_for_apartment(self, apartment_id: str) -> bool:
+        """Whether any alarm of `apartment_id` is still open -- independent of
+        which page of the alarm list is on screen."""
+
+        with self.session() as session:
+            return (
+                session.scalar(
+                    select(AlarmRecord.id)
+                    .where(
+                        AlarmRecord.apartment_id == apartment_id,
+                        AlarmRecord.cleared_at.is_(None),
+                    )
+                    .limit(1)
+                )
+                is not None
+            )
+
+    def count_alarms_for_apartment(self, apartment_id: str) -> int:
+        """Total of the rows `list_alarms_for_apartment` pages through."""
+
+        with self.session() as session:
+            return session.scalar(
+                select(func.count())
+                .select_from(AlarmRecord)
+                .where(AlarmRecord.apartment_id == apartment_id)
+            ) or 0
+
+    def list_alarms_for_apartment(
+        self, apartment_id: str, limit: int | None = None, offset: int = 0
+    ) -> list[AlarmRecord]:
         """Every alarm ever raised for `apartment_id` (open or already
-        cleared), newest first, bounded by `_MAX_APARTMENT_ALARM_ROWS`
-        above (P3.2's "open and recent alarms" section) -- not
+        cleared), newest first, `limit` rows (default and maximum
+        `_MAX_APARTMENT_ALARM_ROWS` above) after skipping the `offset` newest
+        -- the page window of "Ältere anzeigen" (Karte F67807D5), with
+        `count_alarms_for_apartment` as the total (P3.2's "open and recent
+        alarms" section) -- not
         date-windowed like the heartbeat/event history above, since an
         apartment realistically accumulates far fewer alarm rows than
         heartbeats. In practice this only ever returns `AlarmKind
@@ -4572,7 +4628,10 @@ class Storage:
                 select(AlarmRecord)
                 .where(AlarmRecord.apartment_id == apartment_id)
                 .order_by(AlarmRecord.raised_at.desc(), AlarmRecord.id.desc())
-                .limit(self._MAX_APARTMENT_ALARM_ROWS)
+                .limit(
+                    min(limit or self._MAX_APARTMENT_ALARM_ROWS, self._MAX_APARTMENT_ALARM_ROWS)
+                )
+                .offset(max(offset, 0))
             ).all()
             result = list(rows)
             session.expunge_all()
