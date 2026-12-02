@@ -873,5 +873,6 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 
 @media (min-width:651px){
   .signal-table table{min-width:0}
-  .signal-table :is(th,td){white-space:normal;padding-inline:8px;overflow-wrap:anywhere}
+  .signal-table :is(th,td){white-space:normal;padding-inline:8px}
+  .signal-table td{overflow-wrap:anywhere}
 }
