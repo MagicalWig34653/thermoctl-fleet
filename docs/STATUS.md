@@ -20,6 +20,12 @@ Step 4 (done): `python -m agent run` and `register` use it when the registration
 file has a fallback (without one: the plain pinned client, unchanged). Both start
 on the path that answers (`select_initial_path`); `run` also keeps a daemon thread
 for the way back and the 15-minute standby probe.
+Step 5 (done): the technical tab of an apartment shows a "Verbindungsweg" row
+("Hauptweg" / "Ersatzweg aktiv" plus the state of the other path) from the
+heartbeat's `fleet_path`. **Open:** the agent's heartbeat collector is still the
+`NotImplementedError` stub (`agent.loop.collect_heartbeat`), so nothing fills
+`FleetConnection.report()` into a real heartbeat yet -- whoever builds the
+collector passes it through.
 
 ## Gateway console menu (2026-12-02, card 14C1F65B)
 

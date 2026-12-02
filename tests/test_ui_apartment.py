@@ -1305,3 +1305,123 @@ def test_single_heartbeat_is_not_pluralised(
 
     assert "1 Herzschlag<" in body
     assert "1 Herzschläge" not in body
+
+
+# -- fleet path: main/fallback address (card B307C101) -----------------------
+
+
+def _with_fleet_path(
+    active: str, primary: str, fallback: str | None, *, apartment: str = APARTMENT
+) -> Heartbeat:
+    from protocol.heartbeat import FleetPathReport
+
+    return _make_heartbeat(apartment, BASE_TIME).model_copy(
+        update={
+            "fleet_path": FleetPathReport.model_validate(
+                {"active": active, "primary": primary, "fallback": fallback}
+            )
+        }
+    )
+
+
+def _detail_for(storage: Storage, heartbeat: Heartbeat | None):  # type: ignore[no-untyped-def]
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    if heartbeat is not None:
+        storage.save_heartbeat(APARTMENT, heartbeat, BASE_TIME)
+    detail = build_apartment_detail(storage, APARTMENT, BASE_TIME + timedelta(minutes=1), None)
+    assert detail is not None
+    return detail
+
+
+def test_an_agent_without_fleet_path_shows_no_connection_path(storage: Storage) -> None:
+    detail = _detail_for(storage, _make_heartbeat(APARTMENT, BASE_TIME))
+    assert detail.fleet_path is None
+
+
+@pytest.mark.parametrize(
+    ("active", "primary", "fallback", "label", "state_text", "badge"),
+    [
+        ("primary", "ok", "ok", "Hauptweg", "Ersatzweg bereit", ""),
+        ("primary", "ok", "unknown", "Hauptweg", "Ersatzweg ungeprüft", "warn"),
+        ("primary", "ok", "failing", "Hauptweg", "Ersatzweg gestört", "warn"),
+        ("primary", "ok", None, "Hauptweg", "kein Ersatzweg eingerichtet", "gray"),
+        ("fallback", "failing", "ok", "Ersatzweg aktiv", "Hauptweg gestört", "warn"),
+        ("fallback", "ok", "ok", "Ersatzweg aktiv", "Hauptweg wieder erreichbar", "warn"),
+        ("fallback", "unknown", "ok", "Ersatzweg aktiv", "Hauptweg ungeprüft", "warn"),
+    ],
+)
+def test_connection_path_labels(
+    storage: Storage,
+    active: str,
+    primary: str,
+    fallback: str | None,
+    label: str,
+    state_text: str,
+    badge: str,
+) -> None:
+    detail = _detail_for(storage, _with_fleet_path(active, primary, fallback))
+    assert detail.fleet_path is not None
+    assert detail.fleet_path.label == label
+    assert detail.fleet_path.state_text == state_text
+    assert detail.fleet_path.badge == badge
+
+
+def test_technik_tab_shows_the_active_fallback_path(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    heartbeat = _with_fleet_path("fallback", "failing", "ok")
+    storage.save_heartbeat(
+        APARTMENT, heartbeat.model_copy(update={"sent_at": RECENT_TIME}), RECENT_TIME
+    )
+    _login(client, password, totp_secret)
+
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
+    ueberblick = client.get(f"/ui/apartments/{APARTMENT}?ansicht=ueberblick")
+
+    assert technik.status_code == 200
+    assert "Verbindungsweg" in technik.text
+    assert "Ersatzweg aktiv" in technik.text
+    assert "Hauptweg gestört" in technik.text
+    assert "Verbindungsweg" not in ueberblick.text
+
+
+def test_technik_tab_without_a_report_has_no_connection_path_row(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    storage.save_heartbeat(
+        APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME
+    )
+    _login(client, password, totp_secret)
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
+    assert technik.status_code == 200
+    assert "Verbindungsweg" not in technik.text
+
+
+def test_the_connection_path_report_survives_the_heartbeat_endpoint(
+    storage: Storage,
+) -> None:
+    """End to end through the real `POST /v1/heartbeat`: the new field is
+    accepted, stored as part of the heartbeat JSON and read back."""
+
+    from fleet.app import app
+
+    token = secrets.token_urlsafe(32)
+    storage.set_apartment_token(APARTMENT, token)
+    app.dependency_overrides[get_storage] = lambda: storage
+    try:
+        api = TestClient(app, base_url="https://testserver")
+        heartbeat = _with_fleet_path("fallback", "failing", "ok")
+        response = api.post(
+            "/v1/heartbeat",
+            content=heartbeat.model_dump_json(),
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_storage, None)
+    assert response.status_code == 204
+    latest = storage.get_latest_heartbeat(APARTMENT)
+    assert latest is not None
+    assert latest.heartbeat.fleet_path is not None
+    assert latest.heartbeat.fleet_path.active.value == "fallback"
