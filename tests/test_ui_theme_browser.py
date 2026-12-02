@@ -8,7 +8,6 @@ import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Any
 
 import pyotp
@@ -107,13 +106,6 @@ def contrast(
         }""",
         [foreground, background, selector],
     ))
-
-
-def test_fleet_styles_use_theme_tokens() -> None:
-    static = Path(__file__).resolve().parents[1] / "fleet" / "static" / "ui"
-    for name in ("fleet-ui.css", "legacy.css", "auth.css"):
-        css = (static / name).read_text()
-        assert not re.search(r"#[\da-fA-F]{3,8}\b", css), name
 
 
 def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:

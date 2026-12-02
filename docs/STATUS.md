@@ -29,6 +29,18 @@ restart mid health-wait is not persisted (next check re-compares, idempotent);
 the thermoctl side (PR #12 of thermoctl) must be merged and its image used before
 the variables do anything. `CommandType` unchanged, watchdog untouched.
 
+## Fleet UI dark scheme: guard without a browser (2026-12-02, card 8B597B07)
+
+The Fleet UI follows the system's `prefers-color-scheme` since the thermoctl
+restyle (PR #1): `fleet-ui.css`, `auth.css` and `legacy.css` take every colour
+from the tokens in `thermoctl-ui.css` / `fleet-theme.css`. New:
+`tests/test_ui_theme_tokens.py` rejects any colour literal (hex, rgb, hsl,
+oklch, light-dark) in those three sheets and runs without Playwright; before,
+the hex check sat in the browser module and was skipped without it. The
+contrast check (>= 4.5:1, both themes, 1440/390) stays in
+`test_ui_theme_browser.py`. Known, not dark-specific: at 390 px the legend of
+the apartment fieldset on "Neuer Rollout" wraps over the fieldset border.
+
 ## Two independent fleet addresses: main and fallback path (2026-12-02, card B307C101)
 
 Step 1 (done): `agent-registration.json` takes an optional
