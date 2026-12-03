@@ -378,6 +378,44 @@ def test_without_map_shows_the_earlier_value_raw_and_marks_the_alarm_limit(
     assert summary == "2 ohne Netzkarte"
 
 
+def test_without_map_with_open_alarm_says_the_apartment_is_silent_and_how_old_the_value_is(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Kreuzreview zu 6e4b836: Der Posteingang meldet „Wohnung meldet sich nicht“ und
+    verlinkt hierher. Ohne Netzkarte steht dort nur der Rohwert der früheren Messart;
+    ohne Hinweis wirkt ein altes rotes „!“ wie ein aktueller Funkbefund. Der Hinweis
+    trägt das Alter der letzten Statusmeldung, eingestuft wird trotzdem nichts."""
+
+    now = datetime.now(UTC)  # the page computes ages against the real clock
+    _report(storage, "h-silent", 10, age=timedelta(hours=2), base=now)
+    storage.raise_alarm(
+        "h-silent", kind="not_reporting", urgency="high", raised_at=now - timedelta(hours=1),
+    )
+    _report(storage, "h-fresh", 10, base=now)
+    login_as(role_id=ensure_admin_role(storage))
+
+    view = build_signal_view(storage.get_house_overview(include_zigbee=True), now)
+    assert view.rows == []
+    silent, fresh = sorted(view.without_map, key=lambda r: r.apartment_id != "h-silent")
+    assert silent.stale_hint is not None and "Wohnung meldet sich nicht" in silent.stale_hint
+    assert "vor 2 Std." in silent.stale_hint
+    assert fresh.stale_hint is None
+
+    html = client.get("/ui/funk").text
+    no_map = _section(html, "signal-no-map")
+    items = {
+        ("h-silent" if "h-silent" in item else "h-fresh"): _text(item)
+        for item in re.findall(r"<li>.*?</li>", no_map, re.S)
+    }
+    assert "Wohnung meldet sich nicht" in items["h-silent"]
+    assert "Stand der letzten Meldung vor 2 Std." in items["h-silent"]
+    assert "meldet sich nicht" not in items["h-fresh"]
+    # Weiterhin keine Einstufung und keine Tabellenzeile.
+    table = html[html.index("<tbody"):html.index("</tbody>")]
+    assert "h-silent" not in table
+    assert not re.search(r"\b(Schwach|Mittel|Gut|schwach|mittel|gut)\b", items["h-silent"])
+
+
 def test_page_renders_rows_in_order_with_links_and_age(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
 ) -> None:

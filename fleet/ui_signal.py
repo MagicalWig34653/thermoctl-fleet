@@ -18,6 +18,7 @@ from fleet.ui_tasks import (
     SIGNAL_WEAK_BELOW,
     _apartment_href,
     _relative_duration,
+    _stale_hint,
 )
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 
@@ -56,6 +57,10 @@ class UnknownRow:
     # is under the alarm limit of specification section 8 (no grade of its own).
     signal_quality: int | None = None
     signal_alarm: bool = False
+    # Only under "Ohne Netzkarte" with an open "not reporting" alarm: the inbox's
+    # words plus the age of the heartbeat the raw value is from, so an old value is
+    # not read as a current finding.
+    stale_hint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +141,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
             worst = overview.latest.heartbeat.devices.worst_signal_quality
             without_map.append(replace(
                 entry, signal_quality=worst, signal_alarm=worst < SIGNAL_WEAK_BELOW,
+                stale_hint=_stale_hint(now, overview),
             ))
             continue
         row = _row(overview, now)
