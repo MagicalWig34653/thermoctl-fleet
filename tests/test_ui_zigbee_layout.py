@@ -9,6 +9,7 @@ Python-Layoutmodell, unabhängig von dessen eigener Rechnung:
 - keine Verbindung schneidet ein fremdes Knotensymbol,
 - keine Verbindung schneidet eine Ringbeschriftung, und die Beschriftung steht
   in einer Lücke zwischen den Symbolen,
+- die Kinder eines Routers liegen, vom Router aus gemessen, in höchstens 180°,
 
 für das kleine Netz und das 30-Geräte-Netz, jeweils mit Verbindungen, die nicht
 zum Baum gehören (Router untereinander, Gerät mit zwei Routern).
@@ -24,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from fleet.ui_zigbee import PlacedLink, TopologyView, build_topology_view
+from fleet.ui_zigbee import PlacedLink, PlacedNode, TopologyView, build_topology_view
 from protocol.zigbee_topology import ZigbeeTopology
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -266,17 +267,70 @@ def test_links_stay_in_the_drawing_and_off_the_band_caption(view: TopologyView) 
             )
 
 
-def test_children_stay_within_300_degrees_around_their_router() -> None:
+ROUTER_FAN = 180  # Grad; Begründung beim Kommentar zu FAN_SLACK in fleet/ui_zigbee.py
+
+
+def _tree_children(view: TopologyView) -> dict[int, list[PlacedNode]]:
+    """Kinder je Gerät nach der Regel der Karte: Jedes Gerät hängt an seiner stärksten
+    Verbindung einen Ring weiter innen (bei Gleichstand die kleinere Nummer)."""
+
+    best: dict[int, tuple[int, int, PlacedNode]] = {}
+    for link in view.links:
+        for child, up in ((link.target, link.source), (link.source, link.target)):
+            if child.depth is None or up.depth != child.depth - 1:
+                continue
+            key = (link.lqi, -up.index)
+            if child.index not in best or key > best[child.index][:2]:
+                best[child.index] = (*key, up)
+    children: dict[int, list[PlacedNode]] = {}
+    for node in view.nodes:
+        if node.index in best:
+            children.setdefault(best[node.index][2].index, []).append(node)
+    return children
+
+
+def test_children_fan_out_at_most_180_degrees_seen_from_their_router(
+    view: TopologyView,
+) -> None:
+    """Gemessen am Router, nicht am Koordinator (Gegenlese Befund 3): Vom Koordinator aus
+    belegten 28 Kinder höchstens 300°, vom Router aus aber rund 308°, der Fächer lief
+    zurück über Koordinator und Elternlinie. Jedes Kind liegt höchstens 90° neben der
+    Richtung Koordinator→Router, der Fächer also in höchstens 180°."""
+
+    by_index = {node.index: node for node in view.nodes}
+    centre = (view.center_x, view.center_y)
+    fans = 0
+    for parent_index, kids in _tree_children(view).items():
+        router = by_index[parent_index]
+        if router.role == "coordinator":
+            continue
+        outward = math.atan2(router.y - centre[1], router.x - centre[0])
+        turns = []
+        for child in kids:
+            angle = math.atan2(child.y - router.y, child.x - router.x)
+            turn = math.degrees((angle - outward + math.pi) % (2 * math.pi) - math.pi)
+            assert abs(turn) <= ROUTER_FAN / 2 + 0.5, (router.label, child.label, turn)
+            turns.append(turn)
+        assert max(turns) - min(turns) <= ROUTER_FAN + 1, (router.label, turns)
+        fans += 1
+    if any(node.depth == 2 for node in view.nodes):
+        assert fans, "kein Router mit Kindern geprüft"
+
+
+def test_wide_fan_is_measured_at_the_router() -> None:
+    """Das 30-Geräte-Netz des Browsertests: 27 Kinder an einem Router. Vom Router aus
+    gemessen belegen sie mehr als die Hälfte, aber nicht mehr als 180°."""
+
     view = build_topology_view(_browser_net(), NOW)
     (router,) = [n for n in view.nodes if n.role == "router"]
-    centre = (view.center_x, view.center_y)
-    own = math.atan2(router.y - centre[1], router.x - centre[0])
-    for link in view.links:
-        if link.source is router and link.target.depth == 2:
-            child = link.target
-            angle = math.atan2(child.y - centre[1], child.x - centre[0])
-            turn = abs((angle - own + math.pi) % (2 * math.pi) - math.pi)
-            assert math.degrees(turn) <= 150 + 1e-6, (child.label, math.degrees(turn))
+    angles = sorted(
+        math.degrees(math.atan2(child.y - router.y, child.x - router.x)) % 360
+        for child in _tree_children(view)[router.index]
+    )
+    assert len(angles) == 27
+    gaps = [(b - a) % 360 for a, b in zip(angles, angles[1:] + angles[:1], strict=True)]
+    span = 360 - max(gaps)
+    assert 90 < span <= ROUTER_FAN + 1, span
 
 
 def test_ring_labels_are_drawn_above_the_links() -> None:

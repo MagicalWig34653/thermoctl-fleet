@@ -5,8 +5,14 @@ Last updated: 2026-12-03.
 ## Zigbee-Netz, Abnahme Runde 4 (2026-12-03, Karte 1E9E3185)
 
 **Netzkarte als radialer Baum (wie thermoctl):** Jedes Gerät hängt an seiner stärksten
-Verbindung einen Ring weiter innen; die Kinder eines Geräts teilen sich höchstens 300° um
-es herum, innerhalb seines eigenen Winkelbereichs. Die Ringe wachsen gemeinsam, bis keine
+Verbindung einen Ring weiter innen; die Kinder eines Routers liegen, **am Router gemessen**,
+in höchstens 180° (jedes Kind vor der Tangente durch den Router), innerhalb seines eigenen
+Winkelbereichs. Begründung: In dieser Halbebene entfernt sich jede Linie zu einem Kind vom
+Koordinator, der Fächer kann also weder über den Koordinator noch über die eigene Linie
+zum Elterngerät zurücklaufen; die früheren 300° waren am Koordinator gemessen und ergaben
+am Router rund 308°. Folge: Ein Router mit vielen Kindern braucht einen größeren äußeren
+Ring (27 Kinder an einem Router: Ring 2 mit 536 statt 290 px Radius, Diagramm 1172 statt
+680 px breit, waagerecht verschiebbar). Die Ringe wachsen gemeinsam, bis keine
 Baumverbindung das Koordinator-Symbol (30 px Abstand zur Mitte) oder ein fremdes Symbol
 (24 px) schneidet; eine Verbindung außerhalb des Baums, deren gerade Linie das täte, wird
 als Bogen darum herum gezeichnet. Das gilt auch im Band „Ohne Pfad“: Seine Positionen

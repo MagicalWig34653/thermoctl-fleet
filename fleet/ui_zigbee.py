@@ -3,7 +3,7 @@
 The drawing puts the coordinator in the middle and every other device on the
 ring of its distance (`depth`) to it, as a radial tree like thermoctl's map: each
 device hangs below its strongest link one ring further in, and the children of a
-device share at most 300 degrees around it. The rings grow until no tree link
+router fan out in at most 180 degrees seen from the router. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
 line would, bows round them. Ring labels go where no line crosses them, beside their
 ring or, in a net too dense for that, above the rings. Devices
@@ -19,7 +19,7 @@ scrollable area), so its text never shrinks on a narrow screen.
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from math import atan2, ceil, cos, hypot, pi, radians, sin
+from math import atan2, ceil, cos, hypot, pi, sin
 
 from fleet.ui_format import format_local_datetime
 from fleet.ui_house import _relative_duration
@@ -36,10 +36,17 @@ NODE_SPACING = 56
 MARGIN = 50
 BAND_PADDING = 24
 BAND_ROW = 64
-# Like thermoctl's radial tree: the children of a device share at most 300 degrees
-# around it. Links keep COORDINATOR_CLEARANCE from the coordinator's centre (symbol 17
-# plus a margin) and NODE_CLEARANCE from any other symbol (dashed weak ring 20).
-CHILD_WEDGE = radians(300)
+# The children of a router fan out in at most 180 degrees *seen from the router*: every
+# child lies in front of the tangent through the router, at least FAN_SLACK beyond it.
+# Why 180: within that half-plane every line to a child runs away from the coordinator
+# (its distance to the middle only grows), so a fan can never curl back over the
+# coordinator or the router's own line to its parent, at any ring radius -- the
+# earlier 300 degrees, measured at the coordinator, left about 308 at the router.
+# Anything wider points some child line back towards the middle; anything narrower
+# only makes the rings larger without keeping a line off anything more.
+FAN_SLACK = 4
+# Links keep COORDINATOR_CLEARANCE from the coordinator's centre (symbol 17 plus a
+# margin) and NODE_CLEARANCE from any other symbol (dashed weak ring 20).
 COORDINATOR_CLEARANCE = 30
 NODE_CLEARANCE = 24
 GROW = 1.06
@@ -161,7 +168,7 @@ def _ring_radii(layers: dict[int, list[int]]) -> dict[int, int]:
             radii[depth] = 0
             continue
         needed = count * NODE_SPACING / (2 * pi) if count > 1 else 0
-        radius = max(previous + RING_GAP, round(needed + 0.5))
+        radius = max(previous + RING_GAP if previous else FIRST_RING, round(needed + 0.5))
         radii[depth] = radius
         previous = radius
     return radii
@@ -188,6 +195,22 @@ def _parents(report: ZigbeeTopology) -> tuple[dict[int, int | None], set[tuple[i
     return parent, tree
 
 
+def _fan_wedge(length: float, inner: float) -> float:
+    """Angle round the middle for children needing `length` px along their ring below a
+    router on radius `inner`: the wedge for which the ring is smallest that both gives
+    them that room (radius >= length / wedge) and keeps them in front of the router's
+    tangent (radius >= inner / cos(wedge / 2), see `_radii`). Bisection; always < pi."""
+
+    low, high = 0.0, pi
+    for _ in range(40):
+        wedge = (low + high) / 2
+        if length * cos(wedge / 2) > inner * wedge:
+            low = wedge
+        else:
+            high = wedge
+    return low
+
+
 def _tree_angles(
     members: dict[int, list[int]],
     centre: int | None,
@@ -195,8 +218,8 @@ def _tree_angles(
     estimate: dict[int, int],
 ) -> dict[int, float]:
     """Radial tree: every device gets an angular slot in proportion to the devices
-    hanging below it, and its children share a wedge of at most `CHILD_WEDGE` around
-    it, inside its own slot -- so a link to a child never swings round the middle."""
+    hanging below it, and its children share a wedge round the middle inside that slot,
+    narrow enough to stay within 180 degrees seen from the router (`_fan_wedge`)."""
 
     depth_of = {i: depth for depth, ids in members.items() for i in ids}
     children: dict[int, list[int]] = defaultdict(list)
@@ -235,7 +258,8 @@ def _tree_angles(
             continue
         ring = estimate.get(depth_of[kids[0]], RING_GAP) or RING_GAP
         needed = weight[i] * NODE_SPACING * 1.25 / ring
-        share(kids, angle[i], min(slot[i], CHILD_WEDGE, needed))
+        fan = _fan_wedge(weight[i] * NODE_SPACING, estimate.get(depth_of[i], RING_GAP))
+        share(kids, angle[i], min(slot[i], needed, fan))
         queue.extend(kids)
     if centre is not None:
         angle[centre] = 0.0
@@ -243,9 +267,15 @@ def _tree_angles(
 
 
 def _radii(
-    members: dict[int, list[int]], centre: int | None, angle: dict[int, float],
+    members: dict[int, list[int]],
+    centre: int | None,
+    angle: dict[int, float],
+    parent: dict[int, int | None],
 ) -> dict[int, float]:
-    """Smallest radius per ring that keeps neighbours `NODE_SPACING` apart."""
+    """Smallest radius per ring that keeps neighbours `NODE_SPACING` apart and every
+    child at least `FAN_SLACK` in front of its router's tangent (radius * cos(turn)
+    >= router radius + slack): its fan then spans at most 180 degrees at the router.
+    Growing all rings by one factor later keeps that."""
 
     radii: dict[int, float] = {}
     previous = 0.0
@@ -262,6 +292,12 @@ def _radii(
             )
             if gap < pi:
                 needed = max(needed, NODE_SPACING / (2 * sin(max(gap, 1e-3) / 2)))
+        for i in ids:
+            up = parent.get(i)
+            if up is None or up == centre:
+                continue
+            turn = abs((angle[i] - angle[up] + pi) % TAU - pi)
+            needed = max(needed, (previous + FAN_SLACK) / max(cos(turn), 0.05))
         radii[depth] = float(ceil(needed))
         previous = radii[depth]
     return radii
@@ -445,7 +481,7 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
     depth_of = {i: depth for depth in ordered for i in members[depth]}
     parent, tree = _parents(report)
     angles = _tree_angles(members, centre, parent, _ring_radii(members))
-    base = _radii(members, centre, angles)
+    base = _radii(members, centre, angles, parent)
     tree_lines = [(a, b) for a, b in sorted(tree) if a in depth_of and b in depth_of]
     # Grow every ring together until no link of the tree crosses a symbol: the angles
     # stay, so the distance between a line and a foreign symbol grows with the radius.
