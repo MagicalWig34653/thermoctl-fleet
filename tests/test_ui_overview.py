@@ -24,6 +24,7 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_overview import build_overview
 from protocol import Heartbeat
 from protocol.desired_state import DesiredState
+from protocol.heartbeat import StorageMedium, StorageReport
 from protocol.version import PROTOCOL_VERSION
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 
@@ -166,6 +167,28 @@ def test_battery_item_links_to_the_apartment(storage: Storage) -> None:
     battery_items = [item for item in overview.inbox if item.kind == "battery"]
     assert len(battery_items) == 1
     assert "5" in battery_items[0].subtitle
+
+
+def test_red_items_come_before_amber_ones_whatever_their_kind(storage: Storage) -> None:
+    # Self-acceptance 3.12. (card 027AE586): "Datenbereich fast voll" (red)
+    # sat below an amber battery card only because storage rows were appended
+    # after the battery group. Within one colour the kind order stays.
+    emmc = StorageMedium.EMMC
+    full = StorageReport(medium=emmc, life_time_a=1, life_time_b=1, pre_eol=1, data_free_percent=4)
+    worn = StorageReport(medium=emmc, life_time_a=8, life_time_b=1, pre_eol=1)
+    for apartment, report, battery in ((APARTMENT_A, full, 62), (APARTMENT_B, worn, 5)):
+        storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+        heartbeat = _make_heartbeat(apartment, sent_at=BASE_TIME, weakest_battery_percent=battery)
+        heartbeat = heartbeat.model_copy(update={"storage": report})
+        storage.save_heartbeat(apartment, heartbeat, BASE_TIME)
+
+    overview = build_overview(storage, BASE_TIME + timedelta(minutes=1))
+
+    assert [(item.kind, item.warn) for item in overview.inbox] == [
+        ("storage_wear", False),
+        ("battery", True),
+        ("storage_wear", True),
+    ]
 
 
 def test_outdated_item_links_to_the_technik_tab(

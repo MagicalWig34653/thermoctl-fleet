@@ -911,8 +911,16 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .wear-history figcaption{margin-bottom:6px}
 .wear-bars{display:block;width:100%;height:64px}
 .wear-bar{fill:var(--success)}
-.wear-bar-missing{fill:var(--muted)}
+/* Missing days and today's still running bar must stay visible (acceptance B8):
+   a stub in the muted text color, today as an outline instead of a pale fill. */
+.wear-bar-missing{fill:var(--fleet-muted-text)}
 .wear-bars rect{stroke:none}
-.wear-bar-today{fill-opacity:.45}
+.wear-bars rect.wear-bar-today{fill:none;stroke:var(--success);stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.wear-panel{align-self:start}
+.wear-reported{margin:6px 0 10px}
+.wear-days{margin-top:8px}
+.wear-days summary{cursor:pointer;font-size:13px;color:var(--fleet-muted-text);min-height:32px;display:flex;align-items:center}
+.wear-days ul{list-style:none;margin:4px 0 0;padding:0}
+.wear-days li{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line)}
 .wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
 .wear-panel .list-row>:last-child{text-align:right}

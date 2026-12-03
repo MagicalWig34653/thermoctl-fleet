@@ -422,8 +422,10 @@
     <div class="list-row"><span class="muted">Modus</span><span>{{ detail.mode }}</span></div>
     <div class="list-row"><span class="muted">thermoctl erreichbar</span><span>{{ "Ja" if detail.thermoctl_reachable else "Nein" }}</span></div>
     <div class="list-row"><span class="muted">Laufzeit</span><span>{{ detail.uptime_text }}</span></div>
-    <div class="list-row"><span class="muted">Freier Speicher</span><span>{{ detail.memory_free_percent }} %</span></div>
-    <div class="list-row"><span class="muted">Freier Plattenplatz</span><span>{{ detail.disk_free_percent }} %</span></div>
+    <div class="list-row"><span class="muted">Arbeitsspeicher frei</span><span>{{ detail.memory_free_percent }} %</span></div>
+    {% if detail.show_disk_free %}
+    <div class="list-row"><span class="muted">Plattenplatz frei</span><span>{{ detail.disk_free_percent }} %</span></div>
+    {% endif %}
     <div class="list-row"><span class="muted">Uhrabweichung</span><span>{{ detail.clock_drift_s }} s</span></div>
     {% if detail.fleet_path %}
     <div class="list-row"><span class="muted">Verbindungsweg</span><span>{{ detail.fleet_path.label }} <span class="badge{% if detail.fleet_path.badge %} {{ detail.fleet_path.badge }}{% endif %}">{{ detail.fleet_path.state_text }}</span></span></div>
@@ -437,14 +439,18 @@
 
 {% if detail.storage_wear %}
 {% set wear = detail.storage_wear %}
+{% macro wear_value(text, tone) %}{% if tone %}<span><span class="badge {{ tone }}">{{ "!" if tone == "error" else "◔" }} {{ text }}</span></span>{% else %}<span>{{ text }}</span>{% endif %}{% endmacro %}
 <section class="panel wear-panel" aria-labelledby="storage-wear-heading" id="speicher">
     <div class="section-head">
-        <h2 id="storage-wear-heading">Speicherverschleiß</h2>
+        <h2 id="storage-wear-heading">Datenträger</h2>
         <span class="badge{% if wear.badge %} {{ wear.badge }}{% endif %}">{{ "!" if wear.badge == "error" else "◔" if wear.badge == "warn" else "–" if wear.badge == "gray" else "✓" }} {{ wear.state_label }}</span>
     </div>
     <p class="subtitle">{{ wear.explanation }}</p>
+    {% if wear.reported_text %}
+    <p class="tiny muted wear-reported">{{ wear.reported_text }}{% if wear.stale %} <span class="badge warn">veraltet</span> Die Basisstation meldet sich nicht mehr, die Werte können überholt sein.{% endif %}</p>
+    {% endif %}
     {% if wear.medium_text %}
-    <div class="list-row"><span class="muted">Speicher</span><span>{{ wear.medium_text }}</span></div>
+    <div class="list-row"><span class="muted">Speichermedium</span><span>{{ wear.medium_text }}</span></div>
     {% endif %}
     {% if wear.show_levels %}
     <div class="list-row"><span class="muted">Verbraucht, Bereich A<small>Das Modul meldet zwei Bereiche, der höhere Wert zählt</small></span><span>{{ wear.life_a_text }}</span></div>
@@ -454,9 +460,9 @@
     {% endif %}
     {% if wear.average_written_text %}
     <div class="list-row"><span class="muted">Schreibvolumen<small>Durchschnitt der letzten 7 Tage</small></span><span>{{ wear.average_written_text }}</span></div>
-    <div class="list-row"><span class="muted">Dateisystemfehler</span><span>{{ wear.fs_errors_text }}</span></div>
-    <div class="list-row"><span class="muted">Datenbereich<small>Platz für Datenbank, Geräte und Updates</small></span><span>{{ wear.data_free_text }}</span></div>
-    <div class="list-row"><span class="muted">Zwischenspeicher<small>heruntergeladene, noch nicht eingespielte Updates</small></span><span>{{ wear.staging_text }}</span></div>
+    <div class="list-row"><span class="muted">Dateisystemfehler</span>{{ wear_value(wear.fs_errors_text, wear.fs_errors_tone) }}</div>
+    <div class="list-row"><span class="muted">Datenbereich<small>Partition für Datenbank, Geräte und Updates</small></span>{{ wear_value(wear.data_free_text, wear.data_free_tone) }}</div>
+    <div class="list-row"><span class="muted">Zwischenspeicher<small>heruntergeladene, noch nicht eingespielte Updates</small></span>{{ wear_value(wear.staging_text, wear.staging_tone) }}</div>
     {% endif %}
     {% if wear.history %}
     <figure class="wear-history">
@@ -468,10 +474,13 @@
             <rect class="{{ 'wear-bar-missing' if not bar.known else 'wear-bar wear-bar-today' if bar.today else 'wear-bar' }}" x="{{ loop.index0 * 10 + 1 }}" y="{{ 40 - height }}" width="8" height="{{ height }}" rx="1"><title>{{ bar.label }}: {{ bar.text }}</title></rect>
             {% endfor %}
         </svg>
-        <ul class="visually-hidden">
-            {% for bar in wear.history %}<li>{{ bar.label }}: {{ bar.text }}</li>{% endfor %}
-        </ul>
         <div class="progress-meta" aria-hidden="true"><span>{{ wear.history[0].label }}</span><span>{{ wear.history[-1].label }}</span></div>
+        <details class="wear-days">
+            <summary>Tageswerte anzeigen</summary>
+            <ul>
+                {% for bar in wear.history | reverse %}<li><span>{{ bar.label }}</span><span>{{ bar.text }}</span></li>{% endfor %}
+            </ul>
+        </details>
         {% else %}
         <p class="tiny muted">Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist.</p>
         {% endif %}

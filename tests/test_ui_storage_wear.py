@@ -205,8 +205,8 @@ def test_detail_of_an_older_agent_still_has_the_panel(storage: Storage) -> None:
 @pytest.mark.parametrize(
     ("report", "expected"),
     [
-        (_emmc(8, 2, 1), ("Speicher verschleißt", "warn")),
-        (_emmc(1, 1, 3), ("Speicher fast verbraucht", "error")),
+        (_emmc(8, 2, 1), ("eMMC verschleißt", "warn")),
+        (_emmc(1, 1, 3), ("eMMC fast verbraucht", "error")),
         (_emmc(), None),
         (StorageReport(medium=StorageMedium.SD), None),
         (None, None),
@@ -224,7 +224,7 @@ def test_inbox_entry_from_yellow_on(
     title, tone = expected
     assert item.title == title
     assert item.warn is (tone == "warn")
-    assert item.action_href.endswith("ansicht=technik")
+    assert item.action_href.endswith("ansicht=technik#speicher")
     assert "Austausch" in item.subtitle
 
 
@@ -302,7 +302,7 @@ def test_history_without_a_complete_day_explains_instead_of_drawing_empty_bars()
 @pytest.mark.parametrize(
     ("free", "staging", "free_text", "staging_text"),
     [
-        (63, 1_200_000_000, "63 % frei", "1,2 GB belegt"),
+        (63, 1_200_000_000, "63 % frei", "1,2 GB von 2 GB"),
         (4, 0, "4 % frei", "leer"),
         (None, None, "nicht gemeldet", "nicht gemeldet"),
     ],
@@ -333,3 +333,173 @@ def test_reached_level_is_a_reading_not_an_estimate() -> None:
     assert reached.projection_is_estimate is False
     estimate = build_storage_wear_display(_emmc(), _flat_days(20), TODAY)
     assert estimate.projection_is_estimate is True
+
+
+# -- fill level, filesystem errors, staging (acceptance check 3.12., B2) ---------------------
+
+
+def _filled(
+    report: StorageReport,
+    free: int | None = 60,
+    staging: int | None = 0,
+    errors: int | None = 0,
+) -> StorageReport:
+    return report.model_copy(
+        update={"data_free_percent": free, "staging_used_bytes": staging, "fs_errors": errors}
+    )
+
+
+@pytest.mark.parametrize(
+    ("report", "light", "badge", "label", "phrase"),
+    [
+        (_filled(_emmc(), free=12), "yellow", "warn", "Datenbereich knapp", "12 % frei"),
+        (_filled(_emmc(), free=3), "red", "error", "Datenbereich fast voll", "3 % frei"),
+        (
+            _filled(StorageReport(medium=StorageMedium.SD), free=3),
+            "red",
+            "error",
+            "Datenbereich fast voll",
+            "3 % frei",
+        ),
+        (_filled(_emmc(), errors=2), "yellow", "warn", "Dateisystemfehler", "2 Fehler"),
+        (
+            _filled(_emmc(), staging=3_500_000_000),
+            "yellow",
+            "warn",
+            "Zwischenspeicher zu groß",
+            "3,5 GB",
+        ),
+    ],
+)
+def test_fill_level_and_errors_label_the_panel(
+    report: StorageReport, light: str, badge: str, label: str, phrase: str
+) -> None:
+    display = build_storage_wear_display(report, [], TODAY)
+    assert (display.light, display.badge, display.state_label) == (light, badge, label)
+    assert phrase in display.explanation
+
+
+def test_the_explanation_names_every_reason_the_worst_first() -> None:
+    report = _filled(_emmc(8, 1, 1), free=3, errors=1)
+    display = build_storage_wear_display(report, [], TODAY)
+    assert display.state_label == "Datenbereich fast voll"
+    full, wear, errors = (
+        display.explanation.index("3 % frei"),
+        display.explanation.index("Schreibzyklen"),
+        display.explanation.index("1 Fehler"),
+    )
+    assert full < wear < errors
+
+
+def test_staging_names_its_planned_size() -> None:
+    display = build_storage_wear_display(_filled(_emmc(), staging=1_900_000_000), [], TODAY)
+    assert display.staging_text == "1,9 GB von 2 GB"
+    above = build_storage_wear_display(_filled(_emmc(), staging=3_400_000_000), [], TODAY)
+    assert above.staging_text == "3,4 GB (vorgesehen 2 GB)"
+
+
+def test_staging_just_above_the_threshold_never_reads_like_the_plan() -> None:
+    from fleet.storage_wear import STAGING_WARN_ABOVE_BYTES
+
+    display = build_storage_wear_display(
+        _filled(_emmc(), staging=STAGING_WARN_ABOVE_BYTES + 1), [], TODAY
+    )
+    assert display.light == "yellow"
+    assert display.staging_text == "2,1 GB (vorgesehen 2 GB)"
+    assert "liegen 2,1 GB, vorgesehen sind etwa 2 GB" in display.explanation
+
+
+def test_emmc_without_wear_values_keeps_its_rows_hidden_when_the_disk_is_full() -> None:
+    # Cross review 3.12.: a fill level finding must not bring back four rows
+    # of "nicht gemeldet", and the reason for the missing values stays said.
+    display = build_storage_wear_display(_filled(_emmc(None, None, None), free=10), [], TODAY)
+    assert display.light == "yellow"
+    assert display.state_label == "Datenbereich knapp"
+    assert display.show_levels is False
+    assert display.projection_text is None
+    assert "meldet keine Verschleißwerte" in display.explanation
+
+
+def test_sd_card_with_a_finding_still_says_it_has_no_wear_values() -> None:
+    display = build_storage_wear_display(
+        _filled(StorageReport(medium=StorageMedium.SD), free=3), [], TODAY
+    )
+    assert display.state_label == "Datenbereich fast voll"
+    assert "nicht von einer eMMC" in display.explanation
+
+
+def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
+    report = _filled(_emmc(), free=3, staging=3_400_000_000, errors=2)
+    display = build_storage_wear_display(report, [], TODAY)
+    assert (display.data_free_tone, display.staging_tone, display.fs_errors_tone) == (
+        "error",
+        "warn",
+        "warn",
+    )
+    calm = build_storage_wear_display(_filled(_emmc()), [], TODAY)
+    assert (calm.data_free_tone, calm.staging_tone, calm.fs_errors_tone) == ("", "", "")
+
+
+@pytest.mark.parametrize(
+    ("report", "title", "summary_part"),
+    [
+        (_filled(_emmc(), free=12), "Datenbereich wird knapp", "Datenbereich nur noch 12 % frei"),
+        (_filled(_emmc(), free=3), "Datenbereich fast voll", "Datenbereich nur noch 3 % frei"),
+        (_filled(_emmc(), errors=4), "Dateisystemfehler gemeldet", "4 Dateisystemfehler"),
+        (
+            _filled(_emmc(), staging=3_500_000_000),
+            "Zwischenspeicher größer als vorgesehen",
+            "Zwischenspeicher 3,5 GB (vorgesehen 2 GB)",
+        ),
+    ],
+)
+def test_inbox_entry_for_fill_level_and_errors(
+    storage: Storage, report: StorageReport, title: str, summary_part: str
+) -> None:
+    storage.save_heartbeat(APARTMENT, _with_storage(report), NOW)
+    [item] = [item for item in build_overview(storage, NOW).inbox if item.kind == "storage_wear"]
+    assert item.title == title
+    assert summary_part in item.subtitle
+    assert item.action_href.endswith("#speicher")
+
+
+def test_panel_says_when_its_values_were_reported() -> None:
+    reported = datetime(2026, 12, 3, 9, 30, tzinfo=UTC)
+    display = build_storage_wear_display(_emmc(), [], TODAY, reported_at=reported)
+    assert display.reported_text == "Stand 03.12.2026, 10:30 Uhr"
+    assert display.stale is False
+    stale = build_storage_wear_display(_emmc(), [], TODAY, reported_at=reported, stale=True)
+    assert stale.stale is True
+    assert build_storage_wear_display(None, [], TODAY).reported_text is None
+
+
+def test_detail_marks_the_panel_stale_while_the_absence_alarm_is_open(storage: Storage) -> None:
+    storage.save_heartbeat(APARTMENT, _with_storage(_emmc()), NOW)
+    detail = build_apartment_detail(storage, APARTMENT, NOW + timedelta(minutes=1), None)
+    assert detail is not None and detail.storage_wear is not None
+    assert detail.storage_wear.reported_text == "Stand 03.12.2026, 13:00 Uhr"
+    assert detail.storage_wear.stale is False
+
+    alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", NOW + timedelta(hours=1))
+    later = build_apartment_detail(storage, APARTMENT, NOW + timedelta(hours=2), None)
+    assert later is not None and later.storage_wear is not None
+    assert later.storage_wear.stale is True
+
+    # Only the absence alarm makes the values old (cross review 3.12.).
+    assert alarm is not None
+    storage.clear_alarm(alarm.id, NOW + timedelta(hours=3))
+    cleared = build_apartment_detail(storage, APARTMENT, NOW + timedelta(hours=4), None)
+    assert cleared is not None and cleared.storage_wear is not None
+    assert cleared.storage_wear.stale is False
+
+
+def test_older_agent_hint_names_the_next_step() -> None:
+    display = build_storage_wear_display(None, [], TODAY)
+    assert "Agent aktualisieren" in display.explanation
+
+
+def test_filesystem_error_row_matches_the_reset_by_a_check() -> None:
+    # The ext4 counter is cleared by a filesystem check, so "since
+    # commissioning" would be wrong (self-acceptance 3.12.).
+    display = build_storage_wear_display(_filled(_emmc(), errors=3), [], TODAY)
+    assert display.fs_errors_text == "3 seit der letzten Prüfung"

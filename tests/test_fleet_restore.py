@@ -34,6 +34,9 @@ DEVICE = "sn-1"
 # whole security model depends on actually being real wall-clock time, so
 # these tests use it too, rather than a fixed past timestamp that would
 # already be "expired" relative to the endpoint's own real-time check.
+# `NOW` is taken at import time, though: a pending restore the endpoint must
+# still see is created with `datetime.now(UTC)` at test time, otherwise a full
+# suite that needs over 15 minutes to get here (ttl 900 s) finds it expired.
 NOW = datetime.now(UTC)
 
 
@@ -185,7 +188,7 @@ def test_fetch_pending_restore_returns_the_key_block_and_operational_data(
         b"AGE-SECRET-KEY-landlord-key", [x25519.Identity.generate().to_public()]
     )
     storage.create_pending_restore(
-        APARTMENT, backup_id, key_block, ui_username="landlord", now=NOW, ttl_s=900
+        APARTMENT, backup_id, key_block, ui_username="landlord", now=datetime.now(UTC), ttl_s=900
     )
 
     response = client.get("/v1/restore", headers=bearer(token))
@@ -219,7 +222,7 @@ def test_fetch_pending_restore_includes_device_config_when_present(
     )
     key_block = pyrage.encrypt(b"key", [x25519.Identity.generate().to_public()])
     storage.create_pending_restore(
-        APARTMENT, backup_id, key_block, ui_username="landlord", now=NOW, ttl_s=900
+        APARTMENT, backup_id, key_block, ui_username="landlord", now=datetime.now(UTC), ttl_s=900
     )
 
     response = client.get("/v1/restore", headers=bearer(token))
@@ -237,7 +240,7 @@ def test_fetch_pending_restore_is_deleted_after_one_fetch(
     backup_id = _create_operational_backup(storage, blob_storage)
     key_block = pyrage.encrypt(b"key", [x25519.Identity.generate().to_public()])
     storage.create_pending_restore(
-        APARTMENT, backup_id, key_block, ui_username="landlord", now=NOW, ttl_s=900
+        APARTMENT, backup_id, key_block, ui_username="landlord", now=datetime.now(UTC), ttl_s=900
     )
 
     first = client.get("/v1/restore", headers=bearer(token))
@@ -289,7 +292,7 @@ def test_fetch_pending_restore_wrong_device_cannot_fetch(
     backup_id = _create_operational_backup(storage, blob_storage)
     key_block = pyrage.encrypt(b"key", [x25519.Identity.generate().to_public()])
     storage.create_pending_restore(
-        APARTMENT, backup_id, key_block, ui_username="landlord", now=NOW, ttl_s=900
+        APARTMENT, backup_id, key_block, ui_username="landlord", now=datetime.now(UTC), ttl_s=900
     )
 
     # A second, different device asks -- never assigned to this apartment
@@ -383,7 +386,7 @@ def test_fetch_and_delete_pending_restore_is_race_safe_under_concurrency(
     backup_id = _create_operational_backup(storage, blob_storage)
     key_block = pyrage.encrypt(b"key", [x25519.Identity.generate().to_public()])
     storage.create_pending_restore(
-        APARTMENT, backup_id, key_block, ui_username="landlord", now=NOW, ttl_s=900
+        APARTMENT, backup_id, key_block, ui_username="landlord", now=datetime.now(UTC), ttl_s=900
     )
 
     results: list[tuple[Any, bytes] | None] = []

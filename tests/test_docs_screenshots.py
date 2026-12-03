@@ -271,11 +271,14 @@ def test_seed_overview_matches_the_design_draft_shape(tmp_path: Path) -> None:
     assert overview.metrics.apartment_count == 16
     assert overview.metrics.reachable_count == 15
     assert overview.metrics.backup_count == 16
-    # unreachable, sensor fault, weak battery, weak signal, eMMC yellow and red
-    assert len(overview.inbox) == 6
-    assert [item.title for item in overview.inbox if item.kind == "storage_wear"] == [
-        "Speicher fast verbraucht",
-        "Speicher verschleißt",
+    # unreachable, sensor fault, weak battery, weak signal, and four storage
+    # entries: eMMC red, data area nearly full, eMMC yellow, filesystem errors
+    assert len(overview.inbox) == 8
+    assert sorted(item.title for item in overview.inbox if item.kind == "storage_wear") == [
+        "Dateisystemfehler gemeldet",
+        "Datenbereich fast voll",
+        "eMMC fast verbraucht",
+        "eMMC verschleißt",
     ]
     assert overview.rollout is not None
     assert (overview.rollout.converged, overview.rollout.total) == (4, 6)
