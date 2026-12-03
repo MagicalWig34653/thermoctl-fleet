@@ -622,6 +622,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             expect(chart).to_be_visible()
             assert chart.locator("[data-role]").count() == len(report.nodes)
             expect(page.get_by_text("Repeater nötig?")).to_be_visible()
+            expect(page.locator("#zigbee-netz")).to_contain_text(
+                "Ein Zigbee-Router zwischen Basisstation und betroffenem Bereich"
+            )
+            expect(page.locator("#zigbee-netz")).not_to_contain_text("Zentrale")
             expect(page.get_by_text("Betriebsstatus unbekannt")).to_be_visible()
             expect(page.get_by_text("Keller Heizung", exact=False)).to_have_count(0)
             expect(page.get_by_text("0x00124b", exact=False)).to_have_count(0)

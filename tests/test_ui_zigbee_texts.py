@@ -288,7 +288,7 @@ def test_zigbee_texts_use_one_term_for_the_device(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
 ) -> None:
     """Fleet-Oberfläche und Spezifikation sagen überwiegend „Basisstation“ (base
-    station); die Zigbee-Texte sagten teils „Gateway“ für dasselbe Gerät."""
+    station); die Zigbee-Texte sagten teils „Gateway“ oder „Zentrale“ für dasselbe Gerät."""
 
     _gateway(storage, "w-a", _topology(datetime.now(UTC)))
     _gateway(storage, "w-never")
@@ -303,8 +303,13 @@ def test_zigbee_texts_use_one_term_for_the_device(
     texts.append(_text(client.get("/ui/").text))  # Posteingang
     for name in ("_zigbee_topology.html", "signal.html"):
         texts.append((ROOT / "fleet/templates/ui" / name).read_text())
+    # Gegenlese Befund 6: Der Repeater-Hinweis sagte noch „Zentrale“; er wird hier
+    # gerendert mitgeprüft, „Zentrale“ ist wie „Gateway“ in der Zigbee-Oberfläche verboten.
+    assert "Repeater nötig?" in texts[0]
+    assert "zwischen Basisstation und betroffenem Bereich" in texts[0]
     for text in texts:
         assert "Gateway" not in text
+        assert "Zentrale" not in text
     assert any("Basisstation" in text for text in texts)
 
 
