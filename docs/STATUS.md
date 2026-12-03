@@ -2,6 +2,89 @@
 
 Last updated: 2026-12-03.
 
+## Zigbee-Netz, Abnahme Runde 4 (2026-12-03, Karte 1E9E3185)
+
+**Netzkarte als radialer Baum (wie thermoctl):** Jedes Gerät hängt an seiner stärksten
+Verbindung einen Ring weiter innen; die Kinder eines Routers liegen, **am Router gemessen**,
+in höchstens 240° (Entscheidung der Hauptsession): Jede Linie zu einem Kind hält
+mindestens 60° Abstand zur Linie des Routers zurück zum Koordinator, innerhalb seines
+eigenen Winkelbereichs. Die früheren 300° waren am Koordinator gemessen und ergaben am
+Router rund 308°, der Fächer lief über Koordinator und Elternlinie zurück. Eine erste
+Fassung mit 180° hielt das rein geometrisch fern, machte das 30-Geräte-Netz aber 1172 px
+breit (bei 1280 px abgeschnitten, unter dem Koordinator rund 500 px leer). Gefordert ist,
+dass keine Linie durch Koordinator, Elternlinie oder Ringbeschriftung läuft; das sichern
+Routing und die Layouttests. Mit 240° hat Ring 2 bei 27 Kindern an einem Router 397 px
+Radius, das Diagramm ist 894 px breit und passt bei 1280 px ganz in seinen Rahmen
+(Browsertest: kein waagerechtes Scrollen, kein Symbol außerhalb). Die Ringe wachsen gemeinsam, bis keine
+Baumverbindung das Koordinator-Symbol (30 px Abstand zur Mitte) oder ein fremdes Symbol
+(24 px) schneidet; eine Verbindung außerhalb des Baums, deren gerade Linie das täte, wird
+als Bogen darum herum gezeichnet. Das gilt auch im Band „Ohne Pfad“: Seine Positionen
+stehen vor dem Verlegen der Linien fest, jede Linie (auch zwischen Geräten im Band) wird
+gegen alle fremden Symbole und die Bandbeschriftung geprüft und notfalls seitlich
+ausgebogen, innerhalb des Diagramms. Ringbeschriftungen stehen nach den Linien (oben, mit
+Halo) an einer Stelle, die keine Linie schneidet, kein Symbol verdeckt und keine andere
+Ringbeschriftung überlappt: auf dem Ring oder so nah daneben wie möglich (12, 24, 34 px).
+Ist nirgends in der Nähe des Rings Platz (dichtes Netz), steht sie über den Ringen
+außerhalb aller Linien, das Diagramm wird dafür nach oben höher; eine ungeprüfte
+Ausweichstelle gibt es nicht mehr. Der erste Ring hat 84 px Radius. Test:
+`tests/test_ui_zigbee_layout.py` (kleines Netz, 30-Geräte-Netz des Browsertests,
+30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten; drei Geräte ohne Pfad in einer
+Reihe, deren äußere sich hören; 30 Geräte mit 140 Verbindungen).
+
+**Leistung am Protokolllimit:** Ein zulässiger Bericht mit 500 Geräten und 5.000
+Verbindungen brauchte über acht Sekunden. Die Kollisionsprüfungen fragen jetzt ein
+räumliches Raster ab (Zellgröße nach Dichte, etwa ein Symbol je Zelle) statt jede Linie
+gegen jedes Symbol; das Wachsen der Ringe springt direkt um so viele Stufen, wie die
+schlimmste Kreuzung braucht; ein Bogen prüft zuerst die Symbole, an denen frühere
+Versuche derselben Linie scheiterten. Der Fächerwinkel je Router ergibt sich aus dem
+tatsächlichen Radius seines Rings, nicht aus einer Schätzung. Rechenzeit für einen
+dichten Bericht am Limit rund 0,65 s; Test mit Grenze 2 s (Rechenzeit, nicht Wanduhr)
+in `tests/test_ui_zigbee_layout.py`. Ein solches Netz wird sehr groß (über 11.000 px), weil
+Geräte mit wenigen Nachkommen im Winkel eng stehen und der Ring dann für 56 px Abstand
+wachsen muss; das war vorher genauso.
+
+**Nie gemeldet vs. keine Karte, ein Gerätebegriff:** Hat sich eine Basisstation noch nie
+gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau diese
+Ursache und verweist auf die Einrichtung, wie die Meldung „Noch nie gemeldet“ darunter;
+die Variable steht dort nicht. Nur wenn sie sich meldet, aber keine Karte schickt, kommt
+der Hinweis zum Einschalten, in Alltagssprache; Variable und Pfad stehen abgesetzt unter
+„Für die Einrichtung:“ (`.zigbee-setup`). Auf `/ui/funk` gilt dasselbe: Unter „Keine
+Angabe“ stehen nur Basisstationen ohne jeden Wert, nie gemeldete markiert („hat sich noch
+nie gemeldet“) mit derselben Ursache und Wortwahl wie auf der Wohnungsseite („Die
+Basisstation hat sich noch nie gemeldet … Einrichtung der Basisstation prüfen“), eine
+Karte ohne Empfangswerte mit eigenem Satz. Der Hinweis zum Einschalten samt Variable
+steht nur unter „Ohne Netzkarte“ (`.signal-no-map`) und nur, wenn sich mindestens eine
+Basisstation meldet, aber keine Karte schickt; eine solche steht mit der früheren Messart
+in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Der Block nennt die
+betroffenen Basisstationen wie „Keine Angabe“ (Link zur Wohnung, Name oder Kennung,
+Liegenschaft), damit klar ist, wo die Netzkarte einzuschalten ist; der Zähltext bleibt. Handbuch der Basisstation
+entsprechend nachgezogen. Begriff für das Gerät in allen
+Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× gegenüber
+24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
+externen Zigbee2MQTT-Instanz, „Zentrale“ (zuletzt im Repeater-Hinweis) nirgends mehr; der
+Begriffstest prüft beide Wörter und den gerenderten Repeater-Hinweis. Der leere Erreichbarkeitsverlauf sagt „Fehlt sie, ist die Basisstation ausgeschaltet …“
+(nach dem Begriffswechsel stand dort noch „ist es“). Tests: `tests/test_ui_zigbee_texts.py`.
+
+**Kleinere Punkte:** Die Legende steht unter dem Diagramm (auf 390 px ist das Diagramm im
+ersten Bildschirm) und erklärt auch die Umrandungsfarbe der Symbole (Empfang des Geräts
+selbst). „Veraltet“ steht als eigene Zeile in `--warning` mit Warndreieck (Kontrast
+≥ 4,5:1 hell und dunkel, im Browsertest gemessen). Das Warnzeichen ist wie in thermoctl
+ein rotes Dreieck mit „!“ (Karte, Legende, Liste) statt eines roten Kreises. „LQI 40“/
+„Kein Pfad“ steht an Geräten der oberen Hälfte über dem Symbol, also außen und nicht auf
+der Linie nach innen; Ringbeschriftungen halten auch zu diesen Marken Abstand. Tests:
+`tests/test_ui_zigbee_view.py` (Runde 4, Punkt 3) und der Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment`.
+
+**Abnahmebilder:** `shoot_for_review` schiebt die Leiste „Hier prüfen: …“ als eigenen Block
+über den Seitenkopf ein, statt sie darüberzulegen; liegt das gerahmte Element dann unter
+dem ersten Bildschirm, steht die Leiste direkt über dem Element und die Seite rollt so,
+dass sie unter der festen Kopfleiste (Brotkrumen) beginnt. Rahmen 3 px gestrichelt
+magenta, Viewport-Ausschnitt; ist das gerahmte Element höher als der Rest des Bildschirms,
+wird nur für dieses Bild der Viewport höher, damit der Rahmen nicht unten abreißt. Mit
+`FLEET_ZIGBEE_SHOT_DIR` entstehen nur die Bilder der laufenden Runde (`REVIEW_SHOTS`), dazu
+`fleet-viele-knoten-mitte-*`: Ausschnitt um den Koordinator bei doppelter Pixeldichte
+(`shoot_centre`).
+
 ## eMMC wear as telemetry (2026-12-03, card 027AE586)
 
 **Protocol 14:** additive `Heartbeat.storage` (`StorageReport`, `extra="forbid"`):
@@ -160,14 +243,14 @@ Tests: `tests/test_ui_zigbee_view.py` und der Browsertest
 `test_gateway_report_reaches_zigbee_overview_and_apartment` (390/768/1280 px, hell und dunkel:
 kleinste Diagrammschrift ≥ 11 px, Rahmen scrollt bei 30 Geräten auf 390 px, Seite nicht).
 **Abnahmebilder:** Mit `FLEET_ZIGBEE_SHOT_DIR` legt derselbe Test je Zustand Bilder bei
-1280 und 390 px in hell und dunkel ab; `shoot_for_review` blendet „Hier prüfen: …“ ein,
-rahmt das geänderte Element 3 px gestrichelt magenta und fotografiert den Viewport.
+1280 und 390 px in hell und dunkel ab (Helfer siehe Runde 4).
 
 **Leerzustände und Begriffe:** „Keine Angabe“ auf `/ui/funk` und die Wohnungsseite ohne
-Netzkarte nennen Grund (Netzkarte am Gateway nicht eingeschaltet oder erster stündlicher
-Scan steht aus) und nächsten Schritt (`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json`
-im thermoctl-Container setzen, bis zu einer Stunde warten); das Gateway-Handbuch
-(`image/common/README.md`, „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
+Netzkarte nennen Grund und nächsten Schritt (Stand Runde 4 siehe oben: nie gemeldet →
+Einrichtung; meldet sich ohne Karte → Netzkarte einschalten, technisch
+`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` im thermoctl-Container, bis zu
+einer Stunde warten); das Handbuch der Basisstation (`image/common/README.md`,
+„Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
 thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
 „Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
 „x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:

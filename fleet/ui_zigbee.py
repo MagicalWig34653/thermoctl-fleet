@@ -1,19 +1,26 @@
 """Presentation of the anonymous Zigbee graph shared by overview and detail.
 
 The drawing puts the coordinator in the middle and every other device on the
-ring of its distance (`depth`) to it, turned towards the devices it is linked to
-on inner rings. Devices without a path have no distance; they sit in a labelled
-band below the rings. Like thermoctl, a device counts as weak when its LQI is below
-`WEAK_BELOW` **or** when the map shows no path to the coordinator.
+ring of its distance (`depth`) to it, as a radial tree like thermoctl's map: each
+device hangs below its strongest link one ring further in, and the children of a
+router fan out in at most 240 degrees seen from the router. The rings grow until no tree link
+crosses the coordinator or another symbol; a link outside the tree whose straight
+line would, bows round them. Ring labels go where no line crosses them, beside their
+ring or, in a net too dense for that, above the rings. Devices
+without a path have no distance; they sit in a labelled band below the rings, placed
+before any line is routed, so links in and to the band avoid their symbols too.
+Like thermoctl, a device counts as weak when its LQI is below `WEAK_BELOW` **or**
+when the map shows no path to the coordinator.
 
 The diagram keeps its natural size (the page wraps it in a horizontally
 scrollable area), so its text never shrinks on a narrow screen.
 """
 
 from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from math import atan2, cos, pi, sin
+from math import atan2, ceil, cos, floor, hypot, log, pi, sin
 
 from fleet.ui_format import format_local_datetime
 from fleet.ui_house import _relative_duration
@@ -25,10 +32,47 @@ ROLE_LABELS = {"coordinator": "Koordinator", "router": "Router", "end_device": "
 # Geometry in CSS px (the SVG is drawn 1:1). RING_GAP between two rings, NODE_SPACING
 # along a ring between two neighbours, MARGIN around the outermost ring for labels.
 RING_GAP = 52
+FIRST_RING = 84  # room for "Abstand 1" between the coordinator and its ring
 NODE_SPACING = 56
-MARGIN = 42
+MARGIN = 50
 BAND_PADDING = 24
 BAND_ROW = 64
+# The children of a router fan out in at most 2 * FAN_HALF = 240 degrees *seen from the
+# router*: every child line keeps at least 60 degrees from the router's line back to
+# the coordinator (the earlier 300 degrees, measured at the coordinator, left about 308
+# at the router, so the fan curled back over coordinator and parent line). FAN_SLACK
+# is a few px of room in front of that limit.
+# Why 240 and not 180: what counts is that no line runs through the coordinator, the
+# parent line or a ring label. Routing and the layout tests make sure of that, and the
+# 60 degrees keep the outermost child lines well off the coordinator symbol already
+# (from a router at least FIRST_RING out, the symbol lies within about +-12 degrees,
+# with COORDINATOR_CLEARANCE within +-21).
+# 180 degrees kept every child line running away from the middle, but forced a single
+# router with 27 children onto a ring of 536 px: 1172 px wide, cut off at 1280 px, with
+# 500 px of nothing below the coordinator. 240 degrees let the fan use part of that
+# room and bring the same net down to a width that fits.
+FAN_HALF = 2 * pi / 3
+FAN_SLACK = 4
+# Links keep COORDINATOR_CLEARANCE from the coordinator's centre (symbol 17 plus a
+# margin) and NODE_CLEARANCE from any other symbol (dashed weak ring 20).
+COORDINATOR_CLEARANCE = 30
+NODE_CLEARANCE = 24
+GROW = 1.06
+MAX_GROW_STEPS = 40
+LABEL_CHAR = 7.2  # 12 px text, generous per character
+LABEL_HALO = 3
+# Off the ring when it has no gap, nearest first; 34 keeps clear of the symbols beside it.
+LABEL_OFFSETS = (0, 12, -12, 24, -24, 34, -34)
+LABEL_STEPS = 360
+LABEL_ROW = 22  # a ring label without any free place near its ring: stacked above the rings
+BAND_CAPTION = "Ohne Pfad zum Koordinator"
+LABEL_ROOM = 60.0  # a ring label prefers this much room to the nearest symbol
+# Collision checks look only at a spatial grid's cells near a line (`_Grid`), so a
+# report at the protocol limit (500 devices, 5,000 links) is laid out in well under
+# a second instead of comparing every line with every symbol. Curves are checked as
+# CURVE_STEPS straight pieces (off the true curve by well under a pixel).
+MIN_CELL = 64.0
+CURVE_STEPS = 12
 
 
 def classify_lqi(lqi: int) -> str:
@@ -73,6 +117,8 @@ class PlacedNode:
     y: int
     weak: bool = False
     no_path: bool = False
+    # The "LQI 40"/"Kein Pfad" label goes on the outer side, away from the link inwards.
+    label_dy: int = 34
 
 
 @dataclass(frozen=True)
@@ -81,6 +127,15 @@ class PlacedLink:
     target: PlacedNode
     lqi: int
     quality: str
+    # Links outside the tree whose straight line would cross a symbol bow round it.
+    control: tuple[int, int] | None = None
+
+    @property
+    def path(self) -> str:
+        start = f"M{self.source.x} {self.source.y}"
+        if self.control is None:
+            return f"{start} L{self.target.x} {self.target.y}"
+        return f"{start} Q{self.control[0]} {self.control[1]} {self.target.x} {self.target.y}"
 
 
 @dataclass(frozen=True)
@@ -88,7 +143,7 @@ class Ring:
     depth: int
     radius: int  # 0: the coordinator in the middle, no ring is drawn
     label: str
-    label_x: int = 0  # in the widest gap between the ring's devices
+    label_x: int = 0  # on the ring, where no line crosses and no symbol covers it
     label_y: int = 0
 
 
@@ -112,7 +167,17 @@ class TopologyView:
     no_path_count: int = 0
 
 
-def _ring_radii(layers: dict[int, list[int]]) -> dict[int, int]:
+Point = tuple[float, float]
+TAU = 2 * pi
+
+
+Box = tuple[float, float, float, float]  # left, top, right, bottom
+
+
+def _ring_estimate(layers: dict[int, list[int]]) -> dict[int, int]:
+    """First estimate per ring from the number of devices; the final radius follows
+    from the angles the tree gives them (`_tree_layout`)."""
+
     radii: dict[int, int] = {}
     previous = 0
     for depth in sorted(layers):
@@ -121,52 +186,429 @@ def _ring_radii(layers: dict[int, list[int]]) -> dict[int, int]:
             radii[depth] = 0
             continue
         needed = count * NODE_SPACING / (2 * pi) if count > 1 else 0
-        radius = max(previous + RING_GAP, round(needed + 0.5))
+        radius = max(previous + RING_GAP if previous else FIRST_RING, round(needed + 0.5))
         radii[depth] = radius
         previous = radius
     return radii
 
 
-def _circular_mean(values: list[float]) -> float:
-    return atan2(sum(sin(v) for v in values), sum(cos(v) for v in values))
+def _parents(report: ZigbeeTopology) -> tuple[dict[int, int | None], set[tuple[int, int]]]:
+    """Each device hangs below its strongest linked device one ring further in, like
+    thermoctl's map. Returns the parent per device and the tree links (as sorted pairs)."""
+
+    strength: dict[int, dict[int, int]] = defaultdict(dict)
+    for link in report.links:
+        for a, b in ((link.source, link.target), (link.target, link.source)):
+            strength[a][b] = max(strength[a].get(b, 0), link.lqi)
+    parent: dict[int, int | None] = {}
+    tree: set[tuple[int, int]] = set()
+    for i, node in enumerate(report.nodes):
+        if not node.depth:
+            continue
+        inner = [j for j in strength[i] if report.nodes[j].depth == node.depth - 1]
+        best = max(inner, key=lambda j: (strength[i][j], -j)) if inner else None
+        parent[i] = best
+        if best is not None:
+            tree.add((min(i, best), max(i, best)))
+    return parent, tree
 
 
-def _ring_angles(
+def _fan_wedge(length: float, inner: float) -> float:
+    """Angle round the middle for children needing `length` px along their ring below a
+    router on radius `inner`: the wedge for which the ring is smallest that both gives
+    them that room (radius >= length / wedge) and keeps them within `FAN_HALF` of the
+    outward direction at the router (radius >= inner * sin(FAN_HALF) /
+    sin(FAN_HALF - wedge / 2), see `_ring_radius`). Bisection; < 2 * FAN_HALF."""
+
+    low, high = 0.0, 2 * FAN_HALF
+    for _ in range(40):
+        wedge = (low + high) / 2
+        if length * sin(FAN_HALF - wedge / 2) > inner * sin(FAN_HALF) * wedge:
+            low = wedge
+        else:
+            high = wedge
+    return low
+
+
+def _ring_radius(
     ids: list[int],
-    neighbours: dict[int, list[int]],
-    placed: dict[int, float],
-    centered: set[int],
-) -> dict[int, float]:
-    """Evenly spaced angles on one ring, each device turned towards the devices it
-    is linked to on inner rings, so a link does not cut across the drawing."""
+    angle: dict[int, float],
+    parent: dict[int, int | None],
+    centre: int | None,
+    previous: float,
+) -> float:
+    """Smallest radius for a ring that keeps neighbours `NODE_SPACING` apart and every
+    child within `FAN_HALF` of the outward direction at its router: a child `turn`
+    round the middle from its router lies on the right side of the router's ray at
+    FAN_HALF when radius * sin(FAN_HALF - turn) >= (router radius + slack) *
+    sin(FAN_HALF). Its fan then spans at most 240 degrees at the router. Growing all
+    rings by one factor later keeps that."""
 
-    preferred: dict[int, float] = {}
+    needed = previous + RING_GAP if previous else FIRST_RING
+    ordered = sorted(angle[i] % TAU for i in ids)
+    if len(ordered) > 1:
+        gap = min((ordered[(k + 1) % len(ordered)] - a) % TAU or TAU for k, a in enumerate(ordered))
+        if gap < pi:
+            needed = max(needed, NODE_SPACING / (2 * sin(max(gap, 1e-3) / 2)))
     for i in ids:
-        inner = [placed[j] for j in neighbours[i] if j in placed and j not in centered]
-        if inner:
-            preferred[i] = _circular_mean(inner)
-    default = -pi / 2
-    order = sorted(ids, key=lambda i: (preferred.get(i, default) - default) % (2 * pi))
-    step = 2 * pi / len(order)
-    if preferred:
-        base = _circular_mean(
-            [preferred[i] - k * step for k, i in enumerate(order) if i in preferred]
+        up = parent.get(i)
+        if up is None or up == centre:
+            continue
+        turn = abs((angle[i] - angle[up] + pi) % TAU - pi)
+        reach = max(sin(FAN_HALF - turn), 0.05) if turn < FAN_HALF else 0.05
+        needed = max(needed, (previous + FAN_SLACK) * sin(FAN_HALF) / reach)
+    return float(ceil(needed))
+
+
+def _tree_layout(
+    members: dict[int, list[int]], centre: int | None, parent: dict[int, int | None],
+) -> tuple[dict[int, float], dict[int, float]]:
+    """Radial tree, ring by ring from the middle: every device gets an angular slot in
+    proportion to the devices hanging below it, and its children share a wedge round
+    the middle inside that slot, narrow enough to stay within 240 degrees seen from the
+    router (`_fan_wedge`, from the router ring's actual radius). Angles and radii."""
+
+    estimate = _ring_estimate(members)
+    depth_of = {i: depth for depth, ids in members.items() for i in ids}
+    children: dict[int, list[int]] = defaultdict(list)
+    roots: list[int] = []
+    for depth in sorted(members):
+        for i in members[depth]:
+            if i == centre:
+                continue
+            up = parent.get(i)
+            if up is None or up == centre:
+                roots.append(i)
+            else:
+                children[up].append(i)
+    weight: dict[int, int] = {}
+    for i in sorted(depth_of, key=lambda i: -depth_of[i]):
+        weight[i] = max(1, sum(weight[c] for c in children[i]))
+    angle: dict[int, float] = {}
+    slot: dict[int, float] = {}
+
+    def share(ids: list[int], middle: float, wedge: float) -> None:
+        total = sum(weight[i] for i in ids)
+        at = middle - wedge / 2
+        for i in ids:
+            slot[i] = wedge * weight[i] / total
+            angle[i] = at + slot[i] / 2
+            at += slot[i]
+
+    if roots:
+        first = TAU * weight[roots[0]] / sum(weight[i] for i in roots)
+        share(roots, -pi / 2 - first / 2 + pi, TAU)  # the first device sits on top
+    if centre is not None:
+        angle[centre] = 0.0
+    radii: dict[int, float] = {}
+    previous = 0.0
+    for depth in sorted(members):
+        ids = members[depth]
+        if ids == [centre]:
+            radii[depth] = 0.0
+            continue
+        # Every angle on this ring is known: roots from the start, children from their
+        # router one ring further in.
+        radii[depth] = previous = _ring_radius(ids, angle, parent, centre, previous)
+        for i in ids:
+            kids = children[i]
+            if not kids:
+                continue
+            ring = estimate.get(depth + 1, RING_GAP) or RING_GAP
+            needed = weight[i] * NODE_SPACING * 1.25 / ring
+            fan = _fan_wedge(weight[i] * NODE_SPACING, radii[depth])
+            share(kids, angle[i], min(slot[i], needed, fan))
+    return angle, radii
+
+
+def _segment_distance(a: Point, b: Point, point: Point) -> float:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    along = (point[0] - a[0]) * dx + (point[1] - a[1]) * dy
+    t = 0.0 if not length else max(0.0, min(1.0, along / length))
+    return hypot(point[0] - a[0] - t * dx, point[1] - a[1] - t * dy)
+
+
+def _segment_cells(a: Point, b: Point, margin: float, cell: float) -> Iterator[tuple[int, int]]:
+    """Grid cells holding every point within `margin` of the segment: column by
+    column, the stretch of the segment above that column, widened by `margin`."""
+
+    (x1, y1), (x2, y2) = sorted((a, b))
+    for column in range(floor((x1 - margin) / cell), floor((x2 + margin) / cell) + 1):
+        if x1 == x2:
+            low_y, high_y = min(y1, y2), max(y1, y2)
+        else:
+            left = max(x1, column * cell - margin)
+            right = min(x2, (column + 1) * cell + margin)
+            ya = y1 + (y2 - y1) * (left - x1) / (x2 - x1)
+            yb = y1 + (y2 - y1) * (right - x1) / (x2 - x1)
+            low_y, high_y = min(ya, yb), max(ya, yb)
+        for row in range(floor((low_y - margin) / cell), floor((high_y + margin) / cell) + 1):
+            yield column, row
+
+
+class _Grid:
+    """Spatial index: which symbols (or lines) lie near a segment or a box, so a check
+    looks at the few around it instead of every one in the net. The cell size follows
+    the density, about one symbol per cell, but at least `MIN_CELL`."""
+
+    def __init__(self, cell: float) -> None:
+        self.cell = cell
+        self.cells: dict[tuple[int, int], list[int]] = defaultdict(list)
+
+    @staticmethod
+    def size_for(points: dict[int, Point]) -> float:
+        if not points:
+            return MIN_CELL
+        xs, ys = [x for x, _ in points.values()], [y for _, y in points.values()]
+        area = (max(xs) - min(xs) + MIN_CELL) * (max(ys) - min(ys) + MIN_CELL)
+        return max(MIN_CELL, float((area / len(points)) ** 0.5))
+
+    @classmethod
+    def of_points(cls, points: dict[int, Point], cell: float | None = None) -> "_Grid":
+        grid = cls(cell or cls.size_for(points))
+        for key, (x, y) in points.items():
+            grid.cells[(floor(x / grid.cell), floor(y / grid.cell))].append(key)
+        return grid
+
+    @classmethod
+    def of_lines(cls, lines: list[list[Point]], cell: float) -> "_Grid":
+        grid = cls(cell)
+        for key, points in enumerate(lines):
+            cells: set[tuple[int, int]] = set()
+            for p, q in zip(points, points[1:], strict=False):
+                cells.update(_segment_cells(p, q, 0.0, cell))
+            for spot in cells:
+                grid.cells[spot].append(key)
+        return grid
+
+    def near_segment(self, a: Point, b: Point, margin: float) -> set[int]:
+        found: set[int] = set()
+        for spot in _segment_cells(a, b, margin, self.cell):
+            found.update(self.cells.get(spot, ()))
+        return found
+
+    def near_box(self, box: Box, margin: float) -> set[int]:
+        found: set[int] = set()
+        cell = self.cell
+        for column in range(floor((box[0] - margin) / cell), floor((box[2] + margin) / cell) + 1):
+            for row in range(floor((box[1] - margin) / cell), floor((box[3] + margin) / cell) + 1):
+                found.update(self.cells.get((column, row), ()))
+        return found
+
+
+def _curve(a: Point, control: Point, b: Point) -> list[Point]:
+    return [
+        (
+            (1 - t) ** 2 * a[0] + 2 * (1 - t) * t * control[0] + t * t * b[0],
+            (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * control[1] + t * t * b[1],
         )
-    else:
-        base = default
-    return {i: base + k * step for k, i in enumerate(order)}
-
-
-def _label_angle(angles: list[float]) -> float:
-    """Middle of the widest gap between the devices of a ring, for the ring's label."""
-
-    ordered = sorted(a % (2 * pi) for a in angles)
-    gaps = [
-        (ordered[(k + 1) % len(ordered)] - a) % (2 * pi) or 2 * pi
-        for k, a in enumerate(ordered)
+        for t in (k / CURVE_STEPS for k in range(CURVE_STEPS + 1))
     ]
-    widest = max(range(len(gaps)), key=lambda k: gaps[k])
-    return ordered[widest] + gaps[widest] / 2
+
+
+def _clearance(j: int, centre: int | None) -> float:
+    return COORDINATOR_CLEARANCE if j == centre else NODE_CLEARANCE
+
+
+def _blocker(
+    points: list[Point],
+    ends: tuple[int, int],
+    position: dict[int, Point],
+    centre: int | None,
+    candidates: Iterable[int],
+) -> int | None:
+    """The first of `candidates` whose symbol the line through `points` crosses."""
+
+    pieces = [
+        (p, q, min(p[0], q[0]), max(p[0], q[0]), min(p[1], q[1]), max(p[1], q[1]))
+        for p, q in zip(points, points[1:], strict=False)
+    ]
+    for j in candidates:
+        if j in ends:
+            continue
+        limit = _clearance(j, centre)
+        x, y = spot = position[j]
+        for p, q, left, right, top, bottom in pieces:
+            if left - limit < x < right + limit and top - limit < y < bottom + limit:
+                if _segment_distance(p, q, spot) < limit:
+                    return j
+    return None
+
+
+def _clear(
+    points: list[Point],
+    ends: tuple[int, int],
+    position: dict[int, Point],
+    grid: _Grid,
+    centre: int | None,
+    boxes: tuple[Box, ...] = (),
+    blockers: list[int] | None = None,
+) -> bool:
+    """A line keeps `COORDINATOR_CLEARANCE` from the coordinator (unless it is one of
+    its own), `NODE_CLEARANCE` from every other device's symbol -- on the rings and in
+    the band alike -- and stays off the given text boxes. `grid` indexes `position`.
+    `blockers` (symbols that blocked earlier tries of the same link) are checked
+    first, and a newly found one is added to it."""
+
+    if blockers and _blocker(points, ends, position, centre, blockers) is not None:
+        return False
+    for p, q in zip(points, points[1:], strict=False):
+        near = grid.near_segment(p, q, COORDINATOR_CLEARANCE)
+        found = _blocker([p, q], ends, position, centre, near)
+        if found is not None:
+            if blockers is not None:
+                blockers.append(found)
+            return False
+    return not any(_hits_box(points, box) for box in boxes)
+
+
+def _worst_crossing(
+    lines: list[tuple[int, int]], position: dict[int, Point], centre: int | None,
+) -> float:
+    """By how much the drawing must grow so that no line of `lines` crosses a symbol:
+    the largest clearance / distance over all crossings (1.0 if none)."""
+
+    grid = _Grid.of_points(position)
+    worst = 1.0
+    for a, b in lines:
+        p, q = position[a], position[b]
+        for j in grid.near_segment(p, q, COORDINATOR_CLEARANCE):
+            if j in (a, b):
+                continue
+            limit = _clearance(j, centre)
+            gap = _segment_distance(p, q, position[j])
+            if gap < limit:
+                worst = max(worst, limit / max(gap, 1e-6))
+    return worst
+
+
+def _inside(points: list[Point], bounds: Box) -> bool:
+    left, top, right, bottom = bounds
+    return all(left <= x <= right and top <= y <= bottom for x, y in points)
+
+
+def _bend(
+    a: int,
+    b: int,
+    position: dict[int, Point],
+    grid: _Grid,
+    centre: int | None,
+    outer: float,
+    bounds: Box,
+    boxes: tuple[Box, ...] = (),
+) -> Point | None:
+    """Control point of a gentle curve for a link whose straight line would cross a
+    symbol: round the middle between the rings, or sideways off the straight line (a
+    row of the band), whichever bows least; the curve stays inside `bounds`."""
+
+    (ax, ay), (bx, by) = position[a], position[b]
+    mx, my = (ax + bx) / 2, (ay + by) / 2
+    middle = atan2(ay + by, ax + bx) if (ax + bx, ay + by) != (0, 0) else atan2(bx - ax, ay - by)
+    reach = max(hypot(ax, ay), hypot(bx, by), RING_GAP)
+    options = []
+    for turn in (middle + k * pi / 6 for k in range(12)):
+        for factor in (0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.2):
+            radius = min(reach * factor, outer + MARGIN)
+            control = (radius * cos(turn), radius * sin(turn))
+            options.append((hypot(control[0] - mx, control[1] - my), control))
+    length = hypot(bx - ax, by - ay) or 1.0
+    nx, ny = (ay - by) / length, (bx - ax) / length
+    for bow in (48, 64, 80, 100, 128, 160, 200):
+        for side in (-1, 1):  # -1 first: upwards along a row of the band
+            options.append((bow, (mx + side * bow * nx, my + side * bow * ny)))
+    blockers: list[int] = []
+    for _, control in sorted(options, key=lambda option: option[0]):
+        points = _curve(position[a], control, position[b])
+        if _inside(points, bounds) and _clear(
+            points, (a, b), position, grid, centre, boxes, blockers,
+        ):
+            return control
+    return None
+
+
+def _hits_box(points: list[Point], box: Box) -> bool:
+    """Whether the polyline through `points` touches the rectangle (Liang-Barsky)."""
+
+    left, top, right, bottom = box
+    for (x1, y1), (x2, y2) in zip(points, points[1:], strict=False):
+        if max(x1, x2) < left or min(x1, x2) > right or max(y1, y2) < top or min(y1, y2) > bottom:
+            continue
+        dx, dy = x2 - x1, y2 - y1
+        low, high = 0.0, 1.0
+        inside = True
+        for p, q in ((-dx, x1 - left), (dx, right - x1), (-dy, y1 - top), (dy, bottom - y1)):
+            if p == 0:
+                if q < 0:
+                    inside = False
+                    break
+                continue
+            r = q / p
+            if p < 0:
+                low = max(low, r)
+            else:
+                high = min(high, r)
+            if low > high:
+                inside = False
+                break
+        if inside:
+            return True
+    return False
+
+
+def _label_box(text: str, x: float, y: float) -> Box:
+    half = len(text) * LABEL_CHAR / 2 + LABEL_HALO
+    return (x - half, y - 12 - LABEL_HALO, x + half, y + 3 + LABEL_HALO)
+
+
+def _overlaps(box: Box, other: Box) -> bool:
+    return box[0] < other[2] and other[0] < box[2] and box[1] < other[3] and other[1] < box[3]
+
+
+def _label_spot(
+    text: str,
+    radius: float,
+    lines: list[list[Point]],
+    line_grid: _Grid,
+    spots: dict[int, Point],
+    spot_grid: _Grid,
+    limit: float,
+    taken: list[Box],
+) -> Point | None:
+    """A place for the ring's label that no line crosses, no symbol covers and no other
+    ring label overlaps: on the ring where it has a gap, otherwise as close beside it as
+    possible (`LABEL_OFFSETS`); as far from the symbols as the ring allows, preferably at
+    the bottom. `limit` bounds the drawing. None if the ring has no such place at all."""
+
+    best: tuple[tuple[float, float, float], Point] | None = None
+    for offset in LABEL_OFFSETS:
+        if radius + offset <= COORDINATOR_CLEARANCE:
+            continue
+        for step in range(LABEL_STEPS):
+            turn = step * TAU / LABEL_STEPS
+            x, y = (radius + offset) * cos(turn), (radius + offset) * sin(turn) + 4
+            box = _label_box(text, x, y)
+            if max(-box[0], box[2], -box[1], box[3]) > limit:
+                continue
+            room = min(
+                (
+                    hypot(max(box[0] - sx, 0, sx - box[2]), max(box[1] - sy, 0, sy - box[3]))
+                    for sx, sy in (spots[k] for k in spot_grid.near_box(box, LABEL_ROOM))
+                ),
+                default=LABEL_ROOM,
+            )
+            if room < NODE_CLEARANCE or any(_overlaps(box, other) for other in taken):
+                continue
+            if any(_hits_box(lines[k], box) for k in line_grid.near_box(box, 0.0)):
+                continue
+            score = (-abs(offset), min(room, LABEL_ROOM), -abs((turn - pi / 2 + pi) % TAU - pi))
+            if best is None or score > best[0]:
+                best = (score, (x, y))
+    return None if best is None else best[1]
+
+
+def _line_points(a: Point, b: Point, control: Point | None) -> list[Point]:
+    return [a, b] if control is None else _curve(a, control, b)
 
 
 def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
@@ -175,41 +617,97 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
         layers[node.depth].append(i)
     # Rings only for a known distance; devices without a path sit in a band below.
     ordered = sorted(d for d in layers if d is not None)
+    members = {depth: layers[depth] for depth in ordered}
     no_path_ids = layers.get(None, [])
-    radii = _ring_radii({depth: layers[depth] for depth in ordered})
+    centre = members[0][0] if len(members.get(0, [])) == 1 else None
+    depth_of = {i: depth for depth in ordered for i in members[depth]}
+    parent, tree = _parents(report)
+    angles, base = _tree_layout(members, centre, parent)
+    tree_lines = [(a, b) for a, b in sorted(tree) if a in depth_of and b in depth_of]
+    # Grow every ring together until no link of the tree crosses a symbol: the angles
+    # stay, so the distance between a line and a foreign symbol grows with the radius.
+    # Each round jumps by as many `GROW` steps as the worst crossing needs.
+    steps = 0
+    while True:
+        radii = {depth: round(base[depth] * GROW**steps) for depth in ordered}
+        spot = {
+            i: (radii[depth_of[i]] * cos(angles[i]), radii[depth_of[i]] * sin(angles[i]))
+            for i in depth_of
+        }
+        worst = _worst_crossing(tree_lines, spot, centre)
+        if worst <= 1.0 or steps >= MAX_GROW_STEPS:
+            break
+        steps += min(MAX_GROW_STEPS - steps, max(1, ceil(log(worst) / log(GROW))))
     outer = max(radii.values(), default=0)
     diameter = 2 * (outer + MARGIN)
     width = max(diameter, min(len(no_path_ids), 6) * NODE_SPACING + 2 * BAND_PADDING)
     center_x, center_y = width // 2, outer + MARGIN
-    neighbours: dict[int, list[int]] = defaultdict(list)
-    for link in report.links:
-        neighbours[link.source].append(link.target)
-        neighbours[link.target].append(link.source)
-    angles: dict[int, float] = {}
-    label_angles: dict[int, float] = {}
-    centered = {i for depth in ordered if radii[depth] == 0 for i in layers[depth]}
-    for depth in ordered:
-        angles.update(_ring_angles(layers[depth], neighbours, angles, centered))
-        label_angles[depth] = _label_angle([angles[i] for i in layers[depth]])
-    positions = {
-        i: (
-            round(center_x + radii[depth] * cos(angles[i])),
-            round(center_y + radii[depth] * sin(angles[i])),
-        )
-        for depth in ordered
-        for i in layers[depth]
-    }
-    band_y = None
     height = diameter if ordered else 0
+    # The band is placed before any link is routed, in the same frame as the rings
+    # (relative to the middle): its devices are symbols the lines must avoid as well.
+    band_y = None
+    band_caption: tuple[Box, ...] = ()
     if no_path_ids:
         band_y = height
+        top = band_y - center_y
         per_row = max(1, (width - 2 * BAND_PADDING) // NODE_SPACING)
         for k, i in enumerate(no_path_ids):
             row, column = divmod(k, per_row)
             in_row = min(per_row, len(no_path_ids) - row * per_row)
-            left = center_x - (in_row - 1) * NODE_SPACING / 2
-            positions[i] = (round(left + column * NODE_SPACING), band_y + 50 + row * BAND_ROW)
+            x = column * NODE_SPACING - (in_row - 1) * NODE_SPACING / 2
+            spot[i] = (x, top + 50 + row * BAND_ROW)
         height = band_y + 50 + (len(no_path_ids) - 1) // per_row * BAND_ROW + 44
+        band_caption = (_label_box(BAND_CAPTION, 0, top + 18),)
+    bounds = (-center_x + 4.0, -center_y + 4.0, width - center_x - 4.0, height - center_y - 4.0)
+    ring_tree = {(a, b) for a, b in tree_lines}
+    grid = _Grid.of_points(spot)
+    controls: dict[tuple[int, int], Point | None] = {}
+    for link in report.links:
+        a, b = min(link.source, link.target), max(link.source, link.target)
+        if (a, b) in controls or (a, b) in ring_tree or a == b:
+            continue
+        straight = _clear([spot[a], spot[b]], (a, b), spot, grid, centre, band_caption)
+        controls[(a, b)] = (
+            None if straight else _bend(a, b, spot, grid, centre, outer, bounds, band_caption)
+        )
+    lines = [
+        _line_points(spot[a], spot[b], controls.get((a, b)))
+        for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
+    ]
+    # Ring labels also keep clear of the "LQI 40"/"Kein Pfad" marks of weak devices.
+    obstacles = dict(enumerate([*spot.values()] + [
+        (x, y + (-35 if y < 0 else 30))
+        for i, (x, y) in spot.items()
+        if node_is_weak(report.nodes[i])
+    ]))
+    line_grid = _Grid.of_lines(lines, grid.cell)
+    obstacle_grid = _Grid.of_points(obstacles, grid.cell)
+    # A ring so dense that no place near it is free gets its label above the rings,
+    # outside every line; the drawing grows upwards by `lift` for that.
+    label_spots: dict[int, Point] = {}
+    taken: list[Box] = []
+    crowded: list[int] = []
+    for depth in ordered:
+        if not radii[depth]:
+            continue
+        text = f"Abstand {depth}"
+        found = _label_spot(
+            text, radii[depth], lines, line_grid, obstacles, obstacle_grid,
+            outer + MARGIN - 2, taken,
+        )
+        if found is None:
+            crowded.append(depth)
+            continue
+        label_spots[depth] = found
+        taken.append(_label_box(text, *found))
+    for k, depth in enumerate(crowded):
+        label_spots[depth] = (0.0, -(outer + MARGIN) - LABEL_HALO - 3 - k * LABEL_ROW)
+    lift = len(crowded) * LABEL_ROW
+    center_y += lift
+    height += lift
+    if band_y is not None:
+        band_y += lift
+    positions = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
     placed: dict[int, PlacedNode] = {}
     for i, node in enumerate(report.nodes):
         weak = node_is_weak(node)
@@ -228,23 +726,32 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
             y=positions[i][1],
             weak=weak,
             no_path=node.role != "coordinator" and node.depth is None,
+            label_dy=-31 if i in depth_of and spot[i][1] < 0 else 34,
         )
     rings = tuple(
         Ring(
             depth,
             radii[depth],
             f"Abstand {depth}",
-            round(center_x + radii[depth] * cos(label_angles[depth])),
-            round(center_y + radii[depth] * sin(label_angles[depth])) + 4,
+            round(center_x + label_spots[depth][0]) if depth in label_spots else center_x,
+            round(center_y + label_spots[depth][1]) if depth in label_spots else center_y,
         )
         for depth in ordered
     )
+
+    def control(a: int, b: int) -> tuple[int, int] | None:
+        point = controls.get((min(a, b), max(a, b)))
+        return None if point is None else (round(center_x + point[0]), round(center_y + point[1]))
+
     summary = weak_summary(report)
     return TopologyView(
         nodes=[placed[i] for depth in ordered for i in layers[depth]]
         + [placed[i] for i in no_path_ids],
         links=[
-            PlacedLink(placed[link.source], placed[link.target], link.lqi, classify_lqi(link.lqi))
+            PlacedLink(
+                placed[link.source], placed[link.target], link.lqi, classify_lqi(link.lqi),
+                control(link.source, link.target),
+            )
             for link in report.links
         ],
         width=width if report.nodes else 0,

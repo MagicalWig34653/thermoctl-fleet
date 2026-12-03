@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from fleet.storage import ApartmentOverview
@@ -46,16 +46,22 @@ class UnknownRow:
     label: str | None
     property_name: str | None
     floor: str | None
+    # No heartbeat and no map ever: the setup is the cause, not the map setting.
+    never_reported: bool = False
 
 
 @dataclass(frozen=True)
 class SignalView:
     rows: list[SignalRow]  # weak and borderline, weakest first
-    unknown_rows: list[UnknownRow]  # never reported: "keine Angabe"
+    unknown_rows: list[UnknownRow]  # no values at all: "keine Angabe"
     good_count: int
     weak_count: int
     borderline_count: int
     apartment_count: int
+    # Base stations that report but have sent no map: their row shows the earlier
+    # measure (or counts as good), and only they get the hint to switch the map on,
+    # listed by name so the operator knows where.
+    without_map: list[UnknownRow] = field(default_factory=list)
 
 
 def _row(overview: ApartmentOverview, now: datetime) -> SignalRow | None:
@@ -111,19 +117,22 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
 
     ranked: list[SignalRow] = []
     unknown: list[UnknownRow] = []
+    without_map: list[UnknownRow] = []
     good = 0
     for overview in overviews:
+        entry = UnknownRow(
+            apartment_id=overview.apartment_id,
+            href=_apartment_href(overview.apartment_id),
+            label=overview.label,
+            property_name=overview.property_name,
+            floor=overview.floor,
+            never_reported=overview.latest is None and overview.zigbee_topology is None,
+        )
+        if overview.latest is not None and overview.zigbee_topology is None:
+            without_map.append(entry)
         row = _row(overview, now)
         if row is None:
-            unknown.append(
-                UnknownRow(
-                    apartment_id=overview.apartment_id,
-                    href=_apartment_href(overview.apartment_id),
-                    label=overview.label,
-                    property_name=overview.property_name,
-                    floor=overview.floor,
-                )
-            )
+            unknown.append(entry)
             continue
         if row.level == "good":
             good += 1
@@ -135,6 +144,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
         row.apartment_id,
     ))
     unknown.sort(key=lambda row: row.apartment_id)
+    without_map.sort(key=lambda row: row.apartment_id)
     return SignalView(
         rows=ranked,
         unknown_rows=unknown,
@@ -142,6 +152,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
         weak_count=sum(1 for row in ranked if row.level == "weak"),
         borderline_count=sum(1 for row in ranked if row.level == "borderline"),
         apartment_count=len(overviews),
+        without_map=without_map,
     )
 
 
