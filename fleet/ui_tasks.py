@@ -85,7 +85,7 @@ from urllib.parse import quote
 
 from fleet.storage import ApartmentOverview, Storage
 from fleet.ui_house import FAULT_KIND_LABELS
-from fleet.ui_zigbee import STALE_AFTER, classify_lqi
+from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 from protocol.heartbeat import OpenFault
 
 # Section 8: "Battery low: weakest cell under 20%, collected until the
@@ -166,6 +166,10 @@ class WeakSignalTask:
     stale: bool
     stale_hint: str | None
     worst_lqi: int | None = None
+    # Devices without a path to the coordinator (weak like in thermoctl).
+    no_path: int = 0
+    # The weak signal comes from the gateway's Zigbee map (link to it).
+    from_map: bool = False
 
 
 @dataclass(frozen=True)
@@ -256,17 +260,21 @@ def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalT
     topology = overview.zigbee_topology
     if topology is not None:
         lqi = topology.worst_lqi
-        if lqi is None or classify_lqi(lqi) != "weak":
+        no_path = weak_summary(topology).no_path
+        lqi_weak = lqi is not None and classify_lqi(lqi) == "weak"
+        if not lqi_weak and not no_path:
             return None
         stale = now - topology.taken_at > STALE_AFTER
         return WeakSignalTask(
             apartment_id=overview.apartment_id,
             apartment_href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
-            worst_signal_quality=round(lqi * 100 / 255),
+            worst_signal_quality=round(lqi * 100 / 255) if lqi_weak and lqi is not None else 0,
             last_contact_text=f"vor {_relative_duration(now, topology.taken_at)}",
             stale=stale,
             stale_hint="Netzkarte ist veraltet" if stale else None,
             worst_lqi=lqi,
+            no_path=no_path,
+            from_map=True,
         )
     if not _eligible(overview) or overview.latest is None:
         return None

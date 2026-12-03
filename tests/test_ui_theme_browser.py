@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -42,6 +43,21 @@ MAIN_PAGES = (
         "sollzustand",
     ),
 )
+
+
+# The demo user is shared by every test on `demo_server`, and Fleet rejects a TOTP
+# code whose time step was already used (replay guard, `fleet/ui_auth.py`). Two
+# logins within the same 30-second step would make the second one fail at random.
+_LAST_TOTP_STEP: dict[str, int] = {}
+
+
+def unused_totp(secret: str) -> str:
+    totp = pyotp.TOTP(secret)
+    while int(time.time()) // totp.interval <= _LAST_TOTP_STEP.get(secret, -1):
+        time.sleep(1)
+    now = int(time.time())
+    _LAST_TOTP_STEP[secret] = now // totp.interval
+    return totp.at(now)
 
 
 @dataclass(frozen=True)
@@ -129,7 +145,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         page.fill("#username", "demo")
         page.fill("#password", demo_server.password)
         page.click("#step-next")
-        page.locator("#totp_code").press_sequentially(pyotp.TOTP(demo_server.totp).now())
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
         page.wait_for_url("**/ui/")
 
         shell = page.request.get(base + "/ui/api/v1/shell")
@@ -307,7 +323,7 @@ def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
         page.fill("#username", "demo")
         page.fill("#password", demo_server.password)
         page.click("#step-next")
-        page.locator("#totp_code").press_sequentially(pyotp.TOTP(demo_server.totp).now())
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
         page.wait_for_url("**/ui/")
         for width in (1280, 390):
             page.set_viewport_size({"width": width, "height": 900})
@@ -323,6 +339,53 @@ def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
         browser.close()
 
 
+SHOT_WIDTHS = (390, 1280)  # widths that get a picture; 768 is only checked
+CAPTION_JS = """([caption]) => {
+    document.getElementById('abnahme-caption')?.remove();
+    const bar = document.createElement('div');
+    bar.id = 'abnahme-caption';
+    bar.textContent = caption;
+    Object.assign(bar.style, {
+        position: 'fixed', top: '0', left: '0', right: '0', zIndex: '2147483647',
+        background: '#1d1d1f', color: '#ffffff', font: '600 15px/1.35 system-ui, sans-serif',
+        padding: '10px 14px', borderBottom: '3px solid #ff00ff',
+    });
+    document.body.appendChild(bar);
+    return bar.getBoundingClientRect().height;
+}"""
+MARK_JS = """(element, offset) => {
+    element.style.outline = '3px dashed #ff00ff';
+    element.style.outlineOffset = '4px';
+    element.style.scrollMarginTop = `${offset}px`;
+}"""
+
+
+def shoot_for_review(
+    page: Any, path: Path, caption: str, targets: list[Locator],
+) -> None:
+    """Picture for the human review ("Bildnutzen"): a caption bar "Hier prüfen: ..."
+    on top, the changed element(s) framed 3 px dashed magenta, and a viewport
+    screenshot with the first framed element right below the caption -- no long
+    full-page picture with empty space."""
+
+    height = page.evaluate(CAPTION_JS, [f"Hier prüfen: {caption}"])
+    for target in targets:
+        target.evaluate(MARK_JS, height + 18)
+    targets[0].evaluate("(element) => element.scrollIntoView({block: 'start'})")
+    page.screenshot(path=str(path), full_page=False)
+
+
+def smallest_chart_text_px(page: Any) -> float:
+    """Smallest rendered font size inside the Zigbee diagram, in CSS px."""
+
+    return float(page.evaluate("""() => {
+        const svg = document.querySelector('.zigbee-topology');
+        const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+        return Math.min(...[...svg.querySelectorAll('text')]
+            .map((text) => parseFloat(getComputedStyle(text).fontSize) * scale));
+    }"""))
+
+
 def test_gateway_report_reaches_zigbee_overview_and_apartment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -332,9 +395,11 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     password = secrets.token_urlsafe(24)
     secret = demo.create_ui_user(database, key, "demo", password)
     token = secrets.token_urlsafe(32)
+    stale_token = secrets.token_urlsafe(32)
     storage = create_storage(database)
     storage.set_apartment_token("gateway-eins", token)
-    storage.set_apartment_token("gateway-zwei", secrets.token_urlsafe(32))
+    storage.set_apartment_token("gateway-zwei", stale_token)
+    storage.set_apartment_token("gateway-drei", secrets.token_urlsafe(32))
     storage.engine.dispose()
 
     monkeypatch.setenv("FLEET_TOTP_KEY", key)
@@ -347,7 +412,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     supplied_snapshot = os.environ.get("FLEET_E2E_SNAPSHOT")
     snapshot_path = Path(supplied_snapshot) if supplied_snapshot else tmp_path / "zigbee.json"
     if supplied_snapshot is None:
-        snapshot_path.write_text(json.dumps(snapshot(datetime.now(UTC))))
+        fixture = snapshot(datetime.now(UTC))
+        # A device the map shows without a path: weak like in thermoctl.
+        fixture["nodes"].append({"role": "end_device", "depth": None, "lqi": None})
+        snapshot_path.write_text(json.dumps(fixture))
     report = read_snapshot(snapshot_path)
     assert report is not None
     assert report.worst_lqi == 40
@@ -367,38 +435,78 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             page.locator("#totp_code").press_sequentially(pyotp.TOTP(secret).now())
             page.wait_for_url("**/ui/")
 
-            def capture(path: str, label: str, expected: Callable[[], Locator]) -> None:
+            def capture(
+                path: str,
+                label: str,
+                expected: Callable[[], Locator],
+                caption: str | Callable[[int], str] | None = None,
+                targets: Callable[[int], list[Locator]] | None = None,
+                prepare: Callable[[int], None] | None = None,
+            ) -> None:
                 for width in (390, 768, 1280):
                     for mode in ("light", "dark"):
-                        page.set_viewport_size({"width": width, "height": 900})
+                        height = 844 if width == 390 else 900
+                        page.set_viewport_size({"width": width, "height": height})
                         page.emulate_media(color_scheme=mode)
                         url = base + path
                         response = page.reload() if page.url == url else page.goto(url)
                         assert response is not None and response.ok
+                        expect(page.locator("[data-fleet-navigation]")).to_be_attached(
+                            timeout=10000
+                        )
+                        if prepare:
+                            prepare(width)
                         expect(expected()).to_be_visible()
                         assert page.evaluate("document.documentElement.scrollWidth") == width
                         if path == "/ui/funk":
                             table = page.locator(".signal-table")
                             extent = table.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
                             assert extent[0] <= extent[1], (label, width, mode, extent)
-                        if shot_dir:
-                            page.evaluate("window.scrollTo(0, 0)")
+                        if page.locator(".zigbee-topology").count():
+                            assert smallest_chart_text_px(page) >= 11, (label, width)
+                        if shot_dir and caption and targets and width in SHOT_WIDTHS:
                             theme = "hell" if mode == "light" else "dunkel"
-                            page.screenshot(
-                                path=str(Path(shot_dir) / f"fleet-{label}-{theme}-{width}.png"),
-                                full_page=True,
+                            shoot_for_review(
+                                page,
+                                Path(shot_dir) / f"fleet-{label}-{theme}-{width}.png",
+                                caption(width) if callable(caption) else caption,
+                                targets(width),
                             )
 
-            capture("/ui/funk", "keine-angabe", lambda: page.get_by_role(
-                "heading", name="Keine Angabe"
-            ))
-            capture("/ui/apartments/gateway-eins", "keine-karte", lambda: page.get_by_text(
-                "Dieses Gateway hat noch keine Netzkarte geschickt.", exact=False
-            ))
             send_snapshot(gateway, report)
+            stale = ZigbeeTopology.model_validate({
+                **snapshot(datetime.now(UTC) - timedelta(hours=3)),
+            })
+            with httpx.Client(
+                base_url=base, headers={"Authorization": f"Bearer {stale_token}"},
+            ) as stale_gateway:
+                send_snapshot(stale_gateway, stale)
+
             capture(
-                "/ui/funk", "schwacher-empfang", lambda: page.get_by_text("LQI 40", exact=False)
+                "/ui/funk", "keine-angabe",
+                lambda: page.get_by_role("heading", name="Keine Angabe"),
+                "Unter „Keine Angabe“ stehen Grund und nächster Schritt verständlich da "
+                "(Netzkarte nicht eingeschaltet oder erster Scan steht aus; Variable setzen, "
+                "bis zu einer Stunde warten).",
+                lambda width: [page.locator(".signal-unknown")],
             )
+            capture(
+                "/ui/apartments/gateway-drei", "keine-karte",
+                lambda: page.get_by_text(
+                    "Dieses Gateway hat noch keine Netzkarte geschickt.", exact=False
+                ),
+                "Die Wohnungsseite ohne Netzkarte nennt Grund und nächsten Schritt; "
+                "der Text ist ohne Fachwissen verständlich.",
+                lambda width: [page.locator("#zigbee-netz")],
+            )
+            capture(
+                "/ui/funk", "schwacher-empfang",
+                lambda: page.get_by_text("LQI 40", exact=False).first,
+            )
+            row = page.locator(".signal-table tbody tr", has_text="gateway-eins")
+            expect(row).to_contain_text("2 von 3 Geräten schwach")
+            expect(row).to_contain_text("kein Pfad")
+
             page.get_by_role("link", name="gateway-eins").click()
             page.wait_for_url("**/ui/apartments/gateway-eins#zigbee-netz")
             chart = page.get_by_role("img", name=re.compile("Netzdiagramm"))
@@ -408,29 +516,104 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             expect(page.get_by_text("Betriebsstatus unbekannt")).to_be_visible()
             expect(page.get_by_text("Keller Heizung", exact=False)).to_have_count(0)
             expect(page.get_by_text("0x00124b", exact=False)).to_have_count(0)
+            weak_nodes = chart.locator('[data-weak="true"]')
+            expect(weak_nodes).to_have_count(2)
+            expect(weak_nodes.locator(".zigbee-weak-mark")).to_have_count(2)
+            expect(chart.locator(".zigbee-label")).to_have_text(["LQI 40", "Kein Pfad"])
+            expect(page.locator(".zigbee-stand")).not_to_contain_text("UTC")
             page.get_by_text("Geräte und Verbindungen als Liste").click()
-            weak = re.compile(r"Endgerät \d+ · Abstand 2 Funkstationen · LQI 40")
+            weak = re.compile(r"Endgerät \d+ · Abstand 2 Funkstationen · LQI 40 · schwach")
             expect(page.get_by_text(weak)).to_be_visible()
-            capture("/ui/apartments/gateway-eins#zigbee-netz", "netzkarte", lambda: chart)
+            expect(page.get_by_text(re.compile(
+                r"Endgerät \d+ · Kein Pfad zum Koordinator · schwach"
+            ))).to_be_visible()
+
+            chart_url = "/ui/apartments/gateway-eins#zigbee-netz"
+            capture(
+                chart_url, "netzkarte", lambda: chart,
+                lambda width: (
+                    "Gerätenummer steht im Symbol, „LQI 40“ und „Kein Pfad“ tragen ein „!“, "
+                    "Geräte liegen auf dem Ring ihres Abstands, keine Linie streicht Text durch"
+                    + ("." if width < 1024 else "; die Legende erklärt Zahlen, Farben, Ringe.")
+                ),
+                lambda width: (
+                    [page.locator(".zigbee-scroll"), page.locator(".zigbee-legend")]
+                    if width < 1024
+                    else [page.locator(".zigbee-legend"), page.locator(".zigbee-scroll")]
+                ),
+            )
+
+            def open_list(width: int) -> None:
+                page.locator(".zigbee-values summary").click()
+                expect(page.locator(".zigbee-values")).to_have_attribute("open", "")
+
+            capture(
+                chart_url, "liste-aufgeklappt",
+                lambda: page.get_by_text(re.compile("Kein Pfad zum Koordinator · schwach")),
+                "Die aufgeklappte Liste markiert schwache Geräte mit „!“ und „schwach“, "
+                "auch das Gerät ohne Pfad.",
+                lambda width: [page.locator(".zigbee-values")],
+                open_list,
+            )
+            capture(
+                "/ui/apartments/gateway-zwei#zigbee-netz", "veraltet",
+                lambda: page.get_by_text("Veraltet:", exact=False),
+                "Der Kartenstand steht in Ortszeit mit „vor 3 Std.“, und „Veraltet“ ist "
+                "erklärt (älter als zwei Stunden).",
+                lambda width: [page.locator(".zigbee-stand")],
+            )
+            expect(page.locator(".zigbee-stand")).to_contain_text("vor 3 Std.")
 
             # A second snapshot may change the whole anonymous graph.
-            chart_url = "/ui/apartments/gateway-eins#zigbee-netz"
             rich = report.model_dump(mode="json")
             rich["taken_at"] = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
             for i in range(len(rich["nodes"]), 30):
                 rich["nodes"].append({"role": "end_device", "depth": 2, "lqi": 60 + i})
                 rich["links"].append({"source": 1, "target": i, "lqi": 60 + i})
             send_snapshot(gateway, ZigbeeTopology.model_validate(rich))
-            capture(chart_url, "viele-knoten", lambda: page.get_by_role(
-                "img", name=re.compile("Netzdiagramm mit 30")
-            ))
+            capture(
+                chart_url, "viele-knoten",
+                lambda: page.get_by_role("img", name=re.compile("Netzdiagramm mit 30")),
+                "Bei 30 Geräten bleibt jede Zahl lesbar (mindestens 11 px), das Diagramm "
+                "lässt sich im Rahmen waagerecht verschieben, die Seite selbst nicht.",
+                lambda width: [page.locator(".zigbee-scroll")],
+            )
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.reload()  # goto to the same URL with a hash would not load the page again
+            scroll = page.locator(".zigbee-scroll")
+            extent = scroll.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
+            assert extent[0] > extent[1], extent  # natural size, scrolls in its own frame
+            assert scroll.evaluate("(e) => e.scrollLeft") > 0  # starts centred on the middle
+            assert page.evaluate("document.documentElement.scrollWidth") == 390
+
+            def open_menu(width: int) -> None:
+                if width < 1024:
+                    page.get_by_role("link", name="Menü öffnen").click()
+                    expect(page.locator("#nav")).to_be_in_viewport()
+                    # The drawer slides in: wait until it has arrived before measuring.
+                    page.wait_for_function("""() => {
+                        const sidebar = document.getElementById('sidebar');
+                        return sidebar.getAnimations({subtree: true}).length === 0
+                            && sidebar.getBoundingClientRect().left >= 0;
+                    }""")
+
+            capture(
+                "/ui/funk", "seitenleiste",
+                lambda: page.locator("#nav").get_by_role("link", name=re.compile("Zigbee-Netz")),
+                "„Zigbee-Netz“ hat ein Symbol und steht mit Symbol und Text in einer Flucht "
+                "mit den anderen Einträgen.",
+                lambda width: [page.locator("#nav")],
+                open_menu,
+            )
+            lefts = {round(left, 1) for _, _, left in nav_symbol_offsets(page)}
+            assert len(lefts) == 1, lefts
 
             empty = ZigbeeTopology(
                 taken_at=datetime.now(UTC) + timedelta(seconds=2), nodes=[], links=[],
             )
             send_snapshot(gateway, empty)
             capture(chart_url, "leer", lambda: page.get_by_text(
-                "Die letzte Netzkarte enthält keine Geräte."
+                "Die letzte Netzkarte enthält keine Geräte.", exact=False
             ))
             browser.close()
     finally:

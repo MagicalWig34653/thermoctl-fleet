@@ -1,0 +1,258 @@
+"""Zigbee-Netzkarte und Zigbee-Übersicht nach der Abnahme (Karte 1E9E3185, Runde 3).
+
+Echte, migrierte SQLite-Datenbank und echte Test-App wie in `tests/test_ui_signal.py`.
+Geprüft wird, was ein Betreiber liest: unterscheidbare und erklärte Beschriftung,
+Knoten auf Ringen nach Abstand, Geräte ohne Pfad als schwach, ein Kartenstand in
+Ortszeit, erklärte Leerzustände und neutrale Formulierungen.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import secrets
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
+from fleet.ui_overview import build_overview
+from fleet.ui_signal import build_signal_view
+from fleet.ui_tasks import build_task_overview
+from fleet.ui_zigbee import build_topology_view
+from protocol.zigbee_topology import ZigbeeTopology
+from tests.conftest import ensure_admin_role
+
+NOW = datetime(2026, 12, 2, 15, 7, tzinfo=UTC)
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _topology(at: datetime = NOW, *, extra: int = 0) -> ZigbeeTopology:
+    """Coordinator, router (gut), Endgerät (LQI 40), Endgerät (gut), Endgerät ohne Pfad."""
+
+    nodes: list[dict[str, Any]] = [
+        {"role": "coordinator", "depth": 0, "lqi": None},
+        {"role": "router", "depth": 1, "lqi": 180},
+        {"role": "end_device", "depth": 2, "lqi": 40},
+        {"role": "end_device", "depth": 2, "lqi": 150},
+        {"role": "end_device", "depth": None, "lqi": None},
+    ]
+    links = [
+        {"source": 0, "target": 1, "lqi": 180},
+        {"source": 1, "target": 2, "lqi": 40},
+        {"source": 1, "target": 3, "lqi": 150},
+    ]
+    for i in range(len(nodes), len(nodes) + extra):
+        nodes.append({"role": "end_device", "depth": 2, "lqi": 140})
+        links.append({"source": 1, "target": i, "lqi": 140})
+    return ZigbeeTopology.model_validate(
+        {"taken_at": at.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+@pytest.fixture
+def storage(tmp_path: Path) -> Iterator[Storage]:
+    url = f"sqlite:///{tmp_path}/zigbee-view.db"
+    upgrade(url)
+    storage = create_storage(url)
+    try:
+        yield storage
+    finally:
+        storage.engine.dispose()
+
+
+@pytest.fixture
+def client(storage: Storage) -> Iterator[TestClient]:
+    from fleet.app import app
+
+    app.dependency_overrides[get_storage] = lambda: storage
+    try:
+        yield TestClient(app, base_url="https://testserver")
+    finally:
+        app.dependency_overrides.pop(get_storage, None)
+
+
+def _gateway(storage: Storage, apartment: str, report: ZigbeeTopology | None = None) -> None:
+    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    if report is not None:
+        storage.save_zigbee_topology(apartment, report)
+
+
+def _chart(html: str) -> str:
+    match = re.search(r'<svg class="zigbee-topology".*?</svg>', html, re.S)
+    assert match, "Netzdiagramm fehlt"
+    return match.group(0)
+
+
+# -- Punkt 6: Geräte ohne Pfad sind schwach ---------------------------------------
+
+
+def test_node_without_path_is_weak_in_the_view() -> None:
+    view = build_topology_view(_topology(), NOW)
+
+    by_index = {node.index: node for node in view.nodes}
+    assert by_index[5].depth is None
+    assert by_index[5].weak and by_index[5].no_path
+    assert by_index[3].weak and not by_index[3].no_path
+    assert not by_index[2].weak and not by_index[4].weak
+    assert not by_index[1].weak  # der Koordinator hat keinen eigenen Empfangswert
+    assert (view.weak_count, view.device_count) == (2, 4)
+
+
+def test_signal_overview_counts_the_node_without_path(storage: Storage) -> None:
+    _gateway(storage, "w-a", _topology(NOW - timedelta(minutes=5)))
+
+    view = build_signal_view(storage.get_house_overview(include_zigbee=True), NOW)
+
+    (row,) = view.rows
+    assert (row.devices_below, row.devices_measured) == (2, 4)
+    assert row.no_path == 1
+
+
+def test_apartment_with_only_a_missing_path_is_weak_everywhere(storage: Storage) -> None:
+    report = _topology(NOW - timedelta(minutes=5))
+    good_only = report.model_copy(update={"nodes": [
+        node if node.lqi is None or node.lqi >= 60 else node.model_copy(update={"lqi": 150})
+        for node in report.nodes
+    ], "links": [
+        link if link.lqi >= 60 else link.model_copy(update={"lqi": 150})
+        for link in report.links
+    ]})
+    _gateway(storage, "w-a", good_only)
+
+    view = build_signal_view(storage.get_house_overview(include_zigbee=True), NOW)
+    (row,) = view.rows
+    assert row.level == "weak"
+    assert row.devices_below == 1
+    tasks = build_task_overview(storage, NOW)
+    assert [task.apartment_id for task in tasks.weak_signals] == ["w-a"]
+    inbox = build_overview(storage, NOW).inbox
+    item = next(item for item in inbox if item.kind == "weak_signal")
+    assert "Kein Pfad" in item.subtitle
+    assert item.action_href.endswith("#zigbee-netz")
+
+
+def test_apartment_page_marks_the_node_without_path_not_only_by_colour(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+    chart = _chart(html)
+    groups = re.split(r'(?=<g transform="translate\([^)]*\)" class="zigbee-node)', chart)[1:]
+    weak = [g for g in groups if 'data-weak="true"' in g]
+    assert len(weak) == 2
+    for group in weak:
+        assert "zigbee-weak-mark" in group  # Symbol zusätzlich zur Farbe
+    assert any("Kein Pfad" in g for g in weak)
+    assert any("LQI 40" in g for g in weak)
+    # Legende erklärt Farben, Marke und Kein Pfad
+    legend = html[html.index('class="zigbee-legend"'):html.index("<svg class=\"zigbee-topology\"")]
+    assert "Kein Pfad" in legend
+    assert "!" in legend
+    assert "Gerätenummer" in legend
+    # Liste: Gerät ohne Pfad als schwach
+    listing = html[html.index("Geräte und Verbindungen als Liste"):]
+    assert re.search(r"Endgerät 5 · Kein Pfad zum Koordinator · schwach", listing)
+    assert re.search(r"Endgerät 3 · Abstand 2 Funkstationen · LQI 40 · schwach", listing)
+
+
+# -- Punkt 1: Beschriftung, Ringe, natürliche Größe ---------------------------------
+
+
+def test_node_number_sits_in_the_symbol_and_lqi_carries_a_prefix(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    chart = _chart(client.get("/ui/apartments/w-a").text)
+
+    numbers = re.findall(r'<text class="zigbee-number"[^>]*>(\d+)</text>', chart)
+    assert sorted(int(n) for n in numbers) == [1, 2, 3, 4, 5]
+    labels = re.findall(r'<text class="zigbee-label"[^>]*>([^<]+)</text>', chart)
+    # Eine Marke nur dort, wo sie etwas sagt: an den schwachen Geräten.
+    assert sorted(labels) == ["Kein Pfad", "LQI 40"]
+    # Natürliche Größe: das Diagramm wird nicht herunterskaliert.
+    assert re.search(r'<svg class="zigbee-topology"[^>]* width="\d+" height="\d+"', chart)
+
+
+def test_label_text_has_a_halo_and_never_shrinks_below_eleven_px() -> None:
+    css = (ROOT / "fleet/static/ui/fleet-ui.css").read_text()
+    rule = re.search(r"\.zigbee-node text\{([^}]*)\}", css)
+    assert rule, "Regel für Knotentext fehlt"
+    assert "paint-order:stroke" in rule.group(1)
+    size = re.search(r"font-size:(\d+)px", rule.group(1))
+    assert size and int(size.group(1)) >= 11
+    assert re.search(r"\.zigbee-topology\{[^}]*max-width:none", css)
+    assert re.search(r"\.zigbee-scroll\{[^}]*overflow-x:auto", css)
+
+
+@pytest.mark.parametrize("extra", [0, 25])
+def test_nodes_sit_on_the_ring_of_their_depth(extra: int) -> None:
+    view = build_topology_view(_topology(extra=extra), NOW)
+
+    radius = {ring.depth: ring.radius for ring in view.rings}
+    assert list(radius) == sorted(radius)
+    assert list(radius.values()) == sorted(radius.values())
+    for node in view.nodes:
+        if node.depth is None:
+            # Kein Abstand, also kein Ring: unterhalb aller Ringe in eigenem Band.
+            assert view.no_path_band_y is not None
+            assert node.y > view.no_path_band_y > view.center_y + max(radius.values())
+            continue
+        distance = math.hypot(node.x - view.center_x, node.y - view.center_y)
+        assert abs(distance - radius[node.depth]) <= 1, node
+    # Nachbarn auf einem Ring liegen weit genug auseinander, dass die Nummern frei stehen.
+    for depth in [*radius, None]:
+        members = [n for n in view.nodes if n.depth == depth]
+        for a in members:
+            for b in members:
+                if a is not b:
+                    assert math.hypot(a.x - b.x, a.y - b.y) >= 44
+    # Alles liegt innerhalb der Zeichenfläche.
+    for node in view.nodes:
+        assert 30 <= node.x <= view.width - 30 and 30 <= node.y <= view.height - 30
+
+
+def test_ring_legend_matches_the_drawing(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+
+    assert "Jede Reihe" not in html
+    assert "Ring" in html[html.index('class="zigbee-legend"'):]
+    chart = _chart(html)
+    assert len(re.findall(r'<circle class="zigbee-ring', chart)) == 2  # Abstand 1 und 2
+    assert "Ohne Pfad zum Koordinator" in chart
+
+
+# -- Punkt 7: Kartenstand in Ortszeit -------------------------------------------------
+
+
+def test_map_time_is_local_with_relative_age() -> None:
+    view = build_topology_view(_topology(NOW), NOW + timedelta(minutes=12))
+
+    assert view.taken_at_text == "02.12.2026, 16:07 Uhr"
+    assert view.age_text == "vor 12 Min."
+
+
+def test_apartment_page_shows_no_utc(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC) - timedelta(minutes=3)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text.split('id="zigbee-netz"')[1]
+    section = re.sub(r"<[^>]+>", "", html.split("</section>")[0])
+
+    assert "UTC" not in section
+    assert re.search(r"Stand \d\d\.\d\d\.\d{4}, \d\d:\d\d Uhr \(vor 3 Min\.\)", section)

@@ -51,5 +51,10 @@
                 select.form.submit();
             });
         });
+
+        // A Zigbee diagram wider than the screen starts centred on the coordinator.
+        document.querySelectorAll(".zigbee-scroll").forEach(function (frame) {
+            frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2;
+        });
     });
 })();

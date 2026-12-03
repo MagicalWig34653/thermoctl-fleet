@@ -100,6 +100,7 @@ from fleet.ui_tasks import (
     WeakSignalTask,
     build_task_overview,
 )
+from protocol.zigbee_topology import WEAK_BELOW
 
 # One label per inbox item kind -- used only for the item's CSS class
 # (`.inbox-item--{{ item.kind }}`), never printed as text itself (every row
@@ -213,10 +214,15 @@ def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
 
 
 def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
-    reading = (
-        f"LQI {task.worst_lqi}" if task.worst_lqi is not None
-        else f"Signal {task.worst_signal_quality} von 100 (frühere Messart)"
-    )
+    readings = []
+    if task.worst_lqi is not None and (task.worst_lqi < WEAK_BELOW or not task.no_path):
+        readings.append(f"LQI {task.worst_lqi}")
+    if task.no_path:
+        devices = "Gerät" if task.no_path == 1 else "Geräten"
+        readings.append(f"Kein Pfad bei {task.no_path} {devices}")
+    if not task.from_map:
+        readings.append(f"Signal {task.worst_signal_quality} von 100 (frühere Messart)")
+    reading = " · ".join(readings)
     return InboxItem(
         kind=_KIND_WEAK_SIGNAL,
         title="Schwacher Funkempfang",
@@ -224,7 +230,7 @@ def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
         apartment_id=task.apartment_id,
         since_text=task.last_contact_text,
         action_label="Zigbee-Netz ansehen",
-        action_href=task.apartment_href if task.worst_lqi is not None else "/ui/funk",
+        action_href=task.apartment_href if task.from_map else "/ui/funk",
         stale_hint=task.stale_hint,
         icon="network",
         warn=True,

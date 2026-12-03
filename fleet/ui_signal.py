@@ -13,8 +13,7 @@ from fleet.ui_tasks import (
     _stale_hint,
     classify_signal,
 )
-from fleet.ui_zigbee import STALE_AFTER, classify_lqi
-from protocol.zigbee_topology import WEAK_BELOW
+from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 
 _LEVEL_LABELS = {"weak": "Schwach", "borderline": "Grenzwertig", "good": "Gut"}
 
@@ -36,6 +35,8 @@ class SignalRow:
     devices_below: int | None
     devices_measured: int | None
     worst_lqi: int | None = None
+    # Devices the map shows without a path to the coordinator; they count as weak.
+    no_path: int = 0
 
 
 @dataclass(frozen=True)
@@ -61,24 +62,25 @@ def _row(overview: ApartmentOverview, now: datetime) -> SignalRow | None:
     report = overview.zigbee_topology
     if report is not None:
         lqi = report.worst_lqi
-        if lqi is None:
+        summary = weak_summary(report)
+        if lqi is None and not summary.no_path:
             return None
-        values = report.measured_lqi
-        level = classify_lqi(lqi)
+        level = "weak" if summary.no_path else classify_lqi(lqi if lqi is not None else 0)
         return SignalRow(
             apartment_id=overview.apartment_id,
             href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
             label=overview.label,
             property_name=overview.property_name,
             floor=overview.floor,
-            worst_signal_quality=round(lqi * 100 / 255),
+            worst_signal_quality=round(lqi * 100 / 255) if lqi is not None else 0,
             level=level,
             level_label="Mittel" if level == "borderline" else _LEVEL_LABELS[level],
             last_contact_text=f"vor {_relative_duration(now, report.taken_at)}",
             stale_hint="Netzkarte ist veraltet" if now - report.taken_at > STALE_AFTER else None,
-            devices_below=sum(value < WEAK_BELOW for value in values),
-            devices_measured=len(values),
+            devices_below=summary.weak,
+            devices_measured=summary.devices,
             worst_lqi=lqi,
+            no_path=summary.no_path,
         )
     if overview.latest is None:
         return None
@@ -128,6 +130,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
         else:
             ranked.append(row)
     ranked.sort(key=lambda row: (
+        -row.no_path,
         row.worst_lqi if row.worst_lqi is not None else row.worst_signal_quality * 255 / 100,
         row.apartment_id,
     ))

@@ -9,7 +9,7 @@
     <div>
         <div class="eyebrow">Betrieb</div>
         <h1>Zigbee-Netz</h1>
-        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte des Gateways. LQI misst die Empfangsstärke von 0 bis 255. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
+        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte des Gateways. LQI misst die Empfangsstärke von 0 bis 255. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
     </div>
 </div>
 
@@ -36,8 +36,8 @@
                     </a>
                 </td>
                 <td class="muted-cell">{{ row.property_name or "Ohne Liegenschaft" }}</td>
-                <td class="status-cell"><span class="badge {{ 'error' if row.level == 'weak' else 'warn' }}"><span aria-hidden="true">{{ "!" if row.level == "weak" else "◔" }}</span> {{ row.level_label }} · {% if row.worst_lqi is not none %}LQI {{ row.worst_lqi }}{% else %}{{ row.worst_signal_quality }} von 100 (frühere Messart){% endif %}</span></td>
-                <td class="devices-cell">{% if row.devices_measured is not none %}{{ row.devices_below }} von {{ row.devices_measured }} {{ "Gerät" if row.devices_measured == 1 else "Geräten" }} schwach{% if row.worst_lqi is not none %} (LQI unter 60){% endif %}{% else %}<span class="muted">Keine Messwerte je Gerät</span>{% endif %}</td>
+                <td class="status-cell"><span class="badge {{ 'error' if row.level == 'weak' else 'warn' }}"><span aria-hidden="true">{{ "!" if row.level == "weak" else "◔" }}</span> {{ row.level_label }} · {% if row.worst_lqi is not none and (row.worst_lqi < 60 or not row.no_path) %}LQI {{ row.worst_lqi }}{% elif row.no_path %}Kein Pfad{% else %}{{ row.worst_signal_quality }} von 100 (frühere Messart){% endif %}</span>{% if row.no_path and row.worst_lqi is not none and row.worst_lqi < 60 %} <span class="badge error"><span aria-hidden="true">!</span> Kein Pfad</span>{% endif %}</td>
+                <td class="devices-cell">{% if row.devices_measured is not none %}{{ row.devices_below }} von {{ row.devices_measured }} {{ "Gerät" if row.devices_measured == 1 else "Geräten" }} schwach{% if row.no_path %} (LQI unter 60 oder kein Pfad){% elif row.worst_lqi is not none %} (LQI unter 60){% endif %}{% else %}<span class="muted">Keine Messwerte je Gerät</span>{% endif %}</td>
                 <td class="muted">{{ row.last_contact_text }}{% if row.stale_hint %}<br><small>{{ row.stale_hint }}</small>{% endif %}</td>
                 <td class="chevron-cell"><a href="{{ row.href }}" tabindex="-1" aria-hidden="true">{{ icons.icon("chevron") }}</a></td>
             </tr>
