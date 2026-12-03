@@ -13,6 +13,13 @@ while IFS= read -r line || [ -n "$line" ]; do
     *) echo 'Unbekannter Eintrag im Fleet-Alerts-Secret.' >&2; exit 1 ;;
   esac
 done < /run/secrets/fleet_alerts
+# Optional external MariaDB: stack.mariadb.yaml mounts the URL as a secret,
+# it replaces the SQLite default from stack.yaml.
+if [ -f /run/secrets/fleet_database_url ]; then
+  database_url=$(cat /run/secrets/fleet_database_url)
+  export "FLEET_DATABASE_URL=$database_url"
+  unset database_url
+fi
 
 if [ "${1:-}" = serve ]; then
   # Only start with the expected schema. Image rollback cannot undo a migration.
@@ -29,7 +36,7 @@ expected = set(ScriptDirectory.from_config(_alembic_config(url)).get_heads())
 with create_engine_from_url(url).connect() as connection:
     actual = set(MigrationContext.configure(connection).get_current_heads())
 if actual != expected:
-    raise SystemExit("SQLite-Schema passt nicht zum Fleet-Image. Wartungsmigration erforderlich.")
+    raise SystemExit("Datenbankschema passt nicht zum Fleet-Image. Wartungsmigration erforderlich.")
 PY
   # Fleet itself validates proxy peers for session and rate-limit logic.
   set -- uvicorn fleet.app:app --host 0.0.0.0 --port 8000 --no-proxy-headers
