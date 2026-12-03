@@ -301,7 +301,12 @@ def test_page_renders_rows_in_order_with_links_and_age(
     assert "1 von 2 Geräten" in html
     assert "keine angabe" in html.lower()
     assert "h-never" in html
-    assert "h-fine" not in html  # good apartments are only counted
+    # Good apartments are only counted, never a table row. h-fine reports without a
+    # map, so it is named once more under "Ohne Netzkarte" (where to switch it on).
+    table = html[html.index("<table"):html.index("</table>")]
+    assert "h-fine" not in table
+    no_map = html[html.index('class="signal-no-map"'):]
+    assert 'href="/ui/apartments/h-fine"' in no_map[:no_map.index("</section>")]
     assert response.headers["cache-control"] == "no-store"
     assert 'aria-current="page"' in html  # the sidebar entry is active
 

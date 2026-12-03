@@ -569,7 +569,8 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 "„Keine Angabe“ listet nur die nie gemeldete Basisstation: „Die Basisstation hat "
                 "sich noch nie gemeldet … Einrichtung der Basisstation prüfen“, ohne Hinweis "
                 "zum Einschalten der Netzkarte. Den gibt es getrennt unter „Ohne Netzkarte“, "
-                "nur für die Basisstation, die sich meldet, aber keine Karte schickt.",
+                "nur für die Basisstation, die sich meldet, aber keine Karte schickt, und "
+                "dort mit Namen (gateway-vier).",
                 lambda width: [page.locator(".signal-no-map"), page.locator(".signal-unknown")],
             )
             unknown = page.locator(".signal-unknown")
@@ -580,6 +581,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             expect(page.locator(".signal-no-map")).to_contain_text(
                 "1 Basisstation meldet sich, hat aber noch keine Netzkarte geschickt"
             )
+            no_map_links = page.locator(".signal-no-map a.row-link")
+            expect(no_map_links).to_have_count(1)
+            expect(no_map_links).to_have_text("gateway-vier")
+            expect(no_map_links).to_have_attribute("href", "/ui/apartments/gateway-vier")
             capture(
                 "/ui/apartments/gateway-drei", "nie-gemeldet",
                 lambda: page.get_by_text(

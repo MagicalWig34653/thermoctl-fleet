@@ -275,6 +275,41 @@ def test_overview_gives_the_opt_in_hint_only_for_a_reporting_base_station_withou
     assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT" not in unknown
 
 
+def test_opt_in_block_names_the_base_stations_without_map(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Bildsichtung Hauptsession: „1 Basisstation meldet sich …“ allein sagt nicht, wo die
+    Netzkarte einzuschalten ist. Der Block listet die betroffenen Basisstationen wie
+    „Keine Angabe“: Link zur Wohnung, Name (sonst Kennung), Liegenschaft."""
+
+    prop = storage.create_property(name="Haus Linde", address="Lindenweg 1")
+    storage.create_apartment(
+        "w-quiet", property_id=prop.id, label="Wohnung Linde 3", floor=None,
+        orientation=None, state="occupied", heating_circuits=2, pilot_mode=False,
+    )
+    _reporting(storage, "w-quiet")
+    _reporting(storage, "w-plain")
+    _gateway(storage, "w-never")
+    _gateway(storage, "w-mapped", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    match = re.search(r'<section[^>]*class="signal-no-map".*?</section>', html, re.S)
+    assert match, "Hinweis für Basisstationen ohne Netzkarte fehlt"
+    block = match.group(0)
+    assert "2 Basisstationen melden sich, haben aber noch keine Netzkarte geschickt" in _text(
+        block
+    )
+    links = re.findall(r'<a class="row-link" href="([^"]+)"[^>]*>([^<]+)</a>', block)
+    assert links == [
+        ("/ui/apartments/w-plain", "w-plain"),
+        ("/ui/apartments/w-quiet", "Wohnung Linde 3"),
+    ]
+    assert "· Haus Linde" in _text(block)
+    assert "w-never" not in block
+    assert "w-mapped" not in block
+
+
 def test_overview_without_reporting_base_station_has_no_opt_in_block(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
 ) -> None:

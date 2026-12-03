@@ -55,7 +55,9 @@ Basisstation hat sich noch nie gemeldet … Einrichtung der Basisstation prüfen
 Karte ohne Empfangswerte mit eigenem Satz. Der Hinweis zum Einschalten samt Variable
 steht nur unter „Ohne Netzkarte“ (`.signal-no-map`) und nur, wenn sich mindestens eine
 Basisstation meldet, aber keine Karte schickt; eine solche steht mit der früheren Messart
-in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Handbuch der Basisstation
+in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Der Block nennt die
+betroffenen Basisstationen wie „Keine Angabe“ (Link zur Wohnung, Name oder Kennung,
+Liegenschaft), damit klar ist, wo die Netzkarte einzuschalten ist; der Zähltext bleibt. Handbuch der Basisstation
 entsprechend nachgezogen. Begriff für das Gerät in allen
 Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× gegenüber
 24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
