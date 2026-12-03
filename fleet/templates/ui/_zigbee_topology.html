@@ -1,17 +1,33 @@
+{% macro snapshot_hint() -%}
+Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> im thermoctl-Container des Gateways <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> des Gateways) und bis zu einer Stunde warten.
+{%- endmacro %}
 <section class="panel panel-wide" id="zigbee-netz" aria-labelledby="zigbee-heading">
     <h2 id="zigbee-heading">Zigbee-Netz</h2>
     {% if topology %}
-    <p class="subtitle">Stand <time datetime="{{ topology.taken_at.isoformat() }}">{{ topology.taken_at.strftime('%d.%m.%Y um %H:%M UTC') }}</time>{% if topology.stale %} · Veraltet{% endif %}</p>
+    <p class="subtitle zigbee-stand">Stand <time datetime="{{ topology.taken_at.isoformat() }}">{{ topology.taken_at_text }}</time> ({{ topology.age_text }}){% if topology.stale %} · <strong>Veraltet:</strong> älter als zwei Stunden, das Gateway hat seitdem keine neue Netzkarte geschickt{% endif %}</p>
     {% if topology.nodes %}
-    <p class="subtitle">Empfangsstärke (LQI) von 0 bis 255. Höher ist besser. Jede Reihe zeigt Geräte mit ähnlichem Abstand zum Koordinator, der Zentrale des Netzes.</p>
+    <p class="subtitle">{{ topology.weak_count }} von {{ topology.device_count }} {{ "Gerät" if topology.device_count == 1 else "Geräten" }} schwach{% if topology.no_path_count %}, davon {{ topology.no_path_count }} ohne Pfad zum Koordinator{% endif %}. Empfangsstärke (LQI) von 0 bis 255, höher ist besser.</p>
     <ul class="zigbee-legend" aria-label="Legende">
-        <li><span class="zigbee-sample good"></span>Gut, ab 130</li>
-        <li><span class="zigbee-sample borderline"></span>Mittel, 60–129</li>
-        <li><span class="zigbee-sample weak"></span>Schwach, unter 60</li>
-        <li>Raute: Koordinator · Quadrat: Router · Kreis: Endgerät</li>
+        <li><span class="zigbee-sample good"></span>Gut, ab LQI 130</li>
+        <li><span class="zigbee-sample borderline"></span>Mittel, LQI 60–129</li>
+        <li><span class="zigbee-sample weak"></span>Schwach, unter LQI 60</li>
+        <li><span class="zigbee-key-mark" aria-hidden="true">!</span>Schwaches Gerät, zusätzlich beschriftet mit „LQI 40“ oder „Kein Pfad“ (keine Verbindung zum Koordinator)</li>
+        <li><span class="zigbee-key-number" aria-hidden="true">3</span>Zahl im Symbol: Gerätenummer, wie in der Liste unten</li>
+        <li>Raute: Koordinator (Mitte) · Quadrat: Router · Kreis: Endgerät</li>
+        <li>Ringe: Abstand zum Koordinator in Funkstationen; Geräte ohne Pfad stehen unter der gestrichelten Linie</li>
     </ul>
-    <svg class="zigbee-topology" viewBox="0 0 {{ topology.width }} {{ topology.height }}" role="img"
-        aria-label="Netzdiagramm mit {{ topology.nodes | length }} anonymen Geräten und {{ topology.links | length }} Verbindungen">
+    <p class="tiny muted zigbee-scroll-hint">Das Diagramm erscheint in Originalgröße. Ist es breiter als der Bildschirm, lässt es sich waagerecht verschieben.</p>
+    <div class="zigbee-scroll" tabindex="0" aria-label="Netzdiagramm, waagerecht verschiebbar">
+    <svg class="zigbee-topology" width="{{ topology.width }}" height="{{ topology.height }}" viewBox="0 0 {{ topology.width }} {{ topology.height }}" role="img"
+        aria-label="Netzdiagramm mit {{ topology.nodes | length }} anonymen Geräten und {{ topology.links | length }} Verbindungen, {{ topology.weak_count }} davon schwach">
+        {% for ring in topology.rings if ring.radius %}
+        <circle class="zigbee-ring" cx="{{ topology.center_x }}" cy="{{ topology.center_y }}" r="{{ ring.radius }}" />
+        <text class="zigbee-ring-label" x="{{ ring.label_x }}" y="{{ ring.label_y }}" text-anchor="middle">{{ ring.label }}</text>
+        {% endfor %}
+        {% if topology.no_path_band_y is not none %}
+        <line class="zigbee-band-line" x1="12" x2="{{ topology.width - 12 }}" y1="{{ topology.no_path_band_y }}" y2="{{ topology.no_path_band_y }}" />
+        <text class="zigbee-ring-label" x="{{ topology.center_x }}" y="{{ topology.no_path_band_y + 18 }}" text-anchor="middle">Ohne Pfad zum Koordinator</text>
+        {% endif %}
         {% for link in topology.links %}
         <line class="zigbee-link {{ link.quality }}" x1="{{ link.source.x }}" y1="{{ link.source.y }}"
               x2="{{ link.target.x }}" y2="{{ link.target.y }}">
@@ -19,30 +35,33 @@
         </line>
         {% endfor %}
         {% for node in topology.nodes %}
-        <g transform="translate({{ node.x }} {{ node.y }})" class="zigbee-node {{ node.quality }}" data-role="{{ node.role }}">
-            <title>{{ node.label }}{% if node.lqi is not none %}, LQI {{ node.lqi }}{% endif %}</title>
+        <g transform="translate({{ node.x }} {{ node.y }})" class="zigbee-node {{ node.quality }}" data-role="{{ node.role }}" data-weak="{{ 'true' if node.weak else 'false' }}">
+            <title>{{ node.label }}{% if node.no_path %}, kein Pfad zum Koordinator{% endif %}{% if node.lqi is not none %}, LQI {{ node.lqi }}{% endif %}{% if node.weak %}, schwach{% endif %}</title>
+            {% if node.weak %}<circle class="zigbee-weak-ring" r="20" />{% endif %}
             {% if node.role == "coordinator" %}
-            <path d="M0 -13 13 0 0 13 -13 0Z" />
+            <path d="M0 -17 17 0 0 17 -17 0Z" />
             {% elif node.role == "router" %}
-            <rect x="-10" y="-10" width="20" height="20" rx="3" />
+            <rect x="-13" y="-13" width="26" height="26" rx="4" />
             {% else %}
-            <circle r="8" />
+            <circle r="13" />
             {% endif %}
-            <text y="27" text-anchor="middle">{{ node.index }}</text>
-            {% if node.lqi is not none and node.role != "coordinator" %}
-            <text y="-16" text-anchor="middle">{{ node.lqi }}</text>
+            <text class="zigbee-number" y="4.5" text-anchor="middle">{{ node.index }}</text>
+            {% if node.weak %}
+            <g class="zigbee-weak-mark" transform="translate(14 -14)"><circle r="8" /><text y="4" text-anchor="middle">!</text></g>
+            <text class="zigbee-label" y="34" text-anchor="middle">{% if node.no_path %}Kein Pfad{% else %}LQI {{ node.lqi }}{% endif %}</text>
             {% endif %}
         </g>
         {% endfor %}
     </svg>
+    </div>
     {% if topology.repeater_hint %}
-    <p class="subtitle"><strong>Repeater nötig?</strong> Prüfe vor Ort die schwachen Verbindungen. Ein Zigbee-Router zwischen Zentrale und betroffenem Bereich kann helfen.</p>
+    <p class="subtitle"><strong>Repeater nötig?</strong> Die schwachen Verbindungen vor Ort prüfen. Ein Zigbee-Router zwischen Zentrale und betroffenem Bereich kann helfen.</p>
     {% endif %}
     <details class="zigbee-values">
         <summary>Geräte und Verbindungen als Liste</summary>
         <ul class="list-plain">
             {% for node in topology.nodes %}
-            <li>{{ node.label }} · {% if node.depth is none %}kein Pfad zum Koordinator{% else %}Abstand {{ node.depth }} Funkstationen{% endif %}{% if node.lqi is not none %} · LQI {{ node.lqi }}{% endif %}</li>
+            <li{% if node.weak %} class="zigbee-weak-item"{% endif %}>{% if node.weak %}<span class="zigbee-key-mark" aria-hidden="true">!</span> {% endif %}{{ node.label }} · {% if node.depth is none %}Kein Pfad zum Koordinator{% else %}Abstand {{ node.depth }} Funkstationen{% endif %}{% if node.lqi is not none %} · LQI {{ node.lqi }}{% endif %}{% if node.weak %} · schwach{% endif %}</li>
             {% endfor %}
         </ul>
         {% if topology.links %}
@@ -54,9 +73,9 @@
         {% endif %}
     </details>
     {% else %}
-    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte.</p>
+    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte. Das Gateway hat die Karte geschickt, aber in ihr steht kein Zigbee-Gerät, auch nicht der Koordinator. Bei angelernten Geräten den Zigbee-Dienst des Gateways prüfen.</p>
     {% endif %}
     {% else %}
-    <p class="subtitle">Das Gateway hat noch keine Zigbee-Netzkarte gemeldet.</p>
+    <p class="subtitle zigbee-missing">Dieses Gateway hat noch keine Netzkarte geschickt. {{ snapshot_hint() }}</p>
     {% endif %}
 </section>

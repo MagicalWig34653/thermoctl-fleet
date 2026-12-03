@@ -62,6 +62,48 @@ passed/75 skipped.
 migrate` and `scripts/backup-db.sh`/`restore-db.sh` stay SQLite-only and refuse an
 external database. SQLite stays the default. No data migration from SQLite to MariaDB.
 
+## Zigbee-Netz, Abnahme Runde 3 (2026-12-03, Karte 1E9E3185)
+
+**Netzkarte:** Der Koordinator steht in der Mitte, jedes Gerät auf dem Ring seines Abstands
+(zu den Geräten gedreht, mit denen es auf inneren Ringen verbunden ist); Geräte ohne Pfad
+stehen in einem beschrifteten Band unter den Ringen. Die Gerätenummer steht im Symbol, nur
+schwache Geräte tragen eine Marke („LQI 40“ oder „Kein Pfad“) plus „!“ und gestrichelten
+Ring, also nicht nur Farbe. Text hat einen Hintergrund-Halo (`paint-order:stroke`), ist 12 px
+groß und wird nie verkleinert: Das SVG hat seine natürliche Größe in einem eigenen,
+waagerecht verschiebbaren Rahmen (`.zigbee-scroll`, startet mittig), die Seite selbst
+scrollt nicht waagerecht. Die Legende erklärt Farben, „!“, Gerätenummer, Formen und Ringe.
+Der Kartenstand steht in Ortszeit mit relativer Angabe („03.12.2026, 09:52 Uhr (vor 3 Std.)“),
+„Veraltet“ ist erklärt.
+
+**Kein Pfad ist schwach (wie thermoctl):** `fleet.ui_zigbee.node_is_weak`/`weak_summary`
+zählen Geräte ohne Pfad als schwach: Übersicht `/ui/funk` (Zähler, Sortierung, Spalte
+„x von y Geräten schwach (LQI unter 60 oder kein Pfad)“, Marke „Kein Pfad“), Posteingang
+und Navigationszähler (eine Wohnung nur mit fehlendem Pfad ist ein Eintrag), Karte und Liste.
+
+Tests: `tests/test_ui_zigbee_view.py` und der Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment` (390/768/1280 px, hell und dunkel:
+kleinste Diagrammschrift ≥ 11 px, Rahmen scrollt bei 30 Geräten auf 390 px, Seite nicht).
+**Abnahmebilder:** Mit `FLEET_ZIGBEE_SHOT_DIR` legt derselbe Test je Zustand Bilder bei
+1280 und 390 px in hell und dunkel ab; `shoot_for_review` blendet „Hier prüfen: …“ ein,
+rahmt das geänderte Element 3 px gestrichelt magenta und fotografiert den Viewport.
+
+**Leerzustände und Begriffe:** „Keine Angabe“ auf `/ui/funk` und die Wohnungsseite ohne
+Netzkarte nennen Grund (Netzkarte am Gateway nicht eingeschaltet oder erster stündlicher
+Scan steht aus) und nächsten Schritt (`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json`
+im thermoctl-Container setzen, bis zu einer Stunde warten); das Gateway-Handbuch
+(`image/common/README.md`, „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
+thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
+„Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
+„x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:
+`tests/test_ui_zigbee_texts.py`.
+
+**Seitenleiste:** Das Symbol für „Zigbee-Netz“ fehlte, weil die Svelte-Navigation
+(`frontend/src/Navigation.svelte`) die serverseitig gerenderten Links ersetzt und ihre
+eigene Symboltabelle `network` nicht kannte; ohne Symbol rückte die Beschriftung aus der
+Flucht. Die Tabelle kennt jetzt `network`, ein unbekannter Name fällt wie in
+`_icons.html` auf `grid` zurück. Tests: `test_sidebar_symbols_line_up` (Browser, 1280 px
+und geöffnetes Menü bei 390 px: jedes Symbol gezeichnet, gleiche x-Position).
+
 ## Zigbee-Netz je Gateway und Wohnung (2026-12-02, Karte 1E9E3185)
 
 `/ui/funk` zeigt schwache und mittlere Wohnungen nach Empfangsstärke. Von dort führt

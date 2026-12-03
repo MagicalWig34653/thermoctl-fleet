@@ -128,7 +128,7 @@
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Heartbeats im gewählten Zeitraum.</p></div>
+    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung (Herzschlag) des Gateways im gewählten Zeitraum. Das Gateway schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist es ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
     {% endif %}
 </section>
 
@@ -194,7 +194,7 @@
     <div class="stat-row">
         <div><span class="muted">Schwächste Batterie</span><b>{{ detail.weakest_battery_percent }} %</b></div>
         {% if not topology %}
-        <div><span class="muted">Signalqualität aus älteren Meldungen</span><b>{{ detail.worst_signal_quality }} von 100</b></div>
+        <div><span class="muted">Schlechteste Signalqualität (frühere Messart, 0–100)</span><b>{{ detail.worst_signal_quality }} von 100</b></div>
         {% endif %}
         <div><span class="muted">Stille Geräte</span><b>{{ detail.silent_devices }}</b></div>
         <div><span class="muted">Zigbee-Bridge</span><b>{{ detail.zigbee_bridge }}</b></div>
@@ -205,7 +205,7 @@
         <div>{{ device.label or device.device_id }}{% if device.label %}<small>{{ device.device_id }}</small>{% endif %}</div>
         <div class="row-actions">
             <span>{{ device.battery_percent ~ " % Batterie" if device.battery_percent is not none else "Batterie unbekannt" }}</span>
-            {% if not topology %}<span class="tiny muted">{{ device.signal_quality ~ " von 100 (Altwert)" if device.signal_quality is not none else "Signal unbekannt" }}</span>{% endif %}
+            {% if not topology %}<span class="tiny muted">{{ "Signal " ~ device.signal_quality ~ " von 100 (frühere Messart)" if device.signal_quality is not none else "Signal unbekannt" }}</span>{% endif %}
         </div>
     </div>
     {% endfor %}

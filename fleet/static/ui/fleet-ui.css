@@ -853,10 +853,18 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .signal-unknown h2{font-size:15px;margin:0 0 4px}
 .list-plain{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:13px}
 
-.zigbee-topology{display:block;width:100%;max-width:740px;height:auto;margin:1rem auto}
+.zigbee-scroll{overflow-x:auto;overscroll-behavior-x:contain;max-width:100%;margin:.75rem 0 1rem;border:1px solid var(--line);border-radius:12px;background:var(--background)}
+.zigbee-scroll:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.zigbee-topology{display:block;width:auto;height:auto;max-width:none;margin:0 auto}
+.zigbee-scroll-hint{margin:.25rem 0 0}
 .zigbee-legend{display:flex;flex-wrap:wrap;gap:.45rem 1rem;list-style:none;padding:0}
 .zigbee-legend li{display:flex;align-items:center;gap:.45rem}
 .zigbee-sample{display:inline-block;width:2rem;color:var(--zigbee-quality);border-top:3px solid currentColor}
+.zigbee-key-mark{display:inline-grid;place-items:center;flex:none;width:1.25rem;height:1.25rem;border-radius:50%;background:var(--danger);color:var(--background);font-weight:800;font-size:.8rem;line-height:1}
+.zigbee-key-number{display:inline-grid;place-items:center;flex:none;width:1.5rem;height:1.5rem;border-radius:50%;border:2px solid var(--fleet-muted-text);font-weight:700;font-size:.75rem}
+.zigbee-ring{fill:none;stroke:var(--line);stroke-width:1.5}
+.zigbee-band-line{stroke:var(--danger);stroke-width:1.5;stroke-dasharray:6 5}
+.zigbee-ring-label{font-size:12px;fill:var(--fleet-muted-text);paint-order:stroke;stroke:var(--background);stroke-width:4px;stroke-linejoin:round}
 .zigbee-link{stroke:var(--zigbee-quality);stroke-width:2}
 .zigbee-link.borderline{stroke-dasharray:7 4}
 .zigbee-link.weak{stroke-dasharray:2 4;stroke-width:3}
@@ -865,9 +873,17 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .zigbee-sample.good,.zigbee-link.good,.zigbee-node.good{--zigbee-quality:var(--success)}
 .zigbee-sample.borderline,.zigbee-link.borderline,.zigbee-node.borderline{--zigbee-quality:var(--warning)}
 .zigbee-sample.weak,.zigbee-link.weak,.zigbee-node.weak{--zigbee-quality:var(--danger)}
-.zigbee-node :is(path,rect,circle){fill:var(--background);stroke:var(--zigbee-quality,currentColor);stroke-width:2.5}
-.zigbee-node text{font-size:18px;fill:currentColor;stroke:none}
+.zigbee-node>:is(path,rect,circle){fill:var(--background);stroke:var(--zigbee-quality,currentColor);stroke-width:2.5}
+.zigbee-node text{font-size:12px;font-weight:700;fill:var(--foreground);paint-order:stroke;stroke:var(--background);stroke-width:4px;stroke-linejoin:round}
+.zigbee-node .zigbee-number{stroke:none}
+.zigbee-node .zigbee-label{fill:var(--danger)}
+.zigbee-node>.zigbee-weak-ring{fill:none;stroke:var(--danger);stroke-width:2;stroke-dasharray:4 3}
+.zigbee-weak-mark circle{fill:var(--danger);stroke:var(--background);stroke-width:2}
+.zigbee-weak-mark text{fill:var(--background);stroke:none;font-size:12px;font-weight:800}
+.zigbee-weak-item{font-weight:600}
+.zigbee-weak-item .zigbee-key-mark{display:inline-grid;vertical-align:-.2em}
 .zigbee-values summary{cursor:pointer}
+.signal-unknown-hint code,.zigbee-missing code{overflow-wrap:anywhere}
 #zigbee-netz{scroll-margin-top:1rem;margin-bottom:1rem}
 
 
