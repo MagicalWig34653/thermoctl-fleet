@@ -1605,8 +1605,9 @@ def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
             {"medium": "emmc", "life_time_a": 8, "life_time_b": 2, "pre_eol": 1,
              "written_bytes_since_boot": 5, "fs_errors": 0},
             ["Speicherverschleiß", "Austausch vormerken", "70–80 %", "10–20 %",
-             "Reserveblöcke", "80 % verbraucht", "noch zu wenig Verlauf",
-             "Geschriebene Daten je Tag"],
+             "der höhere Wert zählt", "Reserveblöcke", "80 % verbraucht",
+             "noch zu wenig Verlauf", "Geschriebene Daten je Tag",
+             "sobald ein ganzer Tag gemeldet ist"],
         ),
         (
             {"medium": "sd", "written_bytes_since_boot": 5},

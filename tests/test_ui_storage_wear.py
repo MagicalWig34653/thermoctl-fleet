@@ -276,3 +276,12 @@ def test_projection_with_both_bounds_in_the_same_month_names_it_once(
     )
     display = build_storage_wear_display(_emmc(2, 8, 1), [], TODAY)
     assert display.projection_text == expected
+
+
+def test_history_without_a_complete_day_explains_instead_of_drawing_empty_bars() -> None:
+    only_today = [WearDay(day=TODAY, life_time_a=1, life_time_b=1, written_bytes=5_000_000)]
+    display = build_storage_wear_display(_emmc(), only_today, TODAY)
+    assert display.history_complete is False
+
+    yesterday = [*only_today, WearDay(day=TODAY - timedelta(days=1), written_bytes=9_000_000)]
+    assert build_storage_wear_display(_emmc(), yesterday, TODAY).history_complete is True

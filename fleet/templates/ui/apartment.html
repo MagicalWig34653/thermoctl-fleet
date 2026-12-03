@@ -447,7 +447,7 @@
     <div class="list-row"><span class="muted">Speicher</span><span>{{ wear.medium_text }}</span></div>
     {% endif %}
     {% if wear.show_levels %}
-    <div class="list-row"><span class="muted">Verbraucht, Bereich A</span><span>{{ wear.life_a_text }}</span></div>
+    <div class="list-row"><span class="muted">Verbraucht, Bereich A<small>Das Modul meldet zwei Bereiche, der höhere Wert zählt</small></span><span>{{ wear.life_a_text }}</span></div>
     <div class="list-row"><span class="muted">Verbraucht, Bereich B</span><span>{{ wear.life_b_text }}</span></div>
     <div class="list-row"><span class="muted">Reserveblöcke</span><span>{{ wear.pre_eol_text }}</span></div>
     <div class="list-row"><span class="muted">80 % verbraucht<small>Hochrechnung bei gleicher Schreiblast</small></span><span>{{ wear.projection_text }}</span></div>
@@ -459,6 +459,7 @@
     {% if wear.history %}
     <figure class="wear-history">
         <figcaption class="tiny muted">Geschriebene Daten je Tag, letzte {{ wear.history | length }} Tage</figcaption>
+        {% if wear.history_complete %}
         <svg class="wear-bars" viewBox="0 0 {{ wear.history | length * 10 }} 40" preserveAspectRatio="none" role="img" aria-label="Geschriebene Daten je Tag">
             {% for bar in wear.history %}
             {% set height = [bar.percent * 0.38, 1] | max %}
@@ -469,6 +470,9 @@
             {% for bar in wear.history %}<li>{{ bar.label }}: {{ bar.text }}</li>{% endfor %}
         </ul>
         <div class="progress-meta" aria-hidden="true"><span>{{ wear.history[0].label }}</span><span>{{ wear.history[-1].label }}</span></div>
+        {% else %}
+        <p class="tiny muted">Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist.</p>
+        {% endif %}
     </figure>
     {% endif %}
 </section>

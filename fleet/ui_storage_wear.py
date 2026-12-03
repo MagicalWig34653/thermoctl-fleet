@@ -116,6 +116,9 @@ class StorageWearDisplay:
     average_written_text: str | None = None
     fs_errors_text: str | None = None
     history: list[WriteBar] = field(default_factory=list)
+    # False while no complete day (before today) is stored: the bars would
+    # only be empty stubs, so the panel says why instead of drawing them.
+    history_complete: bool = False
 
 
 def format_bytes(value: int) -> str:
@@ -227,6 +230,7 @@ def build_storage_wear_display(
             else f"{report.fs_errors} seit Inbetriebnahme des Dateisystems"
         ),
         history=_history(days, today),
+        history_complete=any(day.day < today for day in days),
     )
 
 

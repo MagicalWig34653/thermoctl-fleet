@@ -35,7 +35,9 @@ short light; on a phone it is its own card row labelled "Speicher" (class
 `storage-cell`, not `status-cell`, which would share the status badge's grid area).
 Projection text names one month when both bounds fall into it ("voraussichtlich
 Dezember 2026"). Demo seed (`tools/docs_screenshots.py`): one yellow gateway with 60
-days of history, one red, one SD card, one eMMC without values.
+days of history, one red, one SD card, one eMMC without values. Without a complete day the
+panel says "Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist" instead of empty
+bars; areas A/B carry the note that the higher value counts.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
