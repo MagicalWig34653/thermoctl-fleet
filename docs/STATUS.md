@@ -60,7 +60,8 @@ entsprechend nachgezogen. Begriff für das Gerät in allen
 Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× gegenüber
 24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
 externen Zigbee2MQTT-Instanz, „Zentrale“ (zuletzt im Repeater-Hinweis) nirgends mehr; der
-Begriffstest prüft beide Wörter und den gerenderten Repeater-Hinweis. Tests: `tests/test_ui_zigbee_texts.py`.
+Begriffstest prüft beide Wörter und den gerenderten Repeater-Hinweis. Der leere Erreichbarkeitsverlauf sagt „Fehlt sie, ist die Basisstation ausgeschaltet …“
+(nach dem Begriffswechsel stand dort noch „ist es“). Tests: `tests/test_ui_zigbee_texts.py`.
 
 **Kleinere Punkte:** Die Legende steht unter dem Diagramm (auf 390 px ist das Diagramm im
 ersten Bildschirm) und erklärt auch die Umrandungsfarbe der Symbole (Empfang des Geräts

@@ -335,3 +335,19 @@ def test_overview_names_a_map_without_values_as_its_own_cause(
     mixed = _text(html[html.index("signal-unknown-heading"):])
     assert "Die Basisstation hat sich noch nie gemeldet" in mixed
     assert "Ohne diesen Zusatz hat die Basisstation eine Netzkarte geschickt" in mixed
+
+
+def test_reachability_empty_state_refers_to_the_base_station_grammatically(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Mit dem Wechsel von „das Gateway“ zu „die Basisstation“ blieb im leeren
+    Erreichbarkeitsverlauf „Fehlt sie, ist es ausgeschaltet“ stehen -- „es“ zeigt auf
+    nichts mehr. Das Gerät wird beim Namen genannt."""
+
+    _gateway(storage, "w-never")
+    login_as(role_id=ensure_admin_role(storage))
+
+    text = _text(client.get("/ui/apartments/w-never").text)
+    assert "Keine Statusmeldung (Herzschlag) der Basisstation" in text
+    assert "ist die Basisstation ausgeschaltet, ohne Internet" in text
+    assert "ist es ausgeschaltet" not in text
