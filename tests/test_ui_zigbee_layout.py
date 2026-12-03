@@ -100,7 +100,36 @@ def _many_net() -> ZigbeeTopology:
     return ZigbeeTopology.model_validate(report)
 
 
-NETS = {"klein": _small_net, "browser-30": _browser_net, "30-zwei-router": _many_net}
+def _band_row_net() -> ZigbeeTopology:
+    """Drei Geräte ohne Pfad in einer Reihe des Bands, die äußeren hören sich: die
+    gerade Linie zwischen ihnen liefe durch das mittlere Symbol (Gegenlese Befund 1)."""
+
+    nodes: list[dict[str, Any]] = [
+        {"role": "coordinator", "depth": 0, "lqi": None},
+        {"role": "router", "depth": 1, "lqi": 180},
+        {"role": "end_device", "depth": 2, "lqi": 150},
+        {"role": "end_device", "depth": None, "lqi": None},
+        {"role": "end_device", "depth": None, "lqi": None},
+        {"role": "end_device", "depth": None, "lqi": None},
+    ]
+    links = [
+        {"source": 0, "target": 1, "lqi": 180},
+        {"source": 1, "target": 2, "lqi": 150},
+        {"source": 3, "target": 4, "lqi": 90},
+        {"source": 4, "target": 5, "lqi": 90},
+        {"source": 3, "target": 5, "lqi": 70},  # läuft gerade durch Gerät 5
+    ]
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+NETS = {
+    "klein": _small_net,
+    "browser-30": _browser_net,
+    "30-zwei-router": _many_net,
+    "band-reihe": _band_row_net,
+}
 
 
 def _points(link: PlacedLink) -> list[tuple[float, float]]:
@@ -187,6 +216,24 @@ def test_ring_labels_sit_in_a_gap_clear_of_every_link(view: TopologyView) -> Non
             )
         for node in view.nodes:
             assert _box_distance(box, (node.x, node.y)) >= NODE_SYMBOL, (ring.label, node.label)
+
+
+def test_links_stay_in_the_drawing_and_off_the_band_caption(view: TopologyView) -> None:
+    """Auch umgeleitete Linien bleiben im Diagramm und laufen nicht über „Ohne Pfad
+    zum Koordinator“."""
+
+    caption = None
+    if view.no_path_band_y is not None:
+        caption = _label_box("Ohne Pfad zum Koordinator", view.center_x, view.no_path_band_y + 18)
+    for link in view.links:
+        points = _points(link)
+        assert all(0 <= x <= view.width and 0 <= y <= view.height for x, y in points), (
+            link.source.label, link.target.label,
+        )
+        if caption is not None:
+            assert not any(_in_box(p, caption) for p in points), (
+                link.source.label, link.target.label,
+            )
 
 
 def test_children_stay_within_300_degrees_around_their_router() -> None:

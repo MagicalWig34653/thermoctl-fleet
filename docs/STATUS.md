@@ -9,11 +9,15 @@ Verbindung einen Ring weiter innen; die Kinder eines Geräts teilen sich höchst
 es herum, innerhalb seines eigenen Winkelbereichs. Die Ringe wachsen gemeinsam, bis keine
 Baumverbindung das Koordinator-Symbol (30 px Abstand zur Mitte) oder ein fremdes Symbol
 (24 px) schneidet; eine Verbindung außerhalb des Baums, deren gerade Linie das täte, wird
-als Bogen darum herum gezeichnet. Ringbeschriftungen stehen nach den Linien (oben, mit
+als Bogen darum herum gezeichnet. Das gilt auch im Band „Ohne Pfad“: Seine Positionen
+stehen vor dem Verlegen der Linien fest, jede Linie (auch zwischen Geräten im Band) wird
+gegen alle fremden Symbole und die Bandbeschriftung geprüft und notfalls seitlich
+ausgebogen, innerhalb des Diagramms. Ringbeschriftungen stehen nach den Linien (oben, mit
 Halo) an einer Stelle, die keine Linie schneidet und kein Symbol verdeckt, auf dem Ring
 oder knapp daneben, wenn er keine Lücke hat. Der erste Ring hat 84 px Radius. Test:
 `tests/test_ui_zigbee_layout.py` (kleines Netz, 30-Geräte-Netz des Browsertests,
-30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten).
+30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten; drei Geräte ohne Pfad in einer
+Reihe, deren äußere sich hören).
 
 **Nie gemeldet vs. keine Karte, ein Gerätebegriff:** Hat sich eine Basisstation noch nie
 gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau diese

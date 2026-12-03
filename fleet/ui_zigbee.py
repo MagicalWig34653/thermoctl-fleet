@@ -6,7 +6,8 @@ device hangs below its strongest link one ring further in, and the children of a
 device share at most 300 degrees around it. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
 line would, bows round them. Ring labels go where no line crosses them. Devices
-without a path have no distance; they sit in a labelled band below the rings.
+without a path have no distance; they sit in a labelled band below the rings, placed
+before any line is routed, so links in and to the band avoid their symbols too.
 Like thermoctl, a device counts as weak when its LQI is below `WEAK_BELOW` **or**
 when the map shows no path to the coordinator.
 
@@ -45,6 +46,7 @@ MAX_GROW_STEPS = 40
 LABEL_CHAR = 7.2  # 12 px text, generous per character
 LABEL_HALO = 3
 LABEL_OFFSET = 34  # off the ring when it has no gap: clear of the symbols beside it
+BAND_CAPTION = "Ohne Pfad zum Koordinator"
 
 
 def classify_lqi(lqi: int) -> str:
@@ -282,11 +284,19 @@ def _curve(a: Point, control: Point, b: Point) -> list[Point]:
     ]
 
 
+Box = tuple[float, float, float, float]  # left, top, right, bottom
+
+
 def _clear(
-    points: list[Point], ends: tuple[int, int], position: dict[int, Point], centre: int | None,
+    points: list[Point],
+    ends: tuple[int, int],
+    position: dict[int, Point],
+    centre: int | None,
+    boxes: tuple[Box, ...] = (),
 ) -> bool:
     """A line keeps `COORDINATOR_CLEARANCE` from the coordinator (unless it is one of
-    its own) and `NODE_CLEARANCE` from every other device's symbol."""
+    its own), `NODE_CLEARANCE` from every other device's symbol -- on the rings and in
+    the band alike -- and stays off the given text boxes."""
 
     for j, spot in position.items():
         if j in ends:
@@ -294,16 +304,29 @@ def _clear(
         limit = COORDINATOR_CLEARANCE if j == centre else NODE_CLEARANCE
         if _distance(points, spot) < limit:
             return False
-    return True
+    return not any(_hits_box(points, box) for box in boxes)
+
+
+def _inside(points: list[Point], bounds: Box) -> bool:
+    left, top, right, bottom = bounds
+    return all(left <= x <= right and top <= y <= bottom for x, y in points)
 
 
 def _bend(
-    a: int, b: int, position: dict[int, Point], centre: int | None, outer: float,
+    a: int,
+    b: int,
+    position: dict[int, Point],
+    centre: int | None,
+    outer: float,
+    bounds: Box,
+    boxes: tuple[Box, ...] = (),
 ) -> Point | None:
-    """Control point of a gentle curve for a link outside the tree whose straight line
-    would cross a symbol; the curve bows round the middle between the rings."""
+    """Control point of a gentle curve for a link whose straight line would cross a
+    symbol: round the middle between the rings, or sideways off the straight line (a
+    row of the band), whichever bows least; the curve stays inside `bounds`."""
 
     (ax, ay), (bx, by) = position[a], position[b]
+    mx, my = (ax + bx) / 2, (ay + by) / 2
     middle = atan2(ay + by, ax + bx) if (ax + bx, ay + by) != (0, 0) else atan2(bx - ax, ay - by)
     reach = max(hypot(ax, ay), hypot(bx, by), RING_GAP)
     options = []
@@ -311,14 +334,20 @@ def _bend(
         for factor in (0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.2):
             radius = min(reach * factor, outer + MARGIN)
             control = (radius * cos(turn), radius * sin(turn))
-            options.append((hypot(control[0] - (ax + bx) / 2, control[1] - (ay + by) / 2), control))
-    for _, control in sorted(options):
-        if _clear(_curve(position[a], control, position[b]), (a, b), position, centre):
+            options.append((hypot(control[0] - mx, control[1] - my), control))
+    length = hypot(bx - ax, by - ay) or 1.0
+    nx, ny = (ay - by) / length, (bx - ax) / length
+    for bow in (48, 64, 80, 100, 128, 160, 200):
+        for side in (-1, 1):  # -1 first: upwards along a row of the band
+            options.append((bow, (mx + side * bow * nx, my + side * bow * ny)))
+    for _, control in sorted(options, key=lambda option: option[0]):
+        points = _curve(position[a], control, position[b])
+        if _inside(points, bounds) and _clear(points, (a, b), position, centre, boxes):
             return control
     return None
 
 
-def _hits_box(points: list[Point], box: tuple[float, float, float, float]) -> bool:
+def _hits_box(points: list[Point], box: Box) -> bool:
     """Whether the polyline through `points` touches the rectangle (Liang-Barsky)."""
 
     left, top, right, bottom = box
@@ -347,7 +376,7 @@ def _hits_box(points: list[Point], box: tuple[float, float, float, float]) -> bo
     return False
 
 
-def _label_box(text: str, x: float, y: float) -> tuple[float, float, float, float]:
+def _label_box(text: str, x: float, y: float) -> Box:
     half = len(text) * LABEL_CHAR / 2 + LABEL_HALO
     return (x - half, y - 12 - LABEL_HALO, x + half, y + 3 + LABEL_HALO)
 
@@ -431,17 +460,39 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
             break
         scale *= GROW
     outer = max(radii.values(), default=0)
+    diameter = 2 * (outer + MARGIN)
+    width = max(diameter, min(len(no_path_ids), 6) * NODE_SPACING + 2 * BAND_PADDING)
+    center_x, center_y = width // 2, outer + MARGIN
+    height = diameter if ordered else 0
+    # The band is placed before any link is routed, in the same frame as the rings
+    # (relative to the middle): its devices are symbols the lines must avoid as well.
+    band_y = None
+    band_caption: tuple[Box, ...] = ()
+    if no_path_ids:
+        band_y = height
+        top = band_y - center_y
+        per_row = max(1, (width - 2 * BAND_PADDING) // NODE_SPACING)
+        for k, i in enumerate(no_path_ids):
+            row, column = divmod(k, per_row)
+            in_row = min(per_row, len(no_path_ids) - row * per_row)
+            x = column * NODE_SPACING - (in_row - 1) * NODE_SPACING / 2
+            spot[i] = (x, top + 50 + row * BAND_ROW)
+        height = band_y + 50 + (len(no_path_ids) - 1) // per_row * BAND_ROW + 44
+        band_caption = (_label_box(BAND_CAPTION, 0, top + 18),)
+    bounds = (-center_x + 4.0, -center_y + 4.0, width - center_x - 4.0, height - center_y - 4.0)
+    ring_tree = {(a, b) for a, b in tree_lines}
     controls: dict[tuple[int, int], Point | None] = {}
     for link in report.links:
         a, b = min(link.source, link.target), max(link.source, link.target)
-        if (a, b) in controls or (a, b) in tree or a not in spot or b not in spot or a == b:
+        if (a, b) in controls or (a, b) in ring_tree or a == b:
             continue
-        straight = _clear([spot[a], spot[b]], (a, b), spot, centre)
-        controls[(a, b)] = None if straight else _bend(a, b, spot, centre, outer)
+        straight = _clear([spot[a], spot[b]], (a, b), spot, centre, band_caption)
+        controls[(a, b)] = (
+            None if straight else _bend(a, b, spot, centre, outer, bounds, band_caption)
+        )
     lines = [
         _line_points(spot[a], spot[b], controls.get((a, b)))
         for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
-        if a in spot and b in spot
     ]
     # Ring labels also keep clear of the "LQI 40"/"Kein Pfad" marks of weak devices.
     obstacles = list(spot.values()) + [
@@ -457,21 +508,7 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
         for depth in ordered
         if radii[depth]
     }
-    diameter = 2 * (outer + MARGIN)
-    width = max(diameter, min(len(no_path_ids), 6) * NODE_SPACING + 2 * BAND_PADDING)
-    center_x, center_y = width // 2, outer + MARGIN
     positions = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
-    band_y = None
-    height = diameter if ordered else 0
-    if no_path_ids:
-        band_y = height
-        per_row = max(1, (width - 2 * BAND_PADDING) // NODE_SPACING)
-        for k, i in enumerate(no_path_ids):
-            row, column = divmod(k, per_row)
-            in_row = min(per_row, len(no_path_ids) - row * per_row)
-            left = center_x - (in_row - 1) * NODE_SPACING / 2
-            positions[i] = (round(left + column * NODE_SPACING), band_y + 50 + row * BAND_ROW)
-        height = band_y + 50 + (len(no_path_ids) - 1) // per_row * BAND_ROW + 44
     placed: dict[int, PlacedNode] = {}
     for i, node in enumerate(report.nodes):
         weak = node_is_weak(node)
@@ -490,7 +527,7 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
             y=positions[i][1],
             weak=weak,
             no_path=node.role != "coordinator" and node.depth is None,
-            label_dy=-31 if i in spot and spot[i][1] < 0 else 34,
+            label_dy=-31 if i in depth_of and spot[i][1] < 0 else 34,
         )
     rings = tuple(
         Ring(
