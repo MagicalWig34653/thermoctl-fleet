@@ -9,11 +9,16 @@ from datetime import date, timedelta
 import pytest
 
 from fleet.storage_wear import (
+    DATA_FREE_RED_BELOW,
+    DATA_FREE_YELLOW_BELOW,
     MIN_PROJECTION_DAYS,
+    STAGING_PLANNED_BYTES,
+    StorageIssue,
     WearDay,
     WearLight,
     average_daily_written,
     project_level_80,
+    storage_findings,
     wear_light,
     written_delta,
 )
@@ -191,3 +196,68 @@ def test_contradicting_rates_drop_the_latest_bound_instead_of_showing_the_past()
     assert projection.earliest is not None
     assert projection.earliest > start + timedelta(days=400)
     assert projection.latest is None
+
+
+# -- fill level and filesystem errors as early warning (acceptance check 3.12., B2) --------
+
+
+def _filled(
+    report: StorageReport,
+    free: int | None = 60,
+    staging: int | None = 0,
+    errors: int | None = 0,
+) -> StorageReport:
+    return report.model_copy(
+        update={"data_free_percent": free, "staging_used_bytes": staging, "fs_errors": errors}
+    )
+
+
+@pytest.mark.parametrize(
+    ("free", "light"),
+    [
+        (DATA_FREE_YELLOW_BELOW, WearLight.GREEN),  # exactly at the threshold: still fine
+        (DATA_FREE_YELLOW_BELOW - 1, WearLight.YELLOW),
+        (DATA_FREE_RED_BELOW, WearLight.YELLOW),
+        (DATA_FREE_RED_BELOW - 1, WearLight.RED),
+        (0, WearLight.RED),
+        (None, WearLight.GREEN),  # not reported is no warning
+    ],
+)
+def test_data_area_fill_level_drives_the_light(free: int | None, light: WearLight) -> None:
+    assert wear_light(_filled(_emmc(), free=free)) is light
+
+
+@pytest.mark.parametrize("medium", [StorageMedium.SD, StorageMedium.OTHER])
+def test_a_full_data_area_warns_without_emmc_too(medium: StorageMedium) -> None:
+    # The gray "Kein eMMC-Speicher" must not hide a nearly full disk.
+    assert wear_light(_filled(StorageReport(medium=medium), free=3)) is WearLight.RED
+    assert wear_light(_filled(StorageReport(medium=medium), free=50)) is WearLight.NOT_EMMC
+
+
+def test_a_full_data_area_warns_when_the_module_has_no_wear_values() -> None:
+    assert wear_light(_filled(_emmc(None, None, None), free=10)) is WearLight.YELLOW
+
+
+@pytest.mark.parametrize(
+    ("errors", "light"), [(0, WearLight.GREEN), (1, WearLight.YELLOW), (None, WearLight.GREEN)]
+)
+def test_filesystem_errors_above_zero_are_yellow(errors: int | None, light: WearLight) -> None:
+    assert wear_light(_filled(_emmc(), errors=errors)) is light
+
+
+def test_staging_larger_than_planned_is_yellow() -> None:
+    assert wear_light(_filled(_emmc(), staging=STAGING_PLANNED_BYTES)) is WearLight.GREEN
+    assert wear_light(_filled(_emmc(), staging=STAGING_PLANNED_BYTES + 1)) is WearLight.YELLOW
+
+
+def test_findings_list_every_reason_red_first() -> None:
+    report = _filled(_emmc(8, 1, 1), free=2, staging=STAGING_PLANNED_BYTES * 2, errors=3)
+    findings = storage_findings(report)
+    assert [(f.issue, f.red) for f in findings] == [
+        (StorageIssue.DATA_FULL, True),
+        (StorageIssue.WEAR, False),
+        (StorageIssue.FS_ERRORS, False),
+        (StorageIssue.STAGING_LARGE, False),
+    ]
+    assert storage_findings(_filled(_emmc())) == []
+    assert storage_findings(None) == []

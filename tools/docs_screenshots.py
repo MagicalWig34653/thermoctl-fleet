@@ -119,8 +119,12 @@ _FRESH_BACKUP = 15  # Parkallee 3, Wohnung 04 -- backup a few minutes ago
 # eMMC wear (card 027AE586): every other gateway reports a healthy eMMC.
 _WEAR_YELLOW = 6  # Gartenweg 8, Wohnung 01 -- 60 days of history, level B 70-80 %
 _WEAR_RED = 13  # Parkallee 3, Wohnung 02 -- reserve "urgent"
-_WEAR_SD = 1  # Lindenstraße 12, Wohnung 02 -- runs from an SD card
+_WEAR_SD = 1  # Lindenstraße 12, Wohnung 02 -- runs from an SD card, 14 days of history
 _WEAR_NO_VALUES = 4  # Lindenstraße 12, Wohnung 05 -- module reports no levels
+_WEAR_DATA_FULL = 10  # Gartenweg 8, Wohnung 05 -- data area 4 % free, staging 3.4 GB
+_WEAR_FS_ERRORS = 11  # Gartenweg 8, Wohnung 06 -- 3 filesystem errors
+# The not reporting apartment (`_ALARM`) carries a storage report too: its
+# panel shows an old state ("veraltet").
 
 
 def _free_port() -> int:
@@ -222,6 +226,15 @@ def seed(database_url: str) -> None:
             storage=storage_report,
         )
 
+    def sd_card(counter: int) -> StorageReport:
+        return StorageReport(
+            medium=StorageMedium.SD,
+            written_bytes_since_boot=counter,
+            fs_errors=0,
+            data_free_percent=64,
+            staging_used_bytes=0,
+        )
+
     def emmc(a: int | None, b: int | None, pre_eol: int | None, counter: int) -> StorageReport:
         return StorageReport(
             medium=StorageMedium.EMMC,
@@ -240,13 +253,11 @@ def seed(database_url: str) -> None:
         ),
         _WEAR_RED: emmc(4, 9, 3, 900_000_000),
         _WEAR_NO_VALUES: emmc(None, None, None, 700_000_000),
-        _WEAR_SD: StorageReport(
-            medium=StorageMedium.SD,
-            written_bytes_since_boot=500_000_000,
-            fs_errors=0,
-            data_free_percent=64,
-            staging_used_bytes=0,
+        _WEAR_SD: sd_card(500_000_000),
+        _WEAR_DATA_FULL: emmc(2, 2, 1, 400_000_000).model_copy(
+            update={"data_free_percent": 4, "staging_used_bytes": 3_400_000_000}
         ),
+        _WEAR_FS_ERRORS: emmc(3, 2, 1, 600_000_000).model_copy(update={"fs_errors": 3}),
     }
     # 60 days of history for the yellow gateway: level B rose from 6 to 8,
     # 1.0-1.6 GB written a day (two heartbeats a day, counter since boot).
@@ -261,6 +272,19 @@ def seed(database_url: str) -> None:
                 heartbeat(
                     [], 70, 70, storage_report=emmc(2, level_b, 1, counter), sent_at=moment
                 ),
+                received_at=moment,
+            )
+
+    # 14 days of history for the SD card gateway: 250-700 MB a day, so its
+    # panel shows the write volume even without wear values.
+    sd = APARTMENTS[_WEAR_SD].id
+    for days_ago in range(14, 0, -1):
+        written = 250_000_000 + (days_ago * 53_000_000) % 450_000_000
+        for counter, hours in ((0, 2), (written, 22)):
+            moment = (now - timedelta(days=days_ago)).replace(hour=hours, minute=0)
+            storage.save_heartbeat(
+                sd,
+                heartbeat([], 70, 70, storage_report=sd_card(counter), sent_at=moment),
                 received_at=moment,
             )
 
@@ -302,7 +326,13 @@ def seed(database_url: str) -> None:
     # for the "not reporting" alarm.
     storage.save_heartbeat(
         APARTMENTS[_ALARM].id,
-        heartbeat([], weakest_battery=66, worst_signal=60),
+        heartbeat(
+            [],
+            weakest_battery=66,
+            worst_signal=60,
+            storage_report=emmc(2, 3, 1, 350_000_000),
+            sent_at=now - timedelta(minutes=24),
+        ),
         received_at=now - timedelta(minutes=24),
     )
     storage.raise_alarm(

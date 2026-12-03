@@ -1605,7 +1605,7 @@ def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
             {"medium": "emmc", "life_time_a": 8, "life_time_b": 2, "pre_eol": 1,
              "written_bytes_since_boot": 5, "fs_errors": 0, "data_free_percent": 63,
              "staging_used_bytes": 0},
-            ["Speicherverschleiß", "Austausch vormerken", "70–80 %", "10–20 %",
+            ["Datenträger", "Speichermedium", "Austausch vormerken", "70–80 %", "10–20 %",
              "der höhere Wert zählt", "Reserveblöcke", "80 % verbraucht",
              "noch zu wenig Verlauf", "Geschriebene Daten je Tag",
              "sobald ein ganzer Tag gemeldet ist", "Datenbereich", "63 % frei",
@@ -1613,10 +1613,18 @@ def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
         ),
         (
             {"medium": "sd", "written_bytes_since_boot": 5},
-            ["Speicherverschleiß", "Kein eMMC-Speicher", "SD-Karte", "Schreibvolumen",
+            ["Datenträger", "Kein eMMC-Speicher", "SD-Karte", "Schreibvolumen",
              "Datenbereich", "Schreibvolumen und Füllstand"],
         ),
-        (None, ["Speicherverschleiß", "Nicht gemeldet", "meldet noch keine Speicherwerte"]),
+        (
+            None,
+            [
+                "Datenträger",
+                "Nicht gemeldet",
+                "meldet noch keine Speicherwerte",
+                "Agent aktualisieren",
+            ],
+        ),
     ],
 )
 def test_technik_tab_shows_the_storage_wear_panel(
@@ -1643,7 +1651,72 @@ def test_technik_tab_shows_the_storage_wear_panel(
         assert text in technik.text
     if storage_field is None or storage_field["medium"] != "emmc":
         assert "Reserveblöcke" not in technik.text
+    # RAM and disk no longer share the word "Speicher" (acceptance check B1).
+    assert "Arbeitsspeicher frei" in technik.text
+    assert "Freier Speicher" not in technik.text
+    if storage_field is not None:  # B6: the panel says from when its values are
+        import re
+
+        assert re.search(r"Stand \d\d\.\d\d\.\d{4}, \d\d:\d\d Uhr", technik.text)
     assert 'style="' not in technik.text  # CSP: no inline styles
+
+
+@pytest.mark.parametrize(("data_free", "shows_disk_row"), [(58, False), (None, True)])
+def test_disk_free_row_only_without_the_data_area(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    data_free: int | None,
+    shows_disk_row: bool,
+) -> None:
+    """Acceptance check B1: "Plattenplatz frei 68 %" next to "Datenbereich 58 %
+    frei" read as a contradiction. Once the agent reports the data area, the
+    generic value is left out; an older agent still shows it."""
+
+    from protocol.heartbeat import StorageMedium, StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    report = StorageReport(medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=data_free)
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
+    _login(client, password, totp_secret)
+
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
+
+    assert ("Plattenplatz frei" in technik.text) is shows_disk_row
+    assert "Freier Plattenplatz" not in technik.text
+
+
+def test_daily_write_values_are_readable_without_hovering(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+) -> None:
+    """Acceptance check B5: a tooltip does not exist on a phone, so the daily
+    values are a visible list (folded) next to the bars."""
+
+    from protocol.heartbeat import StorageMedium, StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    for days_ago, counter in ((2, 1_000_000_000), (1, 2_500_000_000), (0, 3_000_000_000)):
+        report = StorageReport(medium=StorageMedium.SD, written_bytes_since_boot=counter)
+        sent = RECENT_TIME - timedelta(days=days_ago)
+        heartbeat = _make_heartbeat(APARTMENT, sent).model_copy(update={"storage": report})
+        storage.save_heartbeat(APARTMENT, heartbeat, sent)
+    _login(client, password, totp_secret)
+
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
+
+    assert "Tageswerte anzeigen" in technik.text
+    assert "1,5 GB</span>" in technik.text
+    assert (
+        'class="visually-hidden">'
+        not in technik.text.split('id="speicher"')[1].split("</section>")[0]
+    )
 
 
 def test_apartments_list_shows_the_storage_light_in_its_own_cell(
@@ -1666,7 +1739,7 @@ def test_apartments_list_shows_the_storage_light_in_its_own_cell(
     page = client.get("/ui/apartments")
 
     assert page.status_code == 200
-    assert '<th scope="col">Speicher</th>' in page.text
+    assert '<th scope="col">Datenträger</th>' in page.text
     cell = re.search(r'<td class="storage-cell">(.*?)</td>', page.text, re.S)
     assert cell is not None
     assert "Austausch planen" in cell.group(1)

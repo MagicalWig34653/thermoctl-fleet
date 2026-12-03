@@ -22,6 +22,13 @@ available after `MIN_PROJECTION_DAYS`) and, once the level rose by two
 steps, a *latest* date ("spätestens"). Both assume the write load stays as
 it was. A drop in level cannot happen on one module -- it means the gateway
 got a new eMMC, so the history restarts there.
+
+**Fill level and filesystem errors are early warnings too** (concept:
+"Füllstand von `data` und Staging ... Frühwarnung gegen volles
+Dateisystem"; acceptance check 3.12.2026, finding B2). They count on any
+medium: a nearly full SD card must not hide behind the gray "Kein
+eMMC-Speicher". `storage_findings` lists every reason, the light is the
+worst of them, and only without any finding the gray states apply.
 """
 
 from __future__ import annotations
@@ -41,6 +48,12 @@ PRE_EOL_URGENT = 3
 TARGET_PERCENT = 80
 MIN_PROJECTION_DAYS = 14
 AVERAGE_DAYS = 7
+# Fill level of the data area: proposals like the wear thresholds above.
+DATA_FREE_YELLOW_BELOW = 15  # percent free
+DATA_FREE_RED_BELOW = 5
+# Concept, partition plan: staging is planned with about 2 GiB. More than
+# that is a left-over or stuck download that eats into the data area.
+STAGING_PLANNED_BYTES = 2 * 1024**3
 # A projection further out than this is shown as "more than ..." -- and a
 # date this far out stays far from `date.max`.
 MAX_PROJECTION_DAYS = 50 * 365
@@ -54,6 +67,19 @@ class WearLight(StrEnum):
     NO_VALUES = "no_values"  # eMMC, but the module reports "not defined"
     NOT_EMMC = "not_emmc"  # SD card or SSD/NVMe: no wear registers
     NO_REPORT = "no_report"  # no heartbeat with `storage` (older agent)
+
+
+class StorageIssue(StrEnum):
+    WEAR = "wear"  # life time level or PRE_EOL
+    DATA_FULL = "data_full"
+    FS_ERRORS = "fs_errors"
+    STAGING_LARGE = "staging_large"
+
+
+@dataclass(frozen=True)
+class StorageFinding:
+    issue: StorageIssue
+    red: bool
 
 
 @dataclass(frozen=True)
@@ -77,19 +103,54 @@ class WearProjection:
     days_observed: int = 0
 
 
+def _wear_finding(report: StorageReport) -> StorageFinding | None:
+    if report.medium is not StorageMedium.EMMC:
+        return None
+    worst = max(
+        (lvl for lvl in (report.life_time_a, report.life_time_b) if lvl is not None), default=0
+    )
+    if worst >= RED_FROM_LEVEL or report.pre_eol == PRE_EOL_URGENT:
+        return StorageFinding(StorageIssue.WEAR, red=True)
+    if worst >= YELLOW_FROM_LEVEL or report.pre_eol == PRE_EOL_WARNING:
+        return StorageFinding(StorageIssue.WEAR, red=False)
+    return None
+
+
+def _data_finding(report: StorageReport) -> StorageFinding | None:
+    free = report.data_free_percent
+    if free is None or free >= DATA_FREE_YELLOW_BELOW:
+        return None
+    return StorageFinding(StorageIssue.DATA_FULL, red=free < DATA_FREE_RED_BELOW)
+
+
+def storage_findings(report: StorageReport | None) -> list[StorageFinding]:
+    """Every reason for yellow or red, red ones first (stable within a
+    tone: wear, data area, filesystem errors, staging)."""
+
+    if report is None:
+        return []
+    candidates = [
+        _wear_finding(report),
+        _data_finding(report),
+        StorageFinding(StorageIssue.FS_ERRORS, red=False) if report.fs_errors else None,
+        StorageFinding(StorageIssue.STAGING_LARGE, red=False)
+        if (report.staging_used_bytes or 0) > STAGING_PLANNED_BYTES
+        else None,
+    ]
+    findings = [finding for finding in candidates if finding is not None]
+    return sorted(findings, key=lambda finding: not finding.red)
+
+
 def wear_light(report: StorageReport | None) -> WearLight:
     if report is None:
         return WearLight.NO_REPORT
+    findings = storage_findings(report)
+    if findings:
+        return WearLight.RED if findings[0].red else WearLight.YELLOW
     if report.medium is not StorageMedium.EMMC:
         return WearLight.NOT_EMMC
-    levels = [level for level in (report.life_time_a, report.life_time_b) if level is not None]
-    if not levels and report.pre_eol is None:
+    if report.life_time_a is None and report.life_time_b is None and report.pre_eol is None:
         return WearLight.NO_VALUES
-    worst = max(levels, default=0)
-    if worst >= RED_FROM_LEVEL or report.pre_eol == PRE_EOL_URGENT:
-        return WearLight.RED
-    if worst >= YELLOW_FROM_LEVEL or report.pre_eol == PRE_EOL_WARNING:
-        return WearLight.YELLOW
     return WearLight.GREEN
 
 

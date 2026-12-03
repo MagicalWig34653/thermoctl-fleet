@@ -260,12 +260,13 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
 def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_STORAGE_WEAR,
-        title="Speicher fast verbraucht" if task.red else "Speicher verschleißt",
+        title=task.title,
         subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.summary}",
         apartment_id=task.apartment_id,
         since_text=None,
         action_label="Ansehen",
-        action_href=_apartment_href(task.apartment_id, ansicht="technik"),
+        # Straight to the panel, the technical tab is long (acceptance check B10).
+        action_href=_apartment_href(task.apartment_id, ansicht="technik") + "#speicher",
         stale_hint=task.stale_hint,
         icon="server",
         warn=not task.red,

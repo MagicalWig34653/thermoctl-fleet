@@ -86,7 +86,7 @@ from urllib.parse import quote
 from fleet.storage import ApartmentOverview, Storage
 from fleet.storage_wear import WearLight, wear_light
 from fleet.ui_house import FAULT_KIND_LABELS
-from fleet.ui_storage_wear import wear_task_summary
+from fleet.ui_storage_wear import wear_task_summary, wear_task_title
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 from protocol.heartbeat import OpenFault
 
@@ -197,11 +197,13 @@ class FaultTask:
 
 @dataclass(frozen=True)
 class StorageWearTask:
-    """Card 027AE586: a gateway whose eMMC wear is yellow or red."""
+    """Card 027AE586: a gateway whose storage (wear, fill level, filesystem
+    errors) is yellow or red."""
 
     apartment_id: str
     apartment_href: str
     red: bool
+    title: str
     summary: str
     stale: bool
     stale_hint: str | None
@@ -334,6 +336,7 @@ def _storage_wear_task(overview: ApartmentOverview, now: datetime) -> StorageWea
         apartment_id=overview.apartment_id,
         apartment_href=_apartment_href(overview.apartment_id),
         red=light is WearLight.RED,
+        title=wear_task_title(report),
         summary=wear_task_summary(report),
         stale=overview.open_alarm is not None,
         stale_hint=_stale_hint(now, overview),

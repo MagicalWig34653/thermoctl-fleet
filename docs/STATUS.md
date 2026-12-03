@@ -50,6 +50,29 @@ Dezember 2026"). Demo seed (`tools/docs_screenshots.py`): one yellow gateway wit
 days of history, one red, one SD card, one eMMC without values. Without a complete day the
 panel says "Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist" instead of empty
 bars; areas A/B carry the note that the higher value counts.
+**Acceptance check 3.12. (Brain, "Needs changes"):** fill level and filesystem errors
+now warn too (`fleet.storage_wear.storage_findings`; proposals like the wear
+thresholds): data area below 15 % free yellow, below 5 % red; `fs_errors` above 0
+yellow (the ext4 counter stays until a filesystem check resets it); staging above the
+planned 2 GiB (concept, partition plan) yellow. They count on every medium, so an SD
+card that is nearly full is no longer gray. The light is the worst finding; the badge
+names it ("Datenbereich fast voll", "Dateisystemfehler", "Zwischenspeicher zu groß",
+"Austausch planen/vormerken"), the sentence lists every finding worst first, the inbox
+title follows the worst finding ("eMMC verschleißt", "Datenbereich wird knapp", ...)
+and links to `#speicher`. Staging shows its reference size ("1,9 GB von 2,1 GB").
+Wording: panel "Datenträger" with row "Speichermedium", list column "Datenträger",
+Basisstation panel "Arbeitsspeicher frei" (was "Freier Speicher"); the generic
+`system.disk_free_percent` ("Plattenplatz frei", source not defined by the
+specification) is only shown while the agent does not report the data area. The panel
+says from when its values are ("Stand <Empfangszeit>") and marks them "veraltet" while
+the absence alarm is open. Daily values are a folded, visible list ("Tageswerte
+anzeigen") instead of tooltip only; today's bar is an outline, missing days a stub in
+the muted text color (contrast). The older-agent sentence names the next step (update
+the agent). Demo seed: SD card with 14 days of history, a gateway with the data area at
+4 % and 3.4 GB staging, one with 3 filesystem errors, the not reporting apartment with a
+storage report (stale panel). **Still open:** the agent values reach Fleet only once
+`collect_heartbeat` exists (P2.3 stub, follow-up card); only ext4 errors are counted,
+no mmc I/O errors from the kernel log.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
