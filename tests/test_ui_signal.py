@@ -32,8 +32,8 @@ from fleet.ui_tasks import (
     classify_signal,
 )
 from protocol import Heartbeat
-from protocol.zigbee_topology import ZigbeeTopology
 from protocol.version import PROTOCOL_VERSION
+from protocol.zigbee_topology import ZigbeeTopology
 from tests.conftest import ensure_admin_role
 
 NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=UTC)

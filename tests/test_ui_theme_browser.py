@@ -774,13 +774,17 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda width: (
                     "30 Geräte: die Endgeräte liegen im Fächer um ihren Router; keine Linie "
                     "läuft durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
-                    "„Abstand 1“/„Abstand 2“."
+                    "„Abstand 1“/„Abstand 2“. Das Netz passt in den Rahmen, deshalb steht "
+                    "kein Verschiebe-Hinweis darüber."
                     if width >= 1024
-                    else "Mitte des 30-Geräte-Netzes: Nur weil es breiter als der Rahmen ist, "
-                    "steht darüber der Hinweis zum waagerechten Verschieben; keine Linie läuft "
-                    "durch das Koordinator-Symbol oder über „Abstand 1“."
+                    else "Mitte des 30-Geräte-Netzes: Weil es breiter als der Rahmen ist, steht "
+                    "der Hinweis zum waagerechten Verschieben darüber; keine Linie läuft durch "
+                    "das Koordinator-Symbol oder über „Abstand 1“."
                 ),
-                lambda width: [page.locator(".zigbee-scroll")],
+                # Der Hinweis erscheint nur, wenn der Rahmen überläuft (Runde 5, Nit 6).
+                lambda width: (
+                    [page.locator(".zigbee-scroll-hint")] if width < 1024 else []
+                ) + [page.locator(".zigbee-scroll")],
             )
             if shot_dir:
                 for width in SHOT_WIDTHS:

@@ -8,7 +8,8 @@
     <p class="subtitle zigbee-stand">Stand <time datetime="{{ topology.taken_at.isoformat() }}">{{ topology.taken_at_text }}</time> ({{ topology.age_text }}){% if topology.stale %}<span class="zigbee-stale"><svg viewBox="-12 -12 24 24" aria-hidden="true"><polygon points="0,-11 11,9 -11,9" /><text y="7" text-anchor="middle">!</text></svg><span><strong>Veraltet:</strong> älter als zwei Stunden, die Basisstation hat seitdem keine neue Netzkarte geschickt</span></span>{% endif %}</p>
     {% if topology.nodes %}
     <p class="subtitle">{{ topology.weak_count }} von {{ topology.device_count }} {{ "Gerät" if topology.device_count == 1 else "Geräten" }} schwach{% if topology.no_path_count %}, davon {{ topology.no_path_count }} ohne Pfad zum Koordinator{% endif %}. Empfangsstärke (LQI) von 0 bis 255, höher ist besser.</p>
-    <p class="tiny muted zigbee-scroll-hint">Das Diagramm erscheint in Originalgröße. Ist es breiter als der Bildschirm, lässt es sich waagerecht verschieben.</p>
+    {# Hidden until shell.js finds the diagram wider than its frame. #}
+    <p class="tiny muted zigbee-scroll-hint" hidden>Das Diagramm ist breiter als der Bildschirm und lässt sich waagerecht verschieben.</p>
     <div class="zigbee-scroll" tabindex="0" aria-label="Netzdiagramm, waagerecht verschiebbar">
     <svg class="zigbee-topology" width="{{ topology.width }}" height="{{ topology.height }}" viewBox="0 0 {{ topology.width }} {{ topology.height }}" role="img"
         aria-label="Netzdiagramm mit {{ topology.nodes | length }} anonymen Geräten und {{ topology.links | length }} Verbindungen, {{ topology.weak_count }} davon schwach">
