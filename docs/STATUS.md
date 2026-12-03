@@ -36,6 +36,16 @@ der Linie nach innen; Ringbeschriftungen halten auch zu diesen Marken Abstand. T
 `tests/test_ui_zigbee_view.py` (Runde 4, Punkt 3) und der Browsertest
 `test_gateway_report_reaches_zigbee_overview_and_apartment`.
 
+**Abnahmebilder:** `shoot_for_review` schiebt die Leiste „Hier prüfen: …“ als eigenen Block
+über den Seitenkopf ein, statt sie darüberzulegen; liegt das gerahmte Element dann unter
+dem ersten Bildschirm, steht die Leiste direkt über dem Element und die Seite rollt so,
+dass sie unter der festen Kopfleiste (Brotkrumen) beginnt. Rahmen 3 px gestrichelt
+magenta, Viewport-Ausschnitt; ist das gerahmte Element höher als der Rest des Bildschirms,
+wird nur für dieses Bild der Viewport höher, damit der Rahmen nicht unten abreißt. Mit
+`FLEET_ZIGBEE_SHOT_DIR` entstehen nur die Bilder der laufenden Runde (`REVIEW_SHOTS`), dazu
+`fleet-viele-knoten-mitte-*`: Ausschnitt um den Koordinator bei doppelter Pixeldichte
+(`shoot_centre`).
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)
@@ -118,8 +128,7 @@ Tests: `tests/test_ui_zigbee_view.py` und der Browsertest
 `test_gateway_report_reaches_zigbee_overview_and_apartment` (390/768/1280 px, hell und dunkel:
 kleinste Diagrammschrift ≥ 11 px, Rahmen scrollt bei 30 Geräten auf 390 px, Seite nicht).
 **Abnahmebilder:** Mit `FLEET_ZIGBEE_SHOT_DIR` legt derselbe Test je Zustand Bilder bei
-1280 und 390 px in hell und dunkel ab; `shoot_for_review` blendet „Hier prüfen: …“ ein,
-rahmt das geänderte Element 3 px gestrichelt magenta und fotografiert den Viewport.
+1280 und 390 px in hell und dunkel ab (Helfer siehe Runde 4).
 
 **Leerzustände und Begriffe:** „Keine Angabe“ auf `/ui/funk` und die Wohnungsseite ohne
 Netzkarte nennen Grund und nächsten Schritt (Stand Runde 4 siehe oben: nie gemeldet →

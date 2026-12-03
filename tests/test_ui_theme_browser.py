@@ -341,23 +341,69 @@ def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
 
 
 SHOT_WIDTHS = (390, 1280)  # widths that get a picture; 768 is only checked
-CAPTION_JS = """([caption]) => {
+# Pictures of the current acceptance round; the other states are only checked.
+REVIEW_SHOTS = {"netzkarte", "nie-gemeldet", "keine-karte", "veraltet", "viele-knoten"}
+CAPTION_STYLE = {
+    "background": "#1d1d1f", "color": "#ffffff", "font": "600 15px/1.35 system-ui, sans-serif",
+    "padding": "10px 14px", "borderBottom": "3px solid #ff00ff", "position": "relative",
+    "zIndex": "30",
+}
+CAPTION_JS = """([caption, style]) => {
+    // The bar is its own block in the flow, never laid over the page: first above the
+    // page head (topbar with the breadcrumb, title). If the framed element is then
+    // below the fold, the bar moves right above that element instead and the page
+    // scrolls so that it sits just below the sticky topbar, which stays visible.
     document.getElementById('abnahme-caption')?.remove();
     const bar = document.createElement('div');
     bar.id = 'abnahme-caption';
     bar.textContent = caption;
-    Object.assign(bar.style, {
-        position: 'fixed', top: '0', left: '0', right: '0', zIndex: '2147483647',
-        background: '#1d1d1f', color: '#ffffff', font: '600 15px/1.35 system-ui, sans-serif',
-        padding: '10px 14px', borderBottom: '3px solid #ff00ff',
-    });
-    document.body.appendChild(bar);
+    Object.assign(bar.style, style);
+    (document.querySelector('.shell') ?? document.body).prepend(bar);
+    window.scrollTo(0, 0);
     return bar.getBoundingClientRect().height;
 }"""
-MARK_JS = """(element, offset) => {
+CAPTION_INLINE_JS = """(element) => {
+    const bar = document.getElementById('abnahme-caption');
+    bar.style.marginBottom = '14px';
+    element.before(bar);
+    const head = document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0;
+    window.scrollTo(0, bar.getBoundingClientRect().top + window.scrollY - head);
+}"""
+MARK_JS = """(element) => {
     element.style.outline = '3px dashed #ff00ff';
     element.style.outlineOffset = '4px';
-    element.style.scrollMarginTop = `${offset}px`;
+}"""
+CENTRE_JS = """([caption, style]) => {
+    // Enlarged cut-out round the coordinator: a dashed magenta frame in the drawing
+    // around ring 1 and its label, the caption bar right above the cut-out.
+    document.getElementById('abnahme-caption')?.remove();
+    const svg = document.querySelector('.zigbee-topology');
+    const ring = [...svg.querySelectorAll('.zigbee-ring')]
+        .sort((a, b) => a.r.baseVal.value - b.r.baseVal.value)[0];
+    const [cx, cy, r] = [ring.cx.baseVal.value, ring.cy.baseVal.value, ring.r.baseVal.value];
+    const half = Math.min(r + 80, svg.closest('.zigbee-scroll').clientWidth / 2 - 12);
+    const frame = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    for (const [key, value] of Object.entries({
+        x: cx - half, y: cy - half, width: 2 * half, height: 2 * half, fill: 'none',
+        stroke: '#ff00ff', 'stroke-width': 3, 'stroke-dasharray': '9 6',
+    })) frame.setAttribute(key, value);
+    svg.appendChild(frame);
+    frame.scrollIntoView({block: 'center', inline: 'center'});
+    const box = frame.getBoundingClientRect();
+    const pad = 20;
+    const left = Math.max(0, box.left - pad);
+    const right = Math.min(window.innerWidth, box.right + pad);
+    const bar = document.createElement('div');
+    bar.id = 'abnahme-caption';
+    bar.textContent = caption;
+    Object.assign(bar.style, style, {
+        position: 'fixed', left: `${left}px`, width: `${right - left}px`,
+        boxSizing: 'border-box',
+    });
+    document.body.appendChild(bar);
+    const top = box.top - pad - bar.offsetHeight;
+    bar.style.top = `${top}px`;
+    return {x: left, y: top, width: right - left, height: box.bottom + pad - top};
 }"""
 
 
@@ -365,15 +411,35 @@ def shoot_for_review(
     page: Any, path: Path, caption: str, targets: list[Locator],
 ) -> None:
     """Picture for the human review ("Bildnutzen"): a caption bar "Hier prüfen: ..."
-    on top, the changed element(s) framed 3 px dashed magenta, and a viewport
-    screenshot with the first framed element right below the caption -- no long
-    full-page picture with empty space."""
+    as its own block above the page head (or right above the framed element when
+    that is below the fold), the changed element(s) framed 3 px dashed magenta, and a
+    viewport screenshot -- the bar never covers the title or the breadcrumb."""
 
-    height = page.evaluate(CAPTION_JS, [f"Hier prüfen: {caption}"])
     for target in targets:
-        target.evaluate(MARK_JS, height + 18)
-    targets[0].evaluate("(element) => element.scrollIntoView({block: 'start'})")
+        target.evaluate(MARK_JS)
+    page.evaluate(CAPTION_JS, [f"Hier prüfen: {caption}", CAPTION_STYLE])
+    box = targets[0].bounding_box()
+    viewport = page.viewport_size
+    assert box is not None and viewport is not None
+    if box["y"] + box["height"] > viewport["height"] - 8:
+        targets[0].evaluate(CAPTION_INLINE_JS)
+    # A frame cut off at the bottom edge would be wrongly marked: a framed element
+    # taller than the rest of the screen gets a taller viewport for this one picture.
+    bottom = max(
+        (b["y"] + b["height"] for t in targets if (b := t.bounding_box()) is not None),
+        default=0.0,
+    )
+    if bottom > viewport["height"] - 12:
+        page.set_viewport_size({"width": viewport["width"], "height": int(bottom) + 16})
     page.screenshot(path=str(path), full_page=False)
+    page.set_viewport_size(viewport)
+
+
+def shoot_centre(page: Any, path: Path, caption: str) -> None:
+    """Enlarged cut-out round the coordinator (the page has deviceScaleFactor 2)."""
+
+    clip = page.evaluate(CENTRE_JS, [f"Hier prüfen: {caption}", CAPTION_STYLE])
+    page.screenshot(path=str(path), clip=clip)
 
 
 def smallest_chart_text_px(page: Any) -> float:
@@ -470,7 +536,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                             assert extent[0] <= extent[1], (label, width, mode, extent)
                         if page.locator(".zigbee-topology").count():
                             assert smallest_chart_text_px(page) >= 11, (label, width)
-                        if shot_dir and caption and targets and width in SHOT_WIDTHS:
+                        if (
+                            shot_dir and caption and targets and width in SHOT_WIDTHS
+                            and label in REVIEW_SHOTS
+                        ):
                             theme = "hell" if mode == "light" else "dunkel"
                             shoot_for_review(
                                 page,
@@ -557,10 +626,18 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             capture(
                 chart_url, "netzkarte", lambda: chart,
                 lambda width: (
-                    "Diagramm vor der Legende; schwache Geräte tragen ein rotes Warndreieck "
-                    "mit „!“; die Legende erklärt die Umrandungsfarbe der Symbole."
+                    "Schwache Geräte tragen ein rotes Warndreieck mit „!“; "
+                    + (
+                        "die Legende beginnt erst unter dem Diagramm."
+                        if width < 1024
+                        else "die Legende unter dem Diagramm erklärt die Umrandungsfarbe der "
+                        "Symbole und das Warndreieck."
+                    )
                 ),
-                lambda width: [page.locator(".zigbee-scroll"), page.locator(".zigbee-legend")],
+                # Auf schmalen Bildschirmen reicht die Legende über den Bildrand; ein
+                # angeschnittener Rahmen wäre falsch markiert, also nur das Diagramm.
+                lambda width: [page.locator(".zigbee-scroll")]
+                + ([page.locator(".zigbee-legend")] if width >= 1024 else []),
             )
             # Auf 390 px steht das Diagramm im ersten Bildschirm, die Legende folgt.
             page.set_viewport_size({"width": 390, "height": 844})
@@ -617,10 +694,40 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             capture(
                 chart_url, "viele-knoten",
                 lambda: page.get_by_role("img", name=re.compile("Netzdiagramm mit 30")),
-                "Bei 30 Geräten bleibt jede Zahl lesbar (mindestens 11 px), das Diagramm "
-                "lässt sich im Rahmen waagerecht verschieben, die Seite selbst nicht.",
+                lambda width: (
+                    "30 Geräte: die Endgeräte liegen im Fächer um ihren Router; keine Linie "
+                    "läuft durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
+                    "„Abstand 1“/„Abstand 2“."
+                    if width >= 1024
+                    else "Mitte des 30-Geräte-Netzes (der Rahmen lässt sich waagerecht "
+                    "verschieben): keine Linie läuft durch das Koordinator-Symbol oder über "
+                    "„Abstand 1“."
+                ),
                 lambda width: [page.locator(".zigbee-scroll")],
             )
+            if shot_dir:
+                for width in SHOT_WIDTHS:
+                    for mode in ("light", "dark"):
+                        height = 844 if width == 390 else 900
+                        with browser.new_context(
+                            viewport={"width": width, "height": height},
+                            device_scale_factor=2,
+                            color_scheme="light" if mode == "light" else "dark",
+                            storage_state=page.context.storage_state(),
+                        ) as zoom:
+                            centre_page = zoom.new_page()
+                            centre_page.goto(base + chart_url)
+                            expect(centre_page.locator("[data-fleet-navigation]")).to_be_attached(
+                                timeout=10000
+                            )
+                            theme = "hell" if mode == "light" else "dunkel"
+                            shoot_centre(
+                                centre_page,
+                                Path(shot_dir) / f"fleet-viele-knoten-mitte-{theme}-{width}.png",
+                                "Ausschnitt um den Koordinator, doppelt vergrößert: nur die "
+                                "eigene Linie des Koordinators berührt sein Symbol; "
+                                "„Abstand 1“ steht frei über den Linien.",
+                            )
             page.set_viewport_size({"width": 390, "height": 844})
             page.reload()  # goto to the same URL with a hash would not load the page again
             scroll = page.locator(".zigbee-scroll")
