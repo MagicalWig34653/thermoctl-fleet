@@ -339,6 +339,14 @@ def _format_duration_seconds(duration_s: float) -> str:
     return f"{duration_s:.1f} s"
 
 
+def _absence_alarm_open(storage: Storage, apartment_id: str) -> bool:
+    """Whether the "not reporting" alarm of `apartment_id` is open -- other
+    alarm kinds do not make the last heartbeat old."""
+
+    latest = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING)
+    return latest is not None and latest.cleared_at is None
+
+
 def _format_timestamp(moment: datetime) -> str:
     """A fixed, unambiguous absolute timestamp (not a relative "vor X" --
     the "Befehle" history is an audit-style list where an exact moment
@@ -956,6 +964,7 @@ class ApartmentDetail:
     fleet_path: FleetPathDisplay | None = None
     # Card 027AE586: eMMC wear panel of the technical tab (None: never reported).
     storage_wear: StorageWearDisplay | None = None
+    show_disk_free: bool = True
     # Karte F67807D5: "Zeige die letzten 50 von N" + page links of the two lists.
     alarms_paging: ListPaging | None = None
     past_faults_paging: ListPaging | None = None
@@ -1387,6 +1396,10 @@ def build_apartment_detail(
         uptime_text=_duration_text(heartbeat.system.uptime_s),
         memory_free_percent=heartbeat.system.memory_free_percent,
         disk_free_percent=heartbeat.system.disk_free_percent,
+        # Acceptance check B1: once the agent reports the data area, the
+        # generic "disk free" value (its source is not defined by the
+        # specification) is left out instead of contradicting it.
+        show_disk_free=heartbeat.storage is None or heartbeat.storage.data_free_percent is None,
         clock_drift_s=heartbeat.system.clock_drift_s,
         mode=heartbeat.thermoctl.mode,
         thermoctl_reachable=heartbeat.thermoctl.reachable,
@@ -1413,7 +1426,12 @@ def build_apartment_detail(
         last_contact_text=f"vor {_relative_duration(now, latest.received_at)}",
         fleet_path=_fleet_path_display(heartbeat.fleet_path),
         storage_wear=build_storage_wear_display(
-            heartbeat.storage, storage.list_storage_wear_days(apartment_id), now.date()
+            heartbeat.storage,
+            storage.list_storage_wear_days(apartment_id),
+            now.date(),
+            reported_at=latest.received_at,
+            # Only the absence alarm says the values are old (cross review).
+            stale=_absence_alarm_open(storage, apartment_id),
         ),
     )
 

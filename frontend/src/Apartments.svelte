@@ -71,7 +71,7 @@
           <th scope="col">Wohnung</th>
           <th scope="col">Liegenschaft</th>
           <th scope="col">Status</th>
-          <th scope="col">Speicher</th>
+          <th scope="col">Datenträger</th>
           <th scope="col">Letzte Meldung</th>
           <th scope="col"><span class="visually-hidden">Details</span></th>
         </tr>
@@ -93,7 +93,7 @@
               </span>
             </td>
             <td class="storage-cell">
-              <span class="cell-label">Speicher</span>
+              <span class="cell-label">Datenträger</span>
               <span class="badge {row.storage_tone}">
                 <span aria-hidden="true">{row.storage_tone === 'error' ? '!' : row.storage_tone === 'warn' ? '◔' : row.storage_tone === 'gray' ? '–' : '✓'}</span>
                 {row.storage_label}

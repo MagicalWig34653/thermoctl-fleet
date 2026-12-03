@@ -7,18 +7,25 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fleet.storage_wear import (
+    DATA_FREE_RED_BELOW,
+    DATA_FREE_YELLOW_BELOW,
     MIN_PROJECTION_DAYS,
     PRE_EOL_URGENT,
     PRE_EOL_WARNING,
+    STAGING_PLANNED_BYTES,
+    StorageFinding,
+    StorageIssue,
     WearDay,
     WearLight,
     average_daily_written,
     project_level_80,
+    storage_findings,
     wear_light,
 )
+from fleet.ui_format import format_local_datetime
 from protocol.heartbeat import StorageMedium, StorageReport
 
 HISTORY_DAYS = 14
@@ -52,7 +59,8 @@ _LIGHT_TEXT: dict[WearLight, tuple[str, str, str]] = {
     WearLight.NO_REPORT: (
         "gray",
         "Nicht gemeldet",
-        "Der Agent dieser Basisstation ist älter und meldet noch keine Speicherwerte.",
+        "Der Agent dieser Basisstation ist älter und meldet noch keine Speicherwerte. "
+        "Nächster Schritt: Agent aktualisieren, dann erscheinen die Werte hier.",
     ),
 }
 
@@ -112,6 +120,14 @@ class StorageWearDisplay:
     data_free_text: str | None = None
     staging_text: str | None = None
     history: list[WriteBar] = field(default_factory=list)
+    # When Fleet received the values ("Stand ..."), and whether the gateway
+    # has gone silent since (open absence alarm): then this is an old state.
+    reported_text: str | None = None
+    stale: bool = False
+    # Rows a finding points at are drawn as a badge in its tone.
+    fs_errors_tone: str = ""
+    data_free_tone: str = ""
+    staging_tone: str = ""
     # False while no complete day (before today) is stored: the bars would
     # only be empty stubs, so the panel says why instead of drawing them.
     history_complete: bool = False
@@ -146,6 +162,69 @@ def _pre_eol_text(pre_eol: int | None) -> str:
     if pre_eol == PRE_EOL_WARNING:
         return "Warnung (80 % der Reserve verbraucht)"
     return "normal"
+
+
+def _planned_staging_text() -> str:
+    return format_bytes(STAGING_PLANNED_BYTES)
+
+
+def _staging_used(report: StorageReport) -> str:
+    return format_bytes(report.staging_used_bytes or 0)
+
+
+def _staging_text(report: StorageReport) -> str:
+    """Used size with its reference: "1,9 GB von 2 GB" while within the
+    plan, "3,4 GB (vorgesehen 2 GB)" above it -- "3,4 von 2" reads wrong."""
+
+    used = report.staging_used_bytes or 0
+    if used > STAGING_PLANNED_BYTES:
+        return f"{_staging_used(report)} (vorgesehen {_planned_staging_text()})"
+    return f"{_staging_used(report)} von {_planned_staging_text()}"
+
+
+def _row_tone(findings: Sequence[StorageFinding], issue: StorageIssue) -> str:
+    """Badge tone of the row a finding points at ("" = plain value)."""
+
+    for finding in findings:
+        if finding.issue is issue:
+            return "error" if finding.red else "warn"
+    return ""
+
+
+def _finding_label(finding: StorageFinding) -> str:
+    match finding.issue:
+        case StorageIssue.WEAR:
+            return "Austausch planen" if finding.red else "Austausch vormerken"
+        case StorageIssue.DATA_FULL:
+            return "Datenbereich fast voll" if finding.red else "Datenbereich knapp"
+        case StorageIssue.FS_ERRORS:
+            return "Dateisystemfehler"
+        case StorageIssue.STAGING_LARGE:
+            return "Zwischenspeicher zu groß"
+
+
+def _finding_sentence(finding: StorageFinding, report: StorageReport) -> str:
+    match finding.issue:
+        case StorageIssue.WEAR:
+            return _LIGHT_TEXT[WearLight.RED if finding.red else WearLight.YELLOW][2]
+        case StorageIssue.DATA_FULL:
+            return (
+                f"Im Datenbereich sind nur noch {report.data_free_percent} % frei (Gelb unter "
+                f"{DATA_FREE_YELLOW_BELOW} %, Rot unter {DATA_FREE_RED_BELOW} %). Läuft er voll, "
+                "scheitern Updates und die Datenbank kann nicht mehr schreiben."
+            )
+        case StorageIssue.FS_ERRORS:
+            return (
+                f"Das Dateisystem meldet {report.fs_errors} Fehler. Das kann ein früher Hinweis "
+                "auf einen ausfallenden Speicher sein; bei der nächsten Wartung prüfen. Der "
+                "Zähler bleibt stehen, bis eine Dateisystemprüfung ihn zurücksetzt."
+            )
+        case StorageIssue.STAGING_LARGE:
+            return (
+                f"Im Zwischenspeicher liegen {_staging_used(report)}, vorgesehen sind etwa "
+                f"{_planned_staging_text()}. Vermutlich ist ein Update-Download liegen "
+                "geblieben; er belegt Platz im Datenbereich."
+            )
 
 
 def _month(value: date) -> str:
@@ -193,23 +272,59 @@ def _history(days: Sequence[WearDay], today: date) -> list[WriteBar]:
     return bars
 
 
-def build_storage_wear_display(
-    report: StorageReport | None, days: Sequence[WearDay], today: date
-) -> StorageWearDisplay:
-    """The panel for the latest heartbeat's `storage` field and the stored
-    wear days of the gateway."""
+def _headline(report: StorageReport | None) -> tuple[WearLight, str, str, str]:
+    """(light, badge, label, explanation): the worst finding names the
+    badge, the explanation lists every finding, worst first."""
 
     light = wear_light(report)
-    badge, label, explanation = _LIGHT_TEXT[light]
+    findings = storage_findings(report)
+    if report is None or not findings:
+        badge, label, explanation = _LIGHT_TEXT[light]
+        return light, badge, label, explanation
+    badge = _LIGHT_TEXT[light][0]
+    sentences = [_finding_sentence(finding, report) for finding in findings]
+    # A finding takes over the badge; why there are no wear values (SD card,
+    # module without values) still belongs into the sentence.
+    if _has_no_wear_values(report):
+        sentences.append(_LIGHT_TEXT[_gray_state(report)][2])
+    return light, badge, _finding_label(findings[0]), " ".join(sentences)
+
+
+def _has_no_wear_values(report: StorageReport) -> bool:
+    return report.medium is not StorageMedium.EMMC or (
+        report.life_time_a is None and report.life_time_b is None and report.pre_eol is None
+    )
+
+
+def _gray_state(report: StorageReport) -> WearLight:
+    return WearLight.NOT_EMMC if report.medium is not StorageMedium.EMMC else WearLight.NO_VALUES
+
+
+def build_storage_wear_display(
+    report: StorageReport | None,
+    days: Sequence[WearDay],
+    today: date,
+    *,
+    reported_at: datetime | None = None,
+    stale: bool = False,
+) -> StorageWearDisplay:
+    """The panel for the latest heartbeat's `storage` field and the stored
+    wear days of the gateway. `reported_at` is when Fleet received that
+    heartbeat, `stale` whether the gateway has gone silent since."""
+
+    light, badge, label, explanation = _headline(report)
     if report is None:
         return StorageWearDisplay(
             light=light.value, badge=badge, state_label=label, explanation=explanation
         )
+    findings = storage_findings(report)
     average = average_daily_written(days, today)
     is_emmc = report.medium is StorageMedium.EMMC
     # Without any wear value the badge and its sentence already say so; four
     # rows of "nicht gemeldet" would only repeat it.
-    show_levels = is_emmc and light is not WearLight.NO_VALUES
+    # From the values themselves, not the light: a fill level finding turns
+    # the light yellow without giving the module any wear value.
+    show_levels = is_emmc and not _has_no_wear_values(report)
     projection = _projection_text(report, days) if show_levels else None
     return StorageWearDisplay(
         light=light.value,
@@ -233,7 +348,7 @@ def build_storage_wear_display(
             if report.fs_errors is None
             else "keine"
             if report.fs_errors == 0
-            else f"{report.fs_errors} seit Inbetriebnahme des Dateisystems"
+            else f"{report.fs_errors} seit der letzten Prüfung"
         ),
         data_free_text=(
             _NOT_REPORTED
@@ -245,10 +360,17 @@ def build_storage_wear_display(
             if report.staging_used_bytes is None
             else "leer"
             if report.staging_used_bytes == 0
-            else f"{format_bytes(report.staging_used_bytes)} belegt"
+            else _staging_text(report)
         ),
         history=_history(days, today),
         history_complete=any(day.day < today for day in days),
+        reported_text=(
+            f"Stand {format_local_datetime(reported_at)}" if reported_at is not None else None
+        ),
+        stale=stale,
+        fs_errors_tone=_row_tone(findings, StorageIssue.FS_ERRORS),
+        data_free_tone=_row_tone(findings, StorageIssue.DATA_FULL),
+        staging_tone=_row_tone(findings, StorageIssue.STAGING_LARGE),
     )
 
 
@@ -256,22 +378,67 @@ def list_badge(report: StorageReport | None) -> tuple[str, str]:
     """(label, badge tone) of the apartments list's "Speicher" column."""
 
     # Same words as the panel's badge, so list and detail never disagree.
-    badge, label, _explanation = _LIGHT_TEXT[wear_light(report)]
+    _light, badge, label, _explanation = _headline(report)
     return label, badge
 
 
-def wear_task_summary(report: StorageReport) -> str:
-    """Why a gateway is in the inbox (yellow or red), in one line."""
+def wear_task_title(report: StorageReport) -> str:
+    """Inbox title after the worst finding (yellow or red only)."""
 
-    parts = []
-    for name, level in (("Bereich A", report.life_time_a), ("Bereich B", report.life_time_b)):
-        if level is not None and level > 1:
-            parts.append(f"{name} {level_text(level)} verbraucht")
-    if report.pre_eol in (PRE_EOL_WARNING, PRE_EOL_URGENT):
-        parts.append(f"Reserve {_pre_eol_text(report.pre_eol).split(' ')[0]}")
-    action = (
-        "Austausch planen"
-        if wear_light(report) is WearLight.RED
-        else "Austausch bei der nächsten Wartung vormerken"
-    )
-    return ", ".join(parts) + f" · {action}"
+    finding = storage_findings(report)[0]
+    match finding.issue:
+        case StorageIssue.WEAR:
+            return "eMMC fast verbraucht" if finding.red else "eMMC verschleißt"
+        case StorageIssue.DATA_FULL:
+            return "Datenbereich fast voll" if finding.red else "Datenbereich wird knapp"
+        case StorageIssue.FS_ERRORS:
+            return "Dateisystemfehler gemeldet"
+        case StorageIssue.STAGING_LARGE:
+            return "Zwischenspeicher größer als vorgesehen"
+
+
+def _summary_parts(finding: StorageFinding, report: StorageReport) -> list[str]:
+    match finding.issue:
+        case StorageIssue.WEAR:
+            parts = [
+                f"{name} {level_text(level)} verbraucht"
+                for name, level in (
+                    ("Bereich A", report.life_time_a),
+                    ("Bereich B", report.life_time_b),
+                )
+                if level is not None and level > 1
+            ]
+            if report.pre_eol in (PRE_EOL_WARNING, PRE_EOL_URGENT):
+                parts.append(f"Reserve {_pre_eol_text(report.pre_eol).split(' ')[0]}")
+            return parts
+        case StorageIssue.DATA_FULL:
+            return [f"Datenbereich nur noch {report.data_free_percent} % frei"]
+        case StorageIssue.FS_ERRORS:
+            return [f"{report.fs_errors} Dateisystemfehler"]
+        case StorageIssue.STAGING_LARGE:
+            return [f"Zwischenspeicher {_staging_text(report)}"]
+
+
+def _action(finding: StorageFinding) -> str:
+    match finding.issue:
+        case StorageIssue.WEAR:
+            return (
+                "Austausch planen"
+                if finding.red
+                else "Austausch bei der nächsten Wartung vormerken"
+            )
+        case StorageIssue.DATA_FULL:
+            return "Platz im Datenbereich schaffen"
+        case StorageIssue.FS_ERRORS:
+            return "Dateisystem bei der nächsten Wartung prüfen"
+        case StorageIssue.STAGING_LARGE:
+            return "liegen gebliebenen Download prüfen"
+
+
+def wear_task_summary(report: StorageReport) -> str:
+    """Why a gateway is in the inbox (yellow or red), in one line: every
+    finding, then what to do about the worst one."""
+
+    findings = storage_findings(report)
+    parts = [part for finding in findings for part in _summary_parts(finding, report)]
+    return ", ".join(parts) + f" · {_action(findings[0])}"

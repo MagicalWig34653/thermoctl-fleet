@@ -12,7 +12,7 @@ re-shaping their already-German, already-sorted output into one ordered
 "action inbox" plus the unchanged building/site-map visual. No new
 heartbeat/fault/alarm derivation logic lives here -- see those two modules'
 own docstrings for the ordering and section-6/9 reasoning this page
-inherits unchanged.
+inherits. One addition: red rows come before amber ones across kinds.
 
 **What goes into the inbox, and why each kind is sourced where it is**
 (avoiding double-counting the same underlying problem from two different
@@ -131,7 +131,8 @@ class InboxItem:
     action_href: str
     stale_hint: str | None = None
     # Draft look of the card: which line icon, and amber ("warn") instead
-    # of red. Presentation only -- no triage decision hides in these.
+    # of red. `warn` also orders the inbox (red rows first, see
+    # `build_overview`); it decides nothing else.
     icon: str = "alert"
     warn: bool = False
     # The apartment the row is about (None for a rollout row).
@@ -260,12 +261,13 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
 def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_STORAGE_WEAR,
-        title="Speicher fast verbraucht" if task.red else "Speicher verschleißt",
+        title=task.title,
         subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.summary}",
         apartment_id=task.apartment_id,
         since_text=None,
         action_label="Ansehen",
-        action_href=_apartment_href(task.apartment_id, ansicht="technik"),
+        # Straight to the panel, the technical tab is long (acceptance check B10).
+        action_href=_apartment_href(task.apartment_id, ansicht="technik") + "#speicher",
         stale_hint=task.stale_hint,
         icon="server",
         warn=not task.red,
@@ -315,6 +317,11 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     inbox.extend(_storage_wear_item(task, names) for task in task_overview.storage_wear)
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_NEVER_REPORTED)
     inbox.extend(_rollout_item(entry) for entry in rollouts if entry.state == "stopped")
+    # Red before amber, whatever the kind; the stable sort keeps the kind
+    # order above within one colour. Without it a red "Datenbereich fast
+    # voll" sat below an amber battery card (self-acceptance 3.12., card
+    # 027AE586).
+    inbox.sort(key=lambda item: item.warn)
 
     # "2 Wohnungen brauchen Sie" counts apartments, not inbox rows -- an
     # apartment with two overdue faults is still one apartment to visit,
