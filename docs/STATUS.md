@@ -13,11 +13,14 @@ als Bogen darum herum gezeichnet. Das gilt auch im Band „Ohne Pfad“: Seine P
 stehen vor dem Verlegen der Linien fest, jede Linie (auch zwischen Geräten im Band) wird
 gegen alle fremden Symbole und die Bandbeschriftung geprüft und notfalls seitlich
 ausgebogen, innerhalb des Diagramms. Ringbeschriftungen stehen nach den Linien (oben, mit
-Halo) an einer Stelle, die keine Linie schneidet und kein Symbol verdeckt, auf dem Ring
-oder knapp daneben, wenn er keine Lücke hat. Der erste Ring hat 84 px Radius. Test:
+Halo) an einer Stelle, die keine Linie schneidet, kein Symbol verdeckt und keine andere
+Ringbeschriftung überlappt: auf dem Ring oder so nah daneben wie möglich (12, 24, 34 px).
+Ist nirgends in der Nähe des Rings Platz (dichtes Netz), steht sie über den Ringen
+außerhalb aller Linien, das Diagramm wird dafür nach oben höher; eine ungeprüfte
+Ausweichstelle gibt es nicht mehr. Der erste Ring hat 84 px Radius. Test:
 `tests/test_ui_zigbee_layout.py` (kleines Netz, 30-Geräte-Netz des Browsertests,
 30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten; drei Geräte ohne Pfad in einer
-Reihe, deren äußere sich hören).
+Reihe, deren äußere sich hören; 30 Geräte mit 140 Verbindungen).
 
 **Nie gemeldet vs. keine Karte, ein Gerätebegriff:** Hat sich eine Basisstation noch nie
 gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau diese

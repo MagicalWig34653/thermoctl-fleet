@@ -5,7 +5,8 @@ ring of its distance (`depth`) to it, as a radial tree like thermoctl's map: eac
 device hangs below its strongest link one ring further in, and the children of a
 device share at most 300 degrees around it. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
-line would, bows round them. Ring labels go where no line crosses them. Devices
+line would, bows round them. Ring labels go where no line crosses them, beside their
+ring or, in a net too dense for that, above the rings. Devices
 without a path have no distance; they sit in a labelled band below the rings, placed
 before any line is routed, so links in and to the band avoid their symbols too.
 Like thermoctl, a device counts as weak when its LQI is below `WEAK_BELOW` **or**
@@ -45,7 +46,10 @@ GROW = 1.06
 MAX_GROW_STEPS = 40
 LABEL_CHAR = 7.2  # 12 px text, generous per character
 LABEL_HALO = 3
-LABEL_OFFSET = 34  # off the ring when it has no gap: clear of the symbols beside it
+# Off the ring when it has no gap, nearest first; 34 keeps clear of the symbols beside it.
+LABEL_OFFSETS = (0, 12, -12, 24, -24, 34, -34)
+LABEL_STEPS = 360
+LABEL_ROW = 22  # a ring label without any free place near its ring: stacked above the rings
 BAND_CAPTION = "Ohne Pfad zum Koordinator"
 
 
@@ -381,24 +385,29 @@ def _label_box(text: str, x: float, y: float) -> Box:
     return (x - half, y - 12 - LABEL_HALO, x + half, y + 3 + LABEL_HALO)
 
 
+def _overlaps(box: Box, other: Box) -> bool:
+    return box[0] < other[2] and other[0] < box[2] and box[1] < other[3] and other[1] < box[3]
+
+
 def _label_spot(
     text: str,
     radius: float,
     lines: list[list[Point]],
     spots: list[Point],
-    fallback: float,
     limit: float,
-) -> Point:
-    """A place for the ring's label that no line crosses and no symbol covers: on the
-    ring where it has a gap, otherwise just outside or inside it; as far from the
-    symbols as the ring allows, preferably at the bottom. `limit` bounds the drawing."""
+    taken: list[Box],
+) -> Point | None:
+    """A place for the ring's label that no line crosses, no symbol covers and no other
+    ring label overlaps: on the ring where it has a gap, otherwise as close beside it as
+    possible (`LABEL_OFFSETS`); as far from the symbols as the ring allows, preferably at
+    the bottom. `limit` bounds the drawing. None if the ring has no such place at all."""
 
-    best: tuple[tuple[bool, float, float], Point] | None = None
-    for offset in (0, LABEL_OFFSET, -LABEL_OFFSET):
+    best: tuple[tuple[float, float, float], Point] | None = None
+    for offset in LABEL_OFFSETS:
         if radius + offset <= COORDINATOR_CLEARANCE:
             continue
-        for step in range(180):
-            turn = step * TAU / 180
+        for step in range(LABEL_STEPS):
+            turn = step * TAU / LABEL_STEPS
             x, y = (radius + offset) * cos(turn), (radius + offset) * sin(turn) + 4
             box = _label_box(text, x, y)
             if max(-box[0], box[2], -box[1], box[3]) > limit:
@@ -410,23 +419,14 @@ def _label_spot(
                 ),
                 default=float("inf"),
             )
-            if room < NODE_CLEARANCE or any(_hits_box(line, box) for line in lines):
+            if room < NODE_CLEARANCE or any(_overlaps(box, other) for other in taken):
                 continue
-            score = (offset == 0, min(room, 60.0), -abs((turn - pi / 2 + pi) % TAU - pi))
+            if any(_hits_box(line, box) for line in lines):
+                continue
+            score = (-abs(offset), min(room, 60.0), -abs((turn - pi / 2 + pi) % TAU - pi))
             if best is None or score > best[0]:
                 best = (score, (x, y))
-    if best is None:
-        return radius * cos(fallback), radius * sin(fallback) + 4
-    return best[1]
-
-
-def _label_angle(angles: list[float]) -> float:
-    """Middle of the widest gap between the devices of a ring (fallback for the label)."""
-
-    ordered = sorted(a % TAU for a in angles)
-    gaps = [(ordered[(k + 1) % len(ordered)] - a) % TAU or TAU for k, a in enumerate(ordered)]
-    widest = max(range(len(gaps)), key=lambda k: gaps[k])
-    return ordered[widest] + gaps[widest] / 2
+    return None if best is None else best[1]
 
 
 def _line_points(a: Point, b: Point, control: Point | None) -> list[Point]:
@@ -500,14 +500,28 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
         for i, (x, y) in spot.items()
         if node_is_weak(report.nodes[i])
     ]
-    label_spots = {
-        depth: _label_spot(
-            f"Abstand {depth}", radii[depth], lines, obstacles,
-            _label_angle([angles[i] for i in members[depth]]), outer + MARGIN - 2,
-        )
-        for depth in ordered
-        if radii[depth]
-    }
+    # A ring so dense that no place near it is free gets its label above the rings,
+    # outside every line; the drawing grows upwards by `lift` for that.
+    label_spots: dict[int, Point] = {}
+    taken: list[Box] = []
+    crowded: list[int] = []
+    for depth in ordered:
+        if not radii[depth]:
+            continue
+        text = f"Abstand {depth}"
+        found = _label_spot(text, radii[depth], lines, obstacles, outer + MARGIN - 2, taken)
+        if found is None:
+            crowded.append(depth)
+            continue
+        label_spots[depth] = found
+        taken.append(_label_box(text, *found))
+    for k, depth in enumerate(crowded):
+        label_spots[depth] = (0.0, -(outer + MARGIN) - LABEL_HALO - 3 - k * LABEL_ROW)
+    lift = len(crowded) * LABEL_ROW
+    center_y += lift
+    height += lift
+    if band_y is not None:
+        band_y += lift
     positions = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
     placed: dict[int, PlacedNode] = {}
     for i, node in enumerate(report.nodes):

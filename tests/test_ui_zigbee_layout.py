@@ -124,11 +124,34 @@ def _band_row_net() -> ZigbeeTopology:
     )
 
 
+def _dense_net() -> ZigbeeTopology:
+    """30 Geräte, 140 Verbindungen: fünf Router auf Abstand 1, 24 Endgeräte auf
+    Abstand 2, dazu Querverbindungen in fester Pseudozufallsfolge. Bisher fand
+    „Abstand 1“ keine Lücke und fiel auf eine ungeprüfte Stelle zurück, durch die eine
+    Linie lief (Gegenlese Befund 2)."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    nodes += [{"role": "router", "depth": 1, "lqi": 150 + i} for i in range(5)]
+    nodes += [{"role": "end_device", "depth": 2, "lqi": 40 + 7 * i} for i in range(24)]
+    pairs = [(0, r) for r in range(1, 6)] + [(1 + i % 5, i) for i in range(6, 30)]
+    k = 0
+    while len(pairs) < 140:
+        a, b = sorted(((7 * k + 3) % 30, (11 * k + 5) % 29))
+        k += 1
+        if a != b and (a, b) not in pairs:
+            pairs.append((a, b))
+    links = [{"source": a, "target": b, "lqi": 30 + (a * 31 + b * 17) % 200} for a, b in pairs]
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
 NETS = {
     "klein": _small_net,
     "browser-30": _browser_net,
     "30-zwei-router": _many_net,
     "band-reihe": _band_row_net,
+    "dicht-30-140": _dense_net,
 }
 
 
@@ -216,6 +239,13 @@ def test_ring_labels_sit_in_a_gap_clear_of_every_link(view: TopologyView) -> Non
             )
         for node in view.nodes:
             assert _box_distance(box, (node.x, node.y)) >= NODE_SYMBOL, (ring.label, node.label)
+        assert box[0] >= 0 and box[1] >= 0 and box[2] <= view.width and box[3] <= view.height
+    boxes = [_label_box(ring.label, ring.label_x, ring.label_y) for ring in labelled]
+    for k, box in enumerate(boxes):
+        for other in boxes[k + 1:]:
+            overlap = (box[0] < other[2] and other[0] < box[2]
+                       and box[1] < other[3] and other[1] < box[3])
+            assert not overlap, "Ringbeschriftungen überlappen"
 
 
 def test_links_stay_in_the_drawing_and_off_the_band_caption(view: TopologyView) -> None:
