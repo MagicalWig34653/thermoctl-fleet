@@ -1,7 +1,10 @@
-"""Funkempfang: Uebersicht schwacher Wohnungen (Karte "Zigbee-Netzkarte",
-Schritt Fleet). Datenbasis sind nur die vorhandenen Heartbeat-Felder
-`devices.worst_signal_quality` und `devices.per_device[].signal_quality`
--- keine Protokolländerung, keine Namen (Spezifikation Abschnitt 6).
+"""Funkempfang: Übersicht `/ui/funk` (Karte "Zigbee-Netzkarte", Schritt Fleet).
+
+Eingestuft (schwach/mittel/gut) wird nur nach dem LQI der Netzkarte, die die
+Basisstation schickt. Die frühere Messart (`devices.worst_signal_quality` aus der
+Statusmeldung, 0-100) stuft auf dieser Seite nichts mehr ein; sie steht nur als
+Rohwert bei Wohnungen ohne Netzkarte (Nachforderung Runde 5, Befund 2). Im
+Posteingang bleibt sie der Auslöser des Alarms aus Spezifikation Abschnitt 8.
 
 Echte, migrierte SQLite-Datenbank, echte Test-App (kein Mock), Login wie in
 `tests/test_ui_tasks.py`.
@@ -9,6 +12,7 @@ Echte, migrierte SQLite-Datenbank, echte Test-App (kein Mock), Login wie in
 
 from __future__ import annotations
 
+import re
 import secrets
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -20,7 +24,7 @@ from fastapi.testclient import TestClient
 from fleet.permissions import Permission
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
 from fleet.ui_overview import build_overview
-from fleet.ui_signal import build_signal_view
+from fleet.ui_signal import SignalView, build_signal_view
 from fleet.ui_tasks import (
     SIGNAL_BORDERLINE_BELOW,
     SIGNAL_WEAK_BELOW,
@@ -29,6 +33,7 @@ from fleet.ui_tasks import (
 )
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
+from protocol.zigbee_topology import ZigbeeTopology
 from tests.conftest import ensure_admin_role
 
 NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=UTC)
@@ -113,96 +118,130 @@ def test_classify_signal_at_the_boundaries(value: int, level: str) -> None:
 
 
 # -- view builder ---------------------------------------------------------------
+#
+# Nachforderung Runde 5, Befund 2 (Karte 1E9E3185): Die Übersicht stuft nur nach
+# einer Messart ein, dem LQI der Netzkarte. Jede eingestufte Wohnung steht in der
+# Tabelle, auch die guten; eine Wohnung ohne Netzkarte wird nicht eingestuft, sondern
+# steht unter „Ohne Netzkarte“ mit dem Rohwert der früheren Messart.
 
 
-def test_view_sorts_weakest_first_and_separates_good_and_unknown(storage: Storage) -> None:
-    _report(storage, "h-b", 45)
-    _report(storage, "h-a", 12)
-    _report(storage, "h-c", 29)
-    _report(storage, "h-good", 50)
-    storage.set_apartment_token("h-never", secrets.token_urlsafe(32))
+def _map(storage: Storage, apartment: str, worst_lqi: int | None, *,
+         no_path: bool = False, age: timedelta = timedelta(minutes=3),
+         base: datetime = NOW) -> None:
+    """Coordinator, router (LQI 200) and an end device with `worst_lqi`."""
 
-    view = build_signal_view(storage.get_house_overview(), NOW)
-
-    assert [(r.apartment_id, r.worst_signal_quality, r.level) for r in view.rows] == [
-        ("h-a", 12, "weak"),
-        ("h-c", 29, "weak"),
-        ("h-b", 45, "borderline"),
+    nodes: list[dict[str, object]] = [
+        {"role": "coordinator", "depth": 0, "lqi": None},
+        {"role": "router", "depth": 1, "lqi": 200},
     ]
-    assert view.good_count == 1
-    assert [r.apartment_id for r in view.unknown_rows] == ["h-never"]
-    assert view.weak_count == 2
-    assert view.borderline_count == 1
+    links: list[dict[str, object]] = [{"source": 0, "target": 1, "lqi": 200}]
+    if worst_lqi is not None:
+        nodes.append({"role": "end_device", "depth": 2, "lqi": worst_lqi})
+        links.append({"source": 1, "target": 2, "lqi": worst_lqi})
+    if no_path:
+        nodes.append({"role": "end_device", "depth": None, "lqi": None})
+    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate(
+        {"taken_at": (base - age).isoformat(), "nodes": nodes, "links": links}
+    ))
+
+
+def _view(storage: Storage) -> SignalView:
+    return build_signal_view(storage.get_house_overview(include_zigbee=True), NOW)
+
+
+def test_every_mapped_apartment_is_a_row_weakest_first_including_the_good(
+    storage: Storage,
+) -> None:
+    _map(storage, "h-mid", 100)
+    _map(storage, "h-good", 210)
+    _map(storage, "h-weak", 40)
+    _map(storage, "h-path", 180, no_path=True)
+    _map(storage, "h-good2", 150)
+
+    view = _view(storage)
+
+    assert [(r.apartment_id, r.level, r.level_label) for r in view.rows] == [
+        ("h-path", "weak", "Schwach"),
+        ("h-weak", "weak", "Schwach"),
+        ("h-mid", "borderline", "Mittel"),
+        ("h-good2", "good", "Gut"),
+        ("h-good", "good", "Gut"),
+    ]
+    assert (view.weak_count, view.borderline_count, view.good_count) == (2, 1, 2)
+
+
+def test_apartment_without_map_is_not_graded_by_the_earlier_measure(storage: Storage) -> None:
+    """Die frühere Messart (0-100 aus der Statusmeldung) stuft nicht mehr ein: Die
+    Wohnung zählt weder als schwach/mittel/gut noch als „keine Angabe“, sondern steht
+    unter „Ohne Netzkarte“, mit ihrem Rohwert."""
+
+    _report(storage, "h-low", 12)
+    _report(storage, "h-high", 80)
+    _map(storage, "h-mapped", 200)
+
+    view = _view(storage)
+
+    assert [r.apartment_id for r in view.rows] == ["h-mapped"]
+    assert (view.weak_count, view.borderline_count, view.good_count) == (0, 0, 1)
+    assert view.unknown_rows == []
+    assert [(r.apartment_id, r.signal_quality, r.signal_alarm) for r in view.without_map] == [
+        ("h-low", 12, True),
+        ("h-high", 80, False),
+    ]
+
+
+def test_without_map_is_ordered_weakest_earlier_value_first(storage: Storage) -> None:
+    _report(storage, "h-b", 45)
+    _report(storage, "h-a", 45)
+    _report(storage, "h-c", 29)
+
+    view = _view(storage)
+
+    assert [r.apartment_id for r in view.without_map] == ["h-c", "h-a", "h-b"]
+    assert [r.signal_alarm for r in view.without_map] == [True, False, False]
+
+
+def test_never_reported_and_empty_map_are_no_value_not_without_map(storage: Storage) -> None:
+    storage.set_apartment_token("h-never", secrets.token_urlsafe(32))
+    storage.set_apartment_token("h-empty", secrets.token_urlsafe(32))
+    storage.save_zigbee_topology("h-empty", ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": [], "links": []}
+    ))
+
+    view = _view(storage)
+
+    assert view.rows == [] and view.without_map == []
+    assert [(r.apartment_id, r.never_reported) for r in view.unknown_rows] == [
+        ("h-empty", False), ("h-never", True),
+    ]
 
 
 def test_ties_are_ordered_by_apartment_id(storage: Storage) -> None:
-    _report(storage, "h-z", 20)
-    _report(storage, "h-a", 20)
+    _map(storage, "h-z", 40)
+    _map(storage, "h-a", 40)
 
-    view = build_signal_view(storage.get_house_overview(), NOW)
-
-    assert [r.apartment_id for r in view.rows] == ["h-a", "h-z"]
+    assert [r.apartment_id for r in _view(storage).rows] == ["h-a", "h-z"]
 
 
-def test_row_carries_label_link_level_label_and_heartbeat_age(storage: Storage) -> None:
+def test_row_carries_label_link_level_label_and_map_age(storage: Storage) -> None:
     prop = storage.create_property(name="Haus 1", address="Musterweg 1")
     storage.create_apartment(
         "h/1-a", property_id=prop.id, label="Wohnung 01", floor="EG", orientation=None,
         state="occupied", heating_circuits=2, pilot_mode=False,
     )
-    _report(storage, "h/1-a", 22, age=timedelta(minutes=7))
+    _map(storage, "h/1-a", 40, age=timedelta(minutes=7))
 
-    (row,) = build_signal_view(storage.get_house_overview(), NOW).rows
+    (row,) = _view(storage).rows
 
     assert row.label == "Wohnung 01"
     assert row.property_name == "Haus 1"
-    assert row.href == "/ui/apartments/h%2F1-a"
+    assert row.href == "/ui/apartments/h%2F1-a#zigbee-netz"
     assert row.level_label == "Schwach"
+    assert row.worst_lqi == 40
     assert row.last_contact_text == "vor 7 Min."
     assert row.stale_hint is None
-
-
-def test_borderline_row_is_labelled_in_words(storage: Storage) -> None:
-    _report(storage, "h-a", 40)
-
-    (row,) = build_signal_view(storage.get_house_overview(), NOW).rows
-
-    assert row.level_label == "Grenzwertig"
-
-
-def test_per_device_counts_only_with_values(storage: Storage) -> None:
-    _report(
-        storage,
-        "h-a",
-        18,
-        per_device=[
-            {"device_id": "0x00158d00000000a1", "signal_quality": 18},
-            {"device_id": "0x00158d00000000a2", "signal_quality": 29},
-            {"device_id": "0x00158d00000000a3", "signal_quality": 30},
-            {"device_id": "0x00158d00000000a4", "signal_quality": None, "battery_percent": 50},
-        ],
-    )
-    _report(storage, "h-b", 20)  # no per_device list at all
-
-    rows = {r.apartment_id: r for r in build_signal_view(storage.get_house_overview(), NOW).rows}
-
-    assert rows["h-a"].devices_below == 2
-    assert rows["h-a"].devices_measured == 3
-    assert rows["h-b"].devices_below is None
-    assert rows["h-b"].devices_measured is None
-
-
-def test_apartment_with_open_alarm_is_listed_but_marked_stale(storage: Storage) -> None:
-    _report(storage, "h-a", 10, age=timedelta(hours=2))
-    storage.raise_alarm(
-        "h-a", kind="not_reporting", urgency="high", raised_at=NOW - timedelta(hours=1),
-    )
-
-    (row,) = build_signal_view(storage.get_house_overview(), NOW).rows
-
-    assert row.stale_hint is not None
-    assert "meldet sich nicht" in row.stale_hint
-    assert row.last_contact_text == "vor 2 Std."
+    assert (row.devices_below, row.devices_measured) == (1, 2)
 
 
 def test_empty_fleet_gives_an_empty_view() -> None:
@@ -210,6 +249,7 @@ def test_empty_fleet_gives_an_empty_view() -> None:
 
     assert view.rows == []
     assert view.unknown_rows == []
+    assert view.without_map == []
     assert view.good_count == 0
 
 
@@ -269,6 +309,113 @@ def test_unauthenticated_redirects_to_login(client: TestClient) -> None:
     assert response.headers["location"] == "/ui/login"
 
 
+def _text(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+
+
+def _section(html: str, css_class: str) -> str:
+    match = re.search(rf'<section[^>]*class="{css_class}".*?</section>', html, re.S)
+    return match.group(0) if match else ""
+
+
+def test_every_headline_number_is_found_on_the_page_in_the_same_words(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Befund 2: Die Kopfzeile zählte „1 gut“ für eine Wohnung, die in keiner
+    Tabellenzeile stand, sondern nur unter „Ohne Netzkarte“. Jede Zahl der Kopfzeile
+    muss sich jetzt in der Tabelle bzw. im gleichnamigen Abschnitt abzählen lassen."""
+
+    _map(storage, "h-weak", 40)
+    _map(storage, "h-path", 200, no_path=True)
+    _map(storage, "h-mid", 100)
+    _map(storage, "h-good", 200)
+    _report(storage, "h-quiet", 80)
+    storage.set_apartment_token("h-never", secrets.token_urlsafe(32))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    summary = _text(re.search(r'<p[^>]*id="signal-summary".*?</p>', html, re.S).group(0))
+    assert summary == "2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe"
+
+    table = html[html.index("<tbody"):html.index("</tbody>")]
+    rows = re.findall(r"<tr>.*?</tr>", table, re.S)
+    levels = [re.search(r"(Schwach|Mittel|Gut) ·", _text(row)).group(1) for row in rows]
+    assert levels == ["Schwach", "Schwach", "Mittel", "Gut"]
+    assert "h-good" in rows[-1] and "LQI 200" in _text(rows[-1])
+    no_map = _section(html, "signal-no-map")
+    unknown = _section(html, "signal-unknown")
+    assert re.findall(r'class="row-link"', no_map) == ['class="row-link"']
+    assert "h-quiet" in no_map
+    assert re.findall(r'class="row-link"', unknown) == ['class="row-link"']
+    assert "h-never" in unknown
+    # Kopfzeile und Abschnitte benutzen dieselben Wörter.
+    assert re.search(r"<h2[^>]*>Ohne Netzkarte</h2>", no_map)
+    assert re.search(r"<h2[^>]*>Keine Angabe</h2>", unknown)
+    # Die Wohnung ohne Netzkarte steht nirgends in der Tabelle und hat keine Einstufung.
+    assert "h-quiet" not in table
+    assert not re.search(r"\b(Schwach|Mittel|Gut|schwach|mittel|gut)\b", _text(no_map).split(
+        "h-quiet"
+    )[1])
+
+
+def test_without_map_shows_the_earlier_value_raw_and_marks_the_alarm_limit(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    _report(storage, "h-low", 12)
+    _report(storage, "h-high", 80)
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    no_map = _section(html, "signal-no-map")
+    items = re.findall(r"<li>.*?</li>", no_map, re.S)
+
+    assert "h-low" in items[0] and "Signal 12 von 100 (frühere Messart)" in _text(items[0])
+    assert 'class="badge error"' in items[0]
+    assert "h-high" in items[1] and "Signal 80 von 100 (frühere Messart)" in _text(items[1])
+    assert "badge" not in items[1]
+    assert "unter 30" in _text(no_map)
+    summary = _text(re.search(r'<p[^>]*id="signal-summary".*?</p>', html, re.S).group(0))
+    assert summary == "2 ohne Netzkarte"
+
+
+def test_without_map_with_open_alarm_says_the_apartment_is_silent_and_how_old_the_value_is(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Kreuzreview zu 6e4b836: Der Posteingang meldet „Wohnung meldet sich nicht“ und
+    verlinkt hierher. Ohne Netzkarte steht dort nur der Rohwert der früheren Messart;
+    ohne Hinweis wirkt ein altes rotes „!“ wie ein aktueller Funkbefund. Der Hinweis
+    trägt das Alter der letzten Statusmeldung, eingestuft wird trotzdem nichts."""
+
+    now = datetime.now(UTC)  # the page computes ages against the real clock
+    _report(storage, "h-silent", 10, age=timedelta(hours=2), base=now)
+    storage.raise_alarm(
+        "h-silent", kind="not_reporting", urgency="high", raised_at=now - timedelta(hours=1),
+    )
+    _report(storage, "h-fresh", 10, base=now)
+    login_as(role_id=ensure_admin_role(storage))
+
+    view = build_signal_view(storage.get_house_overview(include_zigbee=True), now)
+    assert view.rows == []
+    silent, fresh = sorted(view.without_map, key=lambda r: r.apartment_id != "h-silent")
+    assert silent.stale_hint is not None and "Wohnung meldet sich nicht" in silent.stale_hint
+    assert "vor 2 Std." in silent.stale_hint
+    assert fresh.stale_hint is None
+
+    html = client.get("/ui/funk").text
+    no_map = _section(html, "signal-no-map")
+    items = {
+        ("h-silent" if "h-silent" in item else "h-fresh"): _text(item)
+        for item in re.findall(r"<li>.*?</li>", no_map, re.S)
+    }
+    assert "Wohnung meldet sich nicht" in items["h-silent"]
+    assert "Stand der letzten Meldung vor 2 Std." in items["h-silent"]
+    assert "meldet sich nicht" not in items["h-fresh"]
+    # Weiterhin keine Einstufung und keine Tabellenzeile.
+    table = html[html.index("<tbody"):html.index("</tbody>")]
+    assert "h-silent" not in table
+    assert not re.search(r"\b(Schwach|Mittel|Gut|schwach|mittel|gut)\b", items["h-silent"])
+
+
 def test_page_renders_rows_in_order_with_links_and_age(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
 ) -> None:
@@ -278,14 +425,8 @@ def test_page_renders_rows_in_order_with_links_and_age(
             apartment, property_id=prop.id, label=label, floor=None, orientation=None,
             state="occupied", heating_circuits=2, pilot_mode=False,
         )
-    _report(storage, "h-b", 44, age=timedelta(minutes=2), base=datetime.now(UTC))
-    _report(
-        storage, "h-a", 15, age=timedelta(minutes=9), base=datetime.now(UTC),
-        per_device=[{"device_id": "0x00158d00000000a1", "signal_quality": 15},
-                    {"device_id": "0x00158d00000000a2", "signal_quality": 80}],
-    )
-    _report(storage, "h-fine", 90)
-    storage.set_apartment_token("h-never", secrets.token_urlsafe(32))
+    _map(storage, "h-b", 100, age=timedelta(minutes=2), base=datetime.now(UTC))
+    _map(storage, "h-a", 40, age=timedelta(minutes=9), base=datetime.now(UTC))
     login_as(role_id=ensure_admin_role(storage))
 
     response = client.get("/ui/funk")
@@ -294,19 +435,11 @@ def test_page_renders_rows_in_order_with_links_and_age(
     html = response.text
     assert "Zigbee-Netz" in html
     assert html.index("Wohnung Anna") < html.index("Wohnung Berta")
-    assert 'href="/ui/apartments/h-a"' in html
-    assert "Schwach" in html
-    assert "Grenzwertig" in html
+    assert 'href="/ui/apartments/h-a#zigbee-netz"' in html
+    assert "Schwach · LQI 40" in _text(html)
+    assert "Mittel · LQI 100" in _text(html)
     assert "vor 9 Min." in html
-    assert "1 von 2 Geräten" in html
-    assert "keine angabe" in html.lower()
-    assert "h-never" in html
-    # Good apartments are only counted, never a table row. h-fine reports without a
-    # map, so it is named once more under "Ohne Netzkarte" (where to switch it on).
-    table = html[html.index("<table"):html.index("</table>")]
-    assert "h-fine" not in table
-    no_map = html[html.index('class="signal-no-map"'):]
-    assert 'href="/ui/apartments/h-fine"' in no_map[:no_map.index("</section>")]
+    assert "1 von 2 Geräten schwach" in _text(html)
     assert response.headers["cache-control"] == "no-store"
     assert 'aria-current="page"' in html  # the sidebar entry is active
 
@@ -314,13 +447,38 @@ def test_page_renders_rows_in_order_with_links_and_age(
 def test_page_without_weak_apartments_is_calm(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
 ) -> None:
-    _report(storage, "h-a", 80)
+    _map(storage, "h-a", 200)
     login_as(role_id=ensure_admin_role(storage))
 
-    response = client.get("/ui/funk")
+    html = client.get("/ui/funk").text
 
-    assert response.status_code == 200
-    assert "Kein schwacher Empfang" in response.text
+    summary = _text(re.search(r'<p[^>]*id="signal-summary".*?</p>', html, re.S).group(0))
+    assert summary == "Kein schwacher Empfang · 1 gut"
+    table = html[html.index("<tbody"):html.index("</tbody>")]
+    assert "Gut · LQI 200" in _text(table)
+
+
+def test_page_without_any_value_says_so(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+
+    summary = _text(re.search(r'<p[^>]*id="signal-summary".*?</p>', html, re.S).group(0))
+    assert summary == "Noch keine Messwerte"
+    assert "sobald ihre Basisstation eine Netzkarte" in _text(html)
+
+
+def test_intro_promises_only_what_the_table_holds(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    login_as(role_id=ensure_admin_role(storage))
+
+    page = _text(client.get("/ui/funk").text)
+
+    assert "Wohnungen mit Netzkarte nach Funkempfang, die schwächste zuerst" in page
+    assert "zeigen noch die frühere Messart" not in page
 
 
 def test_read_only_role_can_open_the_page_and_the_route_is_guarded(

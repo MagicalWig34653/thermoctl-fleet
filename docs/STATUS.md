@@ -2,6 +2,27 @@
 
 Last updated: 2026-12-03.
 
+## Zigbee-Netz, Nachforderung Runde 5 (2026-12-03, Karte 1E9E3185)
+
+**Funkübersicht `/ui/funk`, eine Messart:** Eingestuft (schwach/mittel/gut) wird nur nach
+dem LQI der Netzkarte (schwach unter 60, gut ab 130). Jede eingestufte Wohnung steht in
+der Tabelle, auch die guten, schwächste zuerst (Geräte ohne Pfad vorn). Eine Wohnung, die
+sich ohne Netzkarte meldet, wird nicht eingestuft: Sie steht nur unter „Ohne Netzkarte“,
+mit dem Rohwert der früheren Messart („Signal 80 von 100 (frühere Messart)“), ein „!“ nur
+unter 30 (Alarmgrenze aus Spezifikation Abschnitt 8; dieser Alarm bleibt im Posteingang
+und im Zähler der Seitenleiste und verlinkt hierher). Die Kopfzeile kommt aus
+`SignalView.summary` und benutzt die Wörter der Abschnitte: „2 schwach · 1 mittel · 1 gut
+· 1 ohne Netzkarte · 1 keine Angabe“; jede Zahl ist eine Zeilenzahl der Tabelle bzw. des
+gleichnamigen Abschnitts. „Keine Angabe“ beginnt mit einem Satz; Ursache und nächster
+Schritt stehen an der Zeile („hat sich noch nie gemeldet – Einrichtung der Basisstation
+prüfen (Strom, Internet, Registrierung)“ bzw. „Netzkarte ohne Empfangswerte – …“). Der
+Verschiebe-Hinweis über dem Wohnungsdiagramm wird verborgen ausgeliefert; `shell.js`
+blendet ihn nur ein, solange der Rahmen waagerecht überläuft (auch bei Größenänderung).
+Tests: `tests/test_ui_signal.py`, `tests/test_ui_zigbee_texts.py`, Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment` (neues Bild
+`fleet-funkuebersicht-gut-und-ohne-karte-*`; Hinweis bei 1280 px verborgen, bei 390 px mit
+30 Geräten sichtbar).
+
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
 
 Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundlage: thermoctl
@@ -93,12 +114,11 @@ die Variable steht dort nicht. Nur wenn sie sich meldet, aber keine Karte schick
 der Hinweis zum Einschalten, in Alltagssprache; Variable und Pfad stehen abgesetzt unter
 „Für die Einrichtung:“ (`.zigbee-setup`). Auf `/ui/funk` gilt dasselbe: Unter „Keine
 Angabe“ stehen nur Basisstationen ohne jeden Wert, nie gemeldete markiert („hat sich noch
-nie gemeldet“) mit derselben Ursache und Wortwahl wie auf der Wohnungsseite („Die
-Basisstation hat sich noch nie gemeldet … Einrichtung der Basisstation prüfen“), eine
-Karte ohne Empfangswerte mit eigenem Satz. Der Hinweis zum Einschalten samt Variable
+nie gemeldet – Einrichtung der Basisstation prüfen …“, wie die Meldung auf der
+Wohnungsseite), eine Karte ohne Empfangswerte mit eigener Ursache an der Zeile. Der Hinweis zum Einschalten samt Variable
 steht nur unter „Ohne Netzkarte“ (`.signal-no-map`) und nur, wenn sich mindestens eine
-Basisstation meldet, aber keine Karte schickt; eine solche steht mit der früheren Messart
-in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Der Block nennt die
+Basisstation meldet, aber keine Karte schickt; eine solche steht nur dort, nie unter
+„Keine Angabe“ (Einstufung siehe Runde 5). Der Block nennt die
 betroffenen Basisstationen wie „Keine Angabe“ (Link zur Wohnung, Name oder Kennung,
 Liegenschaft), damit klar ist, wo die Netzkarte einzuschalten ist; der Zähltext bleibt. Handbuch der Basisstation
 entsprechend nachgezogen. Begriff für das Gerät in allen
@@ -309,7 +329,7 @@ einer Stunde warten); das Handbuch der Basisstation (`image/common/README.md`,
 „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
 thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
 „Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
-„x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:
+„x von 100 (frühere Messart)“ und ist unter „Ohne Netzkarte“ erklärt. Tests:
 `tests/test_ui_zigbee_texts.py`.
 
 **Seitenleiste:** Das Symbol für „Zigbee-Netz“ fehlte, weil die Svelte-Navigation
@@ -321,7 +341,7 @@ und geöffnetes Menü bei 390 px: jedes Symbol gezeichnet, gleiche x-Position).
 
 ## Zigbee-Netz je Gateway und Wohnung (2026-12-02, Karte 1E9E3185)
 
-`/ui/funk` zeigt schwache und mittlere Wohnungen nach Empfangsstärke. Von dort führt
+`/ui/funk` zeigt alle Wohnungen mit Netzkarte nach Empfangsstärke. Von dort führt
 der Link zur anonymen Netzkarte auf der Wohnungsseite. Die Karte und die Textliste
 zeigen Rollen, Abstand zum Koordinator und LQI. Neues Messmaterial nutzt dieselben
 Schwellen wie thermoctl (0–255, schwach unter 60, gut ab 130). Frühere Meldungen behalten

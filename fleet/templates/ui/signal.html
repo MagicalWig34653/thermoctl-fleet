@@ -9,17 +9,11 @@
     <div>
         <div class="eyebrow">Betrieb</div>
         <h1>Zigbee-Netz</h1>
-        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte der Basisstation. LQI misst die Empfangsstärke von 0 bis 255. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
+        <p class="subtitle">Wohnungen mit Netzkarte nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte der Basisstation. LQI misst die Empfangsstärke von 0 bis 255: schwach unter 60, gut ab 130, dazwischen mittel. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Basisstationen ohne Netzkarte stehen darunter und werden nicht eingestuft.</p>
     </div>
 </div>
 
-<p class="subtitle" id="signal-summary">
-    {% if view.rows %}{{ view.weak_count }} schwach · {{ view.borderline_count }} mittel
-    {% elif view.good_count %}Kein schwacher Empfang
-    {% else %}Noch keine Messwerte{% endif %}
-    {% if view.rows or view.good_count %} · {{ view.good_count }} gut{% endif %}
-    {% if view.unknown_rows %} · {{ view.unknown_rows | length }} ohne Angabe{% endif %}
-</p>
+<p class="subtitle" id="signal-summary">{{ view.summary }}</p>
 
 <div class="table-wrap signal-table">
     <table aria-describedby="signal-summary">
@@ -36,13 +30,13 @@
                     </a>
                 </td>
                 <td class="muted-cell">{{ row.property_name or "Ohne Liegenschaft" }}</td>
-                <td class="status-cell"><span class="badge {{ 'error' if row.level == 'weak' else 'warn' }}"><span aria-hidden="true">{{ "!" if row.level == "weak" else "◔" }}</span> {{ row.level_label }} · {% if row.worst_lqi is not none and (row.worst_lqi < 60 or not row.no_path) %}LQI {{ row.worst_lqi }}{% elif row.no_path %}Kein Pfad{% else %}{{ row.worst_signal_quality }} von 100 (frühere Messart){% endif %}</span>{% if row.no_path and row.worst_lqi is not none and row.worst_lqi < 60 %} <span class="badge error"><span aria-hidden="true">!</span> Kein Pfad</span>{% endif %}</td>
-                <td class="devices-cell">{% if row.devices_measured is not none %}{{ row.devices_below }} von {{ row.devices_measured }} {{ "Gerät" if row.devices_measured == 1 else "Geräten" }} schwach{% if row.no_path %} (LQI unter 60 oder kein Pfad){% elif row.worst_lqi is not none %} (LQI unter 60){% endif %}{% else %}<span class="muted">Keine Messwerte je Gerät</span>{% endif %}</td>
+                <td class="status-cell"><span class="badge{{ {'weak': ' error', 'borderline': ' warn'}.get(row.level, '') }}"><span aria-hidden="true">{{ {"weak": "!", "borderline": "◔"}.get(row.level, "✓") }}</span> {{ row.level_label }} · {% if row.worst_lqi is not none and (row.worst_lqi < 60 or not row.no_path) %}LQI {{ row.worst_lqi }}{% else %}Kein Pfad{% endif %}</span>{% if row.no_path and row.worst_lqi is not none and row.worst_lqi < 60 %} <span class="badge error"><span aria-hidden="true">!</span> Kein Pfad</span>{% endif %}</td>
+                <td class="devices-cell">{{ row.devices_below }} von {{ row.devices_measured }} {{ "Gerät" if row.devices_measured == 1 else "Geräten" }} schwach{% if row.no_path %} (LQI unter 60 oder kein Pfad){% else %} (LQI unter 60){% endif %}</td>
                 <td class="muted">{{ row.last_contact_text }}{% if row.stale_hint %}<br><small>{{ row.stale_hint }}</small>{% endif %}</td>
                 <td class="chevron-cell"><a href="{{ row.href }}" tabindex="-1" aria-hidden="true">{{ icons.icon("chevron") }}</a></td>
             </tr>
             {% else %}
-            <tr><td colspan="6" class="empty">{{ "Die gemeldeten Wohnungen haben guten Empfang." if view.good_count else "Hier erscheinen Wohnungen mit gemeldetem schwachen oder mittleren Empfang." }}</td></tr>
+            <tr><td colspan="6" class="empty">Hier erscheinen Wohnungen, sobald ihre Basisstation eine Netzkarte mit Empfangswerten geschickt hat.</td></tr>
             {% endfor %}
         </tbody>
     </table>
@@ -53,10 +47,10 @@
 <section aria-labelledby="signal-no-map-heading" class="signal-no-map">
     <h2 id="signal-no-map-heading">Ohne Netzkarte</h2>
     {% set count = view.without_map | length %}
-    <p class="subtitle">{{ count }} {{ "Basisstation meldet sich, hat" if count == 1 else "Basisstationen melden sich, haben" }} aber noch keine Netzkarte geschickt; der Empfang steht bis dahin in der früheren Messart da. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
+    <p class="subtitle">{{ count }} {{ "Basisstation meldet sich, hat" if count == 1 else "Basisstationen melden sich, haben" }} aber noch keine Netzkarte geschickt. Bis dahin wird der Empfang nicht eingestuft; daneben steht nur die Signalqualität aus der Statusmeldung (frühere Messart, 0 bis 100, nicht mit LQI vergleichbar), ein „!“ markiert einen Wert unter 30. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
     <ul class="list-plain">
         {% for row in view.without_map %}
-        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %} · {% if row.signal_alarm %}<span class="badge error"><span aria-hidden="true">!</span> Signal {{ row.signal_quality }} von 100 (frühere Messart)</span>{% else %}<span class="muted">Signal {{ row.signal_quality }} von 100 (frühere Messart)</span>{% endif %}{% if row.stale_hint %}<br><small>{{ row.stale_hint }}</small>{% endif %}</li>
         {% endfor %}
     </ul>
     <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
@@ -64,13 +58,12 @@
 {% endif %}
 
 {% if view.unknown_rows %}
-{% set never = view.unknown_rows | selectattr("never_reported") | list %}
 <section aria-labelledby="signal-unknown-heading" class="signal-unknown">
     <h2 id="signal-unknown-heading">Keine Angabe</h2>
-    <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt noch keine Netzkarte mit Empfangswerten vor.{% if never %} Steht „hat sich noch nie gemeldet“ dabei: Die Basisstation hat sich noch nie gemeldet; erst danach kann eine Netzkarte ankommen. <strong>Nächster Schritt:</strong> die Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung).{% endif %}{% if never | length < view.unknown_rows | length %} {{ "Ohne diesen Zusatz hat die Basisstation" if never else "Die Basisstation hat" }} eine Netzkarte geschickt, in der kein Gerät einen Empfangswert hat; bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen.{% endif %}</p>
+    <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt keine Netzkarte mit Empfangswerten vor.</p>
     <ul class="list-plain">
         {% for row in view.unknown_rows %}
-        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet</span>{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung)</span>{% else %} · Netzkarte ohne Empfangswerte – bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
         {% endfor %}
     </ul>
 </section>

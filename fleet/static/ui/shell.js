@@ -52,9 +52,23 @@
             });
         });
 
-        // A Zigbee diagram wider than the screen starts centred on the coordinator.
-        document.querySelectorAll(".zigbee-scroll").forEach(function (frame) {
+        // A Zigbee diagram wider than the screen starts centred on the coordinator, and
+        // only then is the hint above it shown (it is rendered hidden).
+        var zigbeeFrames = document.querySelectorAll(".zigbee-scroll");
+        function showZigbeeScrollHints() {
+            zigbeeFrames.forEach(function (frame) {
+                var hint = frame.previousElementSibling;
+                if (hint && hint.classList.contains("zigbee-scroll-hint")) {
+                    hint.hidden = frame.scrollWidth <= frame.clientWidth;
+                }
+            });
+        }
+        zigbeeFrames.forEach(function (frame) {
             frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2;
         });
+        if (zigbeeFrames.length) {
+            showZigbeeScrollHints();
+            window.addEventListener("resize", showZigbeeScrollHints);
+        }
     });
 })();

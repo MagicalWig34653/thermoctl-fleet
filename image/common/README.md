@@ -192,8 +192,9 @@ Neither the image nor the agent sets `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT`; the agen
 also never reconfigures the thermoctl container. Until the variable is set, the
 apartment page says
 "Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt", and the
-"Zigbee-Netz" page shows the reception in the earlier measure (0 to 100) with a
-note under "Ohne Netzkarte". Both texts name the same two causes and the same
+"Zigbee-Netz" page lists the apartment under "Ohne Netzkarte": not graded as
+weak, medium or good (that page grades by the map's LQI only), with just the raw
+value of the earlier measure (0 to 100) next to it. Both texts name the same two causes and the same
 next step:
 
 1. The map is not switched on at the gateway: set

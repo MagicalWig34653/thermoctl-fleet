@@ -115,8 +115,13 @@ def test_overview_explains_missing_values(
     page = _text(html[html.index("<h1"):])
     section = _text(html[html.index("signal-unknown-heading"):])
 
-    assert "Die Basisstation hat sich noch nie gemeldet" in section
-    assert "Einrichtung der Basisstation prüfen" in section
+    # Runde 5, Nit 6: Ursache und nächster Schritt stehen an der Zeile selbst, ohne
+    # vorangestellten Bedingungssatz („Steht … dabei:“), der die Zeile wiederholt.
+    assert (
+        "w-never · hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen "
+        "(Strom, Internet, Registrierung)"
+    ) in section
+    assert "dabei:" not in section
     assert "nicht eingeschaltet" not in page
     assert "stündliche" not in page
     assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT" not in page
@@ -251,8 +256,8 @@ def test_overview_gives_the_opt_in_hint_only_for_a_reporting_base_station_withou
 ) -> None:
     """Gegenlese Befund 5: Der Hinweis zum Einschalten gehört an „mindestens eine
     Basisstation meldet sich, hat aber keine Netzkarte geschickt“. Eine solche
-    Basisstation steht mit der früheren Messart in der Tabelle (oder zählt als gut),
-    nicht unter „Keine Angabe“; der Hinweis steht deshalb getrennt davon."""
+    Basisstation steht unter „Ohne Netzkarte“ (seit Runde 5 nicht mehr eingestuft in
+    der Tabelle), nicht unter „Keine Angabe“; der Hinweis steht deshalb getrennt davon."""
 
     _gateway(storage, "w-never")
     _reporting(storage, "w-quiet")
@@ -361,15 +366,57 @@ def test_overview_names_a_map_without_values_as_its_own_cause(
 
     html = client.get("/ui/funk").text
     alone = _text(html[html.index("signal-unknown-heading"):])
-    assert "Die Basisstation hat eine Netzkarte geschickt, in der kein Gerät" in alone
+    assert (
+        "w-empty · Netzkarte ohne Empfangswerte – bei angelernten Geräten den "
+        "Zigbee-Dienst der Basisstation prüfen"
+    ) in alone
     assert "noch nie gemeldet" not in alone
     assert "nicht eingeschaltet" not in alone
 
     _gateway(storage, "w-never")
     html = client.get("/ui/funk").text
     mixed = _text(html[html.index("signal-unknown-heading"):])
-    assert "Die Basisstation hat sich noch nie gemeldet" in mixed
-    assert "Ohne diesen Zusatz hat die Basisstation eine Netzkarte geschickt" in mixed
+    assert "w-empty · Netzkarte ohne Empfangswerte" in mixed
+    assert "w-never · hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen" in mixed
+    assert "Ohne diesen Zusatz" not in mixed
+
+
+def test_no_value_section_starts_with_one_short_sentence(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Runde 5, Nit 6: „Keine Angabe“ begann mit „Steht ‚hat sich noch nie gemeldet‘
+    dabei: Die Basisstation hat sich noch nie gemeldet; …“ -- ein Bedingungssatz, der
+    die Zeile darunter wiederholte. Davor steht jetzt ein einziger kurzer Satz."""
+
+    _gateway(storage, "w-never")
+    _gateway(storage, "w-empty", ZigbeeTopology(taken_at=datetime.now(UTC), nodes=[], links=[]))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    hint = re.search(r'<p class="[^"]*signal-unknown-hint[^"]*">(.*?)</p>', html, re.S)
+    assert hint
+    assert _text(hint.group(1)).strip() == (
+        "Von diesen Basisstationen liegt keine Netzkarte mit Empfangswerten vor."
+    )
+
+
+def test_scroll_hint_is_hidden_until_the_diagram_is_wider_than_its_frame(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Runde 5, Nit 6: Der Verschiebe-Hinweis stand auch über einem Diagramm, an dem
+    nichts zu verschieben ist. Er wird verborgen ausgeliefert; `shell.js` blendet ihn
+    nur ein, solange der Rahmen waagerecht überläuft (Browsertest prüft beides)."""
+
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+    hint = re.search(r'<p class="[^"]*zigbee-scroll-hint[^"]*"([^>]*)>(.*?)</p>', html, re.S)
+    assert hint, "Verschiebe-Hinweis fehlt"
+    assert "hidden" in hint.group(1)
+    assert "Originalgröße" not in hint.group(2)
+    script = (ROOT / "fleet/static/ui/shell.js").read_text()
+    assert "zigbee-scroll-hint" in script
 
 
 def test_reachability_empty_state_refers_to_the_base_station_grammatically(
