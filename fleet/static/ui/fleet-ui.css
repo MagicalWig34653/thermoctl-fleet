@@ -907,7 +907,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .wear-bars rect{stroke:none}
 .wear-bars rect.wear-bar-today{fill:none;stroke:var(--success);stroke-width:1.5px;vector-effect:non-scaling-stroke}
 .wear-panel{align-self:start}
-.wear-reported{margin:-4px 0 8px}
+.wear-reported{margin:6px 0 10px}
 .wear-days{margin-top:8px}
 .wear-days summary{cursor:pointer;font-size:13px;color:var(--fleet-muted-text);min-height:32px;display:flex;align-items:center}
 .wear-days ul{list-style:none;margin:4px 0 0;padding:0}

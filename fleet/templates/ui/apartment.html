@@ -439,6 +439,7 @@
 
 {% if detail.storage_wear %}
 {% set wear = detail.storage_wear %}
+{% macro wear_value(text, tone) %}{% if tone %}<span><span class="badge {{ tone }}">{{ "!" if tone == "error" else "◔" }} {{ text }}</span></span>{% else %}<span>{{ text }}</span>{% endif %}{% endmacro %}
 <section class="panel wear-panel" aria-labelledby="storage-wear-heading" id="speicher">
     <div class="section-head">
         <h2 id="storage-wear-heading">Datenträger</h2>
@@ -459,9 +460,9 @@
     {% endif %}
     {% if wear.average_written_text %}
     <div class="list-row"><span class="muted">Schreibvolumen<small>Durchschnitt der letzten 7 Tage</small></span><span>{{ wear.average_written_text }}</span></div>
-    <div class="list-row"><span class="muted">Dateisystemfehler</span><span>{{ wear.fs_errors_text }}</span></div>
-    <div class="list-row"><span class="muted">Datenbereich<small>Partition für Datenbank, Geräte und Updates</small></span><span>{{ wear.data_free_text }}</span></div>
-    <div class="list-row"><span class="muted">Zwischenspeicher<small>heruntergeladene, noch nicht eingespielte Updates</small></span><span>{{ wear.staging_text }}</span></div>
+    <div class="list-row"><span class="muted">Dateisystemfehler</span>{{ wear_value(wear.fs_errors_text, wear.fs_errors_tone) }}</div>
+    <div class="list-row"><span class="muted">Datenbereich<small>Partition für Datenbank, Geräte und Updates</small></span>{{ wear_value(wear.data_free_text, wear.data_free_tone) }}</div>
+    <div class="list-row"><span class="muted">Zwischenspeicher<small>heruntergeladene, noch nicht eingespielte Updates</small></span>{{ wear_value(wear.staging_text, wear.staging_tone) }}</div>
     {% endif %}
     {% if wear.history %}
     <figure class="wear-history">

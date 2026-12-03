@@ -394,6 +394,20 @@ def test_the_explanation_names_every_reason_the_worst_first() -> None:
 def test_staging_names_its_planned_size() -> None:
     display = build_storage_wear_display(_filled(_emmc(), staging=1_900_000_000), [], TODAY)
     assert display.staging_text == "1,9 GB von 2,1 GB"
+    above = build_storage_wear_display(_filled(_emmc(), staging=3_400_000_000), [], TODAY)
+    assert above.staging_text == "3,4 GB (vorgesehen 2,1 GB)"
+
+
+def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
+    report = _filled(_emmc(), free=3, staging=3_400_000_000, errors=2)
+    display = build_storage_wear_display(report, [], TODAY)
+    assert (display.data_free_tone, display.staging_tone, display.fs_errors_tone) == (
+        "error",
+        "warn",
+        "warn",
+    )
+    calm = build_storage_wear_display(_filled(_emmc()), [], TODAY)
+    assert (calm.data_free_tone, calm.staging_tone, calm.fs_errors_tone) == ("", "", "")
 
 
 @pytest.mark.parametrize(
@@ -405,7 +419,7 @@ def test_staging_names_its_planned_size() -> None:
         (
             _filled(_emmc(), staging=3_500_000_000),
             "Zwischenspeicher größer als vorgesehen",
-            "Zwischenspeicher 3,5 GB von 2,1 GB",
+            "Zwischenspeicher 3,5 GB (vorgesehen 2,1 GB)",
         ),
     ],
 )
@@ -445,3 +459,10 @@ def test_detail_marks_the_panel_stale_while_the_absence_alarm_is_open(storage: S
 def test_older_agent_hint_names_the_next_step() -> None:
     display = build_storage_wear_display(None, [], TODAY)
     assert "Agent aktualisieren" in display.explanation
+
+
+def test_filesystem_error_row_matches_the_reset_by_a_check() -> None:
+    # The ext4 counter is cleared by a filesystem check, so "since
+    # commissioning" would be wrong (self-acceptance 3.12.).
+    display = build_storage_wear_display(_filled(_emmc(), errors=3), [], TODAY)
+    assert display.fs_errors_text == "3 seit der letzten Prüfung"

@@ -123,6 +123,7 @@ _WEAR_SD = 1  # Lindenstraße 12, Wohnung 02 -- runs from an SD card, 14 days of
 _WEAR_NO_VALUES = 4  # Lindenstraße 12, Wohnung 05 -- module reports no levels
 _WEAR_DATA_FULL = 10  # Gartenweg 8, Wohnung 05 -- data area 4 % free, staging 3.4 GB
 _WEAR_FS_ERRORS = 11  # Gartenweg 8, Wohnung 06 -- 3 filesystem errors
+_WEAR_OLD_AGENT = 3  # Lindenstraße 12, Wohnung 04 -- older agent without `storage`
 # The not reporting apartment (`_ALARM`) carries a storage report too: its
 # panel shows an old state ("veraltet").
 
@@ -258,6 +259,7 @@ def seed(database_url: str) -> None:
             update={"data_free_percent": 4, "staging_used_bytes": 3_400_000_000}
         ),
         _WEAR_FS_ERRORS: emmc(3, 2, 1, 600_000_000).model_copy(update={"fs_errors": 3}),
+        _WEAR_OLD_AGENT: None,
     }
     # 60 days of history for the yellow gateway: level B rose from 6 to 8,
     # 1.0-1.6 GB written a day (two heartbeats a day, counter since boot).

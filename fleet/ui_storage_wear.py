@@ -124,6 +124,10 @@ class StorageWearDisplay:
     # has gone silent since (open absence alarm): then this is an old state.
     reported_text: str | None = None
     stale: bool = False
+    # Rows a finding points at are drawn as a badge in its tone.
+    fs_errors_tone: str = ""
+    data_free_tone: str = ""
+    staging_tone: str = ""
     # False while no complete day (before today) is stored: the bars would
     # only be empty stubs, so the panel says why instead of drawing them.
     history_complete: bool = False
@@ -166,6 +170,25 @@ def _planned_staging_text() -> str:
 
 def _staging_used(report: StorageReport) -> str:
     return format_bytes(report.staging_used_bytes or 0)
+
+
+def _staging_text(report: StorageReport) -> str:
+    """Used size with its reference: "1,9 GB von 2,1 GB" while within the
+    plan, "3,4 GB (vorgesehen 2,1 GB)" above it -- "3,4 von 2,1" reads wrong."""
+
+    used = report.staging_used_bytes or 0
+    if used > STAGING_PLANNED_BYTES:
+        return f"{_staging_used(report)} (vorgesehen {_planned_staging_text()})"
+    return f"{_staging_used(report)} von {_planned_staging_text()}"
+
+
+def _row_tone(findings: Sequence[StorageFinding], issue: StorageIssue) -> str:
+    """Badge tone of the row a finding points at ("" = plain value)."""
+
+    for finding in findings:
+        if finding.issue is issue:
+            return "error" if finding.red else "warn"
+    return ""
 
 
 def _finding_label(finding: StorageFinding) -> str:
@@ -280,6 +303,7 @@ def build_storage_wear_display(
         return StorageWearDisplay(
             light=light.value, badge=badge, state_label=label, explanation=explanation
         )
+    findings = storage_findings(report)
     average = average_daily_written(days, today)
     is_emmc = report.medium is StorageMedium.EMMC
     # Without any wear value the badge and its sentence already say so; four
@@ -308,7 +332,7 @@ def build_storage_wear_display(
             if report.fs_errors is None
             else "keine"
             if report.fs_errors == 0
-            else f"{report.fs_errors} seit Inbetriebnahme des Dateisystems"
+            else f"{report.fs_errors} seit der letzten Prüfung"
         ),
         data_free_text=(
             _NOT_REPORTED
@@ -320,7 +344,7 @@ def build_storage_wear_display(
             if report.staging_used_bytes is None
             else "leer"
             if report.staging_used_bytes == 0
-            else f"{_staging_used(report)} von {_planned_staging_text()}"
+            else _staging_text(report)
         ),
         history=_history(days, today),
         history_complete=any(day.day < today for day in days),
@@ -328,6 +352,9 @@ def build_storage_wear_display(
             f"Stand {format_local_datetime(reported_at)}" if reported_at is not None else None
         ),
         stale=stale,
+        fs_errors_tone=_row_tone(findings, StorageIssue.FS_ERRORS),
+        data_free_tone=_row_tone(findings, StorageIssue.DATA_FULL),
+        staging_tone=_row_tone(findings, StorageIssue.STAGING_LARGE),
     )
 
 
@@ -373,7 +400,7 @@ def _summary_parts(finding: StorageFinding, report: StorageReport) -> list[str]:
         case StorageIssue.FS_ERRORS:
             return [f"{report.fs_errors} Dateisystemfehler"]
         case StorageIssue.STAGING_LARGE:
-            return [f"Zwischenspeicher {_staging_used(report)} von {_planned_staging_text()}"]
+            return [f"Zwischenspeicher {_staging_text(report)}"]
 
 
 def _action(finding: StorageFinding) -> str:
