@@ -1,6 +1,15 @@
 # Status
 
-Last updated: 2026-12-02.
+Last updated: 2026-12-03.
+
+## Zigbee-Netz, Abnahme Runde 3 (2026-12-03, Karte 1E9E3185)
+
+**Seitenleiste:** Das Symbol für „Zigbee-Netz“ fehlte, weil die Svelte-Navigation
+(`frontend/src/Navigation.svelte`) die serverseitig gerenderten Links ersetzt und ihre
+eigene Symboltabelle `network` nicht kannte; ohne Symbol rückte die Beschriftung aus der
+Flucht. Die Tabelle kennt jetzt `network`, ein unbekannter Name fällt wie in
+`_icons.html` auf `grid` zurück. Tests: `test_sidebar_symbols_line_up` (Browser, 1280 px
+und geöffnetes Menü bei 390 px: jedes Symbol gezeichnet, gleiche x-Position).
 
 ## Zigbee-Netz je Gateway und Wohnung (2026-12-02, Karte 1E9E3185)
 

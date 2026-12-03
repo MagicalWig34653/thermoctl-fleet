@@ -281,6 +281,48 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         expect(page.locator("html")).not_to_have_attribute("data-theme", "light")
 
 
+def nav_symbol_offsets(page: Any) -> list[tuple[str, bool, float]]:
+    """Per sidebar entry after the Svelte navigation took over: label, whether a
+    symbol with a drawn path exists, and the symbol's left edge."""
+
+    expect(page.locator("[data-fleet-navigation]")).to_be_attached(timeout=10000)
+    return [
+        (entry[0], bool(entry[1]), float(entry[2]))
+        for entry in page.locator("#nav a.nav-link").evaluate_all(
+            """(links) => links.map((link) => {
+                const svg = link.querySelector('svg');
+                const drawn = svg && svg.querySelector('path, circle, rect, line, polyline');
+                return [link.textContent.trim(), Boolean(drawn),
+                        svg ? svg.getBoundingClientRect().left : -1];
+            })"""
+        )
+    ]
+
+
+def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(pyotp.TOTP(demo_server.totp).now())
+        page.wait_for_url("**/ui/")
+        for width in (1280, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(demo_server.base + "/ui/funk")
+            if width == 390:
+                page.get_by_role("link", name="Menü öffnen").click()
+            entries = nav_symbol_offsets(page)
+            assert any(label.startswith("Zigbee-Netz") for label, _, _ in entries)
+            for label, drawn, _ in entries:
+                assert drawn, (width, label)
+            lefts = {round(left, 1) for _, _, left in entries}
+            assert len(lefts) == 1, (width, entries)
+        browser.close()
+
+
 def test_gateway_report_reaches_zigbee_overview_and_apartment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
