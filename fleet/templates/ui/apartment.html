@@ -437,7 +437,7 @@
 
 {% if detail.storage_wear %}
 {% set wear = detail.storage_wear %}
-<section class="panel" aria-labelledby="storage-wear-heading" id="speicher">
+<section class="panel wear-panel" aria-labelledby="storage-wear-heading" id="speicher">
     <div class="section-head">
         <h2 id="storage-wear-heading">Speicherverschleiß</h2>
         <span class="badge{% if wear.badge %} {{ wear.badge }}{% endif %}">{{ "!" if wear.badge == "error" else "◔" if wear.badge == "warn" else "–" if wear.badge == "gray" else "✓" }} {{ wear.state_label }}</span>
@@ -450,7 +450,7 @@
     <div class="list-row"><span class="muted">Verbraucht, Bereich A</span><span>{{ wear.life_a_text }}</span></div>
     <div class="list-row"><span class="muted">Verbraucht, Bereich B</span><span>{{ wear.life_b_text }}</span></div>
     <div class="list-row"><span class="muted">Reserveblöcke</span><span>{{ wear.pre_eol_text }}</span></div>
-    <div class="list-row"><span class="muted">Stufe 80 % erreicht<small>Schätzung bei gleicher Schreiblast</small></span><span>{{ wear.projection_text }}</span></div>
+    <div class="list-row"><span class="muted">80 % verbraucht<small>Hochrechnung bei gleicher Schreiblast</small></span><span>{{ wear.projection_text }}</span></div>
     {% endif %}
     {% if wear.average_written_text %}
     <div class="list-row"><span class="muted">Schreibvolumen<small>Durchschnitt der letzten 7 Tage</small></span><span>{{ wear.average_written_text }}</span></div>

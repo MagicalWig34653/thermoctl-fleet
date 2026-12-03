@@ -28,7 +28,7 @@ caller's imports.
 <div class="table-wrap">
     <table>
         <thead>
-            <tr><th scope="col">Wohnung</th><th scope="col">Liegenschaft</th><th scope="col">Status</th><th scope="col">Letzte Meldung</th><th scope="col"><span class="visually-hidden">Details</span></th></tr>
+            <tr><th scope="col">Wohnung</th><th scope="col">Liegenschaft</th><th scope="col">Status</th><th scope="col">Speicher</th><th scope="col">Letzte Meldung</th><th scope="col"><span class="visually-hidden">Details</span></th></tr>
         </thead>
         <tbody>
             {% for row in rows %}
@@ -41,11 +41,12 @@ caller's imports.
                 </td>
                 <td class="muted-cell">{{ row.property_name or "Ohne Liegenschaft" }}</td>
                 <td class="status-cell"><span class="badge{% if row.tone %} {{ row.tone }}{% endif %}">{{ "!" if row.tone == "error" else "◔" if row.tone == "warn" else "✓" }} {{ row.status_label }}</span></td>
+                <td class="storage-cell"><span class="cell-label">Speicher</span><span class="badge{% if row.storage_tone %} {{ row.storage_tone }}{% endif %}">{{ "!" if row.storage_tone == "error" else "◔" if row.storage_tone == "warn" else "–" if row.storage_tone == "gray" else "✓" }} {{ row.storage_label }}</span></td>
                 <td class="muted">{{ row.last_contact_text }}</td>
                 <td class="chevron-cell"><a href="{{ row.href }}" tabindex="-1" aria-hidden="true">{{ icons.icon("chevron") }}</a></td>
             </tr>
             {% else %}
-            <tr><td colspan="5" class="empty">{{ empty_text }}</td></tr>
+            <tr><td colspan="6" class="empty">{{ empty_text }}</td></tr>
             {% endfor %}
         </tbody>
     </table>

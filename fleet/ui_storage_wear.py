@@ -56,6 +56,16 @@ _LIGHT_TEXT: dict[WearLight, tuple[str, str, str]] = {
     ),
 }
 
+# Short form for the "Speicher" column of the apartments list.
+_LIST_LABEL: dict[WearLight, str] = {
+    WearLight.GREEN: "In Ordnung",
+    WearLight.YELLOW: "Austausch vormerken",
+    WearLight.RED: "Austausch planen",
+    WearLight.NO_VALUES: "keine Werte",
+    WearLight.NOT_EMMC: "kein eMMC",
+    WearLight.NO_REPORT: "keine Angaben",
+}
+
 _MEDIUM_TEXT = {
     StorageMedium.EMMC: "eMMC",
     StorageMedium.SD: "SD-Karte",
@@ -153,6 +163,8 @@ def _projection_text(report: StorageReport, days: Sequence[WearDay]) -> str:
         return "erreicht"
     if projection.insufficient or projection.earliest is None:
         return f"noch zu wenig Verlauf ({projection.days_observed} von {MIN_PROJECTION_DAYS} Tagen)"
+    if projection.latest is not None and _month(projection.latest) == _month(projection.earliest):
+        return f"voraussichtlich {_month(projection.earliest)}"
     if projection.latest is not None:
         return f"zwischen {_month(projection.earliest)} und {_month(projection.latest)}"
     return f"frühestens {_month(projection.earliest)}"
@@ -216,6 +228,13 @@ def build_storage_wear_display(
         ),
         history=_history(days, today),
     )
+
+
+def list_badge(report: StorageReport | None) -> tuple[str, str]:
+    """(label, badge tone) of the apartments list's "Speicher" column."""
+
+    light = wear_light(report)
+    return _LIST_LABEL[light], _LIGHT_TEXT[light][0]
 
 
 def wear_task_summary(report: StorageReport) -> str:

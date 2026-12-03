@@ -5,7 +5,7 @@ the inbox entry from yellow on. Written before the implementation."""
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -214,3 +214,65 @@ def test_inbox_entry_from_yellow_on(
     assert item.warn is (tone == "warn")
     assert item.action_href.endswith("ansicht=technik")
     assert "Austausch" in item.subtitle
+
+
+# -- apartments list column ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("report", "label", "tone"),
+    [
+        (_emmc(), "In Ordnung", ""),
+        (_emmc(8, 1, 1), "Austausch vormerken", "warn"),
+        (_emmc(1, 1, 3), "Austausch planen", "error"),
+        (_emmc(None, None, None), "keine Werte", "gray"),
+        (StorageReport(medium=StorageMedium.OTHER), "kein eMMC", "gray"),
+        (None, "keine Angaben", "gray"),
+    ],
+)
+def test_list_row_carries_the_storage_light(
+    storage: Storage, report: StorageReport | None, label: str, tone: str
+) -> None:
+    from fleet.ui_apartments_list import build_apartments_list_view
+    from fleet.ui_house import build_house_overview
+
+    storage.save_heartbeat(APARTMENT, _with_storage(report), NOW)
+    view = build_apartments_list_view(
+        build_house_overview(storage, NOW), query="", property_filter="", state_filter=""
+    )
+    [row] = view.rows
+    assert (row.storage_label, row.storage_tone) == (label, tone)
+
+
+def test_list_row_of_a_never_reporting_apartment(storage: Storage) -> None:
+    from fleet.ui_apartments_list import build_apartments_list_view
+    from fleet.ui_house import build_house_overview
+
+    view = build_apartments_list_view(
+        build_house_overview(storage, NOW), query="", property_filter="", state_filter=""
+    )
+    [row] = view.rows
+    assert (row.storage_label, row.storage_tone) == ("keine Angaben", "gray")
+
+
+@pytest.mark.parametrize(
+    ("earliest", "latest", "expected"),
+    [
+        (date(2027, 3, 2), date(2027, 3, 28), "voraussichtlich März 2027"),
+        (date(2027, 3, 2), date(2027, 4, 1), "zwischen März 2027 und April 2027"),
+        (date(2027, 3, 2), date(2028, 3, 2), "zwischen März 2027 und März 2028"),
+    ],
+)
+def test_projection_with_both_bounds_in_the_same_month_names_it_once(
+    monkeypatch: pytest.MonkeyPatch, earliest: date, latest: date, expected: str
+) -> None:
+    import fleet.ui_storage_wear as module
+    from fleet.storage_wear import WearProjection
+
+    monkeypatch.setattr(
+        module,
+        "project_level_80",
+        lambda _days: WearProjection(earliest=earliest, latest=latest, days_observed=60),
+    )
+    display = build_storage_wear_display(_emmc(2, 8, 1), [], TODAY)
+    assert display.projection_text == expected

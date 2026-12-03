@@ -1605,7 +1605,7 @@ def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
             {"medium": "emmc", "life_time_a": 8, "life_time_b": 2, "pre_eol": 1,
              "written_bytes_since_boot": 5, "fs_errors": 0},
             ["Speicherverschleiß", "Austausch vormerken", "70–80 %", "10–20 %",
-             "Reserveblöcke", "Stufe 80 % erreicht", "noch zu wenig Verlauf",
+             "Reserveblöcke", "80 % verbraucht", "noch zu wenig Verlauf",
              "Geschriebene Daten je Tag"],
         ),
         (
@@ -1640,3 +1640,33 @@ def test_technik_tab_shows_the_storage_wear_panel(
     if storage_field is None or storage_field["medium"] != "emmc":
         assert "Reserveblöcke" not in technik.text
     assert 'style="' not in technik.text  # CSP: no inline styles
+
+
+def test_apartments_list_shows_the_storage_light_in_its_own_cell(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+) -> None:
+    import re
+
+    from protocol.heartbeat import StorageMedium, StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    report = StorageReport(medium=StorageMedium.EMMC, life_time_a=10, life_time_b=1, pre_eol=1)
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
+    _login(client, password, totp_secret)
+
+    page = client.get("/ui/apartments")
+
+    assert page.status_code == 200
+    assert '<th scope="col">Speicher</th>' in page.text
+    cell = re.search(r'<td class="storage-cell">(.*?)</td>', page.text, re.S)
+    assert cell is not None
+    assert "Austausch planen" in cell.group(1)
+    assert 'class="badge error"' in cell.group(1)
+    # Its own class, not `status-cell`: on a phone both would share one grid
+    # area and the storage badge would cover the apartment's status.
+    assert page.text.count('class="status-cell"') == 1

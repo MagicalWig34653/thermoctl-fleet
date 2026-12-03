@@ -7069,7 +7069,7 @@ function hu(e, t) {
 	}), W(e, s), Ue();
 }
 // src/Apartments.svelte
-var gu = /* @__PURE__ */ U("<option> </option>"), _u = /* @__PURE__ */ U("<select></select>"), vu = /* @__PURE__ */ U("<small> </small>"), yu = /* @__PURE__ */ U("<tr><td><a class=\"unit-title row-link\"><span class=\"unit-icon\"><!></span> <span> <!></span></a></td><td class=\"muted-cell\"> </td><td class=\"status-cell\"><span><span aria-hidden=\"true\"> </span> </span></td><td class=\"muted\"> </td><td class=\"chevron-cell\"><a tabindex=\"-1\" aria-hidden=\"true\"><!></a></td></tr>"), bu = /* @__PURE__ */ U("<tr><td colspan=\"5\" class=\"empty\"> </td></tr>"), xu = /* @__PURE__ */ U("· <a href=\"/ui/apartments\">Filter zurücksetzen</a>", 1), Su = /* @__PURE__ */ U("<div data-fleet-apartments=\"\"><form class=\"toolbar\" method=\"get\" action=\"/ui/apartments\" role=\"search\"><label class=\"search\" for=\"apartments-q\"><!> <!></label> <!> <!></form> <div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">Wohnung</th><th scope=\"col\">Liegenschaft</th><th scope=\"col\">Status</th><th scope=\"col\">Letzte Meldung</th><th scope=\"col\"><span class=\"visually-hidden\">Details</span></th></tr></thead><tbody></tbody></table></div> <p class=\"tiny muted results-count\"> <!></p></div>");
+var gu = /* @__PURE__ */ U("<option> </option>"), _u = /* @__PURE__ */ U("<select></select>"), vu = /* @__PURE__ */ U("<small> </small>"), yu = /* @__PURE__ */ U("<tr><td><a class=\"unit-title row-link\"><span class=\"unit-icon\"><!></span> <span> <!></span></a></td><td class=\"muted-cell\"> </td><td class=\"status-cell\"><span><span aria-hidden=\"true\"> </span> </span></td><td class=\"storage-cell\"><span class=\"cell-label\">Speicher</span> <span><span aria-hidden=\"true\"> </span> </span></td><td class=\"muted\"> </td><td class=\"chevron-cell\"><a tabindex=\"-1\" aria-hidden=\"true\"><!></a></td></tr>"), bu = /* @__PURE__ */ U("<tr><td colspan=\"6\" class=\"empty\"> </td></tr>"), xu = /* @__PURE__ */ U("· <a href=\"/ui/apartments\">Filter zurücksetzen</a>", 1), Su = /* @__PURE__ */ U("<div data-fleet-apartments=\"\"><form class=\"toolbar\" method=\"get\" action=\"/ui/apartments\" role=\"search\"><label class=\"search\" for=\"apartments-q\"><!> <!></label> <!> <!></form> <div class=\"table-wrap\"><table><thead><tr><th scope=\"col\">Wohnung</th><th scope=\"col\">Liegenschaft</th><th scope=\"col\">Status</th><th scope=\"col\">Speicher</th><th scope=\"col\">Letzte Meldung</th><th scope=\"col\"><span class=\"visually-hidden\">Details</span></th></tr></thead><tbody></tbody></table></div> <p class=\"tiny muted results-count\"> <!></p></div>");
 function Cu(e, t) {
 	He(t, !0);
 	let n = /* @__PURE__ */ dt(() => [{
@@ -7126,9 +7126,11 @@ function Cu(e, t) {
 		}), P(o), P(i), P(r);
 		var u = R(r), d = cn(u, !0), f = R(u), p = L(f), m = L(p), h = cn(m, !0), g = R(m);
 		P(p), P(f);
-		var _ = R(f), v = cn(_, !0), y = R(_), b = L(y);
-		ha(L(b), {}), P(b), P(y), P(n), wn(() => {
-			Ri(i, "href", H(t).href), Ri(i, "title", H(t).apartment_id), Ur(s, H(t).label || H(t).apartment_id), Ur(d, H(t).property_name || "Ohne Liegenschaft"), vi(p, 1, `badge ${H(t).tone ?? ""}`), Ur(h, H(t).tone === "error" ? "!" : H(t).tone === "warn" ? "◔" : "✓"), Ur(g, ` ${H(t).status_label ?? ""}`), Ur(v, H(t).last_contact_text), Ri(b, "href", H(t).href);
+		var _ = R(f), v = R(L(_), 2), y = L(v), b = cn(y, !0), x = R(y);
+		P(v), P(_);
+		var S = R(_), ee = cn(S, !0), C = R(S), w = L(C);
+		ha(L(w), {}), P(w), P(C), P(n), wn(() => {
+			Ri(i, "href", H(t).href), Ri(i, "title", H(t).apartment_id), Ur(s, H(t).label || H(t).apartment_id), Ur(d, H(t).property_name || "Ohne Liegenschaft"), vi(p, 1, `badge ${H(t).tone ?? ""}`), Ur(h, H(t).tone === "error" ? "!" : H(t).tone === "warn" ? "◔" : "✓"), Ur(g, ` ${H(t).status_label ?? ""}`), vi(v, 1, `badge ${H(t).storage_tone ?? ""}`), Ur(b, H(t).storage_tone === "error" ? "!" : H(t).storage_tone === "warn" ? "◔" : H(t).storage_tone === "gray" ? "–" : "✓"), Ur(x, ` ${H(t).storage_label ?? ""}`), Ur(ee, H(t).last_contact_text), Ri(w, "href", H(t).href);
 		}), W(e, n);
 	}, (e) => {
 		var t = bu(), n = cn(L(t), !0);

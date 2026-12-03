@@ -64,6 +64,9 @@ class ApartmentRow:
     # Draft table: floor under the apartment name, pill tone of the status.
     floor: str | None = None
     tone: str = ""
+    # Card 027AE586: eMMC wear light ("Speicher" column).
+    storage_label: str = "keine Angaben"
+    storage_tone: str = "gray"
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,8 @@ def _row(tile: ApartmentTile) -> ApartmentRow:
         last_contact_text=tile.last_contact_text,
         floor=tile.floor,
         tone=status_tone(tile.status),
+        storage_label=tile.storage_label,
+        storage_tone=tile.storage_tone,
     )
 
 

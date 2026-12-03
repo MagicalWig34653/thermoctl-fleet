@@ -30,6 +30,12 @@ average volume, fs errors, 14-day SVG bars, CSP-safe without inline styles) for 
 state: eMMC, eMMC without values, SD/SSD, older agent. Inbox entry from yellow on
 ("Speicher verschleißt"/"Speicher fast verbraucht", link to the technical tab), no
 automatic action on the device.
+Apartments list (server template and Svelte bundle) has a "Speicher" column with the
+short light; on a phone it is its own card row labelled "Speicher" (class
+`storage-cell`, not `status-cell`, which would share the status badge's grid area).
+Projection text names one month when both bounds fall into it ("voraussichtlich
+Dezember 2026"). Demo seed (`tools/docs_screenshots.py`): one yellow gateway with 60
+days of history, one red, one SD card, one eMMC without values.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
