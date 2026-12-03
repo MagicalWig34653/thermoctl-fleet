@@ -1017,6 +1017,13 @@ apartment first.
   card wear
 - udev rule for the Zigbee stick, so it always appears under the same name and is not
   `ttyUSB0` once and `ttyUSB1` after a reboot
+- **SONOFF Dongle Max settings (added 2026-12-03, thermoctl `docs/konzept-hardware.md`,
+  section "Dongle Max"):** set during the bench setup of every dongle, not by the fleet
+  service -- setup hotspot off, "Automatic Updates" off (radio firmware is never updated
+  automatically, see the next section), web-console password set, no tenant Wi-Fi on the
+  dongle's ESP32. The agent reports the radio firmware mode and version it reads from
+  Zigbee2MQTT in the heartbeat's `zigbee` block, so an unexpected change becomes visible.
+  Zigbee and Thread on one chip (MultiPAN) is not part of the pilot image.
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without
