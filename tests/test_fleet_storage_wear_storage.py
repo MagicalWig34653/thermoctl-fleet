@@ -141,7 +141,8 @@ def test_catch_up_batch_is_applied_in_order(client: TestClient, storage: Storage
     batch = [
         _heartbeat(DAY_ONE + timedelta(days=1), _emmc(3_000)),
         _heartbeat(DAY_ONE, _emmc(1_000)),
-        _heartbeat(DAY_ONE + timedelta(hours=13), _emmc(2_000)),
+        # 22:00 UTC is 23:00 in Berlin: still 30 November (days are Berlin days).
+        _heartbeat(DAY_ONE + timedelta(hours=12), _emmc(2_000)),
     ]
     response = client.post("/v1/heartbeats", json=batch, headers=headers)
     assert response.status_code == 204, response.text
@@ -229,3 +230,41 @@ def test_small_clock_drift_ahead_is_still_counted(storage: Storage) -> None:
         )
         storage.save_heartbeat(APARTMENT, heartbeat, DAY_ONE + timedelta(minutes=minutes))
     assert storage.list_storage_wear_days(APARTMENT)[0].written_bytes == 400
+
+
+@pytest.mark.parametrize(
+    ("before_midnight", "after_midnight", "day_before"),
+    [
+        # Winter: 23:50 and 00:10 Berlin time are 22:50 and 23:10 UTC.
+        (
+            datetime(2026, 12, 3, 22, 50, tzinfo=UTC),
+            datetime(2026, 12, 3, 23, 10, tzinfo=UTC),
+            date(2026, 12, 3),
+        ),
+        # Summer: the same local times are 21:50 and 22:10 UTC.
+        (
+            datetime(2026, 7, 1, 21, 50, tzinfo=UTC),
+            datetime(2026, 7, 1, 22, 10, tzinfo=UTC),
+            date(2026, 7, 1),
+        ),
+    ],
+)
+def test_the_day_turns_at_midnight_in_berlin(
+    client: TestClient,
+    storage: Storage,
+    before_midnight: datetime,
+    after_midnight: datetime,
+    day_before: date,
+) -> None:
+    # Acceptance check round 5, B1: rows were keyed by the UTC date, so what
+    # was written between 0 and 1 (summer 2) o'clock landed on yesterday.
+    headers = _token(storage)
+    _post(client, headers, _heartbeat(before_midnight - timedelta(minutes=10), _emmc(1_000)))
+    _post(client, headers, _heartbeat(before_midnight, _emmc(1_400)))
+    _post(client, headers, _heartbeat(after_midnight, _emmc(2_000)))
+
+    days = storage.list_storage_wear_days(APARTMENT)
+    assert [(day.day, day.written_bytes) for day in days] == [
+        (day_before, 400),
+        (day_before + timedelta(days=1), 600),
+    ]

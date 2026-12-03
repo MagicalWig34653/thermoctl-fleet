@@ -110,6 +110,7 @@ from fleet.storage import (
     HeartbeatHistoryEntry,
     Storage,
 )
+from fleet.storage_wear import wear_day
 from fleet.ui_format import format_local_datetime, format_technical_reason
 from fleet.ui_house import FAULT_KIND_LABELS, FAULT_NEXT_STEP_TEXT, NEXT_STEP_TEXT, STATUS_LABELS
 from fleet.ui_storage_wear import StorageWearDisplay, build_storage_wear_display
@@ -1428,7 +1429,7 @@ def build_apartment_detail(
         storage_wear=build_storage_wear_display(
             heartbeat.storage,
             storage.list_storage_wear_days(apartment_id),
-            now.date(),
+            wear_day(now),
             reported_at=latest.received_at,
             # Only the absence alarm says the values are old (cross review).
             stale=_absence_alarm_open(storage, apartment_id),

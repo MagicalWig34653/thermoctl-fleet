@@ -243,6 +243,13 @@ a no-break space, and the panel's label column takes only what the value leaves 
 8em), so the staging badge sits on one line at 1440 px and at 390 px. Browser test at both
 widths: no number split from its unit, one line on the desktop (red before the fix).
 
+**Acceptance check round 5 (4.12., "Needs changes"):** the write history counted and
+labelled days in UTC while "Stand" reads Berlin time, so between 0 and 1 o'clock (summer
+2) "heute, bisher" meant yesterday. `fleet.storage_wear.wear_day` gives the Berlin
+calendar day; the heartbeat fold keys its rows by it and the panel takes "today" from it.
+Tests at 23:59/00:00 in winter and summer (helper, fold, panel). The demo seed writes the
+SD card history at 03:00 and 21:00 Berlin time.
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)
