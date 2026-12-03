@@ -40,6 +40,11 @@ database without accounts, so a role edit and delete deadlocked -- it now locks 
 71-character hash into a 64-character column. The cross review found one more: Alembic's ConfigParser read a percent-encoded
 database password as interpolation, so migrations crashed and logged the
 clear-text URL (now escaped, test plus a real MariaDB migration with `p@ss%w`).
+The first CI MariaDB run exposed a pre-existing flake in
+`tests/test_agent_loop_desired_state.py` (about 1 in 6 on SQLite, most runs on
+MariaDB): without `FLEET_BACKUP_STORAGE_DIR` the agent's daily backup upload got a
+`500`, and the outcome report on the same client was dropped; the file now sets the
+directory like `tests/test_agent_loop_run.py` already did.
 The "secret never stored" tests (restore
 key, device token, event text) check every stored value on a server run instead of
 being skipped (`server_database.stored_bytes`).
