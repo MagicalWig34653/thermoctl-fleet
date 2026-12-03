@@ -237,8 +237,12 @@ schedules, absence, tenant names or contact data, Wi-Fi names or passwords, keys
 accounts, MAC or IEEE addresses, IP addresses. A tool that cannot read its source answers
 `tool_failed`, never with the error text.
 
-**Not yet:** the "fix" class (restarts, rollback, update, ...) waits for the owner's answer to
-question 11; a shell over MCP for question 9; a control probe for question 10. Setpoints,
+**Not yet:** this stage implements "see" and "check" only. The owner decided on 2026-12-03
+(concept `docs/konzept-gateway-updates.md`, review 53967C93): question 9a -- a restricted
+shell without root, at most 1 hour, **for all gateways**, not only pilot devices; question 10a
+-- a remote control probe as the single exception; question 11a -- repair tools already in
+the pilot. None of them is built yet; each follows as its own step after the concept is
+updated, with its own grant class and its own check in the agent. Setpoints,
 schedules, frost protection, overrides, arming, accounts and factory reset are never part of
 it, at any stage (see "Never, at any stage" above).
 

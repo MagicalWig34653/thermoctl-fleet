@@ -37,9 +37,13 @@ Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundl
   MCP-Aufrufe je Person (asynchrones Warten, kein blockierter Thread).
 - **Betrieb:** `FLEET_MAINTENANCE_SIGNER_URL`, `FLEET_MAINTENANCE_SIGNER_TOKEN`,
   `FLEET_MAINTENANCE_MCP_WAIT_S` in `deploy/compose/.env.example` (auskommentiert).
-- **Offen:** Klasse „Beheben“ erst nach Linos Antwort auf Frage 11, Shell über MCP
-  (Frage 9), Stellprobe (Frage 10). Betrieb: Signierdienst und Schlüsseldatei auf dem
-  Gateway (Image-Rezept) sind noch nicht eingerichtet; ohne sie bleibt der Zugang aus.
+- **Offen:** Lino hat am 3.12. entschieden (Review 53967C93): 9a eingeschränkte Shell ohne
+  Root, höchstens 1 h, für alle Gateways; 10a Stellprobe; 11a Reparaturwerkzeuge schon im
+  Pilot. Noch nicht gebaut, je eigener Schritt nach Anpassung des Konzepts. Zu klären dabei:
+  `agent.loop.open_access` verlangt heute `pilot_mode` (CLAUDE.md, Grundsatz 5); „für alle
+  Geräte“ betrifft diese Prüfung, das ist eine Sicherheitsänderung. Betrieb: Signierdienst
+  und Schlüsseldatei auf dem Gateway (Image-Rezept) sind noch nicht eingerichtet; ohne sie
+  bleibt der Zugang aus.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
