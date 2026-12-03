@@ -32,6 +32,31 @@ when the package requires it.
    docker compose exec fleet python -m fleet.admin create-user '<USERNAME>'
    ```
 
+## Database: SQLite (default) or external MariaDB
+
+SQLite in the data volume is the default and needs no further setup. Fleet
+also runs on an external MariaDB server (10.6 or newer; tested with 11.4
+LTS) and on PostgreSQL. Plain MySQL is refused at startup. Prepare the
+database once on the server, with a password from your own secret store:
+
+```sql
+CREATE DATABASE fleet CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;
+CREATE USER 'fleet'@'%' IDENTIFIED BY '<password>';
+GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';
+```
+
+After `setup.sh`, replace `FLEET_DATABASE_URL` in `deploy/compose/.env` with
+`mysql+pymysql://` followed by `fleet:PASSWORD@HOST:3306/fleet?charset=utf8mb4`
+(URL-encode special characters in the password). `update.sh` then applies the
+migrations to MariaDB. Fleet sets strict mode, UTC and the binary
+`utf8mb4_nopad_bin` comparison on every connection itself, see
+`fleet/db_dialect.py`. Keep the data volume: apartment backups and diagnostic
+bundles stay files. The SQLite scripts `backup-db.sh` and `restore-db.sh`
+refuse a MariaDB URL; back up with
+`mariadb-dump --single-transaction --routines fleet` instead, together with the
+matching `FLEET_TOTP_KEY`. Moving existing SQLite data to MariaDB is not
+automated.
+
 ## Two independent addresses: main path and fallback path
 
 A base station can know **two** fleet addresses that share no single point of

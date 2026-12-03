@@ -1,7 +1,8 @@
 # Fleet im Docker Swarm
 
 Fleet läuft als einzelner Swarm-Dienst auf dem Daten-Manager. Die Anwendung
-verwendet ihre bestehende SQLite-Datenbank. Das lokale Docker-Volume enthält
+verwendet standardmäßig ihre SQLite-Datenbank im Volume; eine externe
+MariaDB ist wählbar (siehe „Externe MariaDB“). Das lokale Docker-Volume enthält
 die Datenbank, verschlüsselte Wohnungsbackups und Diagnosepakete. SQLite und
 die Hintergrundjobs brauchen genau einen laufenden Fleet-Prozess. Fällt der
 Datenknoten aus, muss der Betreiber das Volume und die Secrets auf einem
@@ -75,6 +76,37 @@ SHA-256-Fingerabdruck des öffentlich ausgelieferten Zertifikats
 Origin und RP-ID wie im [Compose-Betriebshandbuch](BETRIEB.md).
 Deaktiviere die Pufferung für `/v1/commands` (SSE) und setze den
 Proxy-Lese-Timeout über das Fleet-Ping-Intervall.
+
+### Externe MariaDB (optional)
+
+Standard ist SQLite im Datenvolume. Für eine externe MariaDB (ab 10.6,
+getestet mit 11.4 LTS) die Datenbank wie in `docs/BETRIEB.md` beschrieben
+anlegen. Die vollständige URL kommt in ein Docker-Secret, nie in
+`stack.env` oder ins Repository:
+
+```bash
+umask 077
+read -rs DB_URL   # mysql+pymysql:// gefolgt von fleet:PASSWORT@HOST:3306/fleet?charset=utf8mb4
+printf '%s' "$DB_URL" | docker secret create thermoctl-fleet_database_v1 -
+FLEET_DATABASE_URL=$DB_URL docker run --rm --pull never -e FLEET_DATABASE_URL \
+  --entrypoint python '<IMAGE_DIGEST>' \
+  -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])'
+unset DB_URL
+```
+
+`-e FLEET_DATABASE_URL` ohne Wert übernimmt die Variable aus der Shell; die
+URL samt Passwort landet so weder in einer Datei noch in der Prozessliste.
+
+Danach in `stack.env` `FLEET_DATABASE_SECRET=thermoctl-fleet_database_v1`
+setzen und `update.sh` ausführen. `update.sh` ergänzt dann
+`stack.mariadb.yaml`, das die URL als Secret einbindet; `entrypoint.sh`
+ersetzt damit den SQLite-Standard. Das Datenvolume bleibt für
+Wohnungsbackups und Diagnosepakete nötig. Die Migration eines neuen Images
+läuft mit demselben `docker run` vor `update.sh`; vorher mit
+`mariadb-dump --single-transaction` sichern. `admin.sh backup`, `restore`
+und `migrate` gelten nur für SQLite und brechen bei gesetztem
+`FLEET_DATABASE_SECRET` ab. Der Fleet-Dienst muss den MariaDB-Server über
+das Overlay erreichen können.
 
 ## Update und Rollback
 
