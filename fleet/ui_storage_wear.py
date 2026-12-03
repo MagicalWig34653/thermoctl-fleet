@@ -134,12 +134,15 @@ class StorageWearDisplay:
 
 
 def format_bytes(value: int) -> str:
-    """Decimal units like a datasheet ("1,2 GB"), one decimal, German comma."""
+    """Decimal units like a datasheet ("1,2 GB"), one decimal, German comma.
+
+    A no-break space joins number and unit, so a narrow column never wraps
+    between "2" and "GB" (acceptance check round 4, B1)."""
 
     unit, divisor = ("GB", 1e9) if value >= 1e9 else ("MB", 1e6)
     number = round(value / divisor, 1)
     text = f"{number:.1f}".replace(".", ",").removesuffix(",0")
-    return f"{text} {unit}"
+    return f"{text}\u00a0{unit}"
 
 
 def level_text(level: int | None) -> str:

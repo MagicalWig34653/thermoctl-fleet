@@ -237,6 +237,12 @@ chevron and the text colour of a control. Wohnungen list: an otherwise fine row 
 the state filter has "Datenträger prüfen" (every yellow or red storage light, whatever
 the status), and a silent station's storage light reads "… (veraltet)".
 
+**Acceptance check round 4 (3.12., "Needs changes"):** the round-3 wrap also broke the
+badge on the desktop, between "2" and "GB". `format_bytes` now joins number and unit with
+a no-break space, and the panel's label column takes only what the value leaves (at least
+8em), so the staging badge sits on one line at 1440 px and at 390 px. Browser test at both
+widths: no number split from its unit, one line on the desktop (red before the fix).
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)

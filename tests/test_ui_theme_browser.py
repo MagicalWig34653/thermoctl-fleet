@@ -349,6 +349,54 @@ def test_storage_panel_values_stay_inside_the_panel_on_a_phone(demo_server: Brow
         browser.close()
 
 
+_STAGING_BADGE_LINES = """() => {
+    const badge = [...document.querySelectorAll('.wear-panel .list-row .badge')]
+        .find(el => el.textContent.includes('vorgesehen'));
+    const lineTops = range => new Set(
+        [...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top))
+    ).size;
+    const whole = document.createRange();
+    whole.selectNodeContents(badge);
+    const split = [];
+    const walker = document.createTreeWalker(badge, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const m of node.data.matchAll(/\\d+(?:,\\d+)?\\s+[GM]B/g)) {
+            const range = document.createRange();
+            range.setStart(node, m.index);
+            range.setEnd(node, m.index + m[0].length);
+            if (lineTops(range) > 1) split.push(m[0]);
+        }
+    }
+    return {lines: lineTops(whole), split};
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_staging_badge_never_splits_a_number_from_its_unit(
+    demo_server: BrowserDemo, width: int
+) -> None:
+    # Acceptance check round 4 (card 027AE586, B1): the wrap that fixed 390 px
+    # also broke the badge on the desktop, between "2" and "GB". On the desktop
+    # the badge fits on one line again; on a phone it may wrap, never inside
+    # "3,4 GB" or "2 GB".
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/apartments/gartenweg8-w05?ansicht=technik")
+        expect(page.locator(".wear-panel")).to_contain_text("vorgesehen")
+        result = page.evaluate(_STAGING_BADGE_LINES)
+        assert result["split"] == []
+        if width == 1440:
+            assert result["lines"] == 1
+        browser.close()
+
+
 def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
