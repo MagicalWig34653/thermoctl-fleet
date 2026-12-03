@@ -51,9 +51,13 @@ AVERAGE_DAYS = 7
 # Fill level of the data area: proposals like the wear thresholds above.
 DATA_FREE_YELLOW_BELOW = 15  # percent free
 DATA_FREE_RED_BELOW = 5
-# Concept, partition plan: staging is planned with about 2 GiB. More than
-# that is a left-over or stuck download that eats into the data area.
-STAGING_PLANNED_BYTES = 2 * 1024**3
+# Concept, partition plan: staging is planned with "≈ 2 GiB". Fleet uses a
+# decimal 2 GB like every size it shows, so threshold and text name the same
+# number. More than that is a left-over or stuck download that eats into the
+# data area; the warning starts 5 % above the plan, so the reported size
+# always reads larger than "vorgesehen 2 GB" (cross review 3.12.).
+STAGING_PLANNED_BYTES = 2_000_000_000
+STAGING_WARN_ABOVE_BYTES = 2_100_000_000
 # A projection further out than this is shown as "more than ..." -- and a
 # date this far out stays far from `date.max`.
 MAX_PROJECTION_DAYS = 50 * 365
@@ -134,7 +138,7 @@ def storage_findings(report: StorageReport | None) -> list[StorageFinding]:
         _data_finding(report),
         StorageFinding(StorageIssue.FS_ERRORS, red=False) if report.fs_errors else None,
         StorageFinding(StorageIssue.STAGING_LARGE, red=False)
-        if (report.staging_used_bytes or 0) > STAGING_PLANNED_BYTES
+        if (report.staging_used_bytes or 0) > STAGING_WARN_ABOVE_BYTES
         else None,
     ]
     findings = [finding for finding in candidates if finding is not None]

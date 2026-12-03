@@ -1747,3 +1747,41 @@ def test_apartments_list_shows_the_storage_light_in_its_own_cell(
     # Its own class, not `status-cell`: on a phone both would share one grid
     # area and the storage badge would cover the apartment's status.
     assert page.text.count('class="status-cell"') == 1
+
+
+def test_panel_marks_the_rows_of_its_findings_and_an_old_state(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+) -> None:
+    """Cross review 3.12.: the row badges and the "veraltet" note are
+    template paths, so they are checked in the rendered page."""
+
+    import re
+
+    from protocol.heartbeat import StorageMedium, StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    report = StorageReport(
+        medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=3, fs_errors=2
+    )
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
+    _login(client, password, totp_secret)
+
+    def panel() -> str:
+        page = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik").text
+        return page.split('id="speicher"')[1].split("</section>")[0]
+
+    fresh = panel()
+    data_row = r'Datenbereich<small>.*?</small></span><span><span class="badge error">! 3 % frei'
+    assert re.search(data_row, fresh)
+    assert re.search(r'Dateisystemfehler</span><span><span class="badge warn">◔ 2 seit', fresh)
+    assert "veraltet" not in fresh
+
+    storage.raise_alarm(APARTMENT, "not_reporting", "high", RECENT_TIME)
+    old = panel()
+    assert '<span class="badge warn">veraltet</span>' in old
+    assert "meldet sich nicht mehr" in old

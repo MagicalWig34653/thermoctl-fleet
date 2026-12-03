@@ -33,12 +33,12 @@ fixed after the pilot measurement), projection until level 80 % as bounds from t
 steps ("frühestens", plus "spätestens" once the level rose two steps; 14 days minimum;
 a drop in level = new module, history restarts; contradicting readings drop the
 "spätestens" bound instead of showing a past date), 7-day average write volume.
-**UI:** technical tab panel "Speicherverschleiß" (badge, levels A/B, reserve, projection,
+**UI:** technical tab panel "Speicherverschleiß", since the acceptance check "Datenträger" (badge, levels A/B, reserve, projection,
 average volume, fs errors, 14-day SVG bars, CSP-safe without inline styles) for every
 state: eMMC, eMMC without values, SD/SSD, older agent. Inbox entry from yellow on
-("Speicher verschleißt"/"Speicher fast verbraucht", link to the technical tab), no
+(then "Speicher verschleißt"/"Speicher fast verbraucht", now titled after the worst finding, see below), no
 automatic action on the device.
-Apartments list (server template and Svelte bundle) has a "Speicher" column with the
+Apartments list (server template and Svelte bundle) has a "Speicher" column (now "Datenträger") with the
 short light; on a phone it is its own card row labelled "Speicher" (class
 `storage-cell`, not `status-cell`, which would share the status badge's grid area).
 Brain image review (round 2): fill level rows "Datenbereich" and "Zwischenspeicher";
@@ -53,13 +53,17 @@ bars; areas A/B carry the note that the higher value counts.
 **Acceptance check 3.12. (Brain, "Needs changes"):** fill level and filesystem errors
 now warn too (`fleet.storage_wear.storage_findings`; proposals like the wear
 thresholds): data area below 15 % free yellow, below 5 % red; `fs_errors` above 0
-yellow (the ext4 counter stays until a filesystem check resets it); staging above the
-planned 2 GiB (concept, partition plan) yellow. They count on every medium, so an SD
+yellow (the ext4 counter stays until a filesystem check resets it); staging more than
+5 % above the planned 2 GB (concept: "≈ 2 GiB"; decimal like every size Fleet shows)
+yellow, so the warning never reads "2,1 GB (vorgesehen 2,1 GB)". An eMMC without wear
+values keeps its level rows hidden when a finding turns it yellow, and the sentence
+still says why there are no wear values (cross review). "veraltet" follows only the
+absence alarm (`not_reporting`), not any open alarm. They count on every medium, so an SD
 card that is nearly full is no longer gray. The light is the worst finding; the badge
 names it ("Datenbereich fast voll", "Dateisystemfehler", "Zwischenspeicher zu groß",
 "Austausch planen/vormerken"), the sentence lists every finding worst first, the inbox
 title follows the worst finding ("eMMC verschleißt", "Datenbereich wird knapp", ...)
-and links to `#speicher`. Staging shows its reference size ("1,9 GB von 2,1 GB").
+and links to `#speicher`. Staging shows its reference size ("1,9 GB von 2 GB").
 Wording: panel "Datenträger" with row "Speichermedium", list column "Datenträger",
 Basisstation panel "Arbeitsspeicher frei" (was "Freier Speicher"); the generic
 `system.disk_free_percent` ("Plattenplatz frei", source not defined by the

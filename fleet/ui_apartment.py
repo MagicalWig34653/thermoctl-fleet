@@ -339,6 +339,14 @@ def _format_duration_seconds(duration_s: float) -> str:
     return f"{duration_s:.1f} s"
 
 
+def _absence_alarm_open(storage: Storage, apartment_id: str) -> bool:
+    """Whether the "not reporting" alarm of `apartment_id` is open -- other
+    alarm kinds do not make the last heartbeat old."""
+
+    latest = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING)
+    return latest is not None and latest.cleared_at is None
+
+
 def _format_timestamp(moment: datetime) -> str:
     """A fixed, unambiguous absolute timestamp (not a relative "vor X" --
     the "Befehle" history is an audit-style list where an exact moment
@@ -1422,7 +1430,8 @@ def build_apartment_detail(
             storage.list_storage_wear_days(apartment_id),
             now.date(),
             reported_at=latest.received_at,
-            stale=has_open_alarm,
+            # Only the absence alarm says the values are old (cross review).
+            stale=_absence_alarm_open(storage, apartment_id),
         ),
     )
 

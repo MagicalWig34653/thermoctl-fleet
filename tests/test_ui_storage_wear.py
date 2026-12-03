@@ -302,7 +302,7 @@ def test_history_without_a_complete_day_explains_instead_of_drawing_empty_bars()
 @pytest.mark.parametrize(
     ("free", "staging", "free_text", "staging_text"),
     [
-        (63, 1_200_000_000, "63 % frei", "1,2 GB von 2,1 GB"),
+        (63, 1_200_000_000, "63 % frei", "1,2 GB von 2 GB"),
         (4, 0, "4 % frei", "leer"),
         (None, None, "nicht gemeldet", "nicht gemeldet"),
     ],
@@ -393,9 +393,39 @@ def test_the_explanation_names_every_reason_the_worst_first() -> None:
 
 def test_staging_names_its_planned_size() -> None:
     display = build_storage_wear_display(_filled(_emmc(), staging=1_900_000_000), [], TODAY)
-    assert display.staging_text == "1,9 GB von 2,1 GB"
+    assert display.staging_text == "1,9 GB von 2 GB"
     above = build_storage_wear_display(_filled(_emmc(), staging=3_400_000_000), [], TODAY)
-    assert above.staging_text == "3,4 GB (vorgesehen 2,1 GB)"
+    assert above.staging_text == "3,4 GB (vorgesehen 2 GB)"
+
+
+def test_staging_just_above_the_threshold_never_reads_like_the_plan() -> None:
+    from fleet.storage_wear import STAGING_WARN_ABOVE_BYTES
+
+    display = build_storage_wear_display(
+        _filled(_emmc(), staging=STAGING_WARN_ABOVE_BYTES + 1), [], TODAY
+    )
+    assert display.light == "yellow"
+    assert display.staging_text == "2,1 GB (vorgesehen 2 GB)"
+    assert "liegen 2,1 GB, vorgesehen sind etwa 2 GB" in display.explanation
+
+
+def test_emmc_without_wear_values_keeps_its_rows_hidden_when_the_disk_is_full() -> None:
+    # Cross review 3.12.: a fill level finding must not bring back four rows
+    # of "nicht gemeldet", and the reason for the missing values stays said.
+    display = build_storage_wear_display(_filled(_emmc(None, None, None), free=10), [], TODAY)
+    assert display.light == "yellow"
+    assert display.state_label == "Datenbereich knapp"
+    assert display.show_levels is False
+    assert display.projection_text is None
+    assert "meldet keine Verschleißwerte" in display.explanation
+
+
+def test_sd_card_with_a_finding_still_says_it_has_no_wear_values() -> None:
+    display = build_storage_wear_display(
+        _filled(StorageReport(medium=StorageMedium.SD), free=3), [], TODAY
+    )
+    assert display.state_label == "Datenbereich fast voll"
+    assert "nicht von einer eMMC" in display.explanation
 
 
 def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
@@ -419,7 +449,7 @@ def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
         (
             _filled(_emmc(), staging=3_500_000_000),
             "Zwischenspeicher größer als vorgesehen",
-            "Zwischenspeicher 3,5 GB (vorgesehen 2,1 GB)",
+            "Zwischenspeicher 3,5 GB (vorgesehen 2 GB)",
         ),
     ],
 )
@@ -450,10 +480,17 @@ def test_detail_marks_the_panel_stale_while_the_absence_alarm_is_open(storage: S
     assert detail.storage_wear.reported_text == "Stand 03.12.2026, 13:00 Uhr"
     assert detail.storage_wear.stale is False
 
-    storage.raise_alarm(APARTMENT, "not_reporting", "high", NOW + timedelta(hours=1))
+    alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", NOW + timedelta(hours=1))
     later = build_apartment_detail(storage, APARTMENT, NOW + timedelta(hours=2), None)
     assert later is not None and later.storage_wear is not None
     assert later.storage_wear.stale is True
+
+    # Only the absence alarm makes the values old (cross review 3.12.).
+    assert alarm is not None
+    storage.clear_alarm(alarm.id, NOW + timedelta(hours=3))
+    cleared = build_apartment_detail(storage, APARTMENT, NOW + timedelta(hours=4), None)
+    assert cleared is not None and cleared.storage_wear is not None
+    assert cleared.storage_wear.stale is False
 
 
 def test_older_agent_hint_names_the_next_step() -> None:

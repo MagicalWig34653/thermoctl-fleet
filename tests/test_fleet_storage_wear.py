@@ -13,6 +13,7 @@ from fleet.storage_wear import (
     DATA_FREE_YELLOW_BELOW,
     MIN_PROJECTION_DAYS,
     STAGING_PLANNED_BYTES,
+    STAGING_WARN_ABOVE_BYTES,
     StorageIssue,
     WearDay,
     WearLight,
@@ -246,8 +247,11 @@ def test_filesystem_errors_above_zero_are_yellow(errors: int | None, light: Wear
 
 
 def test_staging_larger_than_planned_is_yellow() -> None:
-    assert wear_light(_filled(_emmc(), staging=STAGING_PLANNED_BYTES)) is WearLight.GREEN
-    assert wear_light(_filled(_emmc(), staging=STAGING_PLANNED_BYTES + 1)) is WearLight.YELLOW
+    # A small margin above the plan, so the warning always shows a visibly
+    # larger number than "vorgesehen 2 GB" (cross review 3.12.).
+    assert STAGING_WARN_ABOVE_BYTES > STAGING_PLANNED_BYTES
+    assert wear_light(_filled(_emmc(), staging=STAGING_WARN_ABOVE_BYTES)) is WearLight.GREEN
+    assert wear_light(_filled(_emmc(), staging=STAGING_WARN_ABOVE_BYTES + 1)) is WearLight.YELLOW
 
 
 def test_findings_list_every_reason_red_first() -> None:

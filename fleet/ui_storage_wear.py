@@ -173,8 +173,8 @@ def _staging_used(report: StorageReport) -> str:
 
 
 def _staging_text(report: StorageReport) -> str:
-    """Used size with its reference: "1,9 GB von 2,1 GB" while within the
-    plan, "3,4 GB (vorgesehen 2,1 GB)" above it -- "3,4 von 2,1" reads wrong."""
+    """Used size with its reference: "1,9 GB von 2 GB" while within the
+    plan, "3,4 GB (vorgesehen 2 GB)" above it -- "3,4 von 2" reads wrong."""
 
     used = report.staging_used_bytes or 0
     if used > STAGING_PLANNED_BYTES:
@@ -282,8 +282,22 @@ def _headline(report: StorageReport | None) -> tuple[WearLight, str, str, str]:
         badge, label, explanation = _LIGHT_TEXT[light]
         return light, badge, label, explanation
     badge = _LIGHT_TEXT[light][0]
-    explanation = " ".join(_finding_sentence(finding, report) for finding in findings)
-    return light, badge, _finding_label(findings[0]), explanation
+    sentences = [_finding_sentence(finding, report) for finding in findings]
+    # A finding takes over the badge; why there are no wear values (SD card,
+    # module without values) still belongs into the sentence.
+    if _has_no_wear_values(report):
+        sentences.append(_LIGHT_TEXT[_gray_state(report)][2])
+    return light, badge, _finding_label(findings[0]), " ".join(sentences)
+
+
+def _has_no_wear_values(report: StorageReport) -> bool:
+    return report.medium is not StorageMedium.EMMC or (
+        report.life_time_a is None and report.life_time_b is None and report.pre_eol is None
+    )
+
+
+def _gray_state(report: StorageReport) -> WearLight:
+    return WearLight.NOT_EMMC if report.medium is not StorageMedium.EMMC else WearLight.NO_VALUES
 
 
 def build_storage_wear_display(
@@ -308,7 +322,9 @@ def build_storage_wear_display(
     is_emmc = report.medium is StorageMedium.EMMC
     # Without any wear value the badge and its sentence already say so; four
     # rows of "nicht gemeldet" would only repeat it.
-    show_levels = is_emmc and light is not WearLight.NO_VALUES
+    # From the values themselves, not the light: a fill level finding turns
+    # the light yellow without giving the module any wear value.
+    show_levels = is_emmc and not _has_no_wear_values(report)
     projection = _projection_text(report, days) if show_levels else None
     return StorageWearDisplay(
         light=light.value,
