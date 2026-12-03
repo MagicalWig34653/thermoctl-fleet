@@ -45,6 +45,7 @@ from fleet.storage import (
 from protocol import Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
+from tests import server_database
 
 APARTMENT = "house7-a03"
 OTHER_APARTMENT = "house7-a04"
@@ -945,17 +946,21 @@ def test_event_titel_and_text_never_reach_the_database(
     # 2. Through the raw bytes of the database file, independent of any ORM
     # or SQL layer -- a leaked marker anywhere in the file (a stray column,
     # a WAL/journal artifact) would still show up here.
-    sqlite_connection = sqlite3.connect(db_path)
-    try:
-        sqlite_connection.commit()  # flush any pending SQLite journal/WAL content
-    finally:
-        sqlite_connection.close()
-    raw_bytes = b""
-    for suffix in ("", "-wal", "-journal"):
+    # On a MariaDB/PostgreSQL run: every value of every table instead.
+    if server_database.active():
+        raw_bytes = server_database.stored_bytes(f"sqlite:///{db_path}")
+    else:
+        sqlite_connection = sqlite3.connect(db_path)
         try:
-            raw_bytes += open(f"{db_path}{suffix}", "rb").read()
-        except FileNotFoundError:
-            pass
+            sqlite_connection.commit()  # flush any pending SQLite journal/WAL content
+        finally:
+            sqlite_connection.close()
+        raw_bytes = b""
+        for suffix in ("", "-wal", "-journal"):
+            try:
+                raw_bytes += open(f"{db_path}{suffix}", "rb").read()
+            except FileNotFoundError:
+                pass
     assert tenant_name_marker.encode() not in raw_bytes
     assert room_temperature_marker.encode() not in raw_bytes
 

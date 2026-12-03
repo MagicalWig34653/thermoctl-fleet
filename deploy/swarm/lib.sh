@@ -36,7 +36,7 @@ load_settings() {
       FLEET_PUBLIC_URL|FLEET_CERT_FINGERPRINT|FLEET_UI_TRUSTED_PROXIES|\
       FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|\
       FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|\
-      FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE)
+      FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE|FLEET_DATABASE_SECRET)
         if [[ -n "${line#*=}" ]]; then export "$key=${line#*=}"; else unset "$key"; fi ;;
       *) fail "Unbekannter Konfigurationsschlüssel: $key" ;;
     esac
@@ -47,6 +47,16 @@ load_settings() {
   [[ "$(local_node)" == "$FLEET_NODE_ID" ]] || fail 'Befehl auf dem konfigurierten Daten-Manager ausführen.'
   service="${FLEET_STACK}_fleet"
   volume="${FLEET_STACK}_data"
+}
+
+# Optional external MariaDB (docs/SWARM.md, "Externe MariaDB"): the Docker
+# secret named in FLEET_DATABASE_SECRET holds the complete
+# FLEET_DATABASE_URL. Without it Fleet uses SQLite in the data volume.
+external_database() { [[ -n "${FLEET_DATABASE_SECRET:-}" ]]; }
+
+require_sqlite() {
+  external_database || return 0
+  fail "$1 gilt nur für SQLite. Bei externer MariaDB mit mariadb-dump sichern und wiederherstellen (docs/SWARM.md)."
 }
 
 resolve_image() {

@@ -170,7 +170,7 @@ def test_seed_every_apartment_has_a_recent_backup(tmp_path: Path) -> None:
     assert len(backups) == 1
     assert backups[0].kind == "operational_data"
     assert backups[0].size_bytes == 4_194_304
-    assert backups[0].content_hash == "sha256:" + "ab" * 32
+    assert backups[0].content_hash == "ab" * 32
 
 
 def test_seed_rollout_apartments_have_a_desired_state_and_others_do_not(
@@ -409,6 +409,7 @@ def test_webp_path_for(png_path: Path, expected: Path) -> None:
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_create_ui_user_runs_the_real_admin_cli_and_returns_a_working_totp_secret(
     tmp_path: Path, monkeypatch: object
 ) -> None:
@@ -437,6 +438,7 @@ def test_create_ui_user_runs_the_real_admin_cli_and_returns_a_working_totp_secre
     assert decrypt_totp_secret(user.totp_secret, user.id, key_bytes) == secret
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_create_ui_user_raises_when_the_cli_fails(tmp_path: Path, monkeypatch: object) -> None:
     import base64
     import secrets as _secrets
@@ -487,6 +489,7 @@ def test_create_ui_user_passes_argv_with_no_shell(tmp_path: Path, monkeypatch: o
     assert not marker.exists()
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_create_ui_user_env_includes_the_given_database_url_and_totp_key(
     tmp_path: Path, monkeypatch: object
 ) -> None:

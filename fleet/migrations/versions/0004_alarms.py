@@ -45,12 +45,16 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
+from fleet.db_dialect import create_partial_unique_index
+
 revision: str = "0004"
 down_revision: str | Sequence[str] | None = "0003"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_OPEN_ALARM_WHERE = sa.text("cleared_at IS NULL")
+# Plain SQL text: a partial index on SQLite/PostgreSQL, a generated key
+# column on MariaDB (`fleet.db_dialect.create_partial_unique_index`).
+_OPEN_ALARM_WHERE = "cleared_at IS NULL"
 
 
 def upgrade() -> None:
@@ -71,13 +75,13 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_alarms_apartment_id", "alarms", ["apartment_id"])
-    op.create_index(
+    create_partial_unique_index(
+        op,
         "ux_alarms_apartment_id_kind_open",
         "alarms",
         ["apartment_id", "kind"],
-        unique=True,
-        sqlite_where=_OPEN_ALARM_WHERE,
-        postgresql_where=_OPEN_ALARM_WHERE,
+        _OPEN_ALARM_WHERE,
+        key_column="open_key",
     )
 
 

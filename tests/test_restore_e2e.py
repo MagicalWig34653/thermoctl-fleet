@@ -62,6 +62,7 @@ from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.backups import BackupKind
+from tests import server_database
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 from tests.restore_helpers import make_confirmed_device
 from tests.tls_support import run_tls_fleet_app
@@ -274,10 +275,11 @@ def test_restore_end_to_end_over_the_real_fleet_app(
     # -- Step 6: the landlord's key string is nowhere it must never be.
     landlord_key_bytes = str(landlord_identity).encode("ascii")
 
-    # The fleet's own sqlite database file.
-    db_path = Path(db_url.removeprefix("sqlite:///"))
-    assert db_path.is_file()
-    assert landlord_key_bytes not in db_path.read_bytes()
+    # The fleet's own sqlite database file (on a MariaDB/PostgreSQL run: any
+    # value of any table, `tests/server_database.py`).
+    stored = server_database.stored_bytes(db_url)
+    assert stored
+    assert landlord_key_bytes not in stored
 
     # Every file under the fleet's own blob storage directory.
     for blob_path in blob_storage.root.rglob("*"):

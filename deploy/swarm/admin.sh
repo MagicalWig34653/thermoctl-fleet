@@ -56,11 +56,13 @@ case "$mode" in
     stop_fleet
     ;;
   backup)
+    require_sqlite 'admin.sh backup'
     [[ $# == 1 && ! -e "$1" && ! -L "$1" ]] || fail 'Aufruf: admin.sh backup NEUE_SNAPSHOT_DATEI'
     maintenance_image
     save_snapshot "$1"
     ;;
   restore)
+    require_sqlite 'admin.sh restore'
     [[ $# == 2 && "$1" == --replace && -f "$2" && -r "$2" && -s "$2" ]] ||
       fail 'Aufruf: admin.sh restore --replace SNAPSHOT_DATEI'
     maintenance_image
@@ -70,6 +72,7 @@ case "$mode" in
     echo 'DB wiederhergestellt. Fleet bleibt gestoppt. Erst Dateien zurückspielen, dann update.sh.'
     ;;
   migrate)
+    require_sqlite 'admin.sh migrate'
     [[ $# == 2 && ! -e "$2" && ! -L "$2" ]] ||
       fail 'Aufruf: admin.sh migrate IMAGE_REF NEUE_SNAPSHOT_DATEI'
     [[ "$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$service")" == 0 &&

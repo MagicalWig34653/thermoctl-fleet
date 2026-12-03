@@ -151,6 +151,7 @@ def test_revoking_a_used_invitation_returns_false_and_keeps_the_row(storage: Sto
     assert storage.get_ui_invitation_by_hash("c" * 64) is not None
 
 
+@pytest.mark.sqlite_only("holds SQLite's file lock with a second connection")
 def test_busy_database_gives_busy_outcome_not_an_exception(tmp_path: Path) -> None:
     url = f"sqlite:///{tmp_path}/busy.db"
     upgrade(url)
@@ -212,6 +213,33 @@ def test_concurrent_role_edit_and_delete_is_clean(tmp_path: Path) -> None:
         assert AdminOutcome.OK in outcomes
         assert set(outcomes) <= {AdminOutcome.OK, AdminOutcome.ROLE_NOT_FOUND}
         stores[0].update_ui_role(role, f"Reset{_round}", set(), NOW)  # whichever way it ended
+
+
+def test_admin_mutations_serialize_even_without_any_account(tmp_path: Path) -> None:
+    """While one administration transaction holds `_begin_exclusive`, a
+    concurrent one waits -- also on a database without a single account
+    (PostgreSQL/MariaDB lock rows, not the file: locking only `ui_users`
+    locked nothing here, and an edit and a delete of the same role ran
+    into each other, a deadlock reported as BUSY)."""
+
+    url = f"sqlite:///{tmp_path}/serial.db"
+    upgrade(url)
+    holder, other = create_storage(url), create_storage(url)
+    role = holder.create_ui_role("R", set()).id
+    finished = threading.Event()
+    outcomes: list[AdminOutcome] = []
+
+    def delete() -> None:
+        outcomes.append(other.delete_ui_role_checked(role))
+        finished.set()
+
+    thread = threading.Thread(target=delete)
+    with holder.session() as session:
+        holder._begin_exclusive(session)
+        thread.start()
+        assert not finished.wait(1.0), "the delete did not wait for the held lock"
+    thread.join(timeout=30)
+    assert outcomes == [AdminOutcome.OK]
 
 
 def test_manual_lock_is_not_shortened_by_login_failures(storage: Storage) -> None:

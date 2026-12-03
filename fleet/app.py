@@ -133,7 +133,7 @@ _DEFAULT_COMMANDS_SSE_PING_INTERVAL_S = COMMANDS_SSE_PING_INTERVAL_S
 # bytes, hex-encoded, always 32 lowercase hex characters), `<sequence>` a
 # run of digits bounded well short of where `int()` would need to reject it
 # for `Storage.pending_commands`'s own `_MAX_COMMAND_SEQUENCE` guard (20
-# digits comfortably covers `2**63 - 1`, 19 digits, with room to spare).
+# digits comfortably covers `2**31 - 1`, 10 digits, with room to spare).
 # Anything that does not match this shape at all -- an old, pre-P5.1c plain
 # integer id, another epoch's id, or outright garbage/header-injection
 # attempts -- is handled the same way `_last_event_id` always handled an

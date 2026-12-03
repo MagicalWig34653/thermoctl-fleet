@@ -124,7 +124,9 @@ def upgrade() -> None:
 
     op.create_table(
         "webauthn_credentials",
-        sa.Column("id", sa.LargeBinary(), primary_key=True),
+        # length: VARBINARY(1023) on MariaDB (a BLOB cannot be a primary key);
+        # SQLite and PostgreSQL ignore it.
+        sa.Column("id", sa.LargeBinary(length=1023), primary_key=True),
         sa.Column("user_id", sa.Integer(), nullable=False),
         sa.Column("public_key", sa.LargeBinary(), nullable=False),
         sa.Column("sign_count", sa.Integer(), nullable=False, server_default=sa.text("0")),

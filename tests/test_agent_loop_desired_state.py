@@ -94,6 +94,18 @@ def app_storage(db_url: str) -> Storage:
 
 
 @pytest.fixture(autouse=True)
+def _backup_storage_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same root cause as `tests/test_agent_loop_run.py`'s restore-poll
+    test: without `FLEET_BACKUP_STORAGE_DIR` the agent's scheduled daily
+    backup upload got a `500`, the server closed that connection, and the
+    desired-state outcome report or `report_now` result sharing the same
+    client failed with "Server disconnected" and never reached storage.
+    About one run in six on SQLite, most runs on the slower MariaDB."""
+
+    monkeypatch.setenv("FLEET_BACKUP_STORAGE_DIR", str(tmp_path / "backup-storage"))
+
+
+@pytest.fixture(autouse=True)
 def _override_storage(app_storage: Storage) -> Iterator[None]:
     app.dependency_overrides[get_storage] = lambda: app_storage
     yield

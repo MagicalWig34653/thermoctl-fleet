@@ -9,6 +9,11 @@ load_settings
 check_proxy "$FLEET_PROXY_NETWORK"
 docker volume inspect "$volume" >/dev/null
 docker secret inspect "$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET" >/dev/null
+compose_files=("$swarm_dir/stack.yaml")
+if external_database; then
+  docker secret inspect "$FLEET_DATABASE_SECRET" >/dev/null
+  compose_files+=("$swarm_dir/stack.mariadb.yaml")
+fi
 FLEET_IMAGE=$(resolve_image "${1:-$FLEET_IMAGE_REF}")
 export FLEET_IMAGE
 
@@ -21,11 +26,11 @@ fi
 # Compare a revision of the whole rollout so a config-only rollback is also
 # reported as failure when its image remained the same.
 FLEET_ROLLOUT_REV=$(
-  { cat "$env_file" "$swarm_dir/stack.yaml"; printf '\n%s\n%s\n' "$FLEET_IMAGE" "$FLEET_ENTRYPOINT_CONFIG"; } |
+  { cat "$env_file"; cat "${compose_files[@]}"; printf '\n%s\n%s\n' "$FLEET_IMAGE" "$FLEET_ENTRYPOINT_CONFIG"; } |
     openssl dgst -sha256 | awk '{print $NF}'
 )
 export FLEET_ROLLOUT_REV
-docker stack deploy --detach=true --compose-file "$swarm_dir/stack.yaml" \
+docker stack deploy --detach=true "${compose_files[@]/#/--compose-file=}" \
   --resolve-image never --with-registry-auth "$FLEET_STACK"
 for (( attempt=0; attempt<90; attempt++ )); do
   status=$(docker service inspect --format \

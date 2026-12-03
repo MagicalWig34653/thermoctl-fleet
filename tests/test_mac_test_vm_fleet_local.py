@@ -42,6 +42,7 @@ def test_ensure_tls_materials_is_stable_across_calls(tmp_path: Path) -> None:
     assert first.cert_pem == second.cert_pem
 
 
+@pytest.mark.sqlite_only("checks that the SQLite file exists")
 def test_ensure_database_runs_migrations(tmp_path: Path) -> None:
     db_path = tmp_path / "fleet.db"
     url = ensure_database(db_path)
