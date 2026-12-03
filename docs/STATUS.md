@@ -163,6 +163,9 @@ no mmc I/O errors from the kernel log.
 **Self-acceptance 3.12.:** the inbox puts red rows before amber ones across kinds
 (stable sort on `InboxItem.warn`, kind order kept within a colour), so "Datenbereich
 fast voll" no longer sits below an amber battery card.
+`tests/test_fleet_restore.py` no longer fails in a slow full suite: pending restores the
+endpoint must still see are created at test time instead of with the import-time `NOW`
+(ttl 900 s had expired after 15+ minutes of suite under load).
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
