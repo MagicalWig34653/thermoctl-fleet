@@ -739,7 +739,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .chevron-cell{width:1%;color:var(--fleet-muted-text)}
 .chevron-cell a{display:flex;justify-content:flex-end}
 .table-wrap tbody tr:hover{background:var(--secondary)}
-.table-wrap td.status-cell{white-space:nowrap}
+.table-wrap td.status-cell,.table-wrap td.storage-cell{white-space:nowrap}
+.table-wrap td.storage-cell .cell-label{display:none}
 .unit-title small{display:block}
 .unit-title>span:last-child{min-width:0}
 
@@ -797,6 +798,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .table-wrap td.muted:not(.muted-cell){grid-column:2;grid-row:3;font-size:11px;text-align:right}
 .table-wrap td.empty{grid-column:1/-1;grid-row:auto;padding:30px 0}
 .signal-table td.devices-cell{grid-column:1/-1;grid-row:4;font-size:11px}
+.table-wrap td.storage-cell{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:8px}
+.table-wrap td.storage-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
 .table-wrap{position:static}
 .rollout-form-pair{grid-template-columns:1fr}
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
@@ -902,3 +905,14 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
   .signal-table :is(th,td){white-space:normal;padding-inline:8px}
   .signal-table td{overflow-wrap:anywhere}
 }
+
+/* -- eMMC wear panel (card 027AE586) -- */
+.wear-history{margin:14px 0 0}
+.wear-history figcaption{margin-bottom:6px}
+.wear-bars{display:block;width:100%;height:64px}
+.wear-bar{fill:var(--success)}
+.wear-bar-missing{fill:var(--muted)}
+.wear-bars rect{stroke:none}
+.wear-bar-today{fill-opacity:.45}
+.wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
+.wear-panel .list-row>:last-child{text-align:right}

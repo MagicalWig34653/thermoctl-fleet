@@ -112,6 +112,7 @@ from fleet.storage import (
 )
 from fleet.ui_format import format_local_datetime, format_technical_reason
 from fleet.ui_house import FAULT_KIND_LABELS, FAULT_NEXT_STEP_TEXT, NEXT_STEP_TEXT, STATUS_LABELS
+from fleet.ui_storage_wear import StorageWearDisplay, build_storage_wear_display
 from protocol import FaultKind
 from protocol.backups import BackupKind
 from protocol.commands import CommandType
@@ -953,6 +954,8 @@ class ApartmentDetail:
     # Which fleet address the agent uses (card B307C101); `None` until an agent
     # that reports it has sent a heartbeat.
     fleet_path: FleetPathDisplay | None = None
+    # Card 027AE586: eMMC wear panel of the technical tab (None: never reported).
+    storage_wear: StorageWearDisplay | None = None
     # Karte F67807D5: "Zeige die letzten 50 von N" + page links of the two lists.
     alarms_paging: ListPaging | None = None
     past_faults_paging: ListPaging | None = None
@@ -1409,6 +1412,9 @@ def build_apartment_detail(
         desired_state_active=False,
         last_contact_text=f"vor {_relative_duration(now, latest.received_at)}",
         fleet_path=_fleet_path_display(heartbeat.fleet_path),
+        storage_wear=build_storage_wear_display(
+            heartbeat.storage, storage.list_storage_wear_days(apartment_id), now.date()
+        ),
     )
 
 
