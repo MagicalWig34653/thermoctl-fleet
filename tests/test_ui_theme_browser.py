@@ -342,7 +342,10 @@ def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
 
 SHOT_WIDTHS = (390, 1280)  # widths that get a picture; 768 is only checked
 # Pictures of the current acceptance round; the other states are only checked.
-REVIEW_SHOTS = {"netzkarte", "nie-gemeldet", "keine-karte", "veraltet", "viele-knoten"}
+REVIEW_SHOTS = {
+    "netzkarte", "nie-gemeldet", "keine-karte", "veraltet", "viele-knoten",
+    "funkuebersicht-nie-gemeldet",
+}
 CAPTION_STYLE = {
     "background": "#1d1d1f", "color": "#ffffff", "font": "600 15px/1.35 system-ui, sans-serif",
     "padding": "10px 14px", "borderBottom": "3px solid #ff00ff", "position": "relative",
@@ -557,13 +560,25 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             ) as stale_gateway:
                 send_snapshot(stale_gateway, stale)
 
+            # Unter „Keine Angabe“ steht nur gateway-drei, das sich noch nie gemeldet hat:
+            # dieselbe Ursache wie auf der Wohnungsseite, kein Hinweis zum Einschalten.
+            # Den bekommt getrennt nur gateway-vier, das sich meldet, aber keine Karte schickt.
             capture(
-                "/ui/funk", "keine-angabe",
+                "/ui/funk", "funkuebersicht-nie-gemeldet",
                 lambda: page.get_by_role("heading", name="Keine Angabe"),
-                "Unter „Keine Angabe“ stehen Grund und nächster Schritt verständlich da "
-                "(Netzkarte nicht eingeschaltet oder erster Scan steht aus; Variable setzen, "
-                "bis zu einer Stunde warten).",
-                lambda width: [page.locator(".signal-unknown")],
+                "„Keine Angabe“ listet nur die nie gemeldete Basisstation: „Die Basisstation hat "
+                "sich noch nie gemeldet … Einrichtung der Basisstation prüfen“, ohne Hinweis "
+                "zum Einschalten der Netzkarte. Den gibt es getrennt unter „Ohne Netzkarte“, "
+                "nur für die Basisstation, die sich meldet, aber keine Karte schickt.",
+                lambda width: [page.locator(".signal-no-map"), page.locator(".signal-unknown")],
+            )
+            unknown = page.locator(".signal-unknown")
+            expect(unknown).to_contain_text("Die Basisstation hat sich noch nie gemeldet")
+            expect(unknown).to_contain_text("Einrichtung der Basisstation prüfen")
+            expect(unknown).not_to_contain_text("nicht eingeschaltet")
+            expect(unknown).not_to_contain_text("THERMOCTL_FLEET_ZIGBEE_SNAPSHOT")
+            expect(page.locator(".signal-no-map")).to_contain_text(
+                "1 Basisstation meldet sich, hat aber noch keine Netzkarte geschickt"
             )
             capture(
                 "/ui/apartments/gateway-drei", "nie-gemeldet",

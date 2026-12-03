@@ -53,11 +53,14 @@ class UnknownRow:
 @dataclass(frozen=True)
 class SignalView:
     rows: list[SignalRow]  # weak and borderline, weakest first
-    unknown_rows: list[UnknownRow]  # never reported: "keine Angabe"
+    unknown_rows: list[UnknownRow]  # no values at all: "keine Angabe"
     good_count: int
     weak_count: int
     borderline_count: int
     apartment_count: int
+    # Base stations that report but have sent no map: their row shows the earlier
+    # measure (or counts as good), and only they get the hint to switch the map on.
+    without_map: int = 0
 
 
 def _row(overview: ApartmentOverview, now: datetime) -> SignalRow | None:
@@ -145,6 +148,9 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
         weak_count=sum(1 for row in ranked if row.level == "weak"),
         borderline_count=sum(1 for row in ranked if row.level == "borderline"),
         apartment_count=len(overviews),
+        without_map=sum(
+            1 for o in overviews if o.latest is not None and o.zigbee_topology is None
+        ),
     )
 
 

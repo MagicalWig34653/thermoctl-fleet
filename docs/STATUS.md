@@ -45,8 +45,15 @@ gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau 
 Ursache und verweist auf die Einrichtung, wie die Meldung „Noch nie gemeldet“ darunter;
 die Variable steht dort nicht. Nur wenn sie sich meldet, aber keine Karte schickt, kommt
 der Hinweis zum Einschalten, in Alltagssprache; Variable und Pfad stehen abgesetzt unter
-„Für die Einrichtung:“ (`.zigbee-setup`). `/ui/funk` markiert unter „Keine Angabe“ nie
-gemeldete Basisstationen („hat sich noch nie gemeldet“). Begriff für das Gerät in allen
+„Für die Einrichtung:“ (`.zigbee-setup`). Auf `/ui/funk` gilt dasselbe: Unter „Keine
+Angabe“ stehen nur Basisstationen ohne jeden Wert, nie gemeldete markiert („hat sich noch
+nie gemeldet“) mit derselben Ursache und Wortwahl wie auf der Wohnungsseite („Die
+Basisstation hat sich noch nie gemeldet … Einrichtung der Basisstation prüfen“), eine
+Karte ohne Empfangswerte mit eigenem Satz. Der Hinweis zum Einschalten samt Variable
+steht nur unter „Ohne Netzkarte“ (`.signal-no-map`) und nur, wenn sich mindestens eine
+Basisstation meldet, aber keine Karte schickt; eine solche steht mit der früheren Messart
+in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Handbuch der Basisstation
+entsprechend nachgezogen. Begriff für das Gerät in allen
 Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× gegenüber
 24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
 externen Zigbee2MQTT-Instanz. Tests: `tests/test_ui_zigbee_texts.py`.

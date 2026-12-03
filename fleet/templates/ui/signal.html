@@ -48,11 +48,20 @@
     </table>
 </div>
 
+{% if view.without_map %}
+{# Only base stations that report without a map can have the map switched off. #}
+<section aria-labelledby="signal-no-map-heading" class="signal-no-map">
+    <h2 id="signal-no-map-heading">Ohne Netzkarte</h2>
+    <p class="subtitle">{{ view.without_map }} {{ "Basisstation meldet sich, hat" if view.without_map == 1 else "Basisstationen melden sich, haben" }} aber noch keine Netzkarte geschickt; der Empfang steht bis dahin in der früheren Messart da. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
+    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
+</section>
+{% endif %}
+
 {% if view.unknown_rows %}
+{% set never = view.unknown_rows | selectattr("never_reported") | list %}
 <section aria-labelledby="signal-unknown-heading" class="signal-unknown">
     <h2 id="signal-unknown-heading">Keine Angabe</h2>
-    <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt noch keine Netzkarte mit Empfangswerten vor. Steht „hat sich noch nie gemeldet“ dabei, zuerst die Einrichtung der Basisstation prüfen; erst danach kann eine Netzkarte ankommen. Meldet sie sich, ist entweder die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
-    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
+    <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt noch keine Netzkarte mit Empfangswerten vor.{% if never %} Steht „hat sich noch nie gemeldet“ dabei: Die Basisstation hat sich noch nie gemeldet; erst danach kann eine Netzkarte ankommen. <strong>Nächster Schritt:</strong> die Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung).{% endif %}{% if never | length < view.unknown_rows | length %} {{ "Ohne diesen Zusatz hat die Basisstation" if never else "Die Basisstation hat" }} eine Netzkarte geschickt, in der kein Gerät einen Empfangswert hat; bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen.{% endif %}</p>
     <ul class="list-plain">
         {% for row in view.unknown_rows %}
         <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet</span>{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
