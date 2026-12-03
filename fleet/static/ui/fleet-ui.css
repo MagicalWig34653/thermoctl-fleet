@@ -868,6 +868,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .zigbee-node :is(path,rect,circle){fill:var(--background);stroke:var(--zigbee-quality,currentColor);stroke-width:2.5}
 .zigbee-node text{font-size:18px;fill:currentColor;stroke:none}
 .zigbee-values summary{cursor:pointer}
+.signal-unknown-hint code,.zigbee-missing code{overflow-wrap:anywhere}
 #zigbee-netz{scroll-margin-top:1rem;margin-bottom:1rem}
 
 
