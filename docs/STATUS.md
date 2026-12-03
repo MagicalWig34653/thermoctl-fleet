@@ -160,6 +160,9 @@ the agent). Demo seed: SD card with 14 days of history, a gateway with the data 
 storage report (stale panel). **Still open:** the agent values reach Fleet only once
 `collect_heartbeat` exists (P2.3 stub, follow-up card); only ext4 errors are counted,
 no mmc I/O errors from the kernel log.
+**Self-acceptance 3.12.:** the inbox puts red rows before amber ones across kinds
+(stable sort on `InboxItem.warn`, kind order kept within a colour), so "Datenbereich
+fast voll" no longer sits below an amber battery card.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
