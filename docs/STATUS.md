@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-03.
 
+## Dongle Max in der Spezifikation (2026-12-03, thermoctl-Karte 71B7A377)
+
+Spezifikation 19.3: Werkseinrichtung des SONOFF Dongle Max (Hotspot und Auto-Update aus,
+Passwort, kein Mieter-WLAN), Funkfirmware-Modus und -Version im Heartbeat-Block `zigbee`.
+Nur Konzept, nicht gebaut. Grundlage: thermoctl `docs/konzept-hardware.md`, Abschnitt
+„Dongle Max“. MultiPAN gehört nicht ins Pilot-Image.
+
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
 
 Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundlage: thermoctl
