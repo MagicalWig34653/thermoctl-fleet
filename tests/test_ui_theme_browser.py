@@ -344,7 +344,7 @@ SHOT_WIDTHS = (390, 1280)  # widths that get a picture; 768 is only checked
 # Pictures of the current acceptance round; the other states are only checked.
 REVIEW_SHOTS = {
     "netzkarte", "nie-gemeldet", "keine-karte", "veraltet", "viele-knoten",
-    "funkuebersicht-nie-gemeldet",
+    "funkuebersicht-nie-gemeldet", "funkuebersicht-gut-und-ohne-karte",
 }
 CAPTION_STYLE = {
     "background": "#1d1d1f", "color": "#ffffff", "font": "600 15px/1.35 system-ui, sans-serif",
@@ -475,6 +475,20 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     storage.save_heartbeat(
         "gateway-vier", signal_heartbeat("gateway-vier", 80), datetime.now(UTC),
     )
+    # Runde 5, Befund 2: je eine Wohnung mit Netzkarte und gutem bzw. mittlerem Empfang.
+    for apartment, lqi in (("gateway-fuenf", 190), ("gateway-sechs", 100)):
+        storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+        storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate({
+            "taken_at": datetime.now(UTC).isoformat(),
+            "nodes": [
+                {"role": "coordinator", "depth": 0, "lqi": None},
+                {"role": "router", "depth": 1, "lqi": 200},
+                {"role": "end_device", "depth": 2, "lqi": lqi},
+            ],
+            "links": [
+                {"source": 0, "target": 1, "lqi": 200}, {"source": 1, "target": 2, "lqi": lqi},
+            ],
+        }))
     storage.engine.dispose()
 
     monkeypatch.setenv("FLEET_TOTP_KEY", key)
@@ -560,22 +574,54 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             ) as stale_gateway:
                 send_snapshot(stale_gateway, stale)
 
+            # Runde 5, Befund 2: Jede Zahl der Kopfzeile steht darunter, eingestuft wird nur
+            # nach LQI. gateway-fuenf (gut) und gateway-sechs (mittel) haben eine Netzkarte und
+            # stehen in der Tabelle; gateway-vier meldet sich ohne Netzkarte und steht nur
+            # unter „Ohne Netzkarte“, ohne Einstufung, mit dem Rohwert der früheren Messart.
+            capture(
+                "/ui/funk", "funkuebersicht-gut-und-ohne-karte",
+                lambda: page.locator(".signal-table tbody tr", has_text="gateway-fuenf"),
+                "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
+                "jede Zahl ist darunter abzuzählen. Die gute Wohnung gateway-fuenf (mit "
+                "Netzkarte) steht als letzte Tabellenzeile, schwächste zuerst; gateway-vier "
+                "(ohne Netzkarte) steht nicht in der Tabelle, sondern darunter, ohne "
+                "„gut“/„mittel“/„schwach“, nur mit „Signal 80 von 100 (frühere Messart)“.",
+                lambda width: [
+                    page.locator("#signal-summary"), page.locator(".signal-table"),
+                    page.locator(".signal-no-map"),
+                ],
+            )
+            expect(page.locator("#signal-summary")).to_have_text(re.compile(
+                r"^\s*2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe\s*$"
+            ))
+            table_rows = page.locator(".signal-table tbody tr")
+            expect(table_rows).to_have_count(4)
+            expect(table_rows.last).to_contain_text("gateway-fuenf")
+            expect(table_rows.last).to_contain_text("Gut · LQI 190")
+            expect(table_rows.nth(2)).to_contain_text("Mittel · LQI 100")
+            expect(page.locator(".signal-table")).not_to_contain_text("gateway-vier")
+            expect(page.locator(".signal-no-map")).to_contain_text(
+                "Signal 80 von 100 (frühere Messart)"
+            )
             # Unter „Keine Angabe“ steht nur gateway-drei, das sich noch nie gemeldet hat:
-            # dieselbe Ursache wie auf der Wohnungsseite, kein Hinweis zum Einschalten.
-            # Den bekommt getrennt nur gateway-vier, das sich meldet, aber keine Karte schickt.
+            # Ursache und nächster Schritt an der Zeile, kein Hinweis zum Einschalten. Den
+            # bekommt getrennt nur gateway-vier, das sich meldet, aber keine Karte schickt.
             capture(
                 "/ui/funk", "funkuebersicht-nie-gemeldet",
                 lambda: page.get_by_role("heading", name="Keine Angabe"),
-                "„Keine Angabe“ listet nur die nie gemeldete Basisstation: „Die Basisstation hat "
-                "sich noch nie gemeldet … Einrichtung der Basisstation prüfen“, ohne Hinweis "
-                "zum Einschalten der Netzkarte. Den gibt es getrennt unter „Ohne Netzkarte“, "
-                "nur für die Basisstation, die sich meldet, aber keine Karte schickt, und "
-                "dort mit Namen (gateway-vier).",
+                "„Keine Angabe“ beginnt mit einem kurzen Satz; Ursache und nächster Schritt "
+                "stehen an der Zeile: „gateway-drei · hat sich noch nie gemeldet – Einrichtung "
+                "der Basisstation prüfen (Strom, Internet, Registrierung)“, ohne Hinweis zum "
+                "Einschalten der Netzkarte. Den gibt es getrennt unter „Ohne Netzkarte“, nur "
+                "für die Basisstation, die sich meldet, aber keine Karte schickt (gateway-vier).",
                 lambda width: [page.locator(".signal-no-map"), page.locator(".signal-unknown")],
             )
             unknown = page.locator(".signal-unknown")
-            expect(unknown).to_contain_text("Die Basisstation hat sich noch nie gemeldet")
-            expect(unknown).to_contain_text("Einrichtung der Basisstation prüfen")
+            expect(unknown).to_contain_text(
+                "hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen "
+                "(Strom, Internet, Registrierung)"
+            )
+            expect(unknown).not_to_contain_text("dabei:")
             expect(unknown).not_to_contain_text("nicht eingeschaltet")
             expect(unknown).not_to_contain_text("THERMOCTL_FLEET_ZIGBEE_SNAPSHOT")
             expect(page.locator(".signal-no-map")).to_contain_text(
@@ -619,6 +665,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             row = page.locator(".signal-table tbody tr", has_text="gateway-eins")
             expect(row).to_contain_text("2 von 3 Geräten schwach")
+            hint = page.locator(".zigbee-scroll-hint")
             expect(row).to_contain_text("kein Pfad")
 
             page.get_by_role("link", name="gateway-eins").click()
@@ -663,6 +710,12 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda width: [page.locator(".zigbee-scroll")]
                 + ([page.locator(".zigbee-legend")] if width >= 1024 else []),
             )
+            # Runde 5, Nit 6: Bei 1280 px passt das kleine Netz in den Rahmen, der
+            # Verschiebe-Hinweis bleibt weg.
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.reload()
+            expect(page.locator(".zigbee-scroll")).to_be_visible()
+            expect(hint).to_be_hidden()
             # Auf 390 px steht das Diagramm im ersten Bildschirm, die Legende folgt.
             page.set_viewport_size({"width": 390, "height": 844})
             page.reload()
@@ -723,9 +776,9 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                     "läuft durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
                     "„Abstand 1“/„Abstand 2“."
                     if width >= 1024
-                    else "Mitte des 30-Geräte-Netzes (der Rahmen lässt sich waagerecht "
-                    "verschieben): keine Linie läuft durch das Koordinator-Symbol oder über "
-                    "„Abstand 1“."
+                    else "Mitte des 30-Geräte-Netzes: Nur weil es breiter als der Rahmen ist, "
+                    "steht darüber der Hinweis zum waagerechten Verschieben; keine Linie läuft "
+                    "durch das Koordinator-Symbol oder über „Abstand 1“."
                 ),
                 lambda width: [page.locator(".zigbee-scroll")],
             )
@@ -760,6 +813,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             scroll = page.locator(".zigbee-scroll")
             extent = scroll.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
             assert extent[0] <= extent[1], extent
+            expect(hint).to_be_hidden()  # nichts zu verschieben, also kein Hinweis
             outside = scroll.evaluate("""(e) => {
                 const frame = e.getBoundingClientRect();
                 return [...e.querySelectorAll('.zigbee-node')].map((n) => {
@@ -774,6 +828,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             scroll = page.locator(".zigbee-scroll")
             extent = scroll.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
             assert extent[0] > extent[1], extent  # natural size, scrolls in its own frame
+            expect(hint).to_be_visible()
+            expect(hint).to_have_text(
+                "Das Diagramm ist breiter als der Bildschirm und lässt sich waagerecht verschieben."
+            )
             assert scroll.evaluate("(e) => e.scrollLeft") > 0  # starts centred on the middle
             assert page.evaluate("document.documentElement.scrollWidth") == 390
 
