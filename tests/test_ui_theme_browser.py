@@ -316,6 +316,35 @@ def nav_symbol_offsets(page: Any) -> list[tuple[str, bool, float]]:
     ]
 
 
+def test_storage_panel_values_stay_inside_the_panel_on_a_phone(demo_server: BrowserDemo) -> None:
+    # Acceptance check round 3 (card 027AE586, B1): the badge "3,4 GB (vorgesehen
+    # 2 GB)" ran past the panel's edge on 390 px. gartenweg8-w05 is the demo
+    # gateway with the full data area and the oversized staging directory.
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/apartments/gartenweg8-w05?ansicht=technik")
+        panel = page.locator(".wear-panel")
+        expect(panel).to_contain_text("vorgesehen 2 GB")
+        overflowing = page.evaluate(
+            """() => {
+                const panel = document.querySelector('.wear-panel').getBoundingClientRect();
+                return [...document.querySelectorAll('.wear-panel .list-row *')]
+                    .filter(el => el.getBoundingClientRect().right > panel.right - 1)
+                    .map(el => el.textContent.trim());
+            }"""
+        )
+        assert overflowing == []
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        browser.close()
+
+
 def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()

@@ -476,7 +476,7 @@
         </svg>
         <div class="progress-meta" aria-hidden="true"><span>{{ wear.history[0].label }}</span><span>{{ wear.history[-1].label }}</span></div>
         <details class="wear-days">
-            <summary>Tageswerte anzeigen</summary>
+            <summary>{{ icons.icon("chevron") }}Tageswerte anzeigen</summary>
             <ul>
                 {% for bar in wear.history | reverse %}<li><span>{{ bar.label }}</span><span>{{ bar.text }}</span></li>{% endfor %}
             </ul>
