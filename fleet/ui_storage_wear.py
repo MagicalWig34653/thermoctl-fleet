@@ -234,16 +234,23 @@ def _month(value: date) -> str:
     return f"{_MONTHS[value.month - 1]} {value.year}"
 
 
+def _too_short_text(days_observed: int) -> str:
+    """No-break spaces keep "(0 von 14 Tagen)" together: a narrow value
+    column wrapped it after "(0" (acceptance check round 5, B3)."""
+
+    return f"noch zu wenig Verlauf ({days_observed}\u00a0von {MIN_PROJECTION_DAYS}\u00a0Tagen)"
+
+
 def _projection_text(report: StorageReport, days: Sequence[WearDay]) -> str:
     if report.life_time_a is None and report.life_time_b is None:
         return "nicht möglich, das Modul meldet keine Stufen"
     projection = project_level_80(days)
     if projection is None:
-        return f"noch zu wenig Verlauf (0 von {MIN_PROJECTION_DAYS} Tagen)"
+        return _too_short_text(0)
     if projection.reached:
         return _REACHED
     if projection.insufficient or projection.earliest is None:
-        return f"noch zu wenig Verlauf ({projection.days_observed} von {MIN_PROJECTION_DAYS} Tagen)"
+        return _too_short_text(projection.days_observed)
     if projection.latest is not None and _month(projection.latest) == _month(projection.earliest):
         return f"voraussichtlich {_month(projection.earliest)}"
     if projection.latest is not None:

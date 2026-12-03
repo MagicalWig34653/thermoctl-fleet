@@ -249,6 +249,8 @@ labelled days in UTC while "Stand" reads Berlin time, so between 0 and 1 o'clock
 calendar day; the heartbeat fold keys its rows by it and the panel takes "today" from it.
 Tests at 23:59/00:00 in winter and summer (helper, fold, panel). The demo seed writes the
 SD card history at 03:00 and 21:00 Berlin time.
+No-break spaces keep "(0 von 14 Tagen)" in the projection text together (B3: on 390 px it
+wrapped after "(0").
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 

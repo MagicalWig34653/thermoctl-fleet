@@ -127,7 +127,13 @@ def test_no_report_shows_nothing_but_the_hint() -> None:
 
 def test_short_history_says_how_long_it_still_takes() -> None:
     display = build_storage_wear_display(_emmc(), _flat_days(3), TODAY)
-    assert display.projection_text == "noch zu wenig Verlauf (3 von 14 Tagen)"
+    assert display.projection_text == "noch zu wenig Verlauf (3\u00a0von 14\u00a0Tagen)"
+
+
+def test_without_history_the_count_starts_at_zero_and_stays_in_one_piece() -> None:
+    # Acceptance check round 5, B3: on 390 px the value wrapped after "(0".
+    display = build_storage_wear_display(_emmc(), [], TODAY)
+    assert display.projection_text == "noch zu wenig Verlauf (0\u00a0von 14\u00a0Tagen)"
 
 
 def test_projection_with_both_bounds() -> None:
