@@ -189,10 +189,12 @@ as the rest of the agent API. It retries failed sends on the next 120-second int
 Fleet displays the time of the Zigbee scan and marks a snapshot stale after two hours.
 
 Neither the image nor the agent sets `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT`; the agent
-also never reconfigures the thermoctl container. Until the variable is set,
-Fleet lists the apartment under "Keine Angabe" on the "Zigbee-Netz" page and
-the apartment page says "Dieses Gateway hat noch keine Netzkarte geschickt".
-Both texts name the same two causes and the same next step:
+also never reconfigures the thermoctl container. Until the variable is set, the
+apartment page says
+"Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt", and the
+"Zigbee-Netz" page shows the reception in the earlier measure (0 to 100) with a
+note under "Ohne Netzkarte". Both texts name the same two causes and the same
+next step:
 
 1. The map is not switched on at the gateway: set
    `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` in the thermoctl
@@ -201,3 +203,8 @@ Both texts name the same two causes and the same next step:
 2. The first hourly scan is still pending: thermoctl writes the file after its
    next Zigbee scan, and the agent forwards it within 120 seconds. Allow
    up to an hour before looking for another cause.
+
+A gateway that has never reported is listed under "Keine Angabe" on the
+"Zigbee-Netz" page with "hat sich noch nie gemeldet". There the map setting
+cannot be the cause yet: check the gateway's setup first (power, internet,
+registration), as the apartment page says.

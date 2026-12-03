@@ -18,7 +18,7 @@ Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundl
   Empfang über `event: maintenance` im SSE-Befehlskanal (`agent/commands_channel.py`).
 - **Fleet:** Endpunkt `POST /mcp/maintenance` (JSON-RPC, `initialize`, `tools/list`,
   `tools/call`, `ping`), persönliches Token `fmcp_…` nur nach frischem TOTP-Code (30 Tage,
-  widerrufbar), Recht `maintenance.mcp` (Administrator per Migration 0024). Seite
+  widerrufbar), Recht `maintenance.mcp` (Administrator per Migration 0025). Seite
   `/ui/maintenance`: Freigabe je Gateway mit Grund, 8 h (max. 24 h), widerrufbar; Tokens;
   Protokoll. Geräteseite `GET /v1/maintenance/requests`, `POST /v1/maintenance/results`.
 - **Signierdienst** `fleet/maintenance_signer.py`: eigener Prozess mit eigenem Schlüssel
@@ -44,6 +44,138 @@ Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundl
   Geräte“ betrifft diese Prüfung, das ist eine Sicherheitsänderung. Betrieb: Signierdienst
   und Schlüsseldatei auf dem Gateway (Image-Rezept) sind noch nicht eingerichtet; ohne sie
   bleibt der Zugang aus.
+
+## Zigbee-Netz, Abnahme Runde 4 (2026-12-03, Karte 1E9E3185)
+
+**Netzkarte als radialer Baum (wie thermoctl):** Jedes Gerät hängt an seiner stärksten
+Verbindung einen Ring weiter innen; die Kinder eines Routers liegen, **am Router gemessen**,
+in höchstens 240° (Entscheidung der Hauptsession): Jede Linie zu einem Kind hält
+mindestens 60° Abstand zur Linie des Routers zurück zum Koordinator, innerhalb seines
+eigenen Winkelbereichs. Die früheren 300° waren am Koordinator gemessen und ergaben am
+Router rund 308°, der Fächer lief über Koordinator und Elternlinie zurück. Eine erste
+Fassung mit 180° hielt das rein geometrisch fern, machte das 30-Geräte-Netz aber 1172 px
+breit (bei 1280 px abgeschnitten, unter dem Koordinator rund 500 px leer). Gefordert ist,
+dass keine Linie durch Koordinator, Elternlinie oder Ringbeschriftung läuft; das sichern
+Routing und die Layouttests. Mit 240° hat Ring 2 bei 27 Kindern an einem Router 397 px
+Radius, das Diagramm ist 894 px breit und passt bei 1280 px ganz in seinen Rahmen
+(Browsertest: kein waagerechtes Scrollen, kein Symbol außerhalb). Die Ringe wachsen gemeinsam, bis keine
+Baumverbindung das Koordinator-Symbol (30 px Abstand zur Mitte) oder ein fremdes Symbol
+(24 px) schneidet; eine Verbindung außerhalb des Baums, deren gerade Linie das täte, wird
+als Bogen darum herum gezeichnet. Das gilt auch im Band „Ohne Pfad“: Seine Positionen
+stehen vor dem Verlegen der Linien fest, jede Linie (auch zwischen Geräten im Band) wird
+gegen alle fremden Symbole und die Bandbeschriftung geprüft und notfalls seitlich
+ausgebogen, innerhalb des Diagramms. Ringbeschriftungen stehen nach den Linien (oben, mit
+Halo) an einer Stelle, die keine Linie schneidet, kein Symbol verdeckt und keine andere
+Ringbeschriftung überlappt: auf dem Ring oder so nah daneben wie möglich (12, 24, 34 px).
+Ist nirgends in der Nähe des Rings Platz (dichtes Netz), steht sie über den Ringen
+außerhalb aller Linien, das Diagramm wird dafür nach oben höher; eine ungeprüfte
+Ausweichstelle gibt es nicht mehr. Der erste Ring hat 84 px Radius. Test:
+`tests/test_ui_zigbee_layout.py` (kleines Netz, 30-Geräte-Netz des Browsertests,
+30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten; drei Geräte ohne Pfad in einer
+Reihe, deren äußere sich hören; 30 Geräte mit 140 Verbindungen).
+
+**Leistung am Protokolllimit:** Ein zulässiger Bericht mit 500 Geräten und 5.000
+Verbindungen brauchte über acht Sekunden. Die Kollisionsprüfungen fragen jetzt ein
+räumliches Raster ab (Zellgröße nach Dichte, etwa ein Symbol je Zelle) statt jede Linie
+gegen jedes Symbol; das Wachsen der Ringe springt direkt um so viele Stufen, wie die
+schlimmste Kreuzung braucht; ein Bogen prüft zuerst die Symbole, an denen frühere
+Versuche derselben Linie scheiterten. Der Fächerwinkel je Router ergibt sich aus dem
+tatsächlichen Radius seines Rings, nicht aus einer Schätzung. Rechenzeit für einen
+dichten Bericht am Limit rund 0,65 s, auf den CI-Runnern 3 bis 4 s; Test mit Grenze 8 s, an der die alte Fassung schon lokal scheiterte (Rechenzeit, nicht Wanduhr)
+in `tests/test_ui_zigbee_layout.py`. Ein solches Netz wird sehr groß (über 11.000 px), weil
+Geräte mit wenigen Nachkommen im Winkel eng stehen und der Ring dann für 56 px Abstand
+wachsen muss; das war vorher genauso.
+
+**Nie gemeldet vs. keine Karte, ein Gerätebegriff:** Hat sich eine Basisstation noch nie
+gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau diese
+Ursache und verweist auf die Einrichtung, wie die Meldung „Noch nie gemeldet“ darunter;
+die Variable steht dort nicht. Nur wenn sie sich meldet, aber keine Karte schickt, kommt
+der Hinweis zum Einschalten, in Alltagssprache; Variable und Pfad stehen abgesetzt unter
+„Für die Einrichtung:“ (`.zigbee-setup`). Auf `/ui/funk` gilt dasselbe: Unter „Keine
+Angabe“ stehen nur Basisstationen ohne jeden Wert, nie gemeldete markiert („hat sich noch
+nie gemeldet“) mit derselben Ursache und Wortwahl wie auf der Wohnungsseite („Die
+Basisstation hat sich noch nie gemeldet … Einrichtung der Basisstation prüfen“), eine
+Karte ohne Empfangswerte mit eigenem Satz. Der Hinweis zum Einschalten samt Variable
+steht nur unter „Ohne Netzkarte“ (`.signal-no-map`) und nur, wenn sich mindestens eine
+Basisstation meldet, aber keine Karte schickt; eine solche steht mit der früheren Messart
+in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Der Block nennt die
+betroffenen Basisstationen wie „Keine Angabe“ (Link zur Wohnung, Name oder Kennung,
+Liegenschaft), damit klar ist, wo die Netzkarte einzuschalten ist; der Zähltext bleibt. Handbuch der Basisstation
+entsprechend nachgezogen. Begriff für das Gerät in allen
+Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× gegenüber
+24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
+externen Zigbee2MQTT-Instanz, „Zentrale“ (zuletzt im Repeater-Hinweis) nirgends mehr; der
+Begriffstest prüft beide Wörter und den gerenderten Repeater-Hinweis. Der leere Erreichbarkeitsverlauf sagt „Fehlt sie, ist die Basisstation ausgeschaltet …“
+(nach dem Begriffswechsel stand dort noch „ist es“). Tests: `tests/test_ui_zigbee_texts.py`.
+
+**Kleinere Punkte:** Die Legende steht unter dem Diagramm (auf 390 px ist das Diagramm im
+ersten Bildschirm) und erklärt auch die Umrandungsfarbe der Symbole (Empfang des Geräts
+selbst). „Veraltet“ steht als eigene Zeile in `--warning` mit Warndreieck (Kontrast
+≥ 4,5:1 hell und dunkel, im Browsertest gemessen). Das Warnzeichen ist wie in thermoctl
+ein rotes Dreieck mit „!“ (Karte, Legende, Liste) statt eines roten Kreises. „LQI 40“/
+„Kein Pfad“ steht an Geräten der oberen Hälfte über dem Symbol, also außen und nicht auf
+der Linie nach innen; Ringbeschriftungen halten auch zu diesen Marken Abstand. Tests:
+`tests/test_ui_zigbee_view.py` (Runde 4, Punkt 3) und der Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment`.
+
+**Abnahmebilder:** `shoot_for_review` schiebt die Leiste „Hier prüfen: …“ als eigenen Block
+über den Seitenkopf ein, statt sie darüberzulegen; liegt das gerahmte Element dann unter
+dem ersten Bildschirm, steht die Leiste direkt über dem Element und die Seite rollt so,
+dass sie unter der festen Kopfleiste (Brotkrumen) beginnt. Rahmen 3 px gestrichelt
+magenta, Viewport-Ausschnitt; ist das gerahmte Element höher als der Rest des Bildschirms,
+wird nur für dieses Bild der Viewport höher, damit der Rahmen nicht unten abreißt. Mit
+`FLEET_ZIGBEE_SHOT_DIR` entstehen nur die Bilder der laufenden Runde (`REVIEW_SHOTS`), dazu
+`fleet-viele-knoten-mitte-*`: Ausschnitt um den Koordinator bei doppelter Pixeldichte
+(`shoot_centre`).
+
+## eMMC wear as telemetry (2026-12-03, card 027AE586)
+
+**Protocol 14:** additive `Heartbeat.storage` (`StorageReport`, `extra="forbid"`):
+`medium` (`emmc`/`sd`/`other`), `life_time_a`/`life_time_b` (JEDEC
+`DEVICE_LIFE_TIME_EST_TYP_A/B`, levels 1-11, `None` = "not defined"/reserved),
+`pre_eol` (1 normal, 2 warning, 3 urgent), `written_bytes_since_boot`, `fs_errors`,
+`data_free_percent` (`statvfs` on `data`) and `staging_used_bytes` (size of
+`data/staging`; concept: "Füllstand von data und Staging"). Older agents without the
+field stay valid. **Compatibility:** `StorageReport` is `extra="forbid"` like
+`PerDeviceState`, so a later agent adding a field to `storage` would get its whole
+heartbeat refused by an older fleet: fleet must be upgraded before agents (cross review).
+**Agent:** `agent/storage_wear.py::read_storage_report` reads sysfs (`life_time`,
+`pre_eol_info`, `type`, `/sys/block/<dev>/stat`, `/sys/fs/ext4/<dev>pN/errors_count`),
+with a captured `mmc extcsd read` as fallback for kernels without the attributes;
+`data_path`/`staging_path` are passed in by the collector (mount layout of the agent
+container); everything best effort (`None`, never an exception). Test fixture: real CM4 output
+(`tests/fixtures/emmc/`). **Open:** `collect_heartbeat` is still the P2.3 stub, so the
+collector has to pass `read_storage_report()` into `Heartbeat.storage` once it exists.
+**Fleet:** migration 0024 `storage_wear_days`, one row per gateway and UTC day (last
+levels of the day, `written_bytes` summed from counter differences; reboot = counter
+restarts; a repeated or older heartbeat is skipped, so nothing counts twice; a
+`sent_at` more than 10 min ahead of receipt is ignored, so a wrong clock cannot freeze
+the history). Written
+after the heartbeat in its own transaction; a failure there is logged and never fails
+the heartbeat. Not deleted by the tenant change (device data, no tenant relation), no
+retention yet (one small row a day). `fleet/storage_wear.py`: traffic light (yellow from
+level 8 = 70 % or PRE_EOL warning, red from level 10 = 90 % or urgent; proposals, to be
+fixed after the pilot measurement), projection until level 80 % as bounds from the 10 %
+steps ("frühestens", plus "spätestens" once the level rose two steps; 14 days minimum;
+a drop in level = new module, history restarts; contradicting readings drop the
+"spätestens" bound instead of showing a past date), 7-day average write volume.
+**UI:** technical tab panel "Speicherverschleiß" (badge, levels A/B, reserve, projection,
+average volume, fs errors, 14-day SVG bars, CSP-safe without inline styles) for every
+state: eMMC, eMMC without values, SD/SSD, older agent. Inbox entry from yellow on
+("Speicher verschleißt"/"Speicher fast verbraucht", link to the technical tab), no
+automatic action on the device.
+Apartments list (server template and Svelte bundle) has a "Speicher" column with the
+short light; on a phone it is its own card row labelled "Speicher" (class
+`storage-cell`, not `status-cell`, which would share the status badge's grid area).
+Brain image review (round 2): fill level rows "Datenbereich" and "Zwischenspeicher";
+an eMMC without any wear value shows no level rows (badge and sentence say it); list
+and panel use the same words ("Keine Verschleißwerte", "Kein eMMC-Speicher", "Nicht
+gemeldet"); today's bar is lighter and labelled "heute, bisher"; "erreicht" carries no
+"Hochrechnung" subtitle. Projection text names one month when both bounds fall into it ("voraussichtlich
+Dezember 2026"). Demo seed (`tools/docs_screenshots.py`): one yellow gateway with 60
+days of history, one red, one SD card, one eMMC without values. Without a complete day the
+panel says "Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist" instead of empty
+bars; areas A/B carry the note that the higher value counts.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
@@ -127,14 +259,14 @@ Tests: `tests/test_ui_zigbee_view.py` und der Browsertest
 `test_gateway_report_reaches_zigbee_overview_and_apartment` (390/768/1280 px, hell und dunkel:
 kleinste Diagrammschrift ≥ 11 px, Rahmen scrollt bei 30 Geräten auf 390 px, Seite nicht).
 **Abnahmebilder:** Mit `FLEET_ZIGBEE_SHOT_DIR` legt derselbe Test je Zustand Bilder bei
-1280 und 390 px in hell und dunkel ab; `shoot_for_review` blendet „Hier prüfen: …“ ein,
-rahmt das geänderte Element 3 px gestrichelt magenta und fotografiert den Viewport.
+1280 und 390 px in hell und dunkel ab (Helfer siehe Runde 4).
 
 **Leerzustände und Begriffe:** „Keine Angabe“ auf `/ui/funk` und die Wohnungsseite ohne
-Netzkarte nennen Grund (Netzkarte am Gateway nicht eingeschaltet oder erster stündlicher
-Scan steht aus) und nächsten Schritt (`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json`
-im thermoctl-Container setzen, bis zu einer Stunde warten); das Gateway-Handbuch
-(`image/common/README.md`, „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
+Netzkarte nennen Grund und nächsten Schritt (Stand Runde 4 siehe oben: nie gemeldet →
+Einrichtung; meldet sich ohne Karte → Netzkarte einschalten, technisch
+`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` im thermoctl-Container, bis zu
+einer Stunde warten); das Handbuch der Basisstation (`image/common/README.md`,
+„Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
 thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
 „Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
 „x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:

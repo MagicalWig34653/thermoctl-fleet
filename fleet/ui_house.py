@@ -44,6 +44,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fleet.storage import ApartmentOverview, Storage
+from fleet.ui_storage_wear import list_badge
 from protocol import FaultKind
 from protocol.heartbeat import OpenFault
 
@@ -191,6 +192,9 @@ class ApartmentTile:
     # rather than guessed at in the template (CLAUDE.md: derivation logic
     # belongs in Python). See `_short_label` below for the heuristic.
     short_label: str = ""
+    # Card 027AE586: the "Speicher" column of the apartments list.
+    storage_label: str = "Nicht gemeldet"
+    storage_tone: str = "gray"
 
 
 @dataclass(frozen=True)
@@ -338,7 +342,10 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
         )
 
     heartbeat = latest.heartbeat
+    storage_label, storage_tone = list_badge(heartbeat.storage)
     return ApartmentTile(
+        storage_label=storage_label,
+        storage_tone=storage_tone,
         apartment_id=overview.apartment_id,
         label=overview.label,
         alarm_since_text=alarm_since_text,

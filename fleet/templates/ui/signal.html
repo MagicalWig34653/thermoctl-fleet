@@ -9,7 +9,7 @@
     <div>
         <div class="eyebrow">Betrieb</div>
         <h1>Zigbee-Netz</h1>
-        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte des Gateways. LQI misst die Empfangsstärke von 0 bis 255. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
+        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte der Basisstation. LQI misst die Empfangsstärke von 0 bis 255. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
     </div>
 </div>
 
@@ -48,13 +48,29 @@
     </table>
 </div>
 
+{% if view.without_map %}
+{# Only base stations that report without a map can have the map switched off. #}
+<section aria-labelledby="signal-no-map-heading" class="signal-no-map">
+    <h2 id="signal-no-map-heading">Ohne Netzkarte</h2>
+    {% set count = view.without_map | length %}
+    <p class="subtitle">{{ count }} {{ "Basisstation meldet sich, hat" if count == 1 else "Basisstationen melden sich, haben" }} aber noch keine Netzkarte geschickt; der Empfang steht bis dahin in der früheren Messart da. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
+    <ul class="list-plain">
+        {% for row in view.without_map %}
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        {% endfor %}
+    </ul>
+    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
+</section>
+{% endif %}
+
 {% if view.unknown_rows %}
+{% set never = view.unknown_rows | selectattr("never_reported") | list %}
 <section aria-labelledby="signal-unknown-heading" class="signal-unknown">
     <h2 id="signal-unknown-heading">Keine Angabe</h2>
-    <p class="subtitle signal-unknown-hint">Von diesen Gateways liegt noch keine Netzkarte mit Empfangswerten vor. Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> im thermoctl-Container des Gateways <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> des Gateways) und bis zu einer Stunde warten. Die Anleitung steht im Gateway-Handbuch unter „Zigbee-Netzkarte“.</p>
+    <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt noch keine Netzkarte mit Empfangswerten vor.{% if never %} Steht „hat sich noch nie gemeldet“ dabei: Die Basisstation hat sich noch nie gemeldet; erst danach kann eine Netzkarte ankommen. <strong>Nächster Schritt:</strong> die Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung).{% endif %}{% if never | length < view.unknown_rows | length %} {{ "Ohne diesen Zusatz hat die Basisstation" if never else "Die Basisstation hat" }} eine Netzkarte geschickt, in der kein Gerät einen Empfangswert hat; bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen.{% endif %}</p>
     <ul class="list-plain">
         {% for row in view.unknown_rows %}
-        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet</span>{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
         {% endfor %}
     </ul>
 </section>

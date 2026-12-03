@@ -152,7 +152,8 @@ def test_apartment_page_marks_the_node_without_path_not_only_by_colour(
     assert any("Kein Pfad" in g for g in weak)
     assert any("LQI 40" in g for g in weak)
     # Legende erklärt Farben, Marke und Kein Pfad
-    legend = html[html.index('class="zigbee-legend"'):html.index("<svg class=\"zigbee-topology\"")]
+    legend = html[html.index('class="zigbee-legend"'):]
+    legend = legend[:legend.index("</ul>")]
     assert "Kein Pfad" in legend
     assert "!" in legend
     assert "Gerätenummer" in legend
@@ -256,3 +257,64 @@ def test_apartment_page_shows_no_utc(
 
     assert "UTC" not in section
     assert re.search(r"Stand \d\d\.\d\d\.\d{4}, \d\d:\d\d Uhr \(vor 3 Min\.\)", section)
+
+
+# -- Runde 4, Punkt 3: Legende, Veraltet, Umrissfarben, Warnzeichen ---------------------
+
+
+def test_legend_follows_the_diagram_so_the_chart_comes_first(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+
+    assert html.index('class="zigbee-topology"') < html.index('class="zigbee-legend"')
+
+
+def test_stale_map_is_marked_in_warning_colour_with_a_symbol(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC) - timedelta(hours=3)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+    stale = re.search(r'<span class="zigbee-stale">(.*?)</span>', html, re.S)
+    assert stale, "Veraltet steht nicht als eigene Warnmarke da"
+    assert "Veraltet" in stale.group(1)
+    assert "<polygon" in stale.group(1)  # Warndreieck, nicht nur Farbe
+    css = (ROOT / "fleet/static/ui/fleet-ui.css").read_text()
+    assert re.search(r"\.zigbee-stale\{[^}]*color:var\(--warning\)", css)
+
+
+def test_legend_explains_the_outline_colour_of_a_symbol(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+    legend = html[html.index('class="zigbee-legend"'):]
+    legend = legend[:legend.index("</ul>")]
+
+    assert "Umrandung" in legend
+    for quality in ("good", "borderline", "weak"):
+        assert f'zigbee-key-outline {quality}' in legend
+
+
+def test_warning_mark_is_a_red_triangle_like_in_thermoctl(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+    marks = re.findall(r'<g class="zigbee-weak-mark"[^>]*>(.*?)</g>', _chart(html), re.S)
+    assert len(marks) == 2
+    for mark in marks:
+        assert "<polygon" in mark and "<circle" not in mark
+        assert ">!</text>" in mark
+    legend = html[html.index('class="zigbee-legend"'):]
+    key = re.search(r'<svg class="zigbee-key-mark".*?</svg>', legend, re.S)
+    assert key and "<polygon" in key.group(0)

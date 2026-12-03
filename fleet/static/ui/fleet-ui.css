@@ -739,7 +739,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .chevron-cell{width:1%;color:var(--fleet-muted-text)}
 .chevron-cell a{display:flex;justify-content:flex-end}
 .table-wrap tbody tr:hover{background:var(--secondary)}
-.table-wrap td.status-cell{white-space:nowrap}
+.table-wrap td.status-cell,.table-wrap td.storage-cell{white-space:nowrap}
+.table-wrap td.storage-cell .cell-label{display:none}
 .unit-title small{display:block}
 .unit-title>span:last-child{min-width:0}
 
@@ -797,6 +798,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .table-wrap td.muted:not(.muted-cell){grid-column:2;grid-row:3;font-size:11px;text-align:right}
 .table-wrap td.empty{grid-column:1/-1;grid-row:auto;padding:30px 0}
 .signal-table td.devices-cell{grid-column:1/-1;grid-row:4;font-size:11px}
+.table-wrap td.storage-cell{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:8px}
+.table-wrap td.storage-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
 .table-wrap{position:static}
 .rollout-form-pair{grid-template-columns:1fr}
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
@@ -849,23 +852,33 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .list-paging-hint{color:var(--fleet-muted-text)}
 .list-paging-links{display:flex;flex-wrap:wrap;gap:6px 16px}
 
-.signal-unknown{margin-top:22px}
-.signal-unknown h2{font-size:15px;margin:0 0 4px}
+.signal-unknown,.signal-no-map{margin-top:22px}
+.signal-unknown h2,.signal-no-map h2{font-size:15px;margin:0 0 4px}
 .list-plain{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:13px}
 
 .zigbee-scroll{overflow-x:auto;overscroll-behavior-x:contain;max-width:100%;margin:.75rem 0 1rem;border:1px solid var(--line);border-radius:12px;background:var(--background)}
 .zigbee-scroll:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .zigbee-topology{display:block;width:auto;height:auto;max-width:none;margin:0 auto}
 .zigbee-scroll-hint{margin:.25rem 0 0}
-.zigbee-legend{display:flex;flex-wrap:wrap;gap:.45rem 1rem;list-style:none;padding:0}
+.zigbee-legend{display:flex;flex-wrap:wrap;gap:.45rem 1rem;list-style:none;padding:0;margin:.25rem 0 1rem}
 .zigbee-legend li{display:flex;align-items:center;gap:.45rem}
 .zigbee-sample{display:inline-block;width:2rem;color:var(--zigbee-quality);border-top:3px solid currentColor}
-.zigbee-key-mark{display:inline-grid;place-items:center;flex:none;width:1.25rem;height:1.25rem;border-radius:50%;background:var(--danger);color:var(--background);font-weight:800;font-size:.8rem;line-height:1}
+.zigbee-key-mark{flex:none;width:1.3rem;height:1.3rem;overflow:visible}
+.zigbee-key-mark polygon,.zigbee-weak-mark polygon{fill:var(--danger);stroke:var(--background);stroke-width:2;stroke-linejoin:round}
+.zigbee-key-mark text,.zigbee-stale text{fill:var(--background);font-size:13px;font-weight:800}
+.zigbee-key-outlines{display:inline-flex;gap:3px;flex:none}
+.zigbee-key-outline{width:.85rem;height:.85rem;border-radius:50%;border:2.5px solid var(--zigbee-quality)}
+.zigbee-key-outline.good{--zigbee-quality:var(--success)}
+.zigbee-key-outline.borderline{--zigbee-quality:var(--warning)}
+.zigbee-key-outline.weak{--zigbee-quality:var(--danger)}
+.zigbee-stale{display:flex;align-items:flex-start;gap:.4rem;margin-top:.3rem;color:var(--warning);font-weight:600}
+.zigbee-stale svg{flex:none;width:1.15rem;height:1.15rem;margin-top:.05rem}
+.zigbee-stale polygon{fill:currentColor}
 .zigbee-key-number{display:inline-grid;place-items:center;flex:none;width:1.5rem;height:1.5rem;border-radius:50%;border:2px solid var(--fleet-muted-text);font-weight:700;font-size:.75rem}
 .zigbee-ring{fill:none;stroke:var(--line);stroke-width:1.5}
 .zigbee-band-line{stroke:var(--danger);stroke-width:1.5;stroke-dasharray:6 5}
 .zigbee-ring-label{font-size:12px;fill:var(--fleet-muted-text);paint-order:stroke;stroke:var(--background);stroke-width:4px;stroke-linejoin:round}
-.zigbee-link{stroke:var(--zigbee-quality);stroke-width:2}
+.zigbee-link{fill:none;stroke:var(--zigbee-quality);stroke-width:2}
 .zigbee-link.borderline{stroke-dasharray:7 4}
 .zigbee-link.weak{stroke-dasharray:2 4;stroke-width:3}
 .zigbee-sample.borderline{border-top-style:dashed}
@@ -878,12 +891,12 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .zigbee-node .zigbee-number{stroke:none}
 .zigbee-node .zigbee-label{fill:var(--danger)}
 .zigbee-node>.zigbee-weak-ring{fill:none;stroke:var(--danger);stroke-width:2;stroke-dasharray:4 3}
-.zigbee-weak-mark circle{fill:var(--danger);stroke:var(--background);stroke-width:2}
 .zigbee-weak-mark text{fill:var(--background);stroke:none;font-size:12px;font-weight:800}
 .zigbee-weak-item{font-weight:600}
-.zigbee-weak-item .zigbee-key-mark{display:inline-grid;vertical-align:-.2em}
+.zigbee-weak-item .zigbee-key-mark{display:inline-block;vertical-align:-.25em}
 .zigbee-values summary{cursor:pointer}
-.signal-unknown-hint code,.zigbee-missing code{overflow-wrap:anywhere}
+.signal-unknown-hint code,.zigbee-missing code,.zigbee-setup code{overflow-wrap:anywhere}
+.zigbee-setup{font-size:.85rem;border-left:3px solid var(--line);padding:.1rem 0 .1rem .65rem;margin-top:.5rem}
 #zigbee-netz{scroll-margin-top:1rem;margin-bottom:1rem}
 
 
@@ -894,3 +907,14 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 .maintenance-subheading{margin:20px 0 4px;font-size:15px}
 .mcp-token{overflow-wrap:anywhere;word-break:break-all}
+
+/* -- eMMC wear panel (card 027AE586) -- */
+.wear-history{margin:14px 0 0}
+.wear-history figcaption{margin-bottom:6px}
+.wear-bars{display:block;width:100%;height:64px}
+.wear-bar{fill:var(--success)}
+.wear-bar-missing{fill:var(--muted)}
+.wear-bars rect{stroke:none}
+.wear-bar-today{fill-opacity:.45}
+.wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
+.wear-panel .list-row>:last-child{text-align:right}

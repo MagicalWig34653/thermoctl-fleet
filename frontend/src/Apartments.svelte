@@ -13,6 +13,8 @@
     last_contact_text: string;
     floor: string | null;
     tone: string;
+    storage_label: string;
+    storage_tone: string;
   };
 
   export type ApartmentsView = {
@@ -69,6 +71,7 @@
           <th scope="col">Wohnung</th>
           <th scope="col">Liegenschaft</th>
           <th scope="col">Status</th>
+          <th scope="col">Speicher</th>
           <th scope="col">Letzte Meldung</th>
           <th scope="col"><span class="visually-hidden">Details</span></th>
         </tr>
@@ -89,11 +92,18 @@
                 {row.status_label}
               </span>
             </td>
+            <td class="storage-cell">
+              <span class="cell-label">Speicher</span>
+              <span class="badge {row.storage_tone}">
+                <span aria-hidden="true">{row.storage_tone === 'error' ? '!' : row.storage_tone === 'warn' ? '◔' : row.storage_tone === 'gray' ? '–' : '✓'}</span>
+                {row.storage_label}
+              </span>
+            </td>
             <td class="muted">{row.last_contact_text}</td>
             <td class="chevron-cell"><a href={row.href} tabindex="-1" aria-hidden="true"><ChevronRight /></a></td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="empty">
+          <tr><td colspan="6" class="empty">
             {filtered ? 'Keine Wohnung entspricht dieser Suche.' : 'Noch keine Wohnungen eingerichtet.'}
           </td></tr>
         {/each}

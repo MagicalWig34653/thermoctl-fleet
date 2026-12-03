@@ -10,8 +10,8 @@ not change when `fleet/permissions.py` grows later.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0024"
-down_revision = "0023"
+revision = "0025"
+down_revision = "0024"
 
 _ADMIN_ROLE_NAME = "Administrator"
 _PERMISSION = "maintenance.mcp"
