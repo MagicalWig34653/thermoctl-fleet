@@ -284,6 +284,9 @@ def test_record_device_report_refuses_a_decommissioned_device(storage: Storage) 
 # -- sqlite_master: the partial unique index carries its WHERE clause -----------
 
 
+@pytest.mark.sqlite_only(
+    "reads sqlite_master; server databases: test_partial_unique_indexes_on_a_server_database"
+)
 def test_migration_0007_partial_unique_index_carries_the_where_clause(
     tmp_path: object,
 ) -> None:

@@ -84,12 +84,16 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
+from fleet.db_dialect import create_partial_unique_index
+
 revision: str = "0007"
 down_revision: str | Sequence[str] | None = "0006"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_ACTIVE_REGISTRATION_WHERE = sa.text("invalidated_at IS NULL AND confirmed_at IS NULL")
+# Plain SQL text: a partial index on SQLite/PostgreSQL, a generated key
+# column on MariaDB (`fleet.db_dialect.create_partial_unique_index`).
+_ACTIVE_REGISTRATION_WHERE = "invalidated_at IS NULL AND confirmed_at IS NULL"
 
 
 def upgrade() -> None:
@@ -121,13 +125,13 @@ def upgrade() -> None:
     op.create_index(
         "ix_device_registrations_apartment_id", "device_registrations", ["apartment_id"]
     )
-    op.create_index(
+    create_partial_unique_index(
+        op,
         "ux_device_registrations_device_id_active",
         "device_registrations",
         ["device_id"],
-        unique=True,
-        sqlite_where=_ACTIVE_REGISTRATION_WHERE,
-        postgresql_where=_ACTIVE_REGISTRATION_WHERE,
+        _ACTIVE_REGISTRATION_WHERE,
+        key_column="active_key",
     )
 
 

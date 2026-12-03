@@ -282,7 +282,7 @@ def seed(database_url: str) -> None:
             entry.id,
             "operational_data",  # type: ignore[arg-type]
             size_bytes=4_194_304,
-            content_hash="sha256:" + "ab" * 32,
+            content_hash="ab" * 32,
             storage_path="demo/not-a-real-path.age",
             now=now - age,
         )

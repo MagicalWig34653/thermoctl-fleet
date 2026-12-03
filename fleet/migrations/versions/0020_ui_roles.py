@@ -110,10 +110,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     with op.batch_alter_table("ui_users") as batch_op:
-        batch_op.drop_index("ix_ui_users_role_id")
+        # Constraint before index: MariaDB refuses to drop an index a
+        # foreign key still needs (error 1553).
         batch_op.drop_constraint("fk_ui_users_role_id", type_="foreignkey")
+        batch_op.drop_index("ix_ui_users_role_id")
         batch_op.drop_column("role_id")
-    op.drop_index("ix_ui_invitations_role_id", table_name="ui_invitations")
+    # `drop_table` takes the index with it; dropping it first fails on
+    # MariaDB while the foreign key on `role_id` still needs it.
     op.drop_table("ui_invitations")
     op.drop_table("ui_role_permissions")
     op.drop_table("ui_roles")

@@ -25,6 +25,7 @@ from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.backups import BackupKind
+from tests import server_database
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 from tests.restore_helpers import make_confirmed_device
 
@@ -335,9 +336,10 @@ def test_restore_create_rejects_a_plaintext_key_submitted_directly(
     assert storage.get_pending_restore_status(APARTMENT) is None
 
     # And the plaintext key must never have reached the database file.
-    db_file = tmp_path / "ui-restore-test.db"
-    assert db_file.is_file()
-    assert plaintext_key.encode("ascii") not in db_file.read_bytes()
+    # (On a MariaDB/PostgreSQL run: any value of any table.)
+    stored = server_database.stored_bytes(f"sqlite:///{tmp_path}/ui-restore-test.db")
+    assert stored
+    assert plaintext_key.encode("ascii") not in stored
 
 
 def test_restore_create_rejects_unknown_backup_id(

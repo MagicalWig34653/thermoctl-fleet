@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import sqlite3
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +25,7 @@ import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 
 import fleet.storage as storage_module
 from fleet.alarms import AlarmKind, Urgency
@@ -55,11 +54,29 @@ from fleet.storage import (
 from protocol import CommandResult, Event, FaultKind, Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
+from tests import server_database
 from tests.conftest import ensure_admin_role
 
 
 def _database_url(tmp_path: object) -> str:
     return f"sqlite:///{tmp_path}/fleet-test.db"
+
+
+def _sql(url: str, statement: str, *params: object) -> list[tuple[object, ...]]:
+    """Raw SQL with `?` placeholders against the test database -- the SQLite
+    file, or its server database when `FLEET_TEST_DATABASE_URL` is set.
+    For migration tests that stop below head, where the ORM (always head)
+    cannot be used."""
+
+    parts = statement.split("?")
+    sql = "".join(f"{part}:p{i}" if i < len(parts) - 1 else part for i, part in enumerate(parts))
+    engine = create_engine_from_url(url)
+    try:
+        with engine.begin() as connection:
+            result = connection.execute(text(sql), {f"p{i}": v for i, v in enumerate(params)})
+            return [tuple(row) for row in result.fetchall()] if result.returns_rows else []
+    finally:
+        engine.dispose()
 
 
 def _make_heartbeat(apartment: str = "house7-a03") -> Heartbeat:
@@ -132,9 +149,13 @@ def test_downgrade_then_upgrade_again_round_trips_cleanly(tmp_path: object) -> N
     assert set(inspect(engine).get_table_names()) == {"alembic_version"}
 
     upgrade(url)
-    assert {"apartments", "heartbeats", "events"} <= set(
-        inspect(create_storage(url).engine).get_table_names()
-    )
+    engine = create_storage(url).engine
+    assert {"apartments", "heartbeats", "events"} <= set(inspect(engine).get_table_names())
+    # Empty -> head -> base -> head leaves exactly the head schema behind,
+    # on whichever database the suite runs (SQLite, PostgreSQL, MariaDB).
+    with engine.connect() as connection:
+        context = MigrationContext.configure(connection, opts=server_database.compare_opts())
+        assert compare_metadata(context, Base.metadata) == []
 
 
 def test_upgrade_is_idempotent_when_run_twice(tmp_path: object) -> None:
@@ -571,7 +592,7 @@ def test_migrations_match_the_orm_model_exactly(tmp_path: object) -> None:
     engine = create_engine_from_url(url)
 
     with engine.connect() as connection:
-        context = MigrationContext.configure(connection)
+        context = MigrationContext.configure(connection, opts=server_database.compare_opts())
         diff = compare_metadata(context, Base.metadata)
 
     assert diff == []
@@ -952,6 +973,9 @@ def test_migration_0004_alarms_upgrade_creates_the_table(tmp_path: object) -> No
         "snoozed_until",
         "raise_notified",
         "clear_notified",
+        # MariaDB: generated key of the emulated partial unique index
+        # (`fleet.db_dialect.create_partial_unique_index`).
+        *(["open_key"] if server_database.backend() == "mysql" else []),
     }
 
 
@@ -1229,6 +1253,7 @@ def test_migration_0006_upgrade_creates_the_new_tables(tmp_path: object) -> None
     }
 
 
+@pytest.mark.sqlite_only
 def test_migration_0006_partial_unique_indexes_carry_the_where_clause(
     tmp_path: object,
 ) -> None:
@@ -1253,6 +1278,45 @@ def test_migration_0006_partial_unique_indexes_carry_the_where_clause(
         assert sql is not None
         assert "WHERE" in sql
         assert "ended_at IS NULL" in sql
+
+
+def test_partial_unique_indexes_on_a_server_database(tmp_path: object) -> None:
+    """PostgreSQL keeps the `WHERE` of every partial unique index; MariaDB,
+    which has none, gets a stored generated key column (`1` while the row
+    counts, else `NULL`) as last index column instead."""
+
+    backend = server_database.backend()
+    if backend == "sqlite":
+        pytest.skip("SQLite: see test_migration_0006_partial_unique_indexes_carry_the_where_clause")
+    url = _database_url(tmp_path)
+    upgrade(url)
+    inspector = inspect(create_storage(url).engine)
+    expected = {
+        ("alarms", "ux_alarms_apartment_id_kind_open"): (
+            ["apartment_id", "kind"], "open_key", "cleared_at is null"
+        ),
+        ("assignments", "ux_assignments_apartment_id_open"): (
+            ["apartment_id"], "open_key", "ended_at is null"
+        ),
+        ("assignments", "ux_assignments_device_id_open"): (
+            ["device_id"], "open_key", "ended_at is null"
+        ),
+        ("device_registrations", "ux_device_registrations_device_id_active"): (
+            ["device_id"], "active_key", "invalidated_at is null and confirmed_at is null"
+        ),
+    }
+    for (table, name), (columns, key_column, where) in expected.items():
+        index = next(i for i in inspector.get_indexes(table) if i["name"] == name)
+        assert index["unique"]
+        if backend == "postgresql":
+            assert index["column_names"] == columns
+            predicate = str(index["dialect_options"]["postgresql_where"]).lower()
+            assert where.replace(" and ", ") and (") in predicate or where in predicate
+        else:
+            assert index["column_names"] == [*columns, key_column]
+            generated = next(c for c in inspector.get_columns(table) if c["name"] == key_column)
+            expression = str(generated["computed"]["sqltext"]).lower().replace("`", "")
+            assert where in expression
 
 
 def test_migration_0006_downgrade_removes_the_new_tables_and_columns(tmp_path: object) -> None:
@@ -1323,12 +1387,8 @@ def test_migration_0006_downgrade_refuses_when_an_apartment_has_no_token(
     # intentionally-partial schema would itself raise "no such column" --
     # a mismatch this test must not be confused with the `RuntimeError`
     # it actually means to prove.
-    with engine.connect() as connection:
-        row = connection.exec_driver_sql(
-            "SELECT label FROM apartments WHERE id = ?", ("house7-a03",)
-        ).fetchone()
-    assert row is not None
-    assert row[0] == "A"
+    rows = _sql(url, "SELECT label FROM apartments WHERE id = ?", "house7-a03")
+    assert rows == [("A",)]
 
 
 def test_migration_0006_backfills_a_legacy_apartment_row(tmp_path: object) -> None:
@@ -1346,12 +1406,7 @@ def test_migration_0006_backfills_a_legacy_apartment_row(tmp_path: object) -> No
     config = _alembic_config(url)
     command.upgrade(config, "0005")
 
-    connection = sqlite3.connect(path)
-    connection.execute(
-        "INSERT INTO apartments (id, token_hash) VALUES (?, ?)", ("house7-a03", "abc123")
-    )
-    connection.commit()
-    connection.close()
+    _sql(url, "INSERT INTO apartments (id, token_hash) VALUES (?, ?)", "house7-a03", "abc123")
 
     command.upgrade(config, "0006")
 
@@ -1362,14 +1417,12 @@ def test_migration_0006_backfills_a_legacy_apartment_row(tmp_path: object) -> No
     # *head*, so a `SELECT *` through the ORM against this
     # intentionally-partial schema would itself raise "no such column",
     # unrelated to what this test actually checks (0006's own backfill).
-    connection = sqlite3.connect(path)
-    row = connection.execute(
+    (row,) = _sql(
+        url,
         "SELECT token_hash, property_id, label, state, heating_circuits, pilot_mode "
         "FROM apartments WHERE id = ?",
-        ("house7-a03",),
-    ).fetchone()
-    connection.close()
-    assert row is not None
+        "house7-a03",
+    )
     token_hash, property_id, label, state, heating_circuits, pilot_mode = row
     assert token_hash == "abc123"
     assert property_id is None
@@ -2896,17 +2949,17 @@ def test_pending_commands_rejects_a_non_positive_after_sequence_without_a_db_err
         assert [item.command.id for item in pending] == [command.id]
 
 
-def test_pending_commands_rejects_an_after_sequence_beyond_bigint_range_without_overflowing(
+def test_pending_commands_rejects_an_after_sequence_beyond_the_id_range_without_overflowing(
     storage: Storage,
 ) -> None:
-    """`_MAX_COMMAND_SEQUENCE` (`2**63 - 1`) is the guard -- exactly that
-    value is still a plausible (if absurd) `BIGINT`, so it goes through the
-    ordinary membership check (and is correctly rejected there, this
-    apartment never had a command at that sequence); `2**63` and `2**128`
-    are rejected *before* ever being bound as a SQL parameter, since
-    neither SQLite nor PostgreSQL can represent them in a `BIGINT` column
-    at all -- binding either directly risks an `OverflowError` or a
-    driver-level failure instead of the ordinary "not a valid resume
+    """`_MAX_COMMAND_SEQUENCE` (`2**31 - 1`, `commands.id` is a 32-bit
+    `INTEGER` on PostgreSQL and MariaDB) is the guard -- exactly that value
+    is still a plausible id, so it goes through the ordinary membership
+    check (and is correctly rejected there, this apartment never had a
+    command at that sequence); anything larger is rejected *before* ever
+    being bound as a SQL parameter -- PostgreSQL refuses to compare an
+    `INTEGER` column with it ("integer out of range"), and `2**128` would
+    overflow every driver -- instead of the ordinary "not a valid resume
     point" fallback."""
 
     _make_apartment(storage, "house7-a03")
@@ -2915,7 +2968,7 @@ def test_pending_commands_rejects_an_after_sequence_beyond_bigint_range_without_
         now=datetime.now(UTC),
     )
 
-    for value in (2**63 - 1, 2**63, 2**128):
+    for value in (2**31 - 1, 2**31, 2**63 - 1, 2**63, 2**128):
         pending = storage.pending_commands("house7-a03", value, datetime.now(UTC))
         assert [item.command.id for item in pending] == [command.id]
 
@@ -3307,7 +3360,7 @@ def test_migrations_0001_through_0009_match_the_orm_model_exactly(tmp_path: obje
     engine = create_storage(url).engine
 
     with engine.connect() as connection:
-        context = MigrationContext.configure(connection)
+        context = MigrationContext.configure(connection, opts=server_database.compare_opts())
         diff = compare_metadata(context, Base.metadata)
 
     assert diff == []
@@ -3323,7 +3376,9 @@ def test_create_command_unless_duplicate_is_safe_under_concurrent_calls(
     now = datetime.now(UTC)
 
     def submit() -> str | None:
-        independent_storage = create_storage(str(storage.engine.url))
+        independent_storage = create_storage(
+            storage.engine.url.render_as_string(hide_password=False)
+        )
         try:
             barrier.wait(timeout=10)
             command = independent_storage.create_command_unless_duplicate(
@@ -3602,7 +3657,7 @@ def test_migrations_0001_through_0010_match_the_orm_model_exactly(tmp_path: obje
     engine = create_storage(url).engine
 
     with engine.connect() as connection:
-        context = MigrationContext.configure(connection)
+        context = MigrationContext.configure(connection, opts=server_database.compare_opts())
         diff = compare_metadata(context, Base.metadata)
 
     assert diff == []
@@ -3663,7 +3718,7 @@ def test_migrations_0001_through_0012_match_the_orm_model_exactly(tmp_path: obje
     engine = create_storage(url).engine
 
     with engine.connect() as connection:
-        context = MigrationContext.configure(connection)
+        context = MigrationContext.configure(connection, opts=server_database.compare_opts())
         diff = compare_metadata(context, Base.metadata)
 
     assert diff == []
@@ -3731,7 +3786,7 @@ def test_get_epoch_recovers_when_a_concurrent_session_wins_the_insert_race(
     def _racing_generate_epoch() -> str:
         calls["n"] += 1
         if calls["n"] == 1:
-            other = create_storage(str(storage.engine.url))
+            other = create_storage(storage.engine.url.render_as_string(hide_password=False))
             with other.session() as other_session:
                 other_session.add(
                     storage_module.FleetEpochRecord(
@@ -3807,27 +3862,23 @@ def test_migration_0019_encrypts_an_existing_plaintext_totp_secret(
     command.upgrade(config, "0018")
 
     plaintext_secret = "JBSWY3DPEHPK3PXP"
-    connection = sqlite3.connect(path)
-    connection.execute(
+    _sql(
+        url,
         "INSERT INTO ui_users "
         "(username, password_hash, totp_secret, last_totp_step, failed_attempts, "
         " locked_until, failure_window_started_at, created_at) "
         "VALUES (?, ?, ?, NULL, 0, NULL, NULL, ?)",
-        ("landlord", "argon2-hash-placeholder", plaintext_secret, "2026-01-01 00:00:00"),
+        "landlord",
+        "argon2-hash-placeholder",
+        plaintext_secret,
+        datetime(2026, 1, 1),
     )
-    connection.commit()
-    connection.close()
 
     key_b64 = os.environ["FLEET_TOTP_KEY"]
     monkeypatch.setenv("FLEET_TOTP_KEY", key_b64)
     command.upgrade(config, "0019")
 
-    connection = sqlite3.connect(path)
-    row = connection.execute(
-        "SELECT id, totp_secret FROM ui_users WHERE username = 'landlord'"
-    ).fetchone()
-    connection.close()
-    assert row is not None
+    (row,) = _sql(url, "SELECT id, totp_secret FROM ui_users WHERE username = 'landlord'")
     user_id, stored_secret = row
     assert stored_secret != plaintext_secret
     key = load_totp_key(key_b64)
@@ -3842,16 +3893,17 @@ def test_migration_0019_upgrade_fails_loudly_without_a_totp_key(
     config = _alembic_config(url)
     command.upgrade(config, "0018")
 
-    connection = sqlite3.connect(path)
-    connection.execute(
+    _sql(
+        url,
         "INSERT INTO ui_users "
         "(username, password_hash, totp_secret, last_totp_step, failed_attempts, "
         " locked_until, failure_window_started_at, created_at) "
         "VALUES (?, ?, ?, NULL, 0, NULL, NULL, ?)",
-        ("landlord", "argon2-hash-placeholder", "JBSWY3DPEHPK3PXP", "2026-01-01 00:00:00"),
+        "landlord",
+        "argon2-hash-placeholder",
+        "JBSWY3DPEHPK3PXP",
+        datetime(2026, 1, 1),
     )
-    connection.commit()
-    connection.close()
 
     monkeypatch.delenv("FLEET_TOTP_KEY", raising=False)
     with pytest.raises(RuntimeError, match="FLEET_TOTP_KEY"):
@@ -3859,12 +3911,8 @@ def test_migration_0019_upgrade_fails_loudly_without_a_totp_key(
 
     # Nothing was left half-migrated: the column is still the old shape and
     # the secret is still plaintext.
-    connection = sqlite3.connect(path)
-    columns = {row[1] for row in connection.execute("PRAGMA table_info(ui_users)").fetchall()}
-    secret = connection.execute(
-        "SELECT totp_secret FROM ui_users WHERE username = 'landlord'"
-    ).fetchone()[0]
-    connection.close()
+    columns = {col["name"] for col in inspect(create_storage(url).engine).get_columns("ui_users")}
+    ((secret,),) = _sql(url, "SELECT totp_secret FROM ui_users WHERE username = 'landlord'")
     assert "totp_secret" in columns
     assert secret == "JBSWY3DPEHPK3PXP"
 
@@ -3910,14 +3958,7 @@ def test_migration_0019_downgrade_decrypts_back_to_plaintext(tmp_path: object) -
 
     downgrade(url, "0018")
 
-    import sqlite3 as _sqlite3
-
-    path = url.removeprefix("sqlite:///")
-    connection = _sqlite3.connect(path)
-    secret_after = connection.execute(
-        "SELECT totp_secret FROM ui_users WHERE username = 'landlord'"
-    ).fetchone()[0]
-    connection.close()
+    ((secret_after,),) = _sql(url, "SELECT totp_secret FROM ui_users WHERE username = 'landlord'")
     assert secret_after == plaintext_secret
 
 
@@ -3956,11 +3997,7 @@ def test_migration_0019_downgrade_fails_loudly_without_a_totp_key(
     engine = create_storage(url).engine
     assert "webauthn_credentials" in set(inspect(engine).get_table_names())
     # Raw SQL: the 0020 downgrade (role_id) already ran before 0019 refused.
-    connection = sqlite3.connect(url.removeprefix("sqlite:///"))
-    stored = connection.execute(
-        "SELECT totp_secret FROM ui_users WHERE username = 'landlord'"
-    ).fetchone()[0]
-    connection.close()
+    ((stored,),) = _sql(url, "SELECT totp_secret FROM ui_users WHERE username = 'landlord'")
     assert stored == ciphertext
 
 
@@ -3998,11 +4035,7 @@ def test_migration_0019_downgrade_fails_loudly_with_the_wrong_totp_key(
     engine = create_storage(url).engine
     assert "webauthn_credentials" in set(inspect(engine).get_table_names())
     # Raw SQL: the 0020 downgrade (role_id) already ran before 0019 refused.
-    connection = sqlite3.connect(url.removeprefix("sqlite:///"))
-    stored = connection.execute(
-        "SELECT totp_secret FROM ui_users WHERE username = 'landlord'"
-    ).fetchone()[0]
-    connection.close()
+    ((stored,),) = _sql(url, "SELECT totp_secret FROM ui_users WHERE username = 'landlord'")
     assert stored == ciphertext
 
 

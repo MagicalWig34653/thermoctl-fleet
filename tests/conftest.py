@@ -29,8 +29,57 @@ from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS
 from fleet.storage import Storage, UiUserRecord
 from fleet.totp_crypto import encrypt_totp_secret
 from fleet.ui_auth import generate_totp_secret, hash_password
+from tests import server_database
+
+# `FLEET_TEST_DATABASE_URL` (MariaDB/PostgreSQL run): redirect every
+# `sqlite:///...` test database to a fresh server database. Must happen
+# here, at import time, before any test module does `from fleet.storage
+# import create_engine_from_url` -- see `tests/server_database.py`.
+server_database.install()
 
 _TEST_TOTP_KEY = base64.urlsafe_b64encode(b"\x42" * 32).decode("ascii")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "sqlite_only(reason): tests SQLite itself (file access, PRAGMA, a separate "
+        "process on a SQLite URL); skipped when FLEET_TEST_DATABASE_URL is set.",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not server_database.active():
+        return
+    skip = pytest.mark.skip(reason=f"sqlite_only, suite runs on {server_database.backend()}")
+    for item in items:
+        if item.get_closest_marker("sqlite_only") is not None:
+            item.add_marker(skip)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    server_database.drop_all()
+
+
+@pytest.fixture(autouse=True)
+def _server_database_cleanup(request: pytest.FixtureRequest) -> Any:
+    """Drops the server databases a test created under its own `tmp_path`
+    once it is done (no-op on SQLite)."""
+
+    if not server_database.active():
+        yield
+        return
+    tmp_path = str(request.getfixturevalue("tmp_path"))
+    before = server_database.snapshot()
+    yield
+    server_database.drop_new(before, tmp_path)
+
+
+@pytest.fixture
+def database_backend() -> str:
+    """`sqlite`, `mysql` or `postgresql`."""
+
+    return server_database.backend()
 
 
 @pytest.fixture(autouse=True, scope="session")

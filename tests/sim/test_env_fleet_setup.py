@@ -73,6 +73,7 @@ def test_seed_twice_is_refused(seeded):
         seed_fleet(state, url, fleet_address="http://127.0.0.1:8200")
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_users_are_created_with_runtime_secrets(tmp_path):
     from fleet.storage import upgrade
 
@@ -129,6 +130,7 @@ def test_existing_registrations_dir_is_tightened(tmp_path):
     assert stat.S_IMODE(reg.stat().st_mode) == 0o700
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_interrupted_seed_leaves_no_marker_and_names_the_file_to_delete(tmp_path, monkeypatch):
     import tools.sim.env.fleet_setup as fs
 
@@ -159,6 +161,7 @@ def test_interrupted_seed_leaves_no_marker_and_names_the_file_to_delete(tmp_path
     assert set(result.codes) == set(APARTMENT_IDS)
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_interrupted_user_creation_names_the_file_to_delete(tmp_path, monkeypatch):
     import tools.sim.env.fleet_setup as fs
     from fleet.storage import upgrade

@@ -137,12 +137,16 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
+from fleet.db_dialect import create_partial_unique_index
+
 revision: str = "0006"
 down_revision: str | Sequence[str] | None = "0005"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_OPEN_ASSIGNMENT_WHERE = sa.text("ended_at IS NULL")
+# Plain SQL text: a partial index on SQLite/PostgreSQL, a generated key
+# column on MariaDB (`fleet.db_dialect.create_partial_unique_index`).
+_OPEN_ASSIGNMENT_WHERE = "ended_at IS NULL"
 
 
 def upgrade() -> None:
@@ -174,21 +178,21 @@ def upgrade() -> None:
         sa.Column("ended_at", sa.DateTime(), nullable=True),
         sa.Column("reason", sa.String(length=500), nullable=False),
     )
-    op.create_index(
+    create_partial_unique_index(
+        op,
         "ux_assignments_apartment_id_open",
         "assignments",
         ["apartment_id"],
-        unique=True,
-        sqlite_where=_OPEN_ASSIGNMENT_WHERE,
-        postgresql_where=_OPEN_ASSIGNMENT_WHERE,
+        _OPEN_ASSIGNMENT_WHERE,
+        key_column="open_key",
     )
-    op.create_index(
+    create_partial_unique_index(
+        op,
         "ux_assignments_device_id_open",
         "assignments",
         ["device_id"],
-        unique=True,
-        sqlite_where=_OPEN_ASSIGNMENT_WHERE,
-        postgresql_where=_OPEN_ASSIGNMENT_WHERE,
+        _OPEN_ASSIGNMENT_WHERE,
+        key_column="open_key",
     )
 
     op.create_table(
@@ -273,10 +277,11 @@ def downgrade() -> None:
             "then retry the downgrade."
         )
 
-    op.drop_index("ix_apartments_property_id", table_name="apartments")
-
     with op.batch_alter_table("apartments") as batch_op:
+        # Constraint before index: MariaDB refuses to drop an index a
+        # foreign key still needs (error 1553).
         batch_op.drop_constraint("fk_apartments_property_id", type_="foreignkey")
+        batch_op.drop_index("ix_apartments_property_id")
         batch_op.alter_column("token_hash", existing_type=sa.String(length=64), nullable=False)
         batch_op.drop_column("pilot_mode")
         batch_op.drop_column("heating_circuits")
