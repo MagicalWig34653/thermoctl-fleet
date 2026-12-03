@@ -1593,3 +1593,50 @@ def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
     assert storage.has_open_alarm_for_apartment(APARTMENT) is True
     storage.clear_alarm(alarm.id, BASE_TIME + timedelta(minutes=1))
     assert storage.has_open_alarm_for_apartment(APARTMENT) is False
+
+
+# -- eMMC wear panel (card 027AE586) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("storage_field", "expected"),
+    [
+        (
+            {"medium": "emmc", "life_time_a": 8, "life_time_b": 2, "pre_eol": 1,
+             "written_bytes_since_boot": 5, "fs_errors": 0},
+            ["Speicherverschleiß", "Austausch vormerken", "70–80 %", "10–20 %",
+             "Reserveblöcke", "Stufe 80 % erreicht", "noch zu wenig Verlauf",
+             "Geschriebene Daten je Tag"],
+        ),
+        (
+            {"medium": "sd", "written_bytes_since_boot": 5},
+            ["Speicherverschleiß", "Kein eMMC-Speicher", "SD-Karte", "Schreibvolumen"],
+        ),
+        (None, ["Speicherverschleiß", "Keine Angaben", "meldet noch keine Speicherwerte"]),
+    ],
+)
+def test_technik_tab_shows_the_storage_wear_panel(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    storage_field: dict[str, object] | None,
+    expected: list[str],
+) -> None:
+    from protocol.heartbeat import StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    report = StorageReport.model_validate(storage_field) if storage_field else None
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
+    _login(client, password, totp_secret)
+
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
+
+    assert technik.status_code == 200
+    for text in expected:
+        assert text in technik.text
+    if storage_field is None or storage_field["medium"] != "emmc":
+        assert "Reserveblöcke" not in technik.text
+    assert 'style="' not in technik.text  # CSP: no inline styles

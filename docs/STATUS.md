@@ -15,6 +15,21 @@ with a captured `mmc extcsd read` as fallback for kernels without the attributes
 everything best effort (`None`, never an exception). Test fixture: real CM4 output
 (`tests/fixtures/emmc/`). **Open:** `collect_heartbeat` is still the P2.3 stub, so the
 collector has to pass `read_storage_report()` into `Heartbeat.storage` once it exists.
+**Fleet:** migration 0024 `storage_wear_days`, one row per gateway and UTC day (last
+levels of the day, `written_bytes` summed from counter differences; reboot = counter
+restarts; a repeated or older heartbeat is skipped, so nothing counts twice). Written
+after the heartbeat in its own transaction; a failure there is logged and never fails
+the heartbeat. Not deleted by the tenant change (device data, no tenant relation), no
+retention yet (one small row a day). `fleet/storage_wear.py`: traffic light (yellow from
+level 8 = 70 % or PRE_EOL warning, red from level 10 = 90 % or urgent; proposals, to be
+fixed after the pilot measurement), projection until level 80 % as bounds from the 10 %
+steps ("frühestens", plus "spätestens" once the level rose two steps; 14 days minimum;
+a drop in level = new module, history restarts), 7-day average write volume.
+**UI:** technical tab panel "Speicherverschleiß" (badge, levels A/B, reserve, projection,
+average volume, fs errors, 14-day SVG bars, CSP-safe without inline styles) for every
+state: eMMC, eMMC without values, SD/SSD, older agent. Inbox entry from yellow on
+("Speicher verschleißt"/"Speicher fast verbraucht", link to the technical tab), no
+automatic action on the device.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
