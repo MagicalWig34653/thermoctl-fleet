@@ -921,8 +921,15 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .wear-panel{align-self:start}
 .wear-reported{margin:6px 0 10px}
 .wear-days{margin-top:8px}
-.wear-days summary{cursor:pointer;font-size:13px;color:var(--fleet-muted-text);min-height:32px;display:flex;align-items:center}
+/* Round 3, B3: a visible chevron and the text colour of a control, not of a caption. */
+.wear-days summary{cursor:pointer;font-size:13px;font-weight:500;color:var(--foreground);min-height:32px;display:flex;align-items:center;gap:4px;list-style:none}
+.wear-days summary::-webkit-details-marker{display:none}
+.wear-days summary svg{width:16px;height:16px;flex:none;transition:transform .15s}
+.wear-days[open] summary svg{transform:rotate(90deg)}
 .wear-days ul{list-style:none;margin:4px 0 0;padding:0}
 .wear-days li{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line)}
 .wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
 .wear-panel .list-row>:last-child{text-align:right}
+/* Long value badges ("3,4 GB (vorgesehen 2 GB)") wrap inside the value column instead of
+   running past the panel on 390 px (acceptance check round 3, B1). */
+.wear-panel .list-row .badge{white-space:normal;flex-shrink:1;min-width:0;text-align:right}

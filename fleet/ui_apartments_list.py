@@ -23,12 +23,18 @@ from urllib.parse import quote
 
 from fleet.ui_house import ApartmentTile, status_tone
 
+_STORAGE_FILTER = "storage"
+_STORAGE_FINDING_TONES = ("warn", "error")
+
 _STATE_FILTER_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
     "fault": "Störung",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
     "ok": "In Ordnung",
+    # Not a tile status: matches every row whose storage light is yellow or red,
+    # whatever its status (acceptance check round 3, card 027AE586, B4).
+    _STORAGE_FILTER: "Datenträger prüfen",
 }
 
 
@@ -79,17 +85,27 @@ class ApartmentsListView:
 
 
 def _row(tile: ApartmentTile) -> ApartmentRow:
+    # "✓ In Ordnung" beside a red storage badge contradicted itself (round 3,
+    # B4): an otherwise fine row names the storage finding instead, in its tone.
+    # A worse status (alarm, fault, outdated) keeps its own words.
+    storage_finding = tile.status == "ok" and tile.storage_tone in _STORAGE_FINDING_TONES
     return ApartmentRow(
         apartment_id=tile.apartment_id,
         href=f"/ui/apartments/{quote(tile.apartment_id, safe='')}",
         label=tile.label,
         status=tile.status,
-        status_label=tile.status_label,
+        status_label="Datenträger prüfen" if storage_finding else tile.status_label,
         property_name=tile.property_name,
         last_contact_text=tile.last_contact_text,
         floor=tile.floor,
-        tone=status_tone(tile.status),
-        storage_label=tile.storage_label,
+        tone=tile.storage_tone if storage_finding else status_tone(tile.status),
+        # Same rule as the panel's "veraltet": only while the absence alarm is
+        # open, and only for a light that shows values (round 3, B5).
+        storage_label=(
+            f"{tile.storage_label} (veraltet)"
+            if tile.status == "alarm" and tile.storage_tone != "gray"
+            else tile.storage_label
+        ),
         storage_tone=tile.storage_tone,
     )
 
@@ -137,7 +153,9 @@ def build_apartments_list_view(
             for tile in filtered
             if (str(tile.property_id) if tile.property_id is not None else "") == property_filter
         ]
-    if state_filter:
+    if state_filter == _STORAGE_FILTER:
+        filtered = [tile for tile in filtered if tile.storage_tone in _STORAGE_FINDING_TONES]
+    elif state_filter:
         filtered = [tile for tile in filtered if tile.status == state_filter]
 
     property_options = [

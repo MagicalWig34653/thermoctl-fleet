@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pyotp
@@ -17,7 +18,7 @@ from fastapi.testclient import TestClient
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_apartments_list import build_apartments_list_view
 from fleet.ui_auth import generate_totp_secret, hash_password
-from fleet.ui_house import build_house_overview
+from fleet.ui_house import ApartmentTile, build_house_overview
 from protocol import Heartbeat
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 
@@ -143,6 +144,79 @@ def test_state_filter_narrows_to_matching_status(storage: Storage) -> None:
     )
 
     assert [row.apartment_id for row in view.rows] == [APARTMENT_B]
+
+
+def _tile_with(storage: Storage, *, status: str, storage_tone: str) -> ApartmentTile:
+    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
+    (tile,) = build_house_overview(storage, BASE_TIME)
+    return replace(
+        tile, status=status, storage_tone=storage_tone, storage_label="Datenbereich fast voll"
+    )
+
+
+@pytest.mark.parametrize("tone", ["warn", "error"])
+def test_a_storage_finding_replaces_in_ordnung_as_the_row_status(
+    storage: Storage, tone: str
+) -> None:
+    # Acceptance check round 3, B4: "✓ In Ordnung" beside a red storage badge
+    # contradicted itself. An otherwise fine row now says what to look at.
+    tile = _tile_with(storage, status="ok", storage_tone=tone)
+
+    (row,) = build_apartments_list_view(
+        [tile], query="", property_filter="", state_filter=""
+    ).rows
+
+    assert (row.status_label, row.tone) == ("Datenträger prüfen", tone)
+
+
+@pytest.mark.parametrize(("status", "tone"), [("ok", "gray"), ("ok", ""), ("fault", "error")])
+def test_the_row_status_stays_when_storage_is_fine_or_something_worse_is_open(
+    storage: Storage, status: str, tone: str
+) -> None:
+    tile = _tile_with(storage, status=status, storage_tone=tone)
+
+    (row,) = build_apartments_list_view(
+        [tile], query="", property_filter="", state_filter=""
+    ).rows
+
+    assert row.status_label == tile.status_label
+
+
+@pytest.mark.parametrize(("status", "tone", "label"), [
+    ("alarm", "", "In Ordnung (veraltet)"),
+    ("alarm", "gray", "In Ordnung"),
+    ("ok", "", "In Ordnung"),
+])
+def test_the_storage_light_of_a_silent_station_is_marked_stale(
+    storage: Storage, status: str, tone: str, label: str
+) -> None:
+    # Round 3, B5: the panel says "veraltet" while the station is silent, the list did not.
+    tile = _tile_with(storage, status=status, storage_tone=tone)
+    tile = replace(tile, storage_label="In Ordnung")
+
+    (row,) = build_apartments_list_view(
+        [tile], query="", property_filter="", state_filter=""
+    ).rows
+
+    assert row.storage_label == label
+
+
+def test_state_filter_finds_every_storage_finding_whatever_the_status(storage: Storage) -> None:
+    fine = _tile_with(storage, status="ok", storage_tone="")
+    tiles = [
+        replace(fine, apartment_id="a-red", storage_tone="error"),
+        replace(fine, apartment_id="b-fault-yellow", status="fault", storage_tone="warn"),
+        replace(fine, apartment_id="c-fine"),
+        replace(fine, apartment_id="d-gray", storage_tone="gray"),
+    ]
+
+    view = build_apartments_list_view(tiles, query="", property_filter="", state_filter="storage")
+
+    assert [row.apartment_id for row in view.rows] == ["a-red", "b-fault-yellow"]
+    assert ("storage", "Datenträger prüfen") in [
+        (option.value, option.label) for option in view.state_options
+    ]
 
 
 def test_unknown_filter_value_yields_an_empty_result_not_an_error(storage: Storage) -> None:

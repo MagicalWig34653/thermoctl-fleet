@@ -209,6 +209,13 @@ fast voll" no longer sits below an amber battery card.
 `tests/test_fleet_restore.py` no longer fails in a slow full suite: pending restores the
 endpoint must still see are created at test time instead of with the import-time `NOW`
 (ttl 900 s had expired after 15+ minutes of suite under load).
+**Acceptance check round 3 (3.12., "Needs changes"):** long value badges in the panel
+("3,4 GB (vorgesehen 2 GB)") wrap instead of running past the panel on 390 px (browser
+test on the demo gateway with the full data area); "Tageswerte anzeigen" carries a
+chevron and the text colour of a control. Wohnungen list: an otherwise fine row says
+"Datenträger prüfen" in the storage tone instead of "✓ In Ordnung" beside a red badge,
+the state filter has "Datenträger prüfen" (every yellow or red storage light, whatever
+the status), and a silent station's storage light reads "… (veraltet)".
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
