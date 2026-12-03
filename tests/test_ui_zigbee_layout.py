@@ -204,7 +204,8 @@ def test_children_stay_within_300_degrees_around_their_router() -> None:
 
 def test_ring_labels_are_drawn_above_the_links() -> None:
     template = (ROOT / "fleet/templates/ui/_zigbee_topology.html").read_text()
-    chart = template[template.index("<svg"):template.index("</svg>")]
+    chart = template[template.index('<svg class="zigbee-topology"'):]
+    chart = chart[:chart.index("</svg>")]
     assert chart.rindex("zigbee-link") < chart.index("zigbee-ring-label"), (
         "Ringbeschriftungen müssen nach den Linien stehen, sonst überdecken Linien sie"
     )

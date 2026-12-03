@@ -26,6 +26,16 @@ Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× g
 24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
 externen Zigbee2MQTT-Instanz. Tests: `tests/test_ui_zigbee_texts.py`.
 
+**Kleinere Punkte:** Die Legende steht unter dem Diagramm (auf 390 px ist das Diagramm im
+ersten Bildschirm) und erklärt auch die Umrandungsfarbe der Symbole (Empfang des Geräts
+selbst). „Veraltet“ steht als eigene Zeile in `--warning` mit Warndreieck (Kontrast
+≥ 4,5:1 hell und dunkel, im Browsertest gemessen). Das Warnzeichen ist wie in thermoctl
+ein rotes Dreieck mit „!“ (Karte, Legende, Liste) statt eines roten Kreises. „LQI 40“/
+„Kein Pfad“ steht an Geräten der oberen Hälfte über dem Symbol, also außen und nicht auf
+der Linie nach innen; Ringbeschriftungen halten auch zu diesen Marken Abstand. Tests:
+`tests/test_ui_zigbee_view.py` (Runde 4, Punkt 3) und der Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment`.
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)

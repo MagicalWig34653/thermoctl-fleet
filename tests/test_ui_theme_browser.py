@@ -557,16 +557,21 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             capture(
                 chart_url, "netzkarte", lambda: chart,
                 lambda width: (
-                    "Gerätenummer steht im Symbol, „LQI 40“ und „Kein Pfad“ tragen ein „!“, "
-                    "Geräte liegen auf dem Ring ihres Abstands, keine Linie streicht Text durch"
-                    + ("." if width < 1024 else "; die Legende erklärt Zahlen, Farben, Ringe.")
+                    "Diagramm vor der Legende; schwache Geräte tragen ein rotes Warndreieck "
+                    "mit „!“; die Legende erklärt die Umrandungsfarbe der Symbole."
                 ),
-                lambda width: (
-                    [page.locator(".zigbee-scroll"), page.locator(".zigbee-legend")]
-                    if width < 1024
-                    else [page.locator(".zigbee-legend"), page.locator(".zigbee-scroll")]
-                ),
+                lambda width: [page.locator(".zigbee-scroll"), page.locator(".zigbee-legend")],
             )
+            # Auf 390 px steht das Diagramm im ersten Bildschirm, die Legende folgt.
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.reload()
+            top = page.locator(".zigbee-scroll").evaluate("(e) => e.getBoundingClientRect().top")
+            assert top <= 844 - 250, top
+            legend_top = page.locator(".zigbee-legend").evaluate(
+                "(e) => e.getBoundingClientRect().top"
+            )
+            assert legend_top > top
+            expect(chart.locator(".zigbee-weak-mark polygon")).to_have_count(2)
 
             def open_list(width: int) -> None:
                 page.locator(".zigbee-values summary").click()
@@ -583,11 +588,24 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             capture(
                 "/ui/apartments/gateway-zwei#zigbee-netz", "veraltet",
                 lambda: page.get_by_text("Veraltet:", exact=False),
-                "Der Kartenstand steht in Ortszeit mit „vor 3 Std.“, und „Veraltet“ ist "
-                "erklärt (älter als zwei Stunden).",
+                "„Veraltet“ steht in Warnfarbe mit Warndreieck unter dem Kartenstand "
+                "(Ortszeit, „vor 3 Std.“).",
                 lambda width: [page.locator(".zigbee-stand")],
             )
             expect(page.locator(".zigbee-stand")).to_contain_text("vor 3 Std.")
+            for mode in ("light", "dark"):
+                page.emulate_media(color_scheme=mode)
+                stale_mark = page.locator(".zigbee-stale")
+                expect(stale_mark.locator("svg polygon")).to_have_count(1)
+                assert stale_mark.evaluate("""(e) => {
+                    const probe = document.createElement('span');
+                    probe.style.color = 'var(--warning)';
+                    document.body.appendChild(probe);
+                    const same = getComputedStyle(probe).color === getComputedStyle(e).color;
+                    probe.remove();
+                    return same;
+                }"""), mode
+                assert contrast(page, "--warning", "--background") >= 4.5, mode
 
             # A second snapshot may change the whole anonymous graph.
             rich = report.model_dump(mode="json")

@@ -89,6 +89,8 @@ class PlacedNode:
     y: int
     weak: bool = False
     no_path: bool = False
+    # The "LQI 40"/"Kein Pfad" label goes on the outer side, away from the link inwards.
+    label_dy: int = 34
 
 
 @dataclass(frozen=True)
@@ -441,9 +443,15 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
         for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
         if a in spot and b in spot
     ]
+    # Ring labels also keep clear of the "LQI 40"/"Kein Pfad" marks of weak devices.
+    obstacles = list(spot.values()) + [
+        (x, y + (-35 if y < 0 else 30))
+        for i, (x, y) in spot.items()
+        if node_is_weak(report.nodes[i])
+    ]
     label_spots = {
         depth: _label_spot(
-            f"Abstand {depth}", radii[depth], lines, list(spot.values()),
+            f"Abstand {depth}", radii[depth], lines, obstacles,
             _label_angle([angles[i] for i in members[depth]]), outer + MARGIN - 2,
         )
         for depth in ordered
@@ -482,6 +490,7 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
             y=positions[i][1],
             weak=weak,
             no_path=node.role != "coordinator" and node.depth is None,
+            label_dy=-31 if i in spot and spot[i][1] < 0 else 34,
         )
     rings = tuple(
         Ring(
