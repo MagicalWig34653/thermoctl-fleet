@@ -60,7 +60,7 @@ def test_green_emmc_with_projection() -> None:
     assert display.pre_eol_text == "normal"
     assert display.projection_text is not None
     assert display.projection_text.startswith("frühestens ")
-    assert display.average_written_text == "1,2 GB pro Tag"
+    assert display.average_written_text == "1,2\u00a0GB pro Tag"
     assert display.fs_errors_text == "keine"
     assert len(display.history) == 14
 
@@ -161,7 +161,12 @@ def test_history_bars_are_relative_to_the_busiest_day() -> None:
 
 @pytest.mark.parametrize(
     ("value", "text"),
-    [(0, "0 MB"), (512_000, "0,5 MB"), (1_500_000, "1,5 MB"), (2_340_000_000, "2,3 GB")],
+    [
+        (0, "0\u00a0MB"),
+        (512_000, "0,5\u00a0MB"),
+        (1_500_000, "1,5\u00a0MB"),
+        (2_340_000_000, "2,3\u00a0GB"),
+    ],
 )
 def test_format_bytes(value: int, text: str) -> None:
     assert format_bytes(value) == text
@@ -302,7 +307,7 @@ def test_history_without_a_complete_day_explains_instead_of_drawing_empty_bars()
 @pytest.mark.parametrize(
     ("free", "staging", "free_text", "staging_text"),
     [
-        (63, 1_200_000_000, "63 % frei", "1,2 GB von 2 GB"),
+        (63, 1_200_000_000, "63 % frei", "1,2\u00a0GB von 2\u00a0GB"),
         (4, 0, "4 % frei", "leer"),
         (None, None, "nicht gemeldet", "nicht gemeldet"),
     ],
@@ -367,7 +372,7 @@ def _filled(
             "yellow",
             "warn",
             "Zwischenspeicher zu groß",
-            "3,5 GB",
+            "3,5\u00a0GB",
         ),
     ],
 )
@@ -393,9 +398,9 @@ def test_the_explanation_names_every_reason_the_worst_first() -> None:
 
 def test_staging_names_its_planned_size() -> None:
     display = build_storage_wear_display(_filled(_emmc(), staging=1_900_000_000), [], TODAY)
-    assert display.staging_text == "1,9 GB von 2 GB"
+    assert display.staging_text == "1,9\u00a0GB von 2\u00a0GB"
     above = build_storage_wear_display(_filled(_emmc(), staging=3_400_000_000), [], TODAY)
-    assert above.staging_text == "3,4 GB (vorgesehen 2 GB)"
+    assert above.staging_text == "3,4\u00a0GB (vorgesehen 2\u00a0GB)"
 
 
 def test_staging_just_above_the_threshold_never_reads_like_the_plan() -> None:
@@ -405,8 +410,8 @@ def test_staging_just_above_the_threshold_never_reads_like_the_plan() -> None:
         _filled(_emmc(), staging=STAGING_WARN_ABOVE_BYTES + 1), [], TODAY
     )
     assert display.light == "yellow"
-    assert display.staging_text == "2,1 GB (vorgesehen 2 GB)"
-    assert "liegen 2,1 GB, vorgesehen sind etwa 2 GB" in display.explanation
+    assert display.staging_text == "2,1\u00a0GB (vorgesehen 2\u00a0GB)"
+    assert "liegen 2,1\u00a0GB, vorgesehen sind etwa 2\u00a0GB" in display.explanation
 
 
 def test_emmc_without_wear_values_keeps_its_rows_hidden_when_the_disk_is_full() -> None:
@@ -449,7 +454,7 @@ def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
         (
             _filled(_emmc(), staging=3_500_000_000),
             "Zwischenspeicher größer als vorgesehen",
-            "Zwischenspeicher 3,5 GB (vorgesehen 2 GB)",
+            "Zwischenspeicher 3,5\u00a0GB (vorgesehen 2\u00a0GB)",
         ),
     ],
 )

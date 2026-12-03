@@ -1712,7 +1712,7 @@ def test_daily_write_values_are_readable_without_hovering(
     technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
 
     assert "Tageswerte anzeigen" in technik.text
-    assert "1,5 GB</span>" in technik.text
+    assert "1,5\u00a0GB</span>" in technik.text
     # Round 3, B3: the folded list must look clickable -- a chevron in the summary.
     summary = technik.text.split('<details class="wear-days">')[1].split("</summary>")[0]
     assert "<svg" in summary

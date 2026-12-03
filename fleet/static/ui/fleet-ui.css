@@ -928,7 +928,9 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .wear-days[open] summary svg{transform:rotate(90deg)}
 .wear-days ul{list-style:none;margin:4px 0 0;padding:0}
 .wear-days li{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line)}
-.wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
+/* The label takes what the value leaves (at least 8em), so on the desktop the long staging badge
+   stays on one line and only a phone wraps it (acceptance check round 4, B1). */
+.wear-panel .list-row>:first-child{flex:1 1 0;min-width:8em}
 .wear-panel .list-row>:last-child{text-align:right}
 /* Long value badges ("3,4 GB (vorgesehen 2 GB)") wrap inside the value column instead of
    running past the panel on 390 px (acceptance check round 3, B1). */
