@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-03.
 
+## eMMC wear as telemetry (2026-12-03, card 027AE586)
+
+**Protocol 14:** additive `Heartbeat.storage` (`StorageReport`, `extra="forbid"`):
+`medium` (`emmc`/`sd`/`other`), `life_time_a`/`life_time_b` (JEDEC
+`DEVICE_LIFE_TIME_EST_TYP_A/B`, levels 1-11, `None` = "not defined"/reserved),
+`pre_eol` (1 normal, 2 warning, 3 urgent), `written_bytes_since_boot`, `fs_errors`.
+Older agents without the field stay valid. Fill level stays `system.disk_free_percent`.
+**Agent:** `agent/storage_wear.py::read_storage_report` reads sysfs (`life_time`,
+`pre_eol_info`, `type`, `/sys/block/<dev>/stat`, `/sys/fs/ext4/<dev>pN/errors_count`),
+with a captured `mmc extcsd read` as fallback for kernels without the attributes;
+everything best effort (`None`, never an exception). Test fixture: real CM4 output
+(`tests/fixtures/emmc/`). **Open:** `collect_heartbeat` is still the P2.3 stub, so the
+collector has to pass `read_storage_report()` into `Heartbeat.storage` once it exists.
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)

@@ -73,4 +73,8 @@ between the two packages of this repository and future compatibility checks.
 # `ExternalBackupAccepted` (card 6ADE9278, step 2: encrypted backups of an
 # external instance). Wholly new models, same "counts as a change to the
 # models" reading as every prior bump above.
-PROTOCOL_VERSION = 13
+# 14: adds `protocol.heartbeat.StorageMedium`, `StorageReport` and
+# `Heartbeat.storage` (card 027AE586: eMMC wear values as telemetry). A wholly
+# new model plus an additive field, absent from older agents -- same "counts as
+# a change to the models" reading as every prior bump above.
+PROTOCOL_VERSION = 14
