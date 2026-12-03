@@ -230,14 +230,22 @@ def seed(database_url: str) -> None:
             pre_eol=pre_eol,
             written_bytes_since_boot=counter,
             fs_errors=0,
+            data_free_percent=71,
+            staging_used_bytes=0,
         )
 
     wear_reports = {
-        _WEAR_YELLOW: emmc(2, 8, 1, 1_700_000_000),
+        _WEAR_YELLOW: emmc(2, 8, 1, 1_700_000_000).model_copy(
+            update={"data_free_percent": 58, "staging_used_bytes": 1_900_000_000}
+        ),
         _WEAR_RED: emmc(4, 9, 3, 900_000_000),
         _WEAR_NO_VALUES: emmc(None, None, None, 700_000_000),
         _WEAR_SD: StorageReport(
-            medium=StorageMedium.SD, written_bytes_since_boot=500_000_000, fs_errors=0
+            medium=StorageMedium.SD,
+            written_bytes_since_boot=500_000_000,
+            fs_errors=0,
+            data_free_percent=64,
+            staging_used_bytes=0,
         ),
     }
     # 60 days of history for the yellow gateway: level B rose from 6 to 8,

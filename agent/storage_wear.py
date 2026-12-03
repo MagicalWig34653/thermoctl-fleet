@@ -8,7 +8,10 @@ without any device access: `/sys/block/mmcblkN/device/life_time` and
 (`DEVICE_LIFE_TIME_EST_TYP_A/B`, `PRE_EOL_INFO`, JEDEC eMMC 5.0+), `type`
 tells eMMC (`MMC`) from an SD card, `/sys/block/<dev>/stat` carries the
 host-side write counter and `/sys/fs/ext4/<partition>/errors_count` the
-file system error counter. Some vendor kernels do not expose the two wear
+file system error counter. The fill level is `statvfs` on the `data`
+mount and the summed file sizes below `data/staging`; both paths are
+passed in by the caller (the agent's mount layout, not hard-coded here).
+Some vendor kernels do not expose the two wear
 attributes; for them a captured `mmc extcsd read` (mmc-utils) can be passed
 in as `extcsd_text` and is used only where sysfs has nothing.
 
@@ -24,6 +27,7 @@ builds it passes `read_storage_report()` into `Heartbeat.storage`, like
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -130,14 +134,48 @@ def _mmc_devices(sys_root: Path) -> list[tuple[Path, str | None]]:
     return devices
 
 
+def _free_percent(path: Path | None) -> int | None:
+    if path is None:
+        return None
+    try:
+        stat = os.statvfs(str(path))
+    except OSError:
+        return None
+    if stat.f_blocks <= 0:
+        return None
+    return max(0, min(100, round(stat.f_bavail * 100 / stat.f_blocks)))
+
+
+def _tree_size(path: Path | None) -> int | None:
+    if path is None or not path.is_dir():
+        return None
+    try:
+        return sum(entry.stat().st_size for entry in path.rglob("*") if entry.is_file())
+    except OSError:
+        return None
+
+
 def read_storage_report(
-    sys_root: Path = Path("/sys"), *, extcsd_text: str | None = None
+    sys_root: Path = Path("/sys"),
+    *,
+    extcsd_text: str | None = None,
+    data_path: Path | None = None,
+    staging_path: Path | None = None,
 ) -> StorageReport:
     """The `storage` heartbeat field for this base station. An eMMC wins
     over an SD card (the base station boots from its eMMC when it has one);
     without either -- an amd64 base station with SSD/NVMe -- the medium is
-    `other` with no values."""
+    `other` with no wear values. The fill level is reported for every
+    medium."""
 
+    fill = {
+        "data_free_percent": _free_percent(data_path),
+        "staging_used_bytes": _tree_size(staging_path),
+    }
+    return _medium_report(sys_root, extcsd_text).model_copy(update=fill)
+
+
+def _medium_report(sys_root: Path, extcsd_text: str | None) -> StorageReport:
     devices = _mmc_devices(sys_root)
     emmc = [block for block, card_type in devices if card_type == "MMC"]
     sd = [block for block, card_type in devices if card_type == "SD"]

@@ -65,7 +65,7 @@ class ApartmentRow:
     floor: str | None = None
     tone: str = ""
     # Card 027AE586: eMMC wear light ("Speicher" column).
-    storage_label: str = "keine Angaben"
+    storage_label: str = "Nicht gemeldet"
     storage_tone: str = "gray"
 
 

@@ -76,5 +76,7 @@ between the two packages of this repository and future compatibility checks.
 # 14: adds `protocol.heartbeat.StorageMedium`, `StorageReport` and
 # `Heartbeat.storage` (card 027AE586: eMMC wear values as telemetry). A wholly
 # new model plus an additive field, absent from older agents -- same "counts as
-# a change to the models" reading as every prior bump above.
+# a change to the models" reading as every prior bump above. The fill level of
+# `data` and staging (`data_free_percent`, `staging_used_bytes`) joined the
+# model before version 14 was merged, so it is part of 14, not 15.
 PROTOCOL_VERSION = 14

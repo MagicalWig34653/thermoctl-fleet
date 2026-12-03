@@ -111,3 +111,21 @@ def test_negative_counters_are_refused() -> None:
 
 def test_protocol_version_was_bumped_for_the_storage_field() -> None:
     assert PROTOCOL_VERSION >= 14
+
+
+def test_fill_level_of_data_and_staging_round_trips() -> None:
+    report = StorageReport(
+        medium=StorageMedium.EMMC, data_free_percent=63, staging_used_bytes=1_200_000_000
+    )
+    assert StorageReport.model_validate_json(report.model_dump_json()) == report
+
+
+@pytest.mark.parametrize("value", [-1, 101])
+def test_data_free_percent_outside_0_to_100_is_refused(value: int) -> None:
+    with pytest.raises(ValidationError):
+        StorageReport(medium=StorageMedium.EMMC, data_free_percent=value)
+
+
+def test_negative_staging_size_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        StorageReport(medium=StorageMedium.SD, staging_used_bytes=-1)

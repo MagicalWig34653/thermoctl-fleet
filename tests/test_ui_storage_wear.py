@@ -74,7 +74,7 @@ def test_green_emmc_with_projection() -> None:
         (_emmc(1, 1, 3), "red", "error", "Austausch planen"),
         (_emmc(None, None, None), "no_values", "gray", "Keine Verschleißwerte"),
         (StorageReport(medium=StorageMedium.SD), "not_emmc", "gray", "Kein eMMC-Speicher"),
-        (None, "no_report", "gray", "Keine Angaben"),
+        (None, "no_report", "gray", "Nicht gemeldet"),
     ],
 )
 def test_light_labels(report: StorageReport | None, light: str, badge: str, label: str) -> None:
@@ -90,10 +90,22 @@ def test_level_texts() -> None:
     assert display.pre_eol_text == "dringend (90 % der Reserve verbraucht)"
 
 
-def test_values_not_reported_by_the_module() -> None:
+def test_module_without_any_wear_value_shows_no_level_rows() -> None:
+    # Badge and sentence already say "Keine Verschleißwerte"; four rows of
+    # "nicht gemeldet" would repeat it (Brain image review 3.12.).
     display = build_storage_wear_display(_emmc(None, None, None), [], TODAY)
+    assert display.show_levels is False
+    assert display.life_a_text is None
+    assert display.pre_eol_text is None
+    assert display.projection_text is None
+    assert "Schreibvolumen und Füllstand" in display.explanation
+
+
+def test_module_with_only_some_values_keeps_the_rows() -> None:
+    display = build_storage_wear_display(_emmc(None, None, 2), [], TODAY)
+    assert display.show_levels is True
     assert display.life_a_text == "nicht gemeldet"
-    assert display.pre_eol_text == "nicht gemeldet"
+    assert display.pre_eol_text == "Warnung (80 % der Reserve verbraucht)"
     assert display.projection_text == "nicht möglich, das Modul meldet keine Stufen"
 
 
@@ -225,9 +237,9 @@ def test_inbox_entry_from_yellow_on(
         (_emmc(), "In Ordnung", ""),
         (_emmc(8, 1, 1), "Austausch vormerken", "warn"),
         (_emmc(1, 1, 3), "Austausch planen", "error"),
-        (_emmc(None, None, None), "keine Werte", "gray"),
-        (StorageReport(medium=StorageMedium.OTHER), "kein eMMC", "gray"),
-        (None, "keine Angaben", "gray"),
+        (_emmc(None, None, None), "Keine Verschleißwerte", "gray"),
+        (StorageReport(medium=StorageMedium.OTHER), "Kein eMMC-Speicher", "gray"),
+        (None, "Nicht gemeldet", "gray"),
     ],
 )
 def test_list_row_carries_the_storage_light(
@@ -252,7 +264,7 @@ def test_list_row_of_a_never_reporting_apartment(storage: Storage) -> None:
         build_house_overview(storage, NOW), query="", property_filter="", state_filter=""
     )
     [row] = view.rows
-    assert (row.storage_label, row.storage_tone) == ("keine Angaben", "gray")
+    assert (row.storage_label, row.storage_tone) == ("Nicht gemeldet", "gray")
 
 
 @pytest.mark.parametrize(
@@ -285,3 +297,39 @@ def test_history_without_a_complete_day_explains_instead_of_drawing_empty_bars()
 
     yesterday = [*only_today, WearDay(day=TODAY - timedelta(days=1), written_bytes=9_000_000)]
     assert build_storage_wear_display(_emmc(), yesterday, TODAY).history_complete is True
+
+
+@pytest.mark.parametrize(
+    ("free", "staging", "free_text", "staging_text"),
+    [
+        (63, 1_200_000_000, "63 % frei", "1,2 GB belegt"),
+        (4, 0, "4 % frei", "leer"),
+        (None, None, "nicht gemeldet", "nicht gemeldet"),
+    ],
+)
+def test_fill_level_of_data_and_staging(
+    free: int | None, staging: int | None, free_text: str, staging_text: str
+) -> None:
+    for report in (_emmc(), StorageReport(medium=StorageMedium.SD)):
+        display = build_storage_wear_display(
+            report.model_copy(update={"data_free_percent": free, "staging_used_bytes": staging}),
+            [],
+            TODAY,
+        )
+        assert (display.data_free_text, display.staging_text) == (free_text, staging_text)
+
+
+def test_today_is_marked_as_still_running() -> None:
+    display = build_storage_wear_display(_emmc(), _flat_days(20), TODAY)
+    *earlier, today = display.history
+    assert today.today is True
+    assert today.label == "heute, bisher"
+    assert not any(bar.today for bar in earlier)
+
+
+def test_reached_level_is_a_reading_not_an_estimate() -> None:
+    reached = build_storage_wear_display(_emmc(1, 9, 1), _flat_days(20, level=9), TODAY)
+    assert reached.projection_text == "erreicht"
+    assert reached.projection_is_estimate is False
+    estimate = build_storage_wear_display(_emmc(), _flat_days(20), TODAY)
+    assert estimate.projection_is_estimate is True

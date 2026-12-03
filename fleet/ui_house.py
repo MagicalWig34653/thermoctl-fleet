@@ -193,7 +193,7 @@ class ApartmentTile:
     # belongs in Python). See `_short_label` below for the heuristic.
     short_label: str = ""
     # Card 027AE586: the "Speicher" column of the apartments list.
-    storage_label: str = "keine Angaben"
+    storage_label: str = "Nicht gemeldet"
     storage_tone: str = "gray"
 
 

@@ -204,3 +204,62 @@ def test_unreadable_file_becomes_none(tmp_path: Path) -> None:
     # A directory where a file is expected: reading raises IsADirectoryError.
     (tmp_path / "block" / "mmcblk0" / "device" / "life_time").mkdir()
     assert read_storage_report(tmp_path).life_time_a is None
+
+
+# -- fill level of `data` and staging (concept: "Füllstand von data und Staging")
+
+
+class _FakeStatvfs:
+    f_frsize = 4096
+    f_blocks = 1000
+    f_bavail = 630
+
+
+def test_fill_level_of_data_and_size_of_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sys_root = tmp_path / "sys"
+    _block(sys_root, "mmcblk0", card_type="MMC", life_time="0x01 0x02\n")
+    data = tmp_path / "data"
+    staging = data / "staging"
+    (staging / "bundle").mkdir(parents=True)
+    (staging / "update.raucb.part").write_bytes(b"x" * 1500)
+    (staging / "bundle" / "manifest").write_bytes(b"y" * 500)
+    seen: list[str] = []
+
+    def fake_statvfs(path: str) -> _FakeStatvfs:
+        seen.append(path)
+        return _FakeStatvfs()
+
+    monkeypatch.setattr("agent.storage_wear.os.statvfs", fake_statvfs)
+    report = read_storage_report(sys_root, data_path=data, staging_path=staging)
+
+    assert seen == [str(data)]
+    assert report.data_free_percent == 63
+    assert report.staging_used_bytes == 2000
+    assert report.life_time_b == 2
+
+
+def test_fill_level_is_reported_for_an_ssd_base_station_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent.storage_wear.os.statvfs", lambda _path: _FakeStatvfs())
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    report = read_storage_report(tmp_path / "sys", data_path=tmp_path, staging_path=staging)
+    assert report.medium is StorageMedium.OTHER
+    assert (report.data_free_percent, report.staging_used_bytes) == (63, 0)
+
+
+def test_missing_paths_or_statvfs_errors_leave_the_fill_level_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_path: str) -> None:
+        raise OSError("no such mount")
+
+    monkeypatch.setattr("agent.storage_wear.os.statvfs", broken)
+    report = read_storage_report(
+        tmp_path / "sys", data_path=tmp_path / "nope", staging_path=tmp_path / "nope" / "staging"
+    )
+    assert (report.data_free_percent, report.staging_used_bytes) == (None, None)
+    assert read_storage_report(tmp_path / "sys").data_free_percent is None

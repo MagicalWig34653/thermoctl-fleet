@@ -903,5 +903,6 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .wear-bar{fill:var(--success)}
 .wear-bar-missing{fill:var(--muted)}
 .wear-bars rect{stroke:none}
+.wear-bar-today{fill-opacity:.45}
 .wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
 .wear-panel .list-row>:last-child{text-align:right}

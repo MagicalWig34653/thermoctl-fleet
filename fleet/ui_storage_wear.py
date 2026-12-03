@@ -40,30 +40,20 @@ _LIGHT_TEXT: dict[WearLight, tuple[str, str, str]] = {
     WearLight.NO_VALUES: (
         "gray",
         "Keine Verschleißwerte",
-        "Das eingebaute eMMC-Modul meldet keine Verschleißwerte. Fleet sieht nur das "
-        "Schreibvolumen.",
+        "Das eingebaute eMMC-Modul meldet keine Verschleißwerte. Fleet sieht nur "
+        "Schreibvolumen und Füllstand.",
     ),
     WearLight.NOT_EMMC: (
         "gray",
         "Kein eMMC-Speicher",
         "Diese Basisstation läuft nicht von einer eMMC. SD-Karten und SSDs melden keine "
-        "Verschleißwerte, Fleet sieht nur das Schreibvolumen.",
+        "Verschleißwerte, Fleet sieht nur Schreibvolumen und Füllstand.",
     ),
     WearLight.NO_REPORT: (
         "gray",
-        "Keine Angaben",
+        "Nicht gemeldet",
         "Der Agent dieser Basisstation ist älter und meldet noch keine Speicherwerte.",
     ),
-}
-
-# Short form for the "Speicher" column of the apartments list.
-_LIST_LABEL: dict[WearLight, str] = {
-    WearLight.GREEN: "In Ordnung",
-    WearLight.YELLOW: "Austausch vormerken",
-    WearLight.RED: "Austausch planen",
-    WearLight.NO_VALUES: "keine Werte",
-    WearLight.NOT_EMMC: "kein eMMC",
-    WearLight.NO_REPORT: "keine Angaben",
 }
 
 _MEDIUM_TEXT = {
@@ -88,6 +78,7 @@ _MONTHS = (
 )
 _WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 _NOT_REPORTED = "nicht gemeldet"
+_REACHED = "erreicht"
 
 
 @dataclass(frozen=True)
@@ -99,6 +90,7 @@ class WriteBar:
     text: str
     percent: int
     known: bool
+    today: bool = False  # still running, drawn lighter so it does not read as a drop
 
 
 @dataclass(frozen=True)
@@ -113,8 +105,12 @@ class StorageWearDisplay:
     life_b_text: str | None = None
     pre_eol_text: str | None = None
     projection_text: str | None = None
+    # False once level 80 % is reached: then it is a reading, not an estimate.
+    projection_is_estimate: bool = True
     average_written_text: str | None = None
     fs_errors_text: str | None = None
+    data_free_text: str | None = None
+    staging_text: str | None = None
     history: list[WriteBar] = field(default_factory=list)
     # False while no complete day (before today) is stored: the bars would
     # only be empty stubs, so the panel says why instead of drawing them.
@@ -163,7 +159,7 @@ def _projection_text(report: StorageReport, days: Sequence[WearDay]) -> str:
     if projection is None:
         return f"noch zu wenig Verlauf (0 von {MIN_PROJECTION_DAYS} Tagen)"
     if projection.reached:
-        return "erreicht"
+        return _REACHED
     if projection.insufficient or projection.earliest is None:
         return f"noch zu wenig Verlauf ({projection.days_observed} von {MIN_PROJECTION_DAYS} Tagen)"
     if projection.latest is not None and _month(projection.latest) == _month(projection.earliest):
@@ -180,13 +176,18 @@ def _history(days: Sequence[WearDay], today: date) -> list[WriteBar]:
     bars = []
     for day in window:
         written = by_day.get(day)
-        label = f"{_WEEKDAYS[day.weekday()]} {day.day:02d}.{day.month:02d}."
+        label = (
+            "heute, bisher"
+            if day == today
+            else f"{_WEEKDAYS[day.weekday()]} {day.day:02d}.{day.month:02d}."
+        )
         bars.append(
             WriteBar(
                 label=label,
                 text=format_bytes(written) if written is not None else "keine Meldung",
                 percent=round(written * 100 / busiest) if written and busiest else 0,
                 known=written is not None,
+                today=day == today,
             )
         )
     return bars
@@ -206,17 +207,22 @@ def build_storage_wear_display(
         )
     average = average_daily_written(days, today)
     is_emmc = report.medium is StorageMedium.EMMC
+    # Without any wear value the badge and its sentence already say so; four
+    # rows of "nicht gemeldet" would only repeat it.
+    show_levels = is_emmc and light is not WearLight.NO_VALUES
+    projection = _projection_text(report, days) if show_levels else None
     return StorageWearDisplay(
         light=light.value,
         badge=badge,
         state_label=label,
         explanation=explanation,
         medium_text=_MEDIUM_TEXT[report.medium],
-        show_levels=is_emmc,
-        life_a_text=level_text(report.life_time_a) if is_emmc else None,
-        life_b_text=level_text(report.life_time_b) if is_emmc else None,
-        pre_eol_text=_pre_eol_text(report.pre_eol) if is_emmc else None,
-        projection_text=_projection_text(report, days) if is_emmc else None,
+        show_levels=show_levels,
+        life_a_text=level_text(report.life_time_a) if show_levels else None,
+        life_b_text=level_text(report.life_time_b) if show_levels else None,
+        pre_eol_text=_pre_eol_text(report.pre_eol) if show_levels else None,
+        projection_text=projection,
+        projection_is_estimate=projection != _REACHED,
         average_written_text=(
             f"{format_bytes(average)} pro Tag"
             if average is not None
@@ -229,6 +235,18 @@ def build_storage_wear_display(
             if report.fs_errors == 0
             else f"{report.fs_errors} seit Inbetriebnahme des Dateisystems"
         ),
+        data_free_text=(
+            _NOT_REPORTED
+            if report.data_free_percent is None
+            else f"{report.data_free_percent} % frei"
+        ),
+        staging_text=(
+            _NOT_REPORTED
+            if report.staging_used_bytes is None
+            else "leer"
+            if report.staging_used_bytes == 0
+            else f"{format_bytes(report.staging_used_bytes)} belegt"
+        ),
         history=_history(days, today),
         history_complete=any(day.day < today for day in days),
     )
@@ -237,8 +255,9 @@ def build_storage_wear_display(
 def list_badge(report: StorageReport | None) -> tuple[str, str]:
     """(label, badge tone) of the apartments list's "Speicher" column."""
 
-    light = wear_light(report)
-    return _LIST_LABEL[light], _LIGHT_TEXT[light][0]
+    # Same words as the panel's badge, so list and detail never disagree.
+    badge, label, _explanation = _LIGHT_TEXT[wear_light(report)]
+    return label, badge
 
 
 def wear_task_summary(report: StorageReport) -> str:

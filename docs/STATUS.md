@@ -7,24 +7,32 @@ Last updated: 2026-12-03.
 **Protocol 14:** additive `Heartbeat.storage` (`StorageReport`, `extra="forbid"`):
 `medium` (`emmc`/`sd`/`other`), `life_time_a`/`life_time_b` (JEDEC
 `DEVICE_LIFE_TIME_EST_TYP_A/B`, levels 1-11, `None` = "not defined"/reserved),
-`pre_eol` (1 normal, 2 warning, 3 urgent), `written_bytes_since_boot`, `fs_errors`.
-Older agents without the field stay valid. Fill level stays `system.disk_free_percent`.
+`pre_eol` (1 normal, 2 warning, 3 urgent), `written_bytes_since_boot`, `fs_errors`,
+`data_free_percent` (`statvfs` on `data`) and `staging_used_bytes` (size of
+`data/staging`; concept: "Füllstand von data und Staging"). Older agents without the
+field stay valid. **Compatibility:** `StorageReport` is `extra="forbid"` like
+`PerDeviceState`, so a later agent adding a field to `storage` would get its whole
+heartbeat refused by an older fleet: fleet must be upgraded before agents (cross review).
 **Agent:** `agent/storage_wear.py::read_storage_report` reads sysfs (`life_time`,
 `pre_eol_info`, `type`, `/sys/block/<dev>/stat`, `/sys/fs/ext4/<dev>pN/errors_count`),
 with a captured `mmc extcsd read` as fallback for kernels without the attributes;
-everything best effort (`None`, never an exception). Test fixture: real CM4 output
+`data_path`/`staging_path` are passed in by the collector (mount layout of the agent
+container); everything best effort (`None`, never an exception). Test fixture: real CM4 output
 (`tests/fixtures/emmc/`). **Open:** `collect_heartbeat` is still the P2.3 stub, so the
 collector has to pass `read_storage_report()` into `Heartbeat.storage` once it exists.
 **Fleet:** migration 0024 `storage_wear_days`, one row per gateway and UTC day (last
 levels of the day, `written_bytes` summed from counter differences; reboot = counter
-restarts; a repeated or older heartbeat is skipped, so nothing counts twice). Written
+restarts; a repeated or older heartbeat is skipped, so nothing counts twice; a
+`sent_at` more than 10 min ahead of receipt is ignored, so a wrong clock cannot freeze
+the history). Written
 after the heartbeat in its own transaction; a failure there is logged and never fails
 the heartbeat. Not deleted by the tenant change (device data, no tenant relation), no
 retention yet (one small row a day). `fleet/storage_wear.py`: traffic light (yellow from
 level 8 = 70 % or PRE_EOL warning, red from level 10 = 90 % or urgent; proposals, to be
 fixed after the pilot measurement), projection until level 80 % as bounds from the 10 %
 steps ("frühestens", plus "spätestens" once the level rose two steps; 14 days minimum;
-a drop in level = new module, history restarts), 7-day average write volume.
+a drop in level = new module, history restarts; contradicting readings drop the
+"spätestens" bound instead of showing a past date), 7-day average write volume.
 **UI:** technical tab panel "Speicherverschleiß" (badge, levels A/B, reserve, projection,
 average volume, fs errors, 14-day SVG bars, CSP-safe without inline styles) for every
 state: eMMC, eMMC without values, SD/SSD, older agent. Inbox entry from yellow on
@@ -33,7 +41,11 @@ automatic action on the device.
 Apartments list (server template and Svelte bundle) has a "Speicher" column with the
 short light; on a phone it is its own card row labelled "Speicher" (class
 `storage-cell`, not `status-cell`, which would share the status badge's grid area).
-Projection text names one month when both bounds fall into it ("voraussichtlich
+Brain image review (round 2): fill level rows "Datenbereich" and "Zwischenspeicher";
+an eMMC without any wear value shows no level rows (badge and sentence say it); list
+and panel use the same words ("Keine Verschleißwerte", "Kein eMMC-Speicher", "Nicht
+gemeldet"); today's bar is lighter and labelled "heute, bisher"; "erreicht" carries no
+"Hochrechnung" subtitle. Projection text names one month when both bounds fall into it ("voraussichtlich
 Dezember 2026"). Demo seed (`tools/docs_screenshots.py`): one yellow gateway with 60
 days of history, one red, one SD card, one eMMC without values. Without a complete day the
 panel says "Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist" instead of empty

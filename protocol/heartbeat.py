@@ -188,8 +188,11 @@ class StorageReport(BaseModel):
     `written_bytes_since_boot`: host-side write counter of the device
     (`/sys/block/<dev>/stat`), resets on reboot; Fleet forms the daily
     volume from consecutive heartbeats. `fs_errors`: ext4 error counter of
-    the device's file systems. The fill level stays in
-    `SystemState.disk_free_percent`."""
+    the device's file systems. `data_free_percent`: free share of the
+    `data` partition (`statvfs`, space available to unprivileged writers);
+    `staging_used_bytes`: size of `data/staging`, where downloaded update
+    bundles wait (thermoctl `docs/konzept-gateway-updates.md`: "Füllstand
+    von data und Staging"). Both `None` when the agent could not read them."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -199,6 +202,8 @@ class StorageReport(BaseModel):
     pre_eol: int | None = Field(default=None, ge=1, le=3)
     written_bytes_since_boot: int | None = Field(default=None, ge=0)
     fs_errors: int | None = Field(default=None, ge=0)
+    data_free_percent: int | None = Field(default=None, ge=0, le=100)
+    staging_used_bytes: int | None = Field(default=None, ge=0)
 
 
 class Heartbeat(BaseModel):

@@ -1603,17 +1603,20 @@ def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
     [
         (
             {"medium": "emmc", "life_time_a": 8, "life_time_b": 2, "pre_eol": 1,
-             "written_bytes_since_boot": 5, "fs_errors": 0},
+             "written_bytes_since_boot": 5, "fs_errors": 0, "data_free_percent": 63,
+             "staging_used_bytes": 0},
             ["Speicherverschleiß", "Austausch vormerken", "70–80 %", "10–20 %",
              "der höhere Wert zählt", "Reserveblöcke", "80 % verbraucht",
              "noch zu wenig Verlauf", "Geschriebene Daten je Tag",
-             "sobald ein ganzer Tag gemeldet ist"],
+             "sobald ein ganzer Tag gemeldet ist", "Datenbereich", "63 % frei",
+             "Zwischenspeicher", "noch nicht eingespielte Updates", "leer"],
         ),
         (
             {"medium": "sd", "written_bytes_since_boot": 5},
-            ["Speicherverschleiß", "Kein eMMC-Speicher", "SD-Karte", "Schreibvolumen"],
+            ["Speicherverschleiß", "Kein eMMC-Speicher", "SD-Karte", "Schreibvolumen",
+             "Datenbereich", "Schreibvolumen und Füllstand"],
         ),
-        (None, ["Speicherverschleiß", "Keine Angaben", "meldet noch keine Speicherwerte"]),
+        (None, ["Speicherverschleiß", "Nicht gemeldet", "meldet noch keine Speicherwerte"]),
     ],
 )
 def test_technik_tab_shows_the_storage_wear_panel(
