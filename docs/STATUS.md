@@ -28,6 +28,18 @@ Ausweichstelle gibt es nicht mehr. Der erste Ring hat 84 px Radius. Test:
 30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten; drei Geräte ohne Pfad in einer
 Reihe, deren äußere sich hören; 30 Geräte mit 140 Verbindungen).
 
+**Leistung am Protokolllimit:** Ein zulässiger Bericht mit 500 Geräten und 5.000
+Verbindungen brauchte über acht Sekunden. Die Kollisionsprüfungen fragen jetzt ein
+räumliches Raster ab (Zellgröße nach Dichte, etwa ein Symbol je Zelle) statt jede Linie
+gegen jedes Symbol; das Wachsen der Ringe springt direkt um so viele Stufen, wie die
+schlimmste Kreuzung braucht; ein Bogen prüft zuerst die Symbole, an denen frühere
+Versuche derselben Linie scheiterten. Der Fächerwinkel je Router ergibt sich aus dem
+tatsächlichen Radius seines Rings, nicht aus einer Schätzung. Rechenzeit für einen
+dichten Bericht am Limit rund 0,65 s; Test mit Grenze 2 s (Rechenzeit, nicht Wanduhr)
+in `tests/test_ui_zigbee_layout.py`. Ein solches Netz wird sehr groß (über 11.000 px), weil
+Geräte mit wenigen Nachkommen im Winkel eng stehen und der Ring dann für 56 px Abstand
+wachsen muss; das war vorher genauso.
+
 **Nie gemeldet vs. keine Karte, ein Gerätebegriff:** Hat sich eine Basisstation noch nie
 gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau diese
 Ursache und verweist auf die Einrichtung, wie die Meldung „Noch nie gemeldet“ darunter;

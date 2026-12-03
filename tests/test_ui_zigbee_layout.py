@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from typing import Any
 import pytest
 
 from fleet.ui_zigbee import PlacedLink, PlacedNode, TopologyView, build_topology_view
-from protocol.zigbee_topology import ZigbeeTopology
+from protocol.zigbee_topology import MAX_LINKS, MAX_NODES, MAX_REPORT_BYTES, ZigbeeTopology
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[1]
@@ -342,3 +343,54 @@ def test_ring_labels_are_drawn_above_the_links() -> None:
     )
     assert re.search(r"\.zigbee-ring-label\{[^}]*paint-order:stroke",
                      (ROOT / "fleet/static/ui/fleet-ui.css").read_text())
+
+
+def _limit_net() -> ZigbeeTopology:
+    """Ein dichter, zulässiger Bericht am Protokolllimit: `MAX_NODES` Geräte (20 Router
+    auf Abstand 1, 100 auf Abstand 2, Endgeräte auf Abstand 3, 30 ohne Pfad) und
+    `MAX_LINKS` Verbindungen, über den Baum hinaus quer durchs Netz in fester
+    Pseudozufallsfolge."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    nodes += [{"role": "router", "depth": 1, "lqi": 120 + i} for i in range(20)]
+    nodes += [{"role": "router", "depth": 2, "lqi": 60 + i} for i in range(100)]
+    end_devices = MAX_NODES - len(nodes) - 30
+    nodes += [{"role": "end_device", "depth": 3, "lqi": 20 + i % 200} for i in range(end_devices)]
+    nodes += [{"role": "end_device", "depth": None, "lqi": None} for _ in range(30)]
+    pairs: set[tuple[int, int]] = set()
+    for i, node in enumerate(nodes):
+        if node["depth"] == 1:
+            pairs.add((0, i))
+        elif node["depth"] == 2:
+            pairs.add((1 + i % 20, i))
+        elif node["depth"] == 3:
+            pairs.add((21 + i % 100, i))
+    state = 12345
+    while len(pairs) < MAX_LINKS:
+        state = (state * 1103515245 + 12345) % 2**31
+        a, b = state % MAX_NODES, (state >> 9) % MAX_NODES
+        if a != b:
+            pairs.add((min(a, b), max(a, b)))
+    links = [
+        {"source": a, "target": b, "lqi": (a * 7 + b * 13) % 256} for a, b in sorted(pairs)
+    ]
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+def test_dense_report_at_the_protocol_limit_is_laid_out_quickly() -> None:
+    """Gegenlese Befund 4: Ein zulässiger Bericht am Protokolllimit brauchte über acht
+    Sekunden. Grenze 2 s, großzügig für die CI; auf dem Entwicklungsrechner (M-Serie)
+    rund 0,65 s. Gemessen wird die Rechenzeit dieses Prozesses, nicht die Wanduhr: Laufen
+    parallel andere Suiten, verlängert deren Last die Wanduhrzeit beliebig, und der Test
+    würde zufällig scheitern, ohne dass das Layout langsamer geworden wäre."""
+
+    report = _limit_net()
+    assert len(report.nodes) == MAX_NODES and len(report.links) == MAX_LINKS
+    assert len(report.model_dump_json().encode()) <= MAX_REPORT_BYTES  # zulässig
+    started = time.process_time()
+    view = build_topology_view(report, NOW)
+    elapsed = time.process_time() - started
+    assert len(view.nodes) == MAX_NODES
+    assert elapsed < 2.0, f"{elapsed:.2f} s"
