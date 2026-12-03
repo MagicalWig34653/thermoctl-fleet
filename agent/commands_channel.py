@@ -96,6 +96,7 @@ from agent.registration import _parse_and_clamp_retry_after
 from agent.safe_io import UnsafeStateFileError, read_text_safe
 from protocol.commands import COMMANDS_SSE_PING_INTERVAL_S, Command, CommandResult
 from protocol.desired_state import DesiredStateEvent
+from protocol.maintenance import MaintenanceRequest
 from protocol.version import PROTOCOL_VERSION
 
 logger = logging.getLogger(__name__)
@@ -188,7 +189,18 @@ class DesiredStateReceived:
     event: DesiredStateEvent
 
 
-CommandChannelItem = Command | RejectedCommand | DesiredStateReceived
+@dataclass(frozen=True)
+class MaintenanceReceived:
+    """One validated `event: maintenance` SSE event (thermoctl-fleet-mcp,
+    section 7 "Maintenance access") -- a tool call or a revocation for
+    `agent.maintenance.MaintenanceExecutor`, which does every check itself.
+    Like `DesiredStateReceived`, deliberately not a `Command`: the stage-1
+    command list stays untouched. A malformed event is logged and dropped."""
+
+    request: MaintenanceRequest
+
+
+CommandChannelItem = Command | RejectedCommand | DesiredStateReceived | MaintenanceReceived
 
 
 class CommandStreamError(Exception):
@@ -313,6 +325,15 @@ def _parse_desired_state_event(raw_data: str) -> DesiredStateReceived | None:
         logger.warning("Malformed desired_state event, ignoring it (%s).", error)
         return None
     return DesiredStateReceived(event=event)
+
+
+def _parse_maintenance_event(raw_data: str) -> MaintenanceReceived | None:
+    try:
+        request = MaintenanceRequest.model_validate_json(raw_data)
+    except pydantic.ValidationError as error:
+        logger.warning("Malformed maintenance event, ignoring it (%s).", error)
+        return None
+    return MaintenanceReceived(request=request)
 
 
 def _parse_command_obj(raw: object) -> CommandChannelItem:
@@ -456,8 +477,12 @@ def _stream_once(
             # never a `Command` -- dispatched by the SSE event name
             # (`fleet.app._stream_command_events` is the only place that
             # ever sets it to something other than the default `"message"`).
-            if sse.event == "desired_state":
-                item = _parse_desired_state_event(sse.data)
+            if sse.event in ("desired_state", "maintenance"):
+                item = (
+                    _parse_desired_state_event(sse.data)
+                    if sse.event == "desired_state"
+                    else _parse_maintenance_event(sse.data)
+                )
                 if item is not None:
                     yield item
                 # Reached only once the caller's own handling of `item` has

@@ -208,6 +208,72 @@ Whoever needs them goes through the apartment's own instance.
   cloud for that.
 - **Result** via `POST /v1/commands/{id}/result`, with duration and error text.
 
+### Maintenance access (thermoctl-fleet-mcp)
+
+*Added 2026-12-03 (card 727E6FCC), following thermoctl's `docs/konzept-gateway-updates.md`,
+section "Zwei MCP-Server" (owner decision 2026-12-02, question 3E1EBC05).*
+
+A technician with the maintenance right in Fleet can look at and check one gateway at a
+time through an MCP server, **thermoctl-fleet-mcp**. It is separate from thermoctl-mcp, the
+tenant's own MCP server on the gateway: its own server name, its own address
+(`POST /mcp/maintenance`), its own login. A token of one is rejected by the other, and
+thermoctl-fleet-mcp neither calls thermoctl-mcp nor passes anything on to it.
+
+**It is not a command.** The stage-1 list above stays exactly as it is. Maintenance requests
+travel as their own event type (`event: maintenance`) on the same SSE channel
+`GET /v1/commands`, with a poll fallback `GET /v1/maintenance/requests` and the answer via
+`POST /v1/maintenance/results`. The gateway opens no incoming port.
+
+**Tool classes, stage "see" and "check" only:**
+
+| Class | Tools | What comes back |
+|---|---|---|
+| see | `system_status`, `services`, `network`, `zigbee`, `logs` | agent version, clock and RTC, uptime, load, memory, disk, SoC temperature, throttling flags; state, health, restarts and image digest of thermoctl, Zigbee2MQTT, Mosquitto, Matter bridge, agent; interface kinds and up/down, default route yes/no, DNS server count; coordinator present, router and end-device counts, anonymous link quality by node number; the masked log lines of `fetch_logs` (at most 200) |
+| check | `connectivity_check`, `self_test` | DNS, TCP and TLS to the fleet address; state directory and local log writable, clock plausible, container runtime reachable, maintenance key present -- each only ok/error code and duration |
+
+Every answer is a closed model (`protocol.maintenance`, `extra="forbid"`), built field by field
+on the gateway. **Never in an answer:** room or device names, temperatures, setpoints,
+schedules, absence, tenant names or contact data, Wi-Fi names or passwords, keys, tokens,
+accounts, MAC or IEEE addresses, IP addresses. A tool that cannot read its source answers
+`tool_failed`, never with the error text.
+
+**Not yet:** the "fix" class (restarts, rollback, update, ...) waits for the owner's answer to
+question 11; a shell over MCP for question 9; a control probe for question 10. Setpoints,
+schedules, frost protection, overrides, arming, accounts and factory reset are never part of
+it, at any stage (see "Never, at any stage" above).
+
+**Grant:**
+
+1. In Fleet (`/ui/maintenance`, permission `maintenance.mcp`), for exactly one gateway, with
+   a reason and a duration: default 8 hours, at most 24 hours, revocable early.
+2. The grant (grant id, gateway, classes, person, reason, start, expiry) is signed with
+   Ed25519 by a **separate signer process** (`python -m fleet.maintenance_signer serve`), with
+   its own key file and its own append-only audit log. The fleet web service never holds the
+   private key; it asks the signer per grant over a private address with its own bearer
+   token. The signer enforces at most 24 hours and "starts now" on its own. Without a
+   signer, no grant is issued.
+3. The gateway holds only the public key, as a local file
+   (`--maintenance-public-key`, default `/boot/firmware/thermoctl/maintenance-public-key.txt`),
+   never fetched from the fleet. Without it, every request is refused (`not_configured`).
+
+**The agent decides.** Each request carries the signed grant. The agent checks, locally and in
+this order: request id seen before, request expiry (2 minutes), signature, gateway, a plausible
+clock (not before 2026), start (5 minutes skew) and expiry of the grant, revocation, class.
+"Check" tools additionally need a writable local log. Each request and each rejection is
+written to the local log. The expiry works without any fleet connection. A revocation is an
+unsigned request that can only remove rights; the agent keeps revoked grant ids (last 200)
+across restarts.
+
+**Login to the MCP endpoint:** a personal token (`fmcp_...`, stored as a hash), created on
+`/ui/maintenance` only after a fresh TOTP code (the same replay guard as the login), valid
+30 days (at most 90), revocable, shown once. It opens only the MCP endpoint -- not the UI,
+not the device endpoints -- and dies with a locked account or a lost permission. The device
+token does not open the MCP endpoint.
+
+**Audit:** every grant, revocation and tool call (person, gateway, grant, tool, outcome --
+never the answer itself) in the fleet's maintenance audit; every signature in the signer's
+own log; every request on the gateway in its local log.
+
 ---
 
 ## 8. Alarm rules

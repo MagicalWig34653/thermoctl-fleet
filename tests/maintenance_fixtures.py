@@ -82,8 +82,13 @@ def seeded_container_state(container: str) -> dict[str, object]:
 def seeded_sources(tmp_path: Path, **overrides: object) -> MaintenanceSources:
     root = tmp_path / "gateway"
     net = root / "sys-class-net"
-    for name, state in (("eth0", "up"), ("wlan0", "dormant"), ("wg0", "unknown"), ("wwan0", "down")):
-        (net / name).mkdir(parents=True)
+    for name, state in (
+        ("eth0", "up"),
+        ("wlan0", "dormant"),
+        ("wg0", "unknown"),
+        ("wwan0", "down"),
+    ):
+        (net / name).mkdir(parents=True, exist_ok=True)
         (net / name / "operstate").write_text(state + "\n", encoding="utf-8")
         (net / name / "address").write_text(MAC + "\n", encoding="utf-8")
     (net / "wlan0" / "ssid").write_text(SSID, encoding="utf-8")
@@ -97,7 +102,7 @@ def seeded_sources(tmp_path: Path, **overrides: object) -> MaintenanceSources:
         encoding="utf-8",
     )
     proc = root / "proc"
-    proc.mkdir()
+    proc.mkdir(exist_ok=True)
     (proc / "uptime").write_text("12345.67 40000.00\n", encoding="utf-8")
     (proc / "loadavg").write_text("0.42 0.30 0.20 1/123 4567\n", encoding="utf-8")
     (proc / "meminfo").write_text(
@@ -118,7 +123,7 @@ def seeded_sources(tmp_path: Path, **overrides: object) -> MaintenanceSources:
     }
     (root / "zigbee-topology.json").write_text(json.dumps(snapshot), encoding="utf-8")
     state_dir = root / "state"
-    state_dir.mkdir()
+    state_dir.mkdir(exist_ok=True)
     values: dict[str, object] = {
         "state_dir": state_dir,
         "agent_version": "0.4.2",

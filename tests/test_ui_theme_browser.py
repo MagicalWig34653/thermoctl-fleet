@@ -38,6 +38,7 @@ MAIN_PAGES = (
     ("/ui/inventory/apartments/lindenstr12-w06/replace-device", "gerät-ersetzen"),
     ("/ui/inventory/apartments/lindenstr12-w06/edit", "wohnung-bearbeiten"),
     ("/ui/apartments/lindenstr12-w06/tenant-change/confirm", "mieterwechsel"),
+    ("/ui/maintenance", "wartungszugang"),
     (
         "/ui/apartments/gartenweg8-w01/desired-state/edit",
         "sollzustand",

@@ -8,10 +8,13 @@ server exists in them, which is exactly the point of "expiry works without fleet
 
 from __future__ import annotations
 
+import argparse
 import json
+import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -278,18 +281,14 @@ def test_failing_reader_is_reported_as_tool_failed(tmp_path: Path, key: Ed25519P
 
 
 def test_public_key_file_round_trip(tmp_path: Path, key: Ed25519PrivateKey) -> None:
-    raw = key.public_key().public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw
-    )
+    raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     path = tmp_path / "maintenance.pub"
     from protocol.maintenance import encode_signature
 
     path.write_text(encode_signature(raw) + "\n", encoding="utf-8")
     loaded = load_maintenance_public_key(path)
     assert loaded is not None
-    assert loaded.public_bytes(
-        serialization.Encoding.Raw, serialization.PublicFormat.Raw
-    ) == raw
+    assert loaded.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw) == raw
 
 
 @pytest.mark.parametrize("content", ["", "not base64 !!", "AAAA", "A" * 43])
@@ -298,3 +297,72 @@ def test_unusable_public_key_file_means_not_configured(tmp_path: Path, content: 
     path.write_text(content, encoding="utf-8")
     assert load_maintenance_public_key(path) is None
     assert load_maintenance_public_key(tmp_path / "missing.pub") is None
+
+
+# -- wiring: agent loop and CLI -----------------------------------------------------
+
+
+def _recording_client(posted: list[tuple[str, bytes]]) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        posted.append((request.url.path, request.content))
+        return httpx.Response(204)
+
+    return httpx.Client(transport=httpx.MockTransport(handler), base_url="https://fleet.test")
+
+
+def test_loop_answers_a_maintenance_event_through_the_executor(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    from agent.commands_channel import MaintenanceReceived
+    from agent.loop import _handle_maintenance
+
+    posted: list[tuple[str, bytes]] = []
+    request = call(signed(key, make_grant(APARTMENT, now=NOW)), MaintenanceTool.SERVICES, now=NOW)
+    with _recording_client(posted) as client:
+        _handle_maintenance(client, MaintenanceReceived(request), _executor(tmp_path, key))
+    assert [path for path, _ in posted] == ["/v1/maintenance/results"]
+    result = MaintenanceResult.model_validate_json(posted[0][1])
+    assert result.ok and result.request_id == request.request_id
+
+
+def test_loop_without_executor_drops_the_request(tmp_path: Path, key: Ed25519PrivateKey) -> None:
+    from agent.commands_channel import MaintenanceReceived
+    from agent.loop import _handle_maintenance
+
+    posted: list[tuple[str, bytes]] = []
+    request = call(signed(key, make_grant(APARTMENT, now=NOW)), MaintenanceTool.SERVICES, now=NOW)
+    with _recording_client(posted) as client:
+        _handle_maintenance(client, MaintenanceReceived(request), None)
+    assert posted == []
+
+
+def _cli_args(tmp_path: Path, apartment_id: str | None) -> argparse.Namespace:
+    return argparse.Namespace(
+        apartment_id=apartment_id,
+        maintenance_public_key=str(tmp_path / "missing.pub"),
+        zigbee_snapshot_file=str(tmp_path / "zigbee.json"),
+    )
+
+
+def test_cli_builds_the_executor_from_local_files_only(tmp_path: Path) -> None:
+    from agent.__main__ import _maintenance_executor
+    from protocol.registration import AgentRegistrationFile
+
+    config = AgentRegistrationFile.model_construct(fleet_address="https://fleet.example:8443")
+    token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
+    executor = _maintenance_executor(_cli_args(tmp_path, None), config, tmp_path, token)
+    assert executor is not None
+    # No key file: every request is refused, nothing runs.
+    foreign = signed(Ed25519PrivateKey.generate(), make_grant(APARTMENT))
+    result = executor.handle(call(foreign, MaintenanceTool.LOGS))
+    _assert_rejected(result, RejectionReason.NOT_CONFIGURED)
+    assert executor._sources.fleet_host == "fleet.example"
+    assert executor._sources.fleet_port == 8443
+
+
+def test_cli_without_apartment_id_has_no_executor(tmp_path: Path) -> None:
+    from agent.__main__ import _maintenance_executor
+    from protocol.registration import AgentRegistrationFile
+
+    config = AgentRegistrationFile.model_construct(fleet_address="https://fleet.example")
+    assert _maintenance_executor(_cli_args(tmp_path, None), config, tmp_path, "no-shape") is None

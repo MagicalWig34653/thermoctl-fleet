@@ -53,6 +53,8 @@ from fleet.hardening import (
     fastapi_docs_kwargs,
     install_error_handlers,
 )
+from fleet.maintenance_mcp import pending_maintenance
+from fleet.maintenance_mcp import router as maintenance_router
 from fleet.rollout import advance_all_rollouts
 from fleet.storage import (
     RecordCommandResultOutcome,
@@ -622,6 +624,7 @@ install_error_handlers(app)
 # `fleet/ui_auth.py`'s module docstring for the reasoning.
 app.include_router(ui_router)
 app.include_router(external_router)
+app.include_router(maintenance_router)
 install_security_headers(app)
 
 
@@ -890,6 +893,7 @@ async def _stream_command_events(
 
     sequence = after_sequence
     last_desired_revision: int | None = None
+    sent_maintenance: set[str] = set()
     while True:
         if await is_disconnected():
             return
@@ -916,6 +920,21 @@ async def _stream_command_events(
                 "event": "desired_state",
                 "id": f"{epoch}.{sequence}",
                 "data": desired_event.model_dump_json(),
+                "retry": retry_ms,
+            }
+
+        # thermoctl-fleet-mcp (section 7, "Maintenance access"): its own event
+        # type, like `desired_state` -- not a `Command`. Sent once per
+        # connection; the agent de-duplicates by request id across reconnects.
+        maintenance = await asyncio.to_thread(pending_maintenance, storage, apartment)
+        for request_ in maintenance:
+            if request_.request_id in sent_maintenance:
+                continue
+            sent_maintenance.add(request_.request_id)
+            yield {
+                "event": "maintenance",
+                "id": f"{epoch}.{sequence}",
+                "data": request_.model_dump_json(),
                 "retry": retry_ms,
             }
 

@@ -185,7 +185,10 @@ def _mcp_token(client: TestClient, totp_secret: str) -> str:
 
 
 def _rpc(
-    client: TestClient | httpx.Client, token: str | None, method: str, params: dict[str, Any] | None = None
+    client: TestClient | httpx.Client,
+    token: str | None,
+    method: str,
+    params: dict[str, Any] | None = None,
 ) -> httpx.Response:
     headers = {"Authorization": f"Bearer {token}"} if token is not None else {}
     return client.post(
@@ -195,7 +198,9 @@ def _rpc(
     )
 
 
-def _tool(client: TestClient | httpx.Client, token: str, name: str, **arguments: Any) -> dict[str, Any]:
+def _tool(
+    client: TestClient | httpx.Client, token: str, name: str, **arguments: Any
+) -> dict[str, Any]:
     response = _rpc(client, token, "tools/call", {"name": name, "arguments": arguments})
     assert response.status_code == 200, response.text
     body = response.json()
@@ -221,9 +226,7 @@ class _FakeAgent:
     executor and seeded sources -- for the TestClient-only tests. The real SSE
     path runs in `test_end_to_end_over_tls_and_sse` below."""
 
-    def __init__(
-        self, client: TestClient, token: str, executor: MaintenanceExecutor
-    ) -> None:
+    def __init__(self, client: TestClient, token: str, executor: MaintenanceExecutor) -> None:
         self._client = client
         self._token = token
         self._executor = executor
@@ -252,7 +255,9 @@ class _FakeAgent:
             self._stop.wait(0.05)
 
 
-def _executor(tmp_path: Path, key: Ed25519PrivateKey, apartment: str = APARTMENT) -> MaintenanceExecutor:
+def _executor(
+    tmp_path: Path, key: Ed25519PrivateKey, apartment: str = APARTMENT
+) -> MaintenanceExecutor:
     return MaintenanceExecutor(
         apartment_id=apartment,
         public_key=key.public_key(),
@@ -270,7 +275,9 @@ def _short_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 # -- MCP protocol basics ---------------------------------------------------------
 
 
-def test_initialize_and_tools_list_name_the_closed_tool_list(client: TestClient, ready: str) -> None:
+def test_initialize_and_tools_list_name_the_closed_tool_list(
+    client: TestClient, ready: str
+) -> None:
     init = _rpc(client, ready, "initialize", {"protocolVersion": "2025-06-18"}).json()
     assert init["result"]["serverInfo"]["name"] == MCP_SERVER_NAME
     assert "Anweisung" in init["result"]["instructions"]
@@ -293,9 +300,7 @@ def test_initialize_and_tools_list_name_the_closed_tool_list(client: TestClient,
 
 
 def test_malformed_rpc_is_answered_with_an_error(client: TestClient, ready: str) -> None:
-    response = client.post(
-        MCP, content=b"{not json", headers={"Authorization": f"Bearer {ready}"}
-    )
+    response = client.post(MCP, content=b"{not json", headers={"Authorization": f"Bearer {ready}"})
     assert response.json()["error"]["code"] == -32700
     response = client.post(MCP, json=[1, 2], headers={"Authorization": f"Bearer {ready}"})
     assert response.json()["error"]["code"] == -32600
@@ -446,7 +451,10 @@ def test_signer_refuses_more_than_24_hours_and_wrong_token(
     headers = {"Authorization": f"Bearer {signer_token}"}
     assert signer.post("/v1/sign", json=body, headers=headers).status_code == 422
     body["expires_at"] = (now + timedelta(hours=8)).isoformat()
-    assert signer.post("/v1/sign", json=body, headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert (
+        signer.post("/v1/sign", json=body, headers={"Authorization": "Bearer nope"}).status_code
+        == 401
+    )
     old = dict(body, not_before=(now - timedelta(hours=2)).isoformat())
     assert signer.post("/v1/sign", json=old, headers=headers).status_code == 422
     ok = signer.post("/v1/sign", json=body, headers=headers)
@@ -547,7 +555,9 @@ def test_device_endpoints_are_scoped_to_the_own_apartment(
     forged = MaintenanceResult(
         request_id=request.request_id, ok=False, rejection=RejectionReason.TOOL_FAILED
     )
-    response = client.post("/v1/maintenance/results", content=forged.model_dump_json(), headers=headers)
+    response = client.post(
+        "/v1/maintenance/results", content=forged.model_dump_json(), headers=headers
+    )
     assert response.status_code == 404
 
 
@@ -594,3 +604,15 @@ def test_end_to_end_over_tls_and_sse(
     text = json.dumps(result, ensure_ascii=False)
     for seeded in SEEDED:
         assert seeded not in text
+
+
+def test_maintenance_permission_has_a_label_and_the_users_page_renders(
+    client: TestClient, ready: str
+) -> None:
+    from fleet.permissions import Permission
+    from fleet.ui_users import PERMISSION_LABELS
+
+    assert set(PERMISSION_LABELS) == set(Permission)
+    page = client.get("/ui/users")
+    assert page.status_code == 200
+    assert "Wartungszugang" in page.text

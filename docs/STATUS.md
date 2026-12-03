@@ -2,6 +2,36 @@
 
 Last updated: 2026-12-03.
 
+## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
+
+Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundlage: thermoctl
+`docs/konzept-gateway-updates.md`, „Zwei MCP-Server“.
+
+- **Protokoll** `protocol/maintenance.py`: signierte Freigabe (`MaintenanceGrant`,
+  Ed25519, Domänentrenner), Anfrage, Ergebnis und geschlossene Antwortmodelle je Werkzeug
+  (`extra="forbid"`). Werkzeuge: `system_status`, `services`, `network`, `zigbee`, `logs`
+  (Sehen), `connectivity_check`, `self_test` (Prüfen). Kein neuer `CommandType`.
+- **Agent** `agent/maintenance.py`: `MaintenanceExecutor` prüft lokal Wiederholung,
+  Anfrageablauf, Signatur, Gateway, Uhr, Beginn, Ablauf, Widerruf, Klasse; schreibt jede
+  Anfrage und Ablehnung ins lokale Log. Antworten werden Feld für Feld gebaut. Öffentlicher
+  Schlüssel nur aus lokaler Datei (`--maintenance-public-key`), ohne ihn `not_configured`.
+  Empfang über `event: maintenance` im SSE-Befehlskanal (`agent/commands_channel.py`).
+- **Fleet:** Endpunkt `POST /mcp/maintenance` (JSON-RPC, `initialize`, `tools/list`,
+  `tools/call`, `ping`), persönliches Token `fmcp_…` nur nach frischem TOTP-Code (30 Tage,
+  widerrufbar), Recht `maintenance.mcp` (Administrator per Migration 0024). Seite
+  `/ui/maintenance`: Freigabe je Gateway mit Grund, 8 h (max. 24 h), widerrufbar; Tokens;
+  Protokoll. Geräteseite `GET /v1/maintenance/requests`, `POST /v1/maintenance/results`.
+- **Signierdienst** `fleet/maintenance_signer.py`: eigener Prozess mit eigenem Schlüssel
+  und eigenem Audit-Log; der Webdienst hält keinen privaten Schlüssel (Test prüft das).
+  Ohne Signierdienst keine Freigabe (503).
+- **Tests:** `tests/test_agent_maintenance.py`, `tests/test_fleet_maintenance.py`
+  (eingesäte Namen und Werte in keiner Antwort, Ablauf ohne Fleet, Widerruf, fremdes
+  Gateway, Tokentrennung, Ende zu Ende über TLS und SSE). Browsertest um
+  `/ui/maintenance` erweitert (390/1440 px, hell und dunkel).
+- **Offen:** Klasse „Beheben“ erst nach Linos Antwort auf Frage 11, Shell über MCP
+  (Frage 9), Stellprobe (Frage 10). Betrieb: Signierdienst und Schlüsseldatei auf dem
+  Gateway (Image-Rezept) sind noch nicht eingerichtet; ohne sie bleibt der Zugang aus.
+
 ## Zigbee-Netz, Abnahme Runde 3 (2026-12-03, Karte 1E9E3185)
 
 **Netzkarte:** Der Koordinator steht in der Mitte, jedes Gerät auf dem Ring seines Abstands

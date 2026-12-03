@@ -54,7 +54,7 @@ MAX_LOG_LINE_LENGTH = 500
 MCP_SERVER_NAME = "thermoctl-fleet-mcp"
 # Prefix of a personal maintenance MCP token. A thermoctl-mcp token, a device
 # token or a UI session never carries it, and the lookup is by hash anyway.
-MCP_TOKEN_PREFIX = "fmcp_"
+MCP_TOKEN_PREFIX = "fmcp_"  # noqa: S105 -- a prefix, not a secret
 
 _Hex32 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 _ApartmentId = Annotated[str, StringConstraints(min_length=1, max_length=128)]
@@ -184,7 +184,9 @@ class _Output(BaseModel):
 class ServiceState(_Output):
     name: ServiceName
     present: bool
-    status: Literal["created", "running", "paused", "restarting", "removing", "exited", "dead"] | None = None
+    status: (
+        Literal["created", "running", "paused", "restarting", "removing", "exited", "dead"] | None
+    ) = None
     health: Literal["starting", "healthy", "unhealthy", "none"] | None = None
     restart_count: int | None = Field(default=None, ge=0)
     image_digest: _Digest | None = None

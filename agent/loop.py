@@ -94,6 +94,7 @@ from agent.commands_channel import (
     CommandResultError,
     CommandStreamAuthError,
     DesiredStateReceived,
+    MaintenanceReceived,
     RejectedCommand,
 )
 from agent.commands_channel import flush_outbox as _flush_outbox
@@ -101,6 +102,7 @@ from agent.commands_channel import receive_commands as _receive_commands
 from agent.commands_channel import report_result as _report_result
 from agent.encryption import DEFAULT_RECIPIENTS_FILE, encrypt_stream, load_recipients
 from agent.log_filter import filter_log_lines
+from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.restore import (
     DEFAULT_RESTORE_POLL_INTERVAL_S,
     RestoreTargets,
@@ -1134,7 +1136,7 @@ def receive_commands(
     fallback_poll_interval_s: float = 60.0,
     sleep: Callable[[float], None] = time.sleep,
     on_contact: Callable[[bool], None] = lambda ok: None,
-) -> Generator[Command | RejectedCommand | DesiredStateReceived]:
+) -> Generator[Command | RejectedCommand | DesiredStateReceived | MaintenanceReceived]:
     """Reads the SSE stream `GET /v1/commands`, or the 60 s fallback (section 3).
 
     **A thin call into `agent.commands_channel.receive_commands`** (P5.1),
@@ -2575,6 +2577,20 @@ def _start_background_thread(
     return thread
 
 
+def _handle_maintenance(
+    client: httpx.Client, item: MaintenanceReceived, maintenance: MaintenanceExecutor | None
+) -> None:
+    """Specification section 7, "Maintenance access": every check (signature,
+    gateway, expiry, revocation, class) happens in `MaintenanceExecutor.handle`,
+    here on the device. Without an executor the request is dropped -- the fleet
+    times out, nothing runs."""
+
+    if maintenance is None:
+        logger.info("Maintenance request ignored: maintenance access is not set up.")
+        return
+    report_maintenance_result(client, maintenance.handle(item.request))
+
+
 def run(
     client: httpx.Client,
     *,
@@ -2596,6 +2612,7 @@ def run(
     agent_version: str | None = None,
     health_report_interval_s: float = DEFAULT_HEALTH_REPORT_INTERVAL_S,
     zigbee_snapshot_path: Path | None = None,
+    maintenance: MaintenanceExecutor | None = None,
     exit_fn: Callable[[int], None] = lambda code: sys.exit(code),
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -2885,6 +2902,9 @@ def run(
     )
     try:
         for item in commands:
+            if isinstance(item, MaintenanceReceived):
+                _handle_maintenance(client, item, maintenance)
+                continue
             if isinstance(item, DesiredStateReceived):
                 _handle_desired_state_received(
                     item,

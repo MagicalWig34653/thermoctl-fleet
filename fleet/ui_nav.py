@@ -60,6 +60,8 @@ def nav_links(permissions: frozenset[Permission], counts: NavCounts | None) -> l
         NavLink("extern", "/ui/external", "wifi", "Externe Instanzen"),
         NavLink("updates", "/ui/rollouts", "update", "Updates", counts.updates if counts else 0),
     ]
+    if Permission.MAINTENANCE_MCP in permissions:
+        links.append(NavLink("wartung", "/ui/maintenance", "key", "Wartungszugang"))
     if Permission.USERS_MANAGE in permissions:
         links.append(NavLink("nutzer", "/ui/users", "key", "Nutzer und Rollen"))
     return links
