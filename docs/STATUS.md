@@ -37,7 +37,10 @@ flushed first); the SSE `Last-Event-ID` guard allowed values beyond the 32-bit
 lock-out protection's `_begin_exclusive` locked only `ui_users` rows, i.e. nothing on a
 database without accounts, so a role edit and delete deadlocked -- it now locks the one
 `alembic_version` row as the administration mutex; the docs-screenshot seed wrote a
-71-character hash into a 64-character column. The "secret never stored" tests (restore
+71-character hash into a 64-character column. The cross review found one more: Alembic's ConfigParser read a percent-encoded
+database password as interpolation, so migrations crashed and logged the
+clear-text URL (now escaped, test plus a real MariaDB migration with `p@ss%w`).
+The "secret never stored" tests (restore
 key, device token, event text) check every stored value on a server run instead of
 being skipped (`server_database.stored_bytes`).
 **Tests:** `FLEET_TEST_DATABASE_URL` (`tests/server_database.py`) runs the whole suite

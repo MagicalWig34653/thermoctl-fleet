@@ -4126,3 +4126,13 @@ def test_create_webauthn_challenge_purges_expired_and_consumed_rows_but_keeps_pe
             .id
         )
     assert storage.consume_webauthn_challenge(pending_id, "login", "binding-c", t_later) == b"c"
+
+
+def test_alembic_config_keeps_a_percent_encoded_password_verbatim() -> None:
+    """A password with `@`, `:` or `/` must be percent-encoded in the URL
+    (`docs/BETRIEB.md`). Alembic's ConfigParser treats `%` as interpolation:
+    unescaped, every migration and the entrypoint's schema check crashed --
+    and printed the clear-text URL into the logs."""
+
+    url = "mysql+pymysql://fleet:p%40ss%25w@db.invalid:3306/fleet?charset=utf8mb4"
+    assert _alembic_config(url).get_main_option("sqlalchemy.url") == url

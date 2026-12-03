@@ -8596,7 +8596,10 @@ def _alembic_config(url: str) -> Config:
 
     config = Config()
     config.set_main_option("script_location", str(_MIGRATIONS_DIR))
-    config.set_main_option("sqlalchemy.url", url)
+    # ConfigParser interpolates `%`: a percent-encoded password (needed for
+    # `@`, `:`, `/` in it) would otherwise crash every migration and print
+    # the clear-text URL into the log. `%%` reads back as a single `%`.
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     return config
 
 

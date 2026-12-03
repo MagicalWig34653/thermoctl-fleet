@@ -96,6 +96,8 @@ unset DB_URL
 
 `-e FLEET_DATABASE_URL` ohne Wert übernimmt die Variable aus der Shell; die
 URL samt Passwort landet so weder in einer Datei noch in der Prozessliste.
+Solange der Migrationscontainer läuft, zeigt `docker inspect` sie allerdings
+an. Sonderzeichen im Passwort (`@`, `:`, `/`, `%`) prozentkodiert eintragen.
 
 Danach in `stack.env` `FLEET_DATABASE_SECRET=thermoctl-fleet_database_v1`
 setzen und `update.sh` ausführen. `update.sh` ergänzt dann
@@ -103,7 +105,10 @@ setzen und `update.sh` ausführen. `update.sh` ergänzt dann
 ersetzt damit den SQLite-Standard. Das Datenvolume bleibt für
 Wohnungsbackups und Diagnosepakete nötig. Die Migration eines neuen Images
 läuft mit demselben `docker run` vor `update.sh`; vorher mit
-`mariadb-dump --single-transaction` sichern. `admin.sh backup`, `restore`
+`mariadb-dump --single-transaction` sichern und den Dienst anhalten
+(`docker service scale thermoctl-fleet_fleet=0`). MariaDB führt Schemaänderungen
+nicht transaktional aus, und der alte Dienst soll nicht auf ein halb migriertes
+Schema schreiben. `update.sh` setzt die Replik danach wieder auf 1. `admin.sh backup`, `restore`
 und `migrate` gelten nur für SQLite und brechen bei gesetztem
 `FLEET_DATABASE_SECRET` ab. Der Fleet-Dienst muss den MariaDB-Server über
 das Overlay erreichen können.

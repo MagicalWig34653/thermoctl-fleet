@@ -36,7 +36,9 @@ when the package requires it.
 
 SQLite in the data volume is the default and needs no further setup. Fleet
 also runs on an external MariaDB server (10.6 or newer; tested with 11.4
-LTS) and on PostgreSQL. Plain MySQL is refused at startup. Prepare the
+LTS). PostgreSQL is tested in CI as well, but the image ships only the
+MariaDB driver (`psycopg` is the `postgresql` extra). Plain MySQL is refused
+at startup. Prepare the
 database once on the server, with a password from your own secret store:
 
 ```sql
