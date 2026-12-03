@@ -179,14 +179,17 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 if path == "/ui/":
                     expect(page.locator("[data-fleet-metrics]")).to_contain_text("16")
                 if label == "funk":
-                    rows = page.locator(".signal-table tbody tr")
-                    expect(rows).to_have_count(4)  # 18 (weak), then 41, 45, 45 (borderline)
-                    expect(rows.nth(0)).to_contain_text("Schwach")
-                    expect(rows.nth(0)).to_contain_text("18 von 100")
-                    expect(rows.nth(0)).to_contain_text("2 von 3 Geräten")
-                    expect(rows.nth(1)).to_contain_text("41 von 100")
-                    for position in (1, 2, 3):
-                        expect(rows.nth(position)).to_contain_text("Grenzwertig")
+                    # The demo base stations report without a Zigbee map: since round 5
+                    # (card 1E9E3185) they are not graded and no table row, only listed
+                    # under "Ohne Netzkarte" with the earlier value, weakest first, and
+                    # "!" only under the alarm limit of 30 (specification section 8).
+                    expect(page.locator(".signal-table tbody tr")).to_have_count(1)
+                    items = page.locator(".signal-no-map li")
+                    expect(items.nth(0)).to_contain_text("Signal 18 von 100 (frühere Messart)")
+                    expect(items.nth(0).locator(".badge.error")).to_have_count(1)
+                    expect(items.nth(1)).to_contain_text("Signal 41 von 100 (frühere Messart)")
+                    expect(items.nth(1).locator(".badge")).to_have_count(0)
+                    expect(page.locator(".signal-no-map")).not_to_contain_text("Grenzwertig")
                     for tone, surface in (("--red", "--redbg"), ("--amber", "--amberbg")):
                         assert contrast(page, tone, surface) >= 4.5, (theme, tone)
                 if label == "wohnungen":
