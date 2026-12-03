@@ -215,7 +215,7 @@ def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
 def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
     reading = (
         f"LQI {task.worst_lqi}" if task.worst_lqi is not None
-        else f"Signal {task.worst_signal_quality} von 100 (Altwert)"
+        else f"Signal {task.worst_signal_quality} von 100 (frühere Messart)"
     )
     return InboxItem(
         kind=_KIND_WEAK_SIGNAL,

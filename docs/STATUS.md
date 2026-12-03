@@ -4,6 +4,16 @@ Last updated: 2026-12-03.
 
 ## Zigbee-Netz, Abnahme Runde 3 (2026-12-03, Karte 1E9E3185)
 
+**Leerzustände und Begriffe:** „Keine Angabe“ auf `/ui/funk` und die Wohnungsseite ohne
+Netzkarte nennen Grund (Netzkarte am Gateway nicht eingeschaltet oder erster stündlicher
+Scan steht aus) und nächsten Schritt (`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json`
+im thermoctl-Container setzen, bis zu einer Stunde warten); das Gateway-Handbuch
+(`image/common/README.md`, „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
+thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
+„Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
+„x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:
+`tests/test_ui_zigbee_texts.py`.
+
 **Seitenleiste:** Das Symbol für „Zigbee-Netz“ fehlte, weil die Svelte-Navigation
 (`frontend/src/Navigation.svelte`) die serverseitig gerenderten Links ersetzt und ihre
 eigene Symboltabelle `network` nicht kannte; ohne Symbol rückte die Beschriftung aus der

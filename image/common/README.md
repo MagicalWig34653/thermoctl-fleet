@@ -187,3 +187,17 @@ searchable by the agent. Use `--zigbee-snapshot-file` for another local path.
 The agent forwards the latest file with the same registered gateway credentials
 as the rest of the agent API. It retries failed sends on the next 120-second interval.
 Fleet displays the time of the Zigbee scan and marks a snapshot stale after two hours.
+
+Neither the image nor the agent sets `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT`; the agent
+also never reconfigures the thermoctl container. Until the variable is set,
+Fleet lists the apartment under "Keine Angabe" on the "Zigbee-Netz" page and
+the apartment page says "Dieses Gateway hat noch keine Netzkarte geschickt".
+Both texts name the same two causes and the same next step:
+
+1. The map is not switched on at the gateway: set
+   `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` in the thermoctl
+   container of the gateway (`/data` in the container is the gateway's
+   `/var/lib/thermoctl`) and restart that container.
+2. The first hourly scan is still pending: thermoctl writes the file after its
+   next Zigbee scan, and the agent forwards it within 120 seconds. Allow
+   up to an hour before looking for another cause.

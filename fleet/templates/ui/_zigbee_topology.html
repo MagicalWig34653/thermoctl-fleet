@@ -1,3 +1,6 @@
+{% macro snapshot_hint() -%}
+Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> im thermoctl-Container des Gateways <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> des Gateways) und bis zu einer Stunde warten.
+{%- endmacro %}
 <section class="panel panel-wide" id="zigbee-netz" aria-labelledby="zigbee-heading">
     <h2 id="zigbee-heading">Zigbee-Netz</h2>
     {% if topology %}
@@ -36,7 +39,7 @@
         {% endfor %}
     </svg>
     {% if topology.repeater_hint %}
-    <p class="subtitle"><strong>Repeater nötig?</strong> Prüfe vor Ort die schwachen Verbindungen. Ein Zigbee-Router zwischen Zentrale und betroffenem Bereich kann helfen.</p>
+    <p class="subtitle"><strong>Repeater nötig?</strong> Die schwachen Verbindungen vor Ort prüfen. Ein Zigbee-Router zwischen Zentrale und betroffenem Bereich kann helfen.</p>
     {% endif %}
     <details class="zigbee-values">
         <summary>Geräte und Verbindungen als Liste</summary>
@@ -54,9 +57,9 @@
         {% endif %}
     </details>
     {% else %}
-    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte.</p>
+    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte. Das Gateway hat die Karte geschickt, aber in ihr steht kein Zigbee-Gerät, auch nicht der Koordinator. Bei angelernten Geräten den Zigbee-Dienst des Gateways prüfen.</p>
     {% endif %}
     {% else %}
-    <p class="subtitle">Das Gateway hat noch keine Zigbee-Netzkarte gemeldet.</p>
+    <p class="subtitle zigbee-missing">Dieses Gateway hat noch keine Netzkarte geschickt. {{ snapshot_hint() }}</p>
     {% endif %}
 </section>

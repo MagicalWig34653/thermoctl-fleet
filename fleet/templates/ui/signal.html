@@ -9,7 +9,7 @@
     <div>
         <div class="eyebrow">Betrieb</div>
         <h1>Zigbee-Netz</h1>
-        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Meldung des Gateways. LQI misst die Empfangsstärke von 0 bis 255.</p>
+        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte des Gateways. LQI misst die Empfangsstärke von 0 bis 255. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
     </div>
 </div>
 
@@ -36,7 +36,7 @@
                     </a>
                 </td>
                 <td class="muted-cell">{{ row.property_name or "Ohne Liegenschaft" }}</td>
-                <td class="status-cell"><span class="badge {{ 'error' if row.level == 'weak' else 'warn' }}"><span aria-hidden="true">{{ "!" if row.level == "weak" else "◔" }}</span> {{ row.level_label }} · {% if row.worst_lqi is not none %}LQI {{ row.worst_lqi }}{% else %}{{ row.worst_signal_quality }} von 100 (Altwert){% endif %}</span></td>
+                <td class="status-cell"><span class="badge {{ 'error' if row.level == 'weak' else 'warn' }}"><span aria-hidden="true">{{ "!" if row.level == "weak" else "◔" }}</span> {{ row.level_label }} · {% if row.worst_lqi is not none %}LQI {{ row.worst_lqi }}{% else %}{{ row.worst_signal_quality }} von 100 (frühere Messart){% endif %}</span></td>
                 <td class="devices-cell">{% if row.devices_measured is not none %}{{ row.devices_below }} von {{ row.devices_measured }} {{ "Gerät" if row.devices_measured == 1 else "Geräten" }} schwach{% if row.worst_lqi is not none %} (LQI unter 60){% endif %}{% else %}<span class="muted">Keine Messwerte je Gerät</span>{% endif %}</td>
                 <td class="muted">{{ row.last_contact_text }}{% if row.stale_hint %}<br><small>{{ row.stale_hint }}</small>{% endif %}</td>
                 <td class="chevron-cell"><a href="{{ row.href }}" tabindex="-1" aria-hidden="true">{{ icons.icon("chevron") }}</a></td>
@@ -51,7 +51,7 @@
 {% if view.unknown_rows %}
 <section aria-labelledby="signal-unknown-heading" class="signal-unknown">
     <h2 id="signal-unknown-heading">Keine Angabe</h2>
-    <p class="tiny muted">Für diese Wohnungen liegt kein Empfangswert vor.</p>
+    <p class="subtitle signal-unknown-hint">Von diesen Gateways liegt noch keine Netzkarte mit Empfangswerten vor. Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> im thermoctl-Container des Gateways <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> des Gateways) und bis zu einer Stunde warten. Die Anleitung steht im Gateway-Handbuch unter „Zigbee-Netzkarte“.</p>
     <ul class="list-plain">
         {% for row in view.unknown_rows %}
         <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>

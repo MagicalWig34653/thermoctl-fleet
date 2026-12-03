@@ -393,7 +393,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 "heading", name="Keine Angabe"
             ))
             capture("/ui/apartments/gateway-eins", "keine-karte", lambda: page.get_by_text(
-                "Das Gateway hat noch keine Zigbee-Netzkarte gemeldet."
+                "Dieses Gateway hat noch keine Netzkarte geschickt.", exact=False
             ))
             send_snapshot(gateway, report)
             capture(
