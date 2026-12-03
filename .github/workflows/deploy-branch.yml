@@ -74,6 +74,7 @@ jobs:
               "deploy/swarm/setup.sh": "deploy/swarm/setup.sh",
               "deploy/swarm/stack.env.example": "deploy/swarm/stack.env.example",
               "deploy/swarm/stack.yaml": "deploy/swarm/stack.yaml",
+              "deploy/swarm/stack.mariadb.yaml": "deploy/swarm/stack.mariadb.yaml",
               "deploy/swarm/update.sh": "deploy/swarm/update.sh",
               "scripts/backup-db.sh": "scripts/backup-db.sh",
               "scripts/restore-db.sh": "scripts/restore-db.sh",

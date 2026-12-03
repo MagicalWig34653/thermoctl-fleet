@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from alembic import command
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 from fleet.permissions import ALL_PERMISSIONS, Permission, parse_permissions
 from fleet.storage import (
     Storage,
     UiRolePermissionRecord,
     _alembic_config,
+    create_engine_from_url,
     create_storage,
     downgrade,
     upgrade,
@@ -90,24 +90,27 @@ def test_set_ui_user_role_and_lookup_helpers(storage: Storage) -> None:
 # -- migration 0020 -----------------------------------------------------------
 
 
-def _insert_legacy_user(path: str) -> None:
-    connection = sqlite3.connect(path)
-    connection.execute(
-        "INSERT INTO ui_users "
-        "(username, password_hash, totp_secret, last_totp_step, failed_attempts, "
-        " locked_until, failure_window_started_at, created_at) "
-        "VALUES (?, ?, ?, NULL, 0, NULL, NULL, ?)",
-        ("landlord", "argon2-hash-placeholder", "x", "2026-01-01 00:00:00"),
-    )
-    connection.commit()
-    connection.close()
+def _insert_legacy_user(url: str) -> None:
+    # Through `create_engine_from_url`, so it also works when the suite runs
+    # against MariaDB/PostgreSQL (`tests/server_database.py`).
+    engine = create_engine_from_url(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO ui_users "
+                "(username, password_hash, totp_secret, last_totp_step, failed_attempts, "
+                " locked_until, failure_window_started_at, created_at) "
+                "VALUES (:u, :h, :t, NULL, 0, NULL, NULL, :c)"
+            ),
+            {"u": "landlord", "h": "argon2-hash-placeholder", "t": "x", "c": "2026-01-01 00:00:00"},
+        )
+    engine.dispose()
 
 
 def test_migration_0020_makes_existing_users_administrators(tmp_path: Path) -> None:
-    path = f"{tmp_path}/legacy.db"
-    url = f"sqlite:///{path}"
+    url = f"sqlite:///{tmp_path}/legacy.db"
     command.upgrade(_alembic_config(url), "0019")
-    _insert_legacy_user(path)
+    _insert_legacy_user(url)
 
     upgrade(url)
 
@@ -131,10 +134,9 @@ def test_migration_0020_on_empty_database_creates_administrator_role(tmp_path: P
 def test_migration_0020_downgrade_removes_role_objects_and_keeps_users(
     tmp_path: Path,
 ) -> None:
-    path = f"{tmp_path}/legacy.db"
-    url = f"sqlite:///{path}"
+    url = f"sqlite:///{tmp_path}/legacy.db"
     command.upgrade(_alembic_config(url), "0019")
-    _insert_legacy_user(path)
+    _insert_legacy_user(url)
     upgrade(url)
 
     downgrade(url, "0019")
@@ -144,9 +146,9 @@ def test_migration_0020_downgrade_removes_role_objects_and_keeps_users(
     assert not {"ui_roles", "ui_role_permissions", "ui_invitations"} & tables
     columns = {c["name"] for c in inspect(engine).get_columns("ui_users")}
     assert "role_id" not in columns
-    connection = sqlite3.connect(path)
-    assert connection.execute("SELECT username FROM ui_users").fetchall() == [("landlord",)]
-    connection.close()
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT username FROM ui_users")).fetchall()
+    assert [tuple(row) for row in rows] == [("landlord",)]
     # And it can go up again.
     upgrade(url)
     assert create_storage(url).get_ui_role_by_name("Administrator") is not None

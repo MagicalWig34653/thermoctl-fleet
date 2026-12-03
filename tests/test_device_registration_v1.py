@@ -20,7 +20,6 @@ secrets in the repo, not even as a real-looking example value").
 from __future__ import annotations
 
 import logging
-import pathlib
 import threading
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -33,6 +32,7 @@ from pyrage import x25519
 from fleet.app import app
 from fleet.storage import DeviceRecord, Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.registration import encode_bytes, verification_code_for
+from tests import server_database
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -765,12 +765,11 @@ def test_raw_token_never_stored_or_logged(
     # The raw token appears nowhere in the log output captured so far.
     assert token not in caplog.text
 
-    # ... nor anywhere in the raw SQLite file's bytes.
-    db_files = list(pathlib.Path(str(tmp_path)).glob("*.db"))
-    assert db_files, "expected a sqlite database file in tmp_path"
-    for db_file in db_files:
-        raw_bytes = db_file.read_bytes()
-        assert token.encode("utf-8") not in raw_bytes
+    # ... nor anywhere in the raw SQLite file's bytes (on a MariaDB/
+    # PostgreSQL run: in any value of any table, `tests/server_database.py`).
+    assert token.encode("utf-8") not in server_database.stored_bytes(
+        storage.engine.url.render_as_string(hide_password=False)
+    )
 
 
 # -- P5.5b: age_recipient handling in POST /v1/registration -----------------

@@ -186,6 +186,9 @@ def _all_gated_routes() -> list[tuple[str, str]]:
     return cases
 
 
+@pytest.mark.sqlite_only(
+    "a dangling role_id needs unenforced foreign keys; MariaDB/PostgreSQL refuse the state"
+)
 @pytest.mark.parametrize(("method", "path"), _all_gated_routes(), ids=lambda v: str(v))
 def test_dangling_role_id_gets_403_on_every_gated_route(
     real_client: TestClient, storage: Storage, method: str, path: str

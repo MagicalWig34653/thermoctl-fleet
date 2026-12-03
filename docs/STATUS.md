@@ -2,6 +2,66 @@
 
 Last updated: 2026-12-03.
 
+## MariaDB as a database option (2026-12-03, card 8EDA97AA)
+
+Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)
+and PostgreSQL. Driver `pymysql` is in the `fleet` extra (pure Python, no change to the
+multi-arch image build); URL form
+`mysql+pymysql://<user>:<password>@<host>:3306/fleet?charset=utf8mb4`
+(`docs/BETRIEB.md`). Plain MySQL is refused at connect time.
+All dialect-specific spots live in `fleet/db_dialect.py`:
+- skipping duplicate inserts: `ON DUPLICATE KEY UPDATE key = key` (no `INSERT IGNORE`,
+  which would also swallow other errors); upserts the same way;
+- `UPDATE ... RETURNING` (MariaDB has none): `guarded_update` locks the matching
+  primary keys with `SELECT ... FOR UPDATE`, updates them, reads the result back;
+- partial unique indexes (migrations 0004/0006/0007): a stored generated column
+  (`open_key`/`active_key`, 1 or NULL) plus a unique index over it;
+- DDL: `DATETIME(6)` (UTC, session `time_zone='+00:00'`), text columns
+  `utf8mb4` with collation `utf8mb4_nopad_bin` (exact equality, also for trailing
+  spaces; an explicit column collation is kept), `VARBINARY(1023)` for the WebAuthn
+  credential id (a BLOB cannot be a key); every indexed `VARCHAR` fits the 3072-byte
+  InnoDB limit (checked over the whole ORM model by a test);
+- session `sql_mode` strict (`STRICT_ALL_TABLES`, ...): over-length text raises like on
+  PostgreSQL instead of being cut; `SIMULTANEOUS_ASSIGNMENT` so multi-column `UPDATE`s
+  read the old values like the SQL standard;
+- locking: the last-manager check takes `SELECT ... FOR UPDATE` on `ui_users`, the
+  rollout worker locks its apartment row.
+Migrations 0006 and 0020 downgrade in an order MariaDB accepts (foreign key before its
+index); up/down/up from empty to head runs on MariaDB and PostgreSQL.
+**Bugs the first server run found** (all latent on PostgreSQL too, hidden by SQLite):
+`func.max(a, b)` in the login/registration throttle release is scalar only on SQLite
+(now a portable `CASE`); a new rollout inserted its apartment rows before the rollout
+row (no ORM relationship orders them; SQLite does not enforce the foreign key; now
+flushed first); the SSE `Last-Event-ID` guard allowed values beyond the 32-bit
+`commands.id` (PostgreSQL: "integer out of range"; now `2**31 - 1`); the
+lock-out protection's `_begin_exclusive` locked only `ui_users` rows, i.e. nothing on a
+database without accounts, so a role edit and delete deadlocked -- it now locks the one
+`alembic_version` row as the administration mutex; the docs-screenshot seed wrote a
+71-character hash into a 64-character column. The cross review found one more: Alembic's ConfigParser read a percent-encoded
+database password as interpolation, so migrations crashed and logged the
+clear-text URL (now escaped, test plus a real MariaDB migration with `p@ss%w`).
+The first CI MariaDB run exposed a pre-existing flake in
+`tests/test_agent_loop_desired_state.py` (about 1 in 6 on SQLite, most runs on
+MariaDB): without `FLEET_BACKUP_STORAGE_DIR` the agent's daily backup upload got a
+`500`, and the outcome report on the same client was dropped; the file now sets the
+directory like `tests/test_agent_loop_run.py` already did.
+The "secret never stored" tests (restore
+key, device token, event text) check every stored value on a server run instead of
+being skipped (`server_database.stored_bytes`).
+**Tests:** `FLEET_TEST_DATABASE_URL` (`tests/server_database.py`) runs the whole suite
+against a MariaDB or PostgreSQL server (every SQLite test file becomes its own server
+database); tests of SQLite itself are marked `sqlite_only`. `tests/test_db_dialect.py`
+covers the helpers on every backend plus MariaDB-only checks (strict mode, collation,
+UTC). CI gains `check-mariadb` and `check-postgresql` (there was no PostgreSQL job
+before; both run with pytest-xdist, each test has its own server database). Local run
+2026-12-03: SQLite 3987 passed, MariaDB 11.4 3923 passed/72 skipped, PostgreSQL 17 3920
+passed/75 skipped.
+**Deploy:** compose: replace `FLEET_DATABASE_URL` in `.env` (`docs/BETRIEB.md`); swarm:
+`deploy/swarm/stack.mariadb.yaml` overlay with the URL as Docker secret
+(`FLEET_DATABASE_SECRET` in `stack.env`, `docs/SWARM.md`); `admin.sh backup/restore/
+migrate` and `scripts/backup-db.sh`/`restore-db.sh` stay SQLite-only and refuse an
+external database. SQLite stays the default. No data migration from SQLite to MariaDB.
+
 ## Zigbee-Netz, Abnahme Runde 3 (2026-12-03, Karte 1E9E3185)
 
 **Netzkarte:** Der Koordinator steht in der Mitte, jedes Gerät auf dem Ring seines Abstands

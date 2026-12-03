@@ -98,13 +98,19 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects import postgresql as _postgresql_dialect
-from sqlalchemy.dialects import sqlite as _sqlite_dialect
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
+from fleet.db_dialect import (
+    engine_options,
+    guarded_update,
+    insert_returning_id_unless_duplicate,
+    insert_skip_duplicates,
+    prepare_engine,
+    upsert,
+)
 from fleet.device_lifecycle import (
     REMOVE_DEVICE_TARGET_STATES,
     STALE_ASSIGNMENT_MESSAGE,
@@ -556,7 +562,9 @@ class WebauthnCredentialRecord(Base):
     # key, not a surrogate one: the whole point of the authentication
     # ceremony is "the browser hands back a credential id, the server looks
     # up which user and public key that id belongs to", never the reverse.
-    id: Mapped[bytes] = mapped_column(LargeBinary(), primary_key=True)
+    # 1023 bytes: the WebAuthn maximum for a credential id; a length makes it
+    # `VARBINARY(1023)` on MariaDB, which (unlike a BLOB) can be a primary key.
+    id: Mapped[bytes] = mapped_column(LargeBinary(length=1023), primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     # COSE-encoded public key (`py_webauthn`'s own
     # `credential_public_key` bytes) -- never a private key (CLAUDE.md
@@ -1424,14 +1432,17 @@ DOUBLE_SUBMIT_WINDOW = timedelta(seconds=10)
 # apartment's lifetime).
 _MAX_COMMAND_HISTORY_ROWS = 200
 
-# The largest value SQLite's/PostgreSQL's own `BIGINT` (what `CommandRecord
-# .id` -- the SSE sequence number -- is stored as) can represent. A
+# The largest value `CommandRecord.id` -- the SSE sequence number, an
+# `Integer` column -- can hold on every supported database: SQLite stores
+# 64 bits, but PostgreSQL and MariaDB make it a 32-bit `INTEGER`, and
+# PostgreSQL refuses even to compare that column with a larger value
+# ("integer out of range"). A
 # `Last-Event-ID` this large (or non-positive) is rejected *before* it is
 # ever bound as a SQL parameter in `Storage.pending_commands` -- binding,
 # say, `2**128` directly would risk an `OverflowError`/driver-level failure
 # depending on dialect, rather than the ordinary "not a valid resume point"
 # fallback every other out-of-range value already gets.
-_MAX_COMMAND_SEQUENCE = 2**63 - 1
+_MAX_COMMAND_SEQUENCE = 2**31 - 1
 
 # P5.1c: the pinned row id `fleet_epoch` ever holds -- see
 # `FleetEpochRecord`'s own docstring.
@@ -1524,7 +1535,7 @@ def _naive_utc(value: datetime) -> datetime:
     """Strips a timezone, converting to UTC first if one is present.
 
     Mirrors thermoctl's own `utcnow()` convention (`thermoctl/db/base.py`):
-    SQLite (and, for a future MariaDB deployment, `DATETIME`) has no
+    SQLite (and MariaDB's `DATETIME(6)`, `fleet/db_dialect.py`) has no
     timezone-aware column type, so a timezone-aware value written as-is would
     silently compare unequal to the same instant read back naive. Storing
     everything as naive UTC keeps writing and reading back the same value.
@@ -1558,57 +1569,14 @@ def _insert_heartbeats_ignoring_conflicts(
     this code, is what decides atomically whether a given `(apartment_id,
     sent_at)` is new.
 
-    SQLite and PostgreSQL both support this directly
-    (`sqlalchemy.dialects.{sqlite,postgresql}.insert(...)
-    .on_conflict_do_nothing(index_elements=...)`) -- both are covered here,
-    since both are reachable from this module's callers today (tests run
-    against SQLite; PostgreSQL is a plausible production choice sharing
-    this same dialect family's syntax). **MariaDB is not implemented**
-    (`docs/STATUS.md`/this module's docstring both still list it only as a
-    future option, never a deployed one): MySQL/MariaDB has no `ON
-    CONFLICT` clause at all -- the equivalent there is `INSERT IGNORE`
-    (`Insert.prefix_with("IGNORE")`) or `... ON DUPLICATE KEY UPDATE
-    <pk>=<pk>` as a no-op update, neither of which is `sqlalchemy.dialects
-    .postgresql`/`.sqlite`'s `on_conflict_do_nothing` API -- whoever adds a
-    MariaDB deployment adds that branch here, not a rewrite of
-    `save_heartbeat`/`save_heartbeats_batch`, which only ever call this
-    function.
+    The dialect-specific statement (`ON CONFLICT DO NOTHING` on SQLite and
+    PostgreSQL, a no-op `ON DUPLICATE KEY UPDATE` on MariaDB) comes from
+    `fleet.db_dialect.insert_skip_duplicates`.
     """
 
     if not rows:
         return
-    dialect = session.get_bind().dialect.name
-    # `sqlite.Insert`/`postgresql.Insert` share no common base that exposes
-    # `on_conflict_do_nothing` (it is a dialect-specific extension on each),
-    # hence the explicit `Any` -- both branches are used the same way below.
-    statement: Any
-    if dialect == "sqlite":
-        statement = _sqlite_dialect.insert(HeartbeatRecord).values(rows)
-    elif dialect == "postgresql":  # pragma: no cover -- see below
-        statement = _postgresql_dialect.insert(HeartbeatRecord).values(rows)
-    else:  # pragma: no cover -- see below
-        raise NotImplementedError(
-            f"Insert-or-ignore for heartbeats is not implemented for the "
-            f"{dialect!r} SQLAlchemy dialect -- see "
-            "_insert_heartbeats_ignoring_conflicts's docstring for what a "
-            "MariaDB deployment would need."
-        )
-    # The `postgresql`/`else` branches above are excluded from coverage
-    # (CLAUDE.md: "a line only reachable through an artificial construction"):
-    # this repository's only real database in CI and in every test is SQLite
-    # (see the module docstring, "Database URL comes exclusively from
-    # FLEET_DATABASE_URL"). Exercising the `postgresql` branch meaningfully
-    # needs an actual PostgreSQL connection to execute the resulting
-    # dialect-specific statement against, not just a faked `dialect.name` on
-    # a SQLite engine (SQLAlchemy's SQLite compiler cannot render a
-    # `postgresql.dml.Insert`'s conflict clause, so faking the name alone
-    # would only prove the branch is *selected*, not that it *works*) -- a
-    # real assertion, not a smoke test, has to wait for an actual PostgreSQL
-    # target. The `else` branch is unreachable by construction from any
-    # dialect this module's callers use today for the same reason.
-    session.execute(
-        statement.on_conflict_do_nothing(index_elements=["apartment_id", "sent_at"])
-    )
+    insert_skip_duplicates(session, HeartbeatRecord, rows, ["apartment_id", "sent_at"])
 
 
 def hash_token(token: str) -> str:
@@ -2821,8 +2789,8 @@ class Storage:
 
         **Also guarded before the value is ever bound as a SQL
         parameter**: a non-positive `after_sequence`, or one larger than
-        `_MAX_COMMAND_SEQUENCE` (the largest value a `BIGINT` id column can
-        hold), is treated as `0` immediately -- a `Last-Event-ID` this
+        `_MAX_COMMAND_SEQUENCE` (the largest value the 32-bit id column
+        holds on PostgreSQL/MariaDB), is treated as `0` immediately -- a `Last-Event-ID` this
         large (nothing stops a client from sending `2**128`) risks an
         `OverflowError`/driver-level failure if bound directly, rather
         than the ordinary "not a valid resume point" fallback every other
@@ -3119,8 +3087,8 @@ class Storage:
         the same way `create_command_unless_duplicate` already fixes the
         identical shape of race for commands: the apartment row is locked
         for the duration of this transaction before the `max()` read even
-        runs (`BEGIN IMMEDIATE` on SQLite -- this repository's only tested
-        dialect, `with_for_update()` elsewhere), so a second concurrent
+        runs (`BEGIN IMMEDIATE` on SQLite, `with_for_update()` on
+        PostgreSQL and MariaDB), so a second concurrent
         caller simply waits for the first transaction to commit or roll
         back (SQLite's own 30s busy timeout, `create_engine_from_url`) and
         then computes its revision against the now-committed result,
@@ -3406,12 +3374,12 @@ class Storage:
         same apartment, more than one succeeded before this fix). Fixed the
         same way `create_desired_state_revision` already fixes the
         identical shape of race: every named apartment row is locked for
-        the duration of this transaction (`BEGIN IMMEDIATE` on SQLite --
-        this repository's only tested dialect, `with_for_update()`
-        elsewhere) *before* the "already touched" check runs, so a second
-        concurrent caller naming any of the same apartments simply waits
-        for the first transaction to commit or roll back and then sees its
-        result, rather than racing it -- see
+        the duration of this transaction (`BEGIN IMMEDIATE` on SQLite,
+        `with_for_update()` on PostgreSQL and MariaDB) *before* the
+        "already touched" check runs, so a second concurrent caller naming
+        any of the same apartments simply waits for the first transaction
+        to commit or roll back and then sees its result, rather than racing
+        it -- see
         `tests/test_storage_rollouts.py
         ::test_create_rollout_serializes_concurrent_callers_for_same_apartment`
         for a real multi-thread test against a file-backed SQLite database.
@@ -3513,6 +3481,10 @@ class Storage:
                 reason=reason.strip(),
             )
             session.add(rollout)
+            # No ORM relationship links the two records, so the unit of work
+            # does not order their inserts by the foreign key: write the
+            # parent first (PostgreSQL/MariaDB enforce it, SQLite does not).
+            session.flush()
 
             for position, apartment_id in enumerate(ordered_ids):
                 session.add(
@@ -3599,11 +3571,17 @@ class Storage:
     def _get_rollout_apartment(
         self, session: Session, rollout_id: str, apartment_id: str
     ) -> RolloutApartmentRecord:
+        # `FOR UPDATE`: on PostgreSQL/MariaDB the status check of the
+        # caller runs under this row lock, so two racing worker ticks cannot
+        # both see "queued" (SQLite gets the same from `BEGIN IMMEDIATE`;
+        # SQLAlchemy leaves the clause out there).
         record = session.scalar(
-            select(RolloutApartmentRecord).where(
+            select(RolloutApartmentRecord)
+            .where(
                 RolloutApartmentRecord.rollout_id == rollout_id,
                 RolloutApartmentRecord.apartment_id == apartment_id,
             )
+            .with_for_update()
         )
         if record is None:
             raise ValueError(f"{apartment_id!r} is not part of rollout {rollout_id!r}.")
@@ -4394,30 +4372,9 @@ class Storage:
             "clear_notified": False,
         }
         with self.session() as session:
-            dialect = session.get_bind().dialect.name
-            # See `_insert_heartbeats_ignoring_conflicts` above for why this
-            # branches on dialect name and why `postgresql`/`else` are
-            # excluded from coverage -- the same reasoning applies here
-            # unchanged (SQLite is this repository's only real database
-            # today; a real PostgreSQL target is needed to exercise that
-            # branch meaningfully, not just select it).
-            statement: Any
-            if dialect == "sqlite":
-                statement = _sqlite_dialect.insert(AlarmRecord).values(**values)
-            elif dialect == "postgresql":  # pragma: no cover -- see above
-                statement = _postgresql_dialect.insert(AlarmRecord).values(**values)
-            else:  # pragma: no cover -- see above
-                raise NotImplementedError(
-                    f"Insert-or-ignore for alarms is not implemented for the "
-                    f"{dialect!r} SQLAlchemy dialect -- see "
-                    "_insert_heartbeats_ignoring_conflicts's docstring for "
-                    "the same gap on the heartbeats table."
-                )
-            statement = statement.on_conflict_do_nothing(
-                index_elements=["apartment_id", "kind"],
-                index_where=text("cleared_at IS NULL"),
-            ).returning(AlarmRecord.id)
-            inserted_id = session.execute(statement).scalar()
+            inserted_id = insert_returning_id_unless_duplicate(
+                session, AlarmRecord, values, ["apartment_id", "kind"], "cleared_at IS NULL"
+            )
             if inserted_id is None:
                 return None
             record = session.get(AlarmRecord, inserted_id)
@@ -4792,31 +4749,17 @@ class Storage:
                 else None
             )
 
-            dialect = session.get_bind().dialect.name
-            # See `_insert_heartbeats_ignoring_conflicts`/`raise_alarm` above
-            # for why this branches on dialect name and why
-            # `postgresql`/`else` are excluded from coverage.
-            statement: Any
-            if dialect == "sqlite":
-                statement = _sqlite_dialect.insert(FaultAcknowledgementRecord).values(**values)
-            elif dialect == "postgresql":  # pragma: no cover -- see above
-                statement = _postgresql_dialect.insert(FaultAcknowledgementRecord).values(
-                    **values
-                )
-            else:  # pragma: no cover -- see above
-                raise NotImplementedError(
-                    f"Upsert for fault acknowledgements is not implemented for "
-                    f"the {dialect!r} SQLAlchemy dialect."
-                )
-            statement = statement.on_conflict_do_update(
-                index_elements=["apartment_id", "fault_kind", "zone", "since"],
-                set_={
+            upsert(
+                session,
+                FaultAcknowledgementRecord,
+                values,
+                ["apartment_id", "fault_kind", "zone", "since"],
+                {
                     "acknowledged_by": acknowledged_by,
                     "acknowledged_at": _naive_utc(now),
                     "note": note,
                 },
             )
-            session.execute(statement)
 
             entity_id = f"{apartment_id}:{fault_kind}:{zone}:{since_naive.isoformat()}"
             self._write_inventory_audit_log(
@@ -5515,25 +5458,25 @@ class Storage:
                 DeviceRecord.id == DeviceRegistrationRecord.device_id,
                 DeviceRecord.state == "decommissioned",
             ).exists()
-            statement = (
-                update(DeviceRegistrationRecord)
-                .where(
+            row = guarded_update(
+                session,
+                DeviceRegistrationRecord,
+                [
                     DeviceRegistrationRecord.code_hash == code_hash,
                     DeviceRegistrationRecord.used_at.is_(None),
                     DeviceRegistrationRecord.invalidated_at.is_(None),
                     DeviceRegistrationRecord.confirmed_at.is_(None),
                     DeviceRegistrationRecord.expires_at > normalized_now,
                     not_decommissioned,
-                )
-                .values(
+                ],
+                dict(
                     used_at=normalized_now,
                     public_key=public_key,
                     verification_code=verification_code,
                     reported_at=normalized_now,
-                )
-                .returning(DeviceRegistrationRecord.device_id)
+                ),
+                [DeviceRegistrationRecord.device_id],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return False
             device_id = row[0]
@@ -5565,21 +5508,21 @@ class Storage:
 
         normalized_now = _naive_utc(now)
         with self.session() as session:
-            statement = (
-                update(DeviceRegistrationRecord)
-                .where(
+            row = guarded_update(
+                session,
+                DeviceRegistrationRecord,
+                [
                     DeviceRegistrationRecord.id == registration_id,
                     DeviceRegistrationRecord.invalidated_at.is_(None),
                     DeviceRegistrationRecord.confirmed_at.is_(None),
-                )
-                .values(
+                ],
+                dict(
                     failed_confirmation_attempts=(
                         DeviceRegistrationRecord.failed_confirmation_attempts + 1
                     )
-                )
-                .returning(DeviceRegistrationRecord.failed_confirmation_attempts)
+                ),
+                [DeviceRegistrationRecord.failed_confirmation_attempts],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return
             if row[0] >= self._MAX_CONFIRMATION_ATTEMPTS:
@@ -6109,7 +6052,6 @@ class Storage:
         fresh_window_over_threshold = 1 > throttle_threshold
 
         with self.session() as session:
-            dialect = session.get_bind().dialect.name
             insert_values: dict[str, object] = {
                 "ip": ip,
                 "purpose": purpose,
@@ -6117,22 +6059,8 @@ class Storage:
                 "window_started_at": normalized_now,
                 "blocked_until": None,
             }
-            insert_statement: Any
-            if dialect == "sqlite":
-                insert_statement = _sqlite_dialect.insert(DeviceRegistrationThrottleRecord).values(
-                    **insert_values
-                )
-            elif dialect == "postgresql":  # pragma: no cover -- see `reserve_ip_login_attempt`
-                insert_statement = _postgresql_dialect.insert(
-                    DeviceRegistrationThrottleRecord
-                ).values(**insert_values)
-            else:  # pragma: no cover -- see `reserve_ip_login_attempt`
-                raise NotImplementedError(
-                    "Insert-or-ignore for the registration throttle table is not "
-                    f"implemented for the {dialect!r} SQLAlchemy dialect."
-                )
-            session.execute(
-                insert_statement.on_conflict_do_nothing(index_elements=["ip", "purpose"])
+            insert_skip_duplicates(
+                session, DeviceRegistrationThrottleRecord, insert_values, ["ip", "purpose"]
             )
 
             currently_blocked = and_(
@@ -6162,20 +6090,20 @@ class Storage:
                 else_=DeviceRegistrationThrottleRecord.blocked_until,
             )
 
-            statement = (
-                update(DeviceRegistrationThrottleRecord)
-                .where(
+            row = guarded_update(
+                session,
+                DeviceRegistrationThrottleRecord,
+                [
                     DeviceRegistrationThrottleRecord.ip == ip,
                     DeviceRegistrationThrottleRecord.purpose == purpose,
-                )
-                .values(
+                ],
+                dict(
                     failures=new_failures,
                     window_started_at=new_window_started_at,
                     blocked_until=new_blocked_until_expr,
-                )
-                .returning(DeviceRegistrationThrottleRecord.failures)
+                ),
+                [DeviceRegistrationThrottleRecord.failures],
             )
-            row = session.execute(statement).first()
             if row is None:  # pragma: no cover -- the insert above guarantees a row
                 return True
             resulting_failures = row[0]
@@ -6203,7 +6131,17 @@ class Storage:
                     DeviceRegistrationThrottleRecord.ip == ip,
                     DeviceRegistrationThrottleRecord.purpose == purpose,
                 )
-                .values(failures=func.max(DeviceRegistrationThrottleRecord.failures - 1, 0))
+                .values(
+                    # Portable "max(failures - 1, 0)": a two-argument `max()` is
+                    # scalar only on SQLite (PostgreSQL/MariaDB: aggregate).
+                    failures=case(
+                        (
+                            DeviceRegistrationThrottleRecord.failures > 0,
+                            DeviceRegistrationThrottleRecord.failures - 1,
+                        ),
+                        else_=0,
+                    )
+                )
             )
 
     def assign_registration_external_id(
@@ -6332,22 +6270,22 @@ class Storage:
         normalized_now = _naive_utc(now)
         new_expires_at = normalized_now + timedelta(minutes=self._TOKEN_NONCE_VALID_MINUTES)
         with self.session() as session:
-            statement = (
-                update(DeviceRegistrationRecord)
-                .where(
+            row = guarded_update(
+                session,
+                DeviceRegistrationRecord,
+                [
                     DeviceRegistrationRecord.external_id == external_id,
                     DeviceRegistrationRecord.invalidated_at.is_(None),
                     DeviceRegistrationRecord.confirmed_at.is_not(None),
                     DeviceRegistrationRecord.token_issued_at.is_(None),
-                )
-                .values(
+                ],
+                dict(
                     token_nonce_hash=nonce_hash,
                     token_nonce_expires_at=new_expires_at,
                     token_nonce_consumed_at=None,
-                )
-                .returning(DeviceRegistrationRecord.id)
+                ),
+                [DeviceRegistrationRecord.id],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return None
             return new_expires_at
@@ -6464,9 +6402,10 @@ class Storage:
         )
 
         with self.session() as session:
-            statement = (
-                update(DeviceRegistrationRecord)
-                .where(
+            row = guarded_update(
+                session,
+                DeviceRegistrationRecord,
+                [
                     DeviceRegistrationRecord.id == registration.id,
                     DeviceRegistrationRecord.confirmed_at.is_not(None),
                     DeviceRegistrationRecord.invalidated_at.is_(None),
@@ -6477,11 +6416,10 @@ class Storage:
                     DeviceRegistrationRecord.token_nonce_expires_at > normalized_now,
                     open_assignment_exists,
                     apartment_not_retired,
-                )
-                .values(token_issued_at=normalized_now, token_nonce_consumed_at=normalized_now)
-                .returning(DeviceRegistrationRecord.id)
+                ],
+                dict(token_issued_at=normalized_now, token_nonce_consumed_at=normalized_now),
+                [DeviceRegistrationRecord.id],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return None
 
@@ -6746,20 +6684,20 @@ class Storage:
         normalized_now = _naive_utc(now)
         new_expires_at = normalized_now + timedelta(minutes=self._TOKEN_NONCE_VALID_MINUTES)
         with self.session() as session:
-            statement = (
-                update(ApartmentRecord)
-                .where(
+            row = guarded_update(
+                session,
+                ApartmentRecord,
+                [
                     ApartmentRecord.id == apartment_id,
                     ApartmentRecord.reauth_old_token_hash.is_not(None),
-                )
-                .values(
+                ],
+                dict(
                     rotation_nonce_hash=nonce_hash,
                     rotation_nonce_expires_at=new_expires_at,
                     rotation_nonce_consumed_at=None,
-                )
-                .returning(ApartmentRecord.id)
+                ),
+                [ApartmentRecord.id],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return None
             return new_expires_at
@@ -6790,26 +6728,26 @@ class Storage:
         token_hash = hash_token(raw_token)
 
         with self.session() as session:
-            statement = (
-                update(ApartmentRecord)
-                .where(
+            row = guarded_update(
+                session,
+                ApartmentRecord,
+                [
                     ApartmentRecord.id == apartment_id,
                     ApartmentRecord.reauth_old_token_hash.is_not(None),
                     ApartmentRecord.rotation_nonce_hash == nonce_hash,
                     ApartmentRecord.rotation_nonce_consumed_at.is_(None),
                     ApartmentRecord.rotation_nonce_expires_at.is_not(None),
                     ApartmentRecord.rotation_nonce_expires_at > normalized_now,
-                )
-                .values(
+                ],
+                dict(
                     token_hash=token_hash,
                     reauth_old_token_hash=None,
                     rotation_nonce_hash=None,
                     rotation_nonce_expires_at=None,
                     rotation_nonce_consumed_at=normalized_now,
-                )
-                .returning(ApartmentRecord.id)
+                ),
+                [ApartmentRecord.id],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return None
 
@@ -7279,6 +7217,21 @@ class Storage:
         # makes two role edits (or an edit and a delete) strictly sequential.
         if self.engine.dialect.name == "sqlite":
             session.execute(text("BEGIN IMMEDIATE"))
+        else:
+            # PostgreSQL/MariaDB: no database-wide write lock. Every
+            # administration mutation instead locks the single row of
+            # Alembic's `alembic_version` table -- the one row every migrated
+            # database is guaranteed to have (the service refuses to start
+            # without it, `deploy/swarm/entrypoint.sh`). One lock, taken
+            # first, serializes them all: two concurrent demotions cannot
+            # both count the other one as still usable (write skew), and an
+            # edit and a delete of the same role cannot run into each other.
+            # Locking `ui_users` rows instead locked nothing on a database
+            # without accounts and let exactly that happen (a deadlock).
+            # On MariaDB the locking read comes first, so the snapshot for
+            # the later counts is taken after the other transaction
+            # committed.
+            session.execute(text("SELECT version_num FROM alembic_version FOR UPDATE"))
 
     @staticmethod
     def _usable_manager_count(session: Session, now: datetime) -> int:
@@ -7730,16 +7683,16 @@ class Storage:
         )
 
         with self.session() as session:
-            increment_statement = (
-                update(UiUserRecord)
-                .where(UiUserRecord.id == user_id)
-                .values(
+            row = guarded_update(
+                session,
+                UiUserRecord,
+                [UiUserRecord.id == user_id],
+                dict(
                     failed_attempts=new_failed_attempts,
                     failure_window_started_at=new_window_started_at,
-                )
-                .returning(UiUserRecord.failed_attempts, UiUserRecord.locked_until)
+                ),
+                [UiUserRecord.failed_attempts, UiUserRecord.locked_until],
             )
-            row = session.execute(increment_statement).first()
             if row is None:
                 return False
             updated_failed_attempts, existing_locked_until = row
@@ -7930,32 +7883,13 @@ class Storage:
         fresh_window_over_threshold = 1 > throttle_threshold
 
         with self.session() as session:
-            dialect = session.get_bind().dialect.name
             insert_values: dict[str, object] = {
                 "ip": ip,
                 "failures": 0,
                 "window_started_at": normalized_now,
                 "blocked_until": None,
             }
-            # See `_insert_heartbeats_ignoring_conflicts` above for why this
-            # branches on dialect name and why `postgresql`/`else` are
-            # excluded from coverage -- the same reasoning applies here
-            # unchanged.
-            insert_statement: Any
-            if dialect == "sqlite":
-                insert_statement = _sqlite_dialect.insert(UiLoginThrottleRecord).values(
-                    **insert_values
-                )
-            elif dialect == "postgresql":  # pragma: no cover -- see above
-                insert_statement = _postgresql_dialect.insert(UiLoginThrottleRecord).values(
-                    **insert_values
-                )
-            else:  # pragma: no cover -- see above
-                raise NotImplementedError(
-                    "Insert-or-ignore for the login throttle table is not implemented "
-                    f"for the {dialect!r} SQLAlchemy dialect."
-                )
-            session.execute(insert_statement.on_conflict_do_nothing(index_elements=["ip"]))
+            insert_skip_duplicates(session, UiLoginThrottleRecord, insert_values, ["ip"])
 
             currently_blocked = and_(
                 UiLoginThrottleRecord.blocked_until.is_not(None),
@@ -7984,17 +7918,17 @@ class Storage:
                 else_=UiLoginThrottleRecord.blocked_until,
             )
 
-            statement = (
-                update(UiLoginThrottleRecord)
-                .where(UiLoginThrottleRecord.ip == ip)
-                .values(
+            row = guarded_update(
+                session,
+                UiLoginThrottleRecord,
+                [UiLoginThrottleRecord.ip == ip],
+                dict(
                     failures=new_failures,
                     window_started_at=new_window_started_at,
                     blocked_until=new_blocked_until_expr,
-                )
-                .returning(UiLoginThrottleRecord.failures)
+                ),
+                [UiLoginThrottleRecord.failures],
             )
-            row = session.execute(statement).first()
             if row is None:  # pragma: no cover -- the insert above guarantees a row
                 return True
             resulting_failures = row[0]
@@ -8032,7 +7966,14 @@ class Storage:
             session.execute(
                 update(UiLoginThrottleRecord)
                 .where(UiLoginThrottleRecord.ip == ip)
-                .values(failures=func.max(UiLoginThrottleRecord.failures - 1, 0))
+                .values(
+                    # Portable "max(failures - 1, 0)": a two-argument `max()` is
+                    # scalar only on SQLite (PostgreSQL/MariaDB: aggregate).
+                    failures=case(
+                        (UiLoginThrottleRecord.failures > 0, UiLoginThrottleRecord.failures - 1),
+                        else_=0,
+                    )
+                )
             )
 
     # -- ui sessions (P3.0) -------------------------------------------------------
@@ -8308,19 +8249,19 @@ class Storage:
 
         normalized_now = _naive_utc(now)
         with self.session() as session:
-            statement = (
-                update(WebauthnChallengeRecord)
-                .where(
+            row = guarded_update(
+                session,
+                WebauthnChallengeRecord,
+                [
                     WebauthnChallengeRecord.id == challenge_id,
                     WebauthnChallengeRecord.purpose == purpose,
                     WebauthnChallengeRecord.binding == binding,
                     WebauthnChallengeRecord.consumed.is_(False),
                     WebauthnChallengeRecord.expires_at > normalized_now,
-                )
-                .values(consumed=True)
-                .returning(WebauthnChallengeRecord.challenge)
+                ],
+                dict(consumed=True),
+                [WebauthnChallengeRecord.challenge],
             )
-            row = session.execute(statement).first()
             if row is None:
                 return None
             challenge: bytes = row[0]
@@ -8629,21 +8570,10 @@ class Storage:
 
 
 def create_engine_from_url(url: str) -> Engine:
-    connect_args: dict[str, object] = {}
-    if url.startswith("sqlite"):
-        # SQLite serializes writers at the file level; its default busy
-        # timeout is 0, so a second writer that arrives while another
-        # transaction is still committing fails immediately with "database
-        # is locked" instead of waiting briefly for its turn. P2.1b review:
-        # concurrent `POST /v1/heartbeats`/`POST /v1/heartbeat` requests for
-        # the same apartment (a genuine race, or an agent retry) are exactly
-        # this case, and the insert-or-ignore write this module now uses for
-        # heartbeats (`_insert_heartbeats_ignoring_conflicts`) is meant to
-        # let concurrent writers succeed, not fail on a lock it could have
-        # simply waited out. 30s comfortably covers the short, single-batch
-        # insert transactions this module ever runs.
-        connect_args["timeout"] = 30
-    return create_engine(url, future=True, connect_args=connect_args)
+    """Engine for SQLite, PostgreSQL or MariaDB -- per-dialect options and
+    session settings come from `fleet.db_dialect`."""
+
+    return prepare_engine(create_engine(url, future=True, **engine_options(url)))
 
 
 def create_storage(url: str) -> Storage:
@@ -8666,7 +8596,10 @@ def _alembic_config(url: str) -> Config:
 
     config = Config()
     config.set_main_option("script_location", str(_MIGRATIONS_DIR))
-    config.set_main_option("sqlalchemy.url", url)
+    # ConfigParser interpolates `%`: a percent-encoded password (needed for
+    # `@`, `:`, `/` in it) would otherwise crash every migration and print
+    # the clear-text URL into the log. `%%` reads back as a single `%`.
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     return config
 
 

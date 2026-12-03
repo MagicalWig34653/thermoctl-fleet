@@ -263,6 +263,74 @@ def test_restore_failure_reports_that_fleet_stays_stopped(
 
 
 # ---------------------------------------------------------------------------
+# optional external MariaDB (FLEET_DATABASE_SECRET)
+# ---------------------------------------------------------------------------
+
+
+def _with_database_secret(env: dict[str, str]) -> dict[str, str]:
+    env_file = Path(env["FLEET_SWARM_ENV"])
+    env_file.write_text(env_file.read_text() + "FLEET_DATABASE_SECRET=t_database_v1\n")
+    return env
+
+
+def _stack_deploy(env: dict[str, str]) -> str:
+    return next(line for line in _calls(env) if line.startswith("docker stack deploy"))
+
+
+def test_update_without_database_secret_deploys_only_the_sqlite_stack(
+    stub: dict[str, str],
+) -> None:
+    stub["STUB_NEW_AFTER"] = "0"
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode == 0, result.stderr
+    deploy = _stack_deploy(stub)
+    assert f"--compose-file={SWARM / 'stack.yaml'}" in deploy
+    assert "stack.mariadb.yaml" not in deploy
+    assert not any("t_database_v1" in line for line in _calls(stub))
+
+
+def test_update_with_database_secret_checks_it_and_adds_the_mariadb_overlay(
+    stub: dict[str, str],
+) -> None:
+    _with_database_secret(stub)
+    stub["STUB_NEW_AFTER"] = "0"
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode == 0, result.stderr
+    calls = _calls(stub)
+    assert "docker secret inspect t_database_v1" in calls
+    deploy = _stack_deploy(stub)
+    assert f"--compose-file={SWARM / 'stack.yaml'}" in deploy
+    assert f"--compose-file={SWARM / 'stack.mariadb.yaml'}" in deploy
+
+
+@pytest.mark.parametrize(
+    ("mode", "args"),
+    [("backup", ["new.sqlite3"]), ("restore", ["--replace", "x"]), ("migrate", [NEW_IMAGE, "s"])],
+)
+def test_sqlite_maintenance_refuses_an_external_database(
+    stub: dict[str, str], tmp_path: Path, mode: str, args: list[str]
+) -> None:
+    _with_database_secret(stub)
+    result = _run("admin.sh", stub, mode, *[str(tmp_path / a) if "." in a else a for a in args])
+    assert result.returncode != 0
+    assert "gilt nur für SQLite" in result.stderr
+    assert not any(line.startswith("RUN ") for line in _calls(stub))
+
+
+def test_mariadb_overlay_mounts_the_url_secret_the_entrypoint_reads() -> None:
+    import yaml
+
+    overlay = yaml.safe_load((SWARM / "stack.mariadb.yaml").read_text())
+    base = yaml.safe_load((SWARM / "stack.yaml").read_text())
+    targets = {entry["target"] for entry in overlay["services"]["fleet"]["secrets"]}
+    base_targets = {entry["target"] for entry in base["services"]["fleet"]["secrets"]}
+    assert targets == base_targets | {"fleet_database_url"}
+    assert overlay["secrets"]["database"] == {"external": True, "name": "${FLEET_DATABASE_SECRET}"}
+    assert "/run/secrets/fleet_database_url" in (SWARM / "entrypoint.sh").read_text()
+    assert "FLEET_DATABASE_SECRET=" in (SWARM / "stack.env.example").read_text()
+
+
+# ---------------------------------------------------------------------------
 # shellcheck finds the sourced files from any directory
 # ---------------------------------------------------------------------------
 

@@ -1003,7 +1003,8 @@ def _first_length_error(*fields: tuple[str, str, int]) -> str | None:
     PostgreSQL an over-length VARCHAR raises instead of truncating"
     (unlike SQLite, which the test suite runs against), so a value that
     fits in this repository's own tests could still 500 in a PostgreSQL
-    deployment without this check. Mirrors the other validation errors in
+    or MariaDB (strict mode, `fleet/db_dialect.py`) deployment without
+    this check. Mirrors the other validation errors in
     this file: a message, re-rendered with a 400, never a raised
     `DataError`/`IntegrityError` from the database layer."""
 

@@ -14,6 +14,7 @@ from fleet.totp_crypto import decrypt_totp_secret, load_totp_key
 from tools import dev_fleet, docs_screenshots
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_first_start_creates_private_state_and_real_account(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -50,6 +51,7 @@ def test_first_start_creates_private_state_and_real_account(
     assert calls == [{"host": "127.0.0.1", "port": 8123, "reload": False, "reload_dirs": None}]
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_second_start_reuses_credentials_without_duplicate_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -71,6 +73,7 @@ def test_second_start_reuses_credentials_without_duplicate_output(
     assert login == (state / "demo-login.txt").read_bytes()
 
 
+@pytest.mark.sqlite_only("starts a separate process on a SQLite URL")
 def test_reset_requires_confirmation_and_replaces_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
