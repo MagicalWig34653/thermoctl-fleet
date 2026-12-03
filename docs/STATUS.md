@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-03.
 
+## Zigbee-Netz, Abnahme Runde 4 (2026-12-03, Karte 1E9E3185)
+
+**Netzkarte als radialer Baum (wie thermoctl):** Jedes Gerät hängt an seiner stärksten
+Verbindung einen Ring weiter innen; die Kinder eines Geräts teilen sich höchstens 300° um
+es herum, innerhalb seines eigenen Winkelbereichs. Die Ringe wachsen gemeinsam, bis keine
+Baumverbindung das Koordinator-Symbol (30 px Abstand zur Mitte) oder ein fremdes Symbol
+(24 px) schneidet; eine Verbindung außerhalb des Baums, deren gerade Linie das täte, wird
+als Bogen darum herum gezeichnet. Ringbeschriftungen stehen nach den Linien (oben, mit
+Halo) an einer Stelle, die keine Linie schneidet und kein Symbol verdeckt, auf dem Ring
+oder knapp daneben, wenn er keine Lücke hat. Der erste Ring hat 84 px Radius. Test:
+`tests/test_ui_zigbee_layout.py` (kleines Netz, 30-Geräte-Netz des Browsertests,
+30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten).
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)

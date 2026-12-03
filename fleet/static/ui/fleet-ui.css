@@ -865,7 +865,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .zigbee-ring{fill:none;stroke:var(--line);stroke-width:1.5}
 .zigbee-band-line{stroke:var(--danger);stroke-width:1.5;stroke-dasharray:6 5}
 .zigbee-ring-label{font-size:12px;fill:var(--fleet-muted-text);paint-order:stroke;stroke:var(--background);stroke-width:4px;stroke-linejoin:round}
-.zigbee-link{stroke:var(--zigbee-quality);stroke-width:2}
+.zigbee-link{fill:none;stroke:var(--zigbee-quality);stroke-width:2}
 .zigbee-link.borderline{stroke-dasharray:7 4}
 .zigbee-link.weak{stroke-dasharray:2 4;stroke-width:3}
 .zigbee-sample.borderline{border-top-style:dashed}

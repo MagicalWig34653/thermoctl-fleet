@@ -22,17 +22,14 @@ Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stünd
         aria-label="Netzdiagramm mit {{ topology.nodes | length }} anonymen Geräten und {{ topology.links | length }} Verbindungen, {{ topology.weak_count }} davon schwach">
         {% for ring in topology.rings if ring.radius %}
         <circle class="zigbee-ring" cx="{{ topology.center_x }}" cy="{{ topology.center_y }}" r="{{ ring.radius }}" />
-        <text class="zigbee-ring-label" x="{{ ring.label_x }}" y="{{ ring.label_y }}" text-anchor="middle">{{ ring.label }}</text>
         {% endfor %}
         {% if topology.no_path_band_y is not none %}
         <line class="zigbee-band-line" x1="12" x2="{{ topology.width - 12 }}" y1="{{ topology.no_path_band_y }}" y2="{{ topology.no_path_band_y }}" />
-        <text class="zigbee-ring-label" x="{{ topology.center_x }}" y="{{ topology.no_path_band_y + 18 }}" text-anchor="middle">Ohne Pfad zum Koordinator</text>
         {% endif %}
         {% for link in topology.links %}
-        <line class="zigbee-link {{ link.quality }}" x1="{{ link.source.x }}" y1="{{ link.source.y }}"
-              x2="{{ link.target.x }}" y2="{{ link.target.y }}">
+        <path class="zigbee-link {{ link.quality }}" d="{{ link.path }}">
             <title>{{ link.source.label }} – {{ link.target.label }}, LQI {{ link.lqi }}</title>
-        </line>
+        </path>
         {% endfor %}
         {% for node in topology.nodes %}
         <g transform="translate({{ node.x }} {{ node.y }})" class="zigbee-node {{ node.quality }}" data-role="{{ node.role }}" data-weak="{{ 'true' if node.weak else 'false' }}">
@@ -52,6 +49,13 @@ Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stünd
             {% endif %}
         </g>
         {% endfor %}
+        {# Ring labels last: on top of every line, with a halo, in a gap the layout keeps free. #}
+        {% for ring in topology.rings if ring.radius %}
+        <text class="zigbee-ring-label" x="{{ ring.label_x }}" y="{{ ring.label_y }}" text-anchor="middle">{{ ring.label }}</text>
+        {% endfor %}
+        {% if topology.no_path_band_y is not none %}
+        <text class="zigbee-ring-label" x="{{ topology.center_x }}" y="{{ topology.no_path_band_y + 18 }}" text-anchor="middle">Ohne Pfad zum Koordinator</text>
+        {% endif %}
     </svg>
     </div>
     {% if topology.repeater_hint %}
