@@ -28,6 +28,15 @@ Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundl
   (eingesäte Namen und Werte in keiner Antwort, Ablauf ohne Fleet, Widerruf, fremdes
   Gateway, Tokentrennung, Ende zu Ende über TLS und SSE). Browsertest um
   `/ui/maintenance` erweitert (390/1440 px, hell und dunkel).
+- **Kreuzreview eingearbeitet:** Agent schließt bei unlesbarem oder nicht schreibbarem
+  Zustand (fail closed), hält Widerrufe 24 h plus Skew statt nach Anzahl (höchstens 1000
+  Einträge), beantwortet eine erneut zugestellte Anfrage aus dem Zwischenspeicher, holt
+  Anfragen auch über den Poll-Weg ab, begrenzt DNS-Auflösung per Zeitlimit. Fleet: falscher
+  TOTP-Code beim Token zählt gegen die Kontosperre, gesperrte Konten erhalten weder Token
+  noch MCP-Zugang, Dauer muss endlich sein (`nan`/`inf` → 400), höchstens 4 wartende
+  MCP-Aufrufe je Person (asynchrones Warten, kein blockierter Thread).
+- **Betrieb:** `FLEET_MAINTENANCE_SIGNER_URL`, `FLEET_MAINTENANCE_SIGNER_TOKEN`,
+  `FLEET_MAINTENANCE_MCP_WAIT_S` in `deploy/compose/.env.example` (auskommentiert).
 - **Offen:** Klasse „Beheben“ erst nach Linos Antwort auf Frage 11, Shell über MCP
   (Frage 9), Stellprobe (Frage 10). Betrieb: Signierdienst und Schlüsseldatei auf dem
   Gateway (Image-Rezept) sind noch nicht eingerichtet; ohne sie bleibt der Zugang aus.

@@ -616,3 +616,57 @@ def test_maintenance_permission_has_a_label_and_the_users_page_renders(
     page = client.get("/ui/users")
     assert page.status_code == 200
     assert "Wartungszugang" in page.text
+
+
+# -- review fixes: TOTP brute force, odd durations, busy cap, lock ------------------
+
+
+def test_wrong_token_code_counts_against_the_lockout_and_a_lock_refuses(
+    client: TestClient, storage: Storage, ready: str, user_id: int, totp_secret: str
+) -> None:
+    before = storage.get_ui_user_by_id(user_id)
+    assert before is not None
+    response = client.post(
+        "/ui/maintenance/tokens", data={"totp_code": "000000", "csrf_token": _csrf(client)}
+    )
+    assert response.status_code == 400
+    after = storage.get_ui_user_by_id(user_id)
+    assert after is not None and after.failed_attempts == before.failed_attempts + 1
+
+    # Locked (threshold 1 locks at once): even a correct code mints no token.
+    storage.record_ui_login_failure(user_id, datetime.now(UTC), 1, 3600, 3600)
+    code = pyotp.TOTP(totp_secret).at(datetime.now(UTC) + timedelta(seconds=60))
+    response = client.post(
+        "/ui/maintenance/tokens", data={"totp_code": code, "csrf_token": _csrf(client)}
+    )
+    assert response.status_code in (400, 303)
+    assert "data-mcp-token" not in response.text
+
+
+@pytest.mark.parametrize("hours", ["nan", "inf", "-inf", "abc"])
+def test_grant_duration_must_be_a_finite_number(
+    client: TestClient, storage: Storage, ready: str, hours: str
+) -> None:
+    assert _grant(client, apartment_id=OTHER_APARTMENT, hours=hours).status_code == 400
+    grants = MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+    assert [g.apartment_id for g in grants] == [APARTMENT]
+
+
+def test_too_many_waiting_calls_are_refused_as_busy(
+    client: TestClient, ready: str, user_id: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fleet.maintenance_mcp as mcp
+
+    monkeypatch.setitem(mcp._waiting, user_id, mcp._MAX_PARALLEL_CALLS)
+    result = _tool(client, ready, "services", gateway=APARTMENT)
+    assert result["isError"] is True
+    assert "Zu viele gleichzeitige Aufrufe" in result["content"][0]["text"]
+    assert mcp._waiting[user_id] == mcp._MAX_PARALLEL_CALLS  # nothing leaked
+
+
+def test_temporarily_locked_user_cannot_use_the_mcp(
+    client: TestClient, storage: Storage, ready: str, user_id: int
+) -> None:
+    assert _rpc(client, ready, "tools/list").status_code == 200
+    storage.record_ui_login_failure(user_id, datetime.now(UTC), 1, 3600, 3600)
+    assert _rpc(client, ready, "tools/list").status_code == 401

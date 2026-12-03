@@ -13,6 +13,7 @@ import json
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -493,3 +494,28 @@ def test_connectivity_check_survives_a_hanging_resolver(
     assert dumped["checks"] == [
         {"name": "fleet_dns", "ok": False, "duration_ms": None, "error": "dns"}
     ]
+
+
+@pytest.mark.parametrize(
+    "respond",
+    [
+        lambda request: httpx.Response(503),
+        lambda request: httpx.Response(200, content=b"not json"),
+        lambda request: httpx.Response(200, json={"not": "a list"}),
+    ],
+)
+def test_maintenance_poll_is_best_effort(respond: Any) -> None:
+    from agent.commands_channel import _poll_maintenance
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), base_url="http://fleet")
+    assert _poll_maintenance(client) == []
+
+
+def test_maintenance_poll_survives_a_transport_error() -> None:
+    from agent.commands_channel import _poll_maintenance
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(refuse), base_url="http://fleet")
+    assert _poll_maintenance(client) == []

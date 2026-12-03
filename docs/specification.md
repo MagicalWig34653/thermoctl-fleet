@@ -261,8 +261,11 @@ this order: request id seen before, request expiry (2 minutes), signature, gatew
 clock (not before 2026), start (5 minutes skew) and expiry of the grant, revocation, class.
 "Check" tools additionally need a writable local log. Each request and each rejection is
 written to the local log. The expiry works without any fleet connection. A revocation is an
-unsigned request that can only remove rights; the agent keeps revoked grant ids (last 200)
-across restarts.
+unsigned request that can only remove rights; the agent keeps a revoked grant id for 24 hours
+plus the skew (longer than any grant can live) across restarts, and at most 1000 seen or
+revoked ids -- beyond that, and whenever its state file cannot be read or written, it refuses
+every request (fail closed) instead of forgetting a revocation. A request that arrives again
+(stream reconnect) gets the answer already given, it is not run a second time.
 
 **Login to the MCP endpoint:** a personal token (`fmcp_...`, stored as a hash), created on
 `/ui/maintenance` only after a fresh TOTP code (the same replay guard as the login), valid
