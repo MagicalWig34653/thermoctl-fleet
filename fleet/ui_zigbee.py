@@ -3,7 +3,7 @@
 The drawing puts the coordinator in the middle and every other device on the
 ring of its distance (`depth`) to it, as a radial tree like thermoctl's map: each
 device hangs below its strongest link one ring further in, and the children of a
-router fan out in at most 180 degrees seen from the router. The rings grow until no tree link
+router fan out in at most 240 degrees seen from the router. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
 line would, bows round them. Ring labels go where no line crosses them, beside their
 ring or, in a net too dense for that, above the rings. Devices
@@ -37,14 +37,21 @@ NODE_SPACING = 56
 MARGIN = 50
 BAND_PADDING = 24
 BAND_ROW = 64
-# The children of a router fan out in at most 180 degrees *seen from the router*: every
-# child lies in front of the tangent through the router, at least FAN_SLACK beyond it.
-# Why 180: within that half-plane every line to a child runs away from the coordinator
-# (its distance to the middle only grows), so a fan can never curl back over the
-# coordinator or the router's own line to its parent, at any ring radius -- the
-# earlier 300 degrees, measured at the coordinator, left about 308 at the router.
-# Anything wider points some child line back towards the middle; anything narrower
-# only makes the rings larger without keeping a line off anything more.
+# The children of a router fan out in at most 2 * FAN_HALF = 240 degrees *seen from the
+# router*: every child line keeps at least 60 degrees from the router's line back to
+# the coordinator (the earlier 300 degrees, measured at the coordinator, left about 308
+# at the router, so the fan curled back over coordinator and parent line). FAN_SLACK
+# is a few px of room in front of that limit.
+# Why 240 and not 180: what counts is that no line runs through the coordinator, the
+# parent line or a ring label. Routing and the layout tests make sure of that, and the
+# 60 degrees keep the outermost child lines well off the coordinator symbol already
+# (from a router at least FIRST_RING out, the symbol lies within about +-12 degrees,
+# with COORDINATOR_CLEARANCE within +-21).
+# 180 degrees kept every child line running away from the middle, but forced a single
+# router with 27 children onto a ring of 536 px: 1172 px wide, cut off at 1280 px, with
+# 500 px of nothing below the coordinator. 240 degrees let the fan use part of that
+# room and bring the same net down to a width that fits.
+FAN_HALF = 2 * pi / 3
 FAN_SLACK = 4
 # Links keep COORDINATOR_CLEARANCE from the coordinator's centre (symbol 17 plus a
 # margin) and NODE_CLEARANCE from any other symbol (dashed weak ring 20).
@@ -209,13 +216,14 @@ def _parents(report: ZigbeeTopology) -> tuple[dict[int, int | None], set[tuple[i
 def _fan_wedge(length: float, inner: float) -> float:
     """Angle round the middle for children needing `length` px along their ring below a
     router on radius `inner`: the wedge for which the ring is smallest that both gives
-    them that room (radius >= length / wedge) and keeps them in front of the router's
-    tangent (radius >= inner / cos(wedge / 2), see `_ring_radius`). Bisection; < pi."""
+    them that room (radius >= length / wedge) and keeps them within `FAN_HALF` of the
+    outward direction at the router (radius >= inner * sin(FAN_HALF) /
+    sin(FAN_HALF - wedge / 2), see `_ring_radius`). Bisection; < 2 * FAN_HALF."""
 
-    low, high = 0.0, pi
+    low, high = 0.0, 2 * FAN_HALF
     for _ in range(40):
         wedge = (low + high) / 2
-        if length * cos(wedge / 2) > inner * wedge:
+        if length * sin(FAN_HALF - wedge / 2) > inner * sin(FAN_HALF) * wedge:
             low = wedge
         else:
             high = wedge
@@ -230,9 +238,11 @@ def _ring_radius(
     previous: float,
 ) -> float:
     """Smallest radius for a ring that keeps neighbours `NODE_SPACING` apart and every
-    child at least `FAN_SLACK` in front of its router's tangent (radius * cos(turn)
-    >= router radius + slack): its fan then spans at most 180 degrees at the router.
-    Growing all rings by one factor later keeps that."""
+    child within `FAN_HALF` of the outward direction at its router: a child `turn`
+    round the middle from its router lies on the right side of the router's ray at
+    FAN_HALF when radius * sin(FAN_HALF - turn) >= (router radius + slack) *
+    sin(FAN_HALF). Its fan then spans at most 240 degrees at the router. Growing all
+    rings by one factor later keeps that."""
 
     needed = previous + RING_GAP if previous else FIRST_RING
     ordered = sorted(angle[i] % TAU for i in ids)
@@ -245,7 +255,8 @@ def _ring_radius(
         if up is None or up == centre:
             continue
         turn = abs((angle[i] - angle[up] + pi) % TAU - pi)
-        needed = max(needed, (previous + FAN_SLACK) / max(cos(turn), 0.05))
+        reach = max(sin(FAN_HALF - turn), 0.05) if turn < FAN_HALF else 0.05
+        needed = max(needed, (previous + FAN_SLACK) * sin(FAN_HALF) / reach)
     return float(ceil(needed))
 
 
@@ -254,7 +265,7 @@ def _tree_layout(
 ) -> tuple[dict[int, float], dict[int, float]]:
     """Radial tree, ring by ring from the middle: every device gets an angular slot in
     proportion to the devices hanging below it, and its children share a wedge round
-    the middle inside that slot, narrow enough to stay within 180 degrees seen from the
+    the middle inside that slot, narrow enough to stay within 240 degrees seen from the
     router (`_fan_wedge`, from the router ring's actual radius). Angles and radii."""
 
     estimate = _ring_estimate(members)

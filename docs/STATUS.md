@@ -6,13 +6,16 @@ Last updated: 2026-12-03.
 
 **Netzkarte als radialer Baum (wie thermoctl):** Jedes Gerät hängt an seiner stärksten
 Verbindung einen Ring weiter innen; die Kinder eines Routers liegen, **am Router gemessen**,
-in höchstens 180° (jedes Kind vor der Tangente durch den Router), innerhalb seines eigenen
-Winkelbereichs. Begründung: In dieser Halbebene entfernt sich jede Linie zu einem Kind vom
-Koordinator, der Fächer kann also weder über den Koordinator noch über die eigene Linie
-zum Elterngerät zurücklaufen; die früheren 300° waren am Koordinator gemessen und ergaben
-am Router rund 308°. Folge: Ein Router mit vielen Kindern braucht einen größeren äußeren
-Ring (27 Kinder an einem Router: Ring 2 mit 536 statt 290 px Radius, Diagramm 1172 statt
-680 px breit, waagerecht verschiebbar). Die Ringe wachsen gemeinsam, bis keine
+in höchstens 240° (Entscheidung der Hauptsession): Jede Linie zu einem Kind hält
+mindestens 60° Abstand zur Linie des Routers zurück zum Koordinator, innerhalb seines
+eigenen Winkelbereichs. Die früheren 300° waren am Koordinator gemessen und ergaben am
+Router rund 308°, der Fächer lief über Koordinator und Elternlinie zurück. Eine erste
+Fassung mit 180° hielt das rein geometrisch fern, machte das 30-Geräte-Netz aber 1172 px
+breit (bei 1280 px abgeschnitten, unter dem Koordinator rund 500 px leer). Gefordert ist,
+dass keine Linie durch Koordinator, Elternlinie oder Ringbeschriftung läuft; das sichern
+Routing und die Layouttests. Mit 240° hat Ring 2 bei 27 Kindern an einem Router 397 px
+Radius, das Diagramm ist 894 px breit und passt bei 1280 px ganz in seinen Rahmen
+(Browsertest: kein waagerechtes Scrollen, kein Symbol außerhalb). Die Ringe wachsen gemeinsam, bis keine
 Baumverbindung das Koordinator-Symbol (30 px Abstand zur Mitte) oder ein fremdes Symbol
 (24 px) schneidet; eine Verbindung außerhalb des Baums, deren gerade Linie das täte, wird
 als Bogen darum herum gezeichnet. Das gilt auch im Band „Ohne Pfad“: Seine Positionen

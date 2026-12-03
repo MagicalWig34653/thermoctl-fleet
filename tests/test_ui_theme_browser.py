@@ -747,6 +747,23 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                                 "eigene Linie des Koordinators berührt sein Symbol; "
                                 "„Abstand 1“ steht frei über den Linien.",
                             )
+            # At 1280 px the 30-device net fits its frame whole: no sideways scrolling and
+            # every symbol inside the frame (the fan at its router keeps 60 degrees clear
+            # either side of the line back to the coordinator, so it uses the room below).
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.reload()
+            scroll = page.locator(".zigbee-scroll")
+            extent = scroll.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
+            assert extent[0] <= extent[1], extent
+            outside = scroll.evaluate("""(e) => {
+                const frame = e.getBoundingClientRect();
+                return [...e.querySelectorAll('.zigbee-node')].map((n) => {
+                    const r = n.getBoundingClientRect();
+                    return r.left < frame.left || r.right > frame.right
+                        ? n.querySelector('title').textContent : null;
+                }).filter(Boolean);
+            }""")
+            assert outside == [], outside
             page.set_viewport_size({"width": 390, "height": 844})
             page.reload()  # goto to the same URL with a hash would not load the page again
             scroll = page.locator(".zigbee-scroll")

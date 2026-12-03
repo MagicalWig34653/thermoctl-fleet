@@ -9,7 +9,8 @@ Python-Layoutmodell, unabhängig von dessen eigener Rechnung:
 - keine Verbindung schneidet ein fremdes Knotensymbol,
 - keine Verbindung schneidet eine Ringbeschriftung, und die Beschriftung steht
   in einer Lücke zwischen den Symbolen,
-- die Kinder eines Routers liegen, vom Router aus gemessen, in höchstens 180°,
+- die Kinder eines Routers liegen, vom Router aus gemessen, in höchstens 240°
+  (mindestens 60° Abstand zur Richtung Router→Koordinator),
 
 für das kleine Netz und das 30-Geräte-Netz, jeweils mit Verbindungen, die nicht
 zum Baum gehören (Router untereinander, Gerät mit zwei Routern).
@@ -268,7 +269,12 @@ def test_links_stay_in_the_drawing_and_off_the_band_caption(view: TopologyView) 
             )
 
 
-ROUTER_FAN = 180  # Grad; Begründung beim Kommentar zu FAN_SLACK in fleet/ui_zigbee.py
+# Grad. Gefordert ist, dass keine Linie durch Koordinator, Elternlinie oder
+# Ringbeschriftung läuft; das sichern Routing und die Tests oben. 180° hielt das schon
+# geometrisch ein, machte das 30-Geräte-Netz aber 1172 px breit (abgeschnitten bei
+# 1280 px, unten 500 px leer). 240° lassen ±60° um die Linie zurück zum Koordinator
+# frei; Begründung beim Kommentar zu FAN_SLACK in fleet/ui_zigbee.py.
+ROUTER_FAN = 240
 
 
 def _tree_children(view: TopologyView) -> dict[int, list[PlacedNode]]:
@@ -290,13 +296,14 @@ def _tree_children(view: TopologyView) -> dict[int, list[PlacedNode]]:
     return children
 
 
-def test_children_fan_out_at_most_180_degrees_seen_from_their_router(
+def test_children_fan_out_at_most_240_degrees_seen_from_their_router(
     view: TopologyView,
 ) -> None:
     """Gemessen am Router, nicht am Koordinator (Gegenlese Befund 3): Vom Koordinator aus
     belegten 28 Kinder höchstens 300°, vom Router aus aber rund 308°, der Fächer lief
-    zurück über Koordinator und Elternlinie. Jedes Kind liegt höchstens 90° neben der
-    Richtung Koordinator→Router, der Fächer also in höchstens 180°."""
+    zurück über Koordinator und Elternlinie. Jedes Kind liegt höchstens 120° neben der
+    Richtung Koordinator→Router, also mindestens 60° neben der Linie zurück zum
+    Koordinator, der Fächer in höchstens 240°."""
 
     by_index = {node.index: node for node in view.nodes}
     centre = (view.center_x, view.center_y)
@@ -320,7 +327,8 @@ def test_children_fan_out_at_most_180_degrees_seen_from_their_router(
 
 def test_wide_fan_is_measured_at_the_router() -> None:
     """Das 30-Geräte-Netz des Browsertests: 27 Kinder an einem Router. Vom Router aus
-    gemessen belegen sie mehr als die Hälfte, aber nicht mehr als 180°."""
+    gemessen nutzen sie auch Platz unterhalb der Tangente (mehr als 180°, sonst wird das
+    Netz unnötig breit), aber nicht mehr als 240°."""
 
     view = build_topology_view(_browser_net(), NOW)
     (router,) = [n for n in view.nodes if n.role == "router"]
@@ -331,7 +339,7 @@ def test_wide_fan_is_measured_at_the_router() -> None:
     assert len(angles) == 27
     gaps = [(b - a) % 360 for a, b in zip(angles, angles[1:] + angles[:1], strict=True)]
     span = 360 - max(gaps)
-    assert 90 < span <= ROUTER_FAN + 1, span
+    assert 180 < span <= ROUTER_FAN + 1, span
 
 
 def test_ring_labels_are_drawn_above_the_links() -> None:
