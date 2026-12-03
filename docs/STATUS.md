@@ -38,7 +38,7 @@ gegen jedes Symbol; das Wachsen der Ringe springt direkt um so viele Stufen, wie
 schlimmste Kreuzung braucht; ein Bogen prüft zuerst die Symbole, an denen frühere
 Versuche derselben Linie scheiterten. Der Fächerwinkel je Router ergibt sich aus dem
 tatsächlichen Radius seines Rings, nicht aus einer Schätzung. Rechenzeit für einen
-dichten Bericht am Limit rund 0,65 s; Test mit Grenze 2 s (Rechenzeit, nicht Wanduhr)
+dichten Bericht am Limit rund 0,65 s, auf den CI-Runnern 3 bis 4 s; Test mit Grenze 8 s, an der die alte Fassung schon lokal scheiterte (Rechenzeit, nicht Wanduhr)
 in `tests/test_ui_zigbee_layout.py`. Ein solches Netz wird sehr groß (über 11.000 px), weil
 Geräte mit wenigen Nachkommen im Winkel eng stehen und der Ring dann für 56 px Abstand
 wachsen muss; das war vorher genauso.
