@@ -174,3 +174,20 @@ def test_average_over_the_last_complete_days() -> None:
 
 def test_average_without_complete_days_is_none() -> None:
     assert average_daily_written([WearDay(day=START, written_bytes=5)], START) is None
+
+
+def test_contradicting_rates_drop_the_latest_bound_instead_of_showing_the_past() -> None:
+    # Level 2 -> 4 within 20 days, then 380 days without a step: no constant
+    # write load fits both, so the "latest" bound (from the fast phase) would
+    # lie before the last reading. Only the earliest bound stays (cross review).
+    start = date(2025, 1, 1)
+    days = [
+        WearDay(day=start, life_time_a=2, life_time_b=1),
+        WearDay(day=start + timedelta(days=20), life_time_a=4, life_time_b=1),
+        WearDay(day=start + timedelta(days=400), life_time_a=4, life_time_b=1),
+    ]
+    projection = project_level_80(days)
+    assert projection is not None
+    assert projection.earliest is not None
+    assert projection.earliest > start + timedelta(days=400)
+    assert projection.latest is None

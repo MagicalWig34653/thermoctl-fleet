@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.storage_wear import WearDay
+from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
 
 APARTMENT = "house7-a03"
@@ -201,3 +202,30 @@ def test_a_failing_wear_update_never_fails_the_heartbeat(
     _post(client, headers, _heartbeat(DAY_ONE, _emmc(1)))
     assert storage.get_latest_heartbeat(APARTMENT) is not None
     assert storage.list_storage_wear_days(APARTMENT) == []
+
+
+def test_heartbeat_from_a_clock_far_ahead_does_not_freeze_the_history(storage: Storage) -> None:
+    # Cross-review finding: one heartbeat dated half a year ahead set
+    # `last_sent_at` into the future, and every correct heartbeat after it
+    # was skipped as "older" until real time caught up.
+    received = DAY_ONE
+    wrong_clock = Heartbeat.model_validate(_heartbeat(DAY_ONE + timedelta(days=180), _emmc(9_000)))
+    storage.save_heartbeat(APARTMENT, wrong_clock, received)
+    for minutes, counter in ((2, 1_000), (4, 1_600)):
+        heartbeat = Heartbeat.model_validate(
+            _heartbeat(DAY_ONE + timedelta(minutes=minutes), _emmc(counter))
+        )
+        storage.save_heartbeat(APARTMENT, heartbeat, received + timedelta(minutes=minutes))
+
+    days = storage.list_storage_wear_days(APARTMENT)
+    assert [day.day for day in days] == [DAY_ONE.date()]
+    assert days[0].written_bytes == 600
+
+
+def test_small_clock_drift_ahead_is_still_counted(storage: Storage) -> None:
+    for minutes, counter in ((0, 1_000), (2, 1_400)):
+        heartbeat = Heartbeat.model_validate(
+            _heartbeat(DAY_ONE + timedelta(minutes=minutes + 5), _emmc(counter))
+        )
+        storage.save_heartbeat(APARTMENT, heartbeat, DAY_ONE + timedelta(minutes=minutes))
+    assert storage.list_storage_wear_days(APARTMENT)[0].written_bytes == 400

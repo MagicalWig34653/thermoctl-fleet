@@ -1663,16 +1663,31 @@ def _parse_stored_heartbeat(payload_json: str) -> Heartbeat | None:
         return None
 
 
+# A `sent_at` further ahead of the receipt time than this comes from a wrong
+# clock. Folding it in would set `last_sent_at` into the future and make every
+# correct heartbeat after it look "older" (cross review, card 027AE586).
+_WEAR_MAX_CLOCK_AHEAD = timedelta(minutes=10)
+
+
 def _apply_storage_wear(
-    session: Session, apartment_id: str, heartbeats: Sequence[Heartbeat]
+    session: Session,
+    apartment_id: str,
+    heartbeats: Sequence[Heartbeat],
+    received_at: datetime,
 ) -> None:
     """Folds the `storage` field of `heartbeats` into `storage_wear_days`
     (see `StorageWearDayRecord`), oldest `sent_at` first. A heartbeat not
     newer than the last one applied (a repeat, or a late catch-up entry) is
-    skipped, so nothing is counted twice and levels never rewind."""
+    skipped, so nothing is counted twice and levels never rewind; one dated
+    more than `_WEAR_MAX_CLOCK_AHEAD` after `received_at` is skipped too."""
 
+    limit = _naive_utc(received_at) + _WEAR_MAX_CLOCK_AHEAD
     reports = sorted(
-        (heartbeat for heartbeat in heartbeats if heartbeat.storage is not None),
+        (
+            heartbeat
+            for heartbeat in heartbeats
+            if heartbeat.storage is not None and _naive_utc(heartbeat.sent_at) <= limit
+        ),
         key=lambda heartbeat: _naive_utc(heartbeat.sent_at),
     )
     if not reports:
@@ -1876,7 +1891,7 @@ class Storage:
                     }
                 ],
             )
-        self._record_storage_wear(apartment_id, [heartbeat])
+        self._record_storage_wear(apartment_id, [heartbeat], received_at)
 
     def save_heartbeats_batch(
         self, apartment_id: str, heartbeats: list[Heartbeat], received_at: datetime
@@ -1926,9 +1941,11 @@ class Storage:
         ]
         with self.session() as session:
             _insert_heartbeats_ignoring_conflicts(session, rows)
-        self._record_storage_wear(apartment_id, heartbeats)
+        self._record_storage_wear(apartment_id, heartbeats, received_at)
 
-    def _record_storage_wear(self, apartment_id: str, heartbeats: Sequence[Heartbeat]) -> None:
+    def _record_storage_wear(
+        self, apartment_id: str, heartbeats: Sequence[Heartbeat], received_at: datetime
+    ) -> None:
         """Wear telemetry after the heartbeat itself is committed, in its own
         transaction: a failure here (e.g. two concurrent first rows of a
         day) loses at most one difference, never the heartbeat."""
@@ -1937,7 +1954,7 @@ class Storage:
             return
         try:
             with self.session() as session:
-                _apply_storage_wear(session, apartment_id, heartbeats)
+                _apply_storage_wear(session, apartment_id, heartbeats, received_at)
         except SQLAlchemyError:
             logger.warning("Storing the storage wear values failed; heartbeat kept.", exc_info=True)
 

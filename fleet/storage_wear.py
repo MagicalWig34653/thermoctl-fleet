@@ -163,6 +163,12 @@ def _project_type(points: list[tuple[date, int]]) -> WearProjection | None:
             for day, level in bounds
         )
         latest = last_day + timedelta(days=min(math.ceil(latest_days), MAX_PROJECTION_DAYS))
+        if latest < earliest:
+            # The readings contradict a constant write load (a fast phase,
+            # then a long flat one): the fast phase's bound would lie in the
+            # past. `earliest` (>= last_day, the last reading is <= level 8)
+            # still holds, so only it is shown.
+            latest = None
     return WearProjection(earliest=earliest, latest=latest, days_observed=observed)
 
 
