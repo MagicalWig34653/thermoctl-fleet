@@ -251,6 +251,8 @@ Tests at 23:59/00:00 in winter and summer (helper, fold, panel). The demo seed w
 SD card history at 03:00 and 21:00 Berlin time.
 No-break spaces keep "(0 von 14 Tagen)" in the projection text together (B3: on 390 px it
 wrapped after "(0").
+On a phone the two list filters share a row and "Filtern" gets its own, so a chosen filter
+reads in full ("Datenträger prüfen", "Alle Liegenschaften"; B2, browser test at 390 px).
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
