@@ -7,12 +7,14 @@ permissions:
   contents: read
 
 jobs:
-  # No database service: the storage layer (P1.3, docs/STATUS.md) runs its
-  # tests against a real SQLite file in `tmp_path`, created via the Alembic
-  # migrations themselves -- SQLite needs no separate service container, only
-  # a writable filesystem, which the runner already provides. A mariadb/
-  # postgres matrix, following thermoctl's ci.yml pattern
-  # (THERMOCTL_TEST_DATABASE_URL and friends), is not part of this package.
+  # `check` runs the suite on SQLite (the default database): every test
+  # builds its database from a `sqlite:///<tmp_path>/...` URL via the Alembic
+  # migrations. `check-mariadb` and `check-postgresql` run the same suite
+  # against a server: `FLEET_TEST_DATABASE_URL` (tests/server_database.py)
+  # maps every SQLite file to a fresh database on that server. Tests that
+  # test SQLite itself are marked `sqlite_only` and skipped there; coverage
+  # is measured by `check` only (--no-cov). Server jobs run with pytest-xdist:
+  # each test creates and drops its own server database.
   check:
     runs-on: ubuntu-latest
     strategy:
@@ -34,6 +36,50 @@ jobs:
       # Includes tests/test_watchdog_contract.py (the Python side of the
       # contract, section 18.3) and tests/test_image_config.py (section 19).
       - run: pytest -v
+
+  check-mariadb:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: fleettest
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      FLEET_TEST_DATABASE_URL: mysql+pymysql://root:fleettest@127.0.0.1:3306/?charset=utf8mb4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: pytest --no-cov -n auto
+
+  check-postgresql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fleettest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      FLEET_TEST_DATABASE_URL: postgresql+psycopg://postgres:fleettest@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash,postgresql]"
+      - run: pytest --no-cov -n auto
 
   browser:
     runs-on: ubuntu-latest
