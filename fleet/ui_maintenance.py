@@ -26,6 +26,7 @@ from fleet.maintenance import (
     TokenInfo,
     get_grant_signer,
 )
+from fleet.maintenance_mcp import is_account_locked
 from fleet.maintenance_signer import GrantSigner, SignerUnavailable
 from fleet.permissions import Permission
 from fleet.storage import Storage, get_storage
@@ -33,6 +34,9 @@ from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_se
 from fleet.ui_auth import (
     AuthenticatedUiSession,
     check_csrf,
+    lockout_duration_s,
+    lockout_threshold,
+    lockout_window_s,
     require_permission,
     totp_key,
     verify_totp,
@@ -46,6 +50,7 @@ logger = logging.getLogger(__name__)
 _NEEDS_MAINTENANCE = Depends(require_permission(Permission.MAINTENANCE_MCP))
 _PAGE = "/ui/maintenance"
 _AUDIT_ROWS = 30
+_LOCKED = "Das Konto ist vorübergehend gesperrt. Kein Token erstellt."
 
 
 def _render(
@@ -220,8 +225,17 @@ def maintenance_token_create(
     except (TotpKeyError, TotpDecryptionError):
         logger.exception("Could not decrypt TOTP secret for user %r.", user.username)
         return _render(request, authenticated, storage, error=failure, status_code=400)
+    if is_account_locked(user, now):
+        return _render(request, authenticated, storage, error=_LOCKED, status_code=400)
     step = verify_totp(secret, totp_code.strip(), now, user.last_totp_step)
-    if step is None or not storage.record_ui_login_success(user.id, step):
+    if step is None:
+        # Counts against the same account lockout as the login: a stolen session
+        # cannot try codes without limit.
+        storage.record_ui_login_failure(
+            user.id, now, lockout_threshold(), lockout_window_s(), lockout_duration_s()
+        )
+        return _render(request, authenticated, storage, error=failure, status_code=400)
+    if not storage.record_ui_login_success(user.id, step):
         return _render(request, authenticated, storage, error=failure, status_code=400)
     raw, info = MaintenanceStore(storage).create_token(user.id, now)
     return _render(request, authenticated, storage, new_token=raw, new_token_info=info)

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import math
 import os
 import secrets
 import uuid
@@ -164,6 +165,8 @@ class MaintenanceStore:
         reason = reason.strip()
         if not reason:
             raise GrantError("Bitte einen Grund angeben.")
+        if not math.isfinite(hours):
+            raise GrantError("Eine Freigabe dauert höchstens 24 Stunden.")
         duration = timedelta(hours=hours)
         if duration <= timedelta(0) or duration > MAX_GRANT_DURATION:
             raise GrantError("Eine Freigabe dauert höchstens 24 Stunden.")

@@ -16,17 +16,20 @@ in `initialize`, and the outputs are closed, structured models anyway.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from fleet.auth import require_apartment_token_by_hash
-from fleet.maintenance import MaintenanceStore
+from fleet.maintenance import ActiveGrant, MaintenanceStore
 from fleet.permissions import Permission
 from fleet.storage import MANUAL_LOCK_UNTIL, Storage, UiUserRecord, get_storage
 from protocol.maintenance import (
@@ -39,9 +42,22 @@ from protocol.maintenance import (
 
 router = APIRouter()
 
+
+def is_account_locked(user: UiUserRecord, now: datetime) -> bool:
+    """Manually locked, or temporarily locked after failed second factors."""
+
+    if user.locked_until is None:
+        return False
+    naive_now = now.astimezone(UTC).replace(tzinfo=None)
+    return user.locked_until >= MANUAL_LOCK_UNTIL or naive_now < user.locked_until
+
+
 _WAIT_ENV = "FLEET_MAINTENANCE_MCP_WAIT_S"
 _DEFAULT_WAIT_S = 20.0
 _POLL_S = 0.1
+_MAX_PARALLEL_CALLS = 4
+# Waiting tool calls per user id (one event loop per process, no lock needed).
+_waiting: dict[int, int] = {}
 _PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 INSTRUCTIONS = (
@@ -125,9 +141,10 @@ def _mcp_user(
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise _unauthorized()
-    user_id = MaintenanceStore(storage).user_for_token(token.strip(), datetime.now(UTC))
+    now = datetime.now(UTC)
+    user_id = MaintenanceStore(storage).user_for_token(token.strip(), now)
     user = storage.get_ui_user_by_id(user_id) if user_id is not None else None
-    if user is None or (user.locked_until is not None and user.locked_until >= MANUAL_LOCK_UNTIL):
+    if user is None or is_account_locked(user, now):
         raise _unauthorized()
     if Permission.MAINTENANCE_MCP not in storage.get_ui_role_permissions(user.role_id):
         raise HTTPException(status_code=403, detail="Missing permission.")
@@ -148,9 +165,19 @@ def _tool_result(text: str, structured: dict[str, Any], *, error: bool) -> dict[
     }
 
 
-def _call_tool(
+@dataclass(frozen=True)
+class _Pending:
+    request: MaintenanceRequest
+    grant: ActiveGrant
+    tool: MaintenanceTool
+    gateway: str
+
+
+def _prepare_call(
     store: MaintenanceStore, user: UiUserRecord, name: str, arguments: dict[str, Any]
-) -> dict[str, Any]:
+) -> dict[str, Any] | _Pending:
+    """Validates and enqueues; returns a finished tool result or the pending request."""
+
     now = datetime.now(UTC)
     if name == "list_gateways":
         gateways = [
@@ -191,15 +218,15 @@ def _call_tool(
             error=True,
         )
 
-    request = store.enqueue_call(grant, tool, lines, user.username, now)
-    deadline = time.monotonic() + float(os.environ.get(_WAIT_ENV, _DEFAULT_WAIT_S))
-    result: MaintenanceResult | None = None
-    while time.monotonic() < deadline:
-        result = store.get_result(request.request_id)
-        if result is not None:
-            break
-        time.sleep(_POLL_S)
+    return _Pending(
+        store.enqueue_call(grant, tool, lines, user.username, now), grant, tool, gateway
+    )
 
+
+def _finish_call(
+    store: MaintenanceStore, user: UiUserRecord, pending: _Pending, result: MaintenanceResult | None
+) -> dict[str, Any]:
+    grant, tool, gateway = pending.grant, pending.tool, pending.gateway
     if result is None:
         store.audit(
             user.username, gateway, grant.grant_id, tool.value, "timeout", datetime.now(UTC)
@@ -227,6 +254,38 @@ def _call_tool(
     output = json.loads(result.output.model_dump_json()) if result.output is not None else None
     structured = {"gateway": gateway, "tool": tool.value, "output": output}
     return _tool_result(json.dumps(structured, ensure_ascii=False), structured, error=False)
+
+
+async def _call_tool(
+    store: MaintenanceStore, user: UiUserRecord, name: str, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    """Waits for the gateway without holding a worker thread (database reads run in
+    the threadpool one at a time, the wait itself is `asyncio.sleep`). At most
+    `_MAX_PARALLEL_CALLS` waiting calls per person."""
+
+    if _waiting.get(user.id, 0) >= _MAX_PARALLEL_CALLS:
+        return _tool_result(
+            "Zu viele gleichzeitige Aufrufe. Bitte auf die laufenden Antworten warten.",
+            {"error": "busy"},
+            error=True,
+        )
+    _waiting[user.id] = _waiting.get(user.id, 0) + 1
+    try:
+        prepared = await run_in_threadpool(_prepare_call, store, user, name, arguments)
+        if not isinstance(prepared, _Pending):
+            return prepared
+        deadline = time.monotonic() + float(os.environ.get(_WAIT_ENV, _DEFAULT_WAIT_S))
+        result: MaintenanceResult | None = None
+        while time.monotonic() < deadline:
+            result = await run_in_threadpool(store.get_result, prepared.request.request_id)
+            if result is not None:
+                break
+            await asyncio.sleep(_POLL_S)
+        return await run_in_threadpool(_finish_call, store, user, prepared, result)
+    finally:
+        _waiting[user.id] -= 1
+        if _waiting[user.id] <= 0:
+            del _waiting[user.id]
 
 
 @router.post("/mcp/maintenance", response_model=None)
@@ -266,11 +325,7 @@ async def mcp_endpoint(
         arguments = params.get("arguments") or {}
         if not isinstance(name, str) or not isinstance(arguments, dict):
             return _rpc_error(request_id, -32602, "Invalid params")
-        from starlette.concurrency import run_in_threadpool
-
-        result = await run_in_threadpool(
-            _call_tool, MaintenanceStore(storage), user, name, arguments
-        )
+        result = await _call_tool(MaintenanceStore(storage), user, name, arguments)
     else:
         return _rpc_error(request_id, -32601, "Method not found")
     return JSONResponse({"jsonrpc": "2.0", "id": request_id, "result": result})

@@ -26,6 +26,7 @@ failing reader becomes the fixed `tool_failed` reason.
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import logging
 import os
@@ -47,6 +48,7 @@ from agent.safe_io import append_bytes_safe, read_bytes_safe, write_bytes_safe
 from agent.zigbee_report import read_snapshot
 from protocol.maintenance import (
     GRANT_CLOCK_SKEW,
+    MAX_GRANT_DURATION,
     MAX_LOG_LINE_LENGTH,
     MAX_LOG_LINES,
     SERVICE_NAMES,
@@ -82,9 +84,17 @@ EARLIEST_PLAUSIBLE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 # recipients (section 15.1) -- never fetched from the fleet.
 DEFAULT_MAINTENANCE_PUBLIC_KEY = Path("/boot/firmware/thermoctl/maintenance-public-key.txt")
 DEFAULT_MAINTENANCE_STATE_FILE = Path("maintenance_state.json")
-# How many request ids and revoked grant ids the agent remembers.
-_REMEMBER = 200
-_STATE_MAX_BYTES = 64 * 1024
+# Seen request ids are kept until the request itself expires, revoked grant ids for
+# the longest possible grant lifetime -- by time, not by count, so a flood of new
+# entries cannot push a real one out. Beyond `_MAX_ENTRIES` live entries the agent
+# refuses (fail closed) until entries expire.
+_MAX_ENTRIES = 1000
+_REVOCATION_KEPT = MAX_GRANT_DURATION + GRANT_CLOCK_SKEW
+_STATE_MAX_BYTES = 256 * 1024
+# Answers of the last requests, in memory: a request delivered again because the
+# result upload failed gets its answer again instead of `duplicate`.
+_RECENT_RESULTS = 50
+_FOREVER = datetime(9999, 1, 1, tzinfo=UTC)
 DEFAULT_LOG_LINES = 100
 _CHECK_TIMEOUT_S = 5.0
 _DOCKER_STATUSES = frozenset(
@@ -162,6 +172,12 @@ def report_maintenance_result(client: httpx.Client, result: MaintenanceResult) -
         logger.warning("Maintenance result %s not delivered (%s).", result.request_id, error)
 
 
+@dataclass
+class _State:
+    seen: dict[str, datetime]  # request id -> request expiry
+    revoked: dict[str, datetime]  # grant id -> kept until
+
+
 class MaintenanceExecutor:
     def __init__(
         self,
@@ -179,25 +195,49 @@ class MaintenanceExecutor:
         self._local_log_path = local_log_path
         self._sources = sources
         self._now = now
+        self._recent: dict[str, MaintenanceResult] = {}
 
     # -- bookkeeping -------------------------------------------------------------
 
-    def _load_state(self) -> tuple[list[str], list[str]] | None:
-        raw = read_bytes_safe(self._state_path, _STATE_MAX_BYTES)
+    def _load_state(self, now: datetime) -> _State | None:
+        """`None` -- refuse everything -- for an unreadable, unsafe or corrupt file."""
+
+        try:
+            raw = read_bytes_safe(self._state_path, _STATE_MAX_BYTES)
+        except OSError:  # includes UnsafeStateFileError
+            return None
         if raw is None:
-            return [], []
+            return _State({}, {})
+        if len(raw) > _STATE_MAX_BYTES:
+            return None
         try:
             data = json.loads(raw)
-            seen = [str(x) for x in data["seen"]]
-            revoked = [str(x) for x in data["revoked"]]
-        except (ValueError, KeyError, TypeError):
+            seen = {str(k): datetime.fromisoformat(v) for k, v in data["seen"].items()}
+            revoked = {str(k): datetime.fromisoformat(v) for k, v in data["revoked"].items()}
+        except (ValueError, KeyError, TypeError, AttributeError):
             return None
-        return seen, revoked
+        if any(v.tzinfo is None for v in (*seen.values(), *revoked.values())):
+            return None
+        # Expired entries are dropped; nothing is ever dropped by count.
+        return _State(
+            {k: v for k, v in seen.items() if v > now},
+            {k: v for k, v in revoked.items() if v > now},
+        )
 
-    def _save_state(self, seen: list[str], revoked: list[str]) -> None:
-        body = json.dumps({"seen": seen[-_REMEMBER:], "revoked": revoked[-_REMEMBER:]})
-        self._state_path.parent.mkdir(parents=True, exist_ok=True)
-        write_bytes_safe(self._state_path, body.encode("utf-8"))
+    def _save_state(self, state: _State) -> bool:
+        body = json.dumps(
+            {
+                "seen": {k: v.isoformat() for k, v in state.seen.items()},
+                "revoked": {k: v.isoformat() for k, v in state.revoked.items()},
+            }
+        )
+        try:
+            self._state_path.parent.mkdir(parents=True, exist_ok=True)
+            write_bytes_safe(self._state_path, body.encode("utf-8"))
+        except OSError as error:
+            logger.warning("Maintenance state not writable: %r", error)
+            return False
+        return True
 
     def _log(self, message: str) -> bool:
         logger.info("%s", message)
@@ -222,25 +262,43 @@ class MaintenanceExecutor:
     # -- the checks ---------------------------------------------------------------
 
     def handle(self, request: MaintenanceRequest) -> MaintenanceResult:
-        state = self._load_state()
+        result = self._handle(request)
+        self._recent[request.request_id] = result
+        while len(self._recent) > _RECENT_RESULTS:
+            del self._recent[next(iter(self._recent))]
+        return result
+
+    def _handle(self, request: MaintenanceRequest) -> MaintenanceResult:
+        now = self._now()
+        state = self._load_state(now)
         if self._public_key is None or state is None:
             return self._reject(request, RejectionReason.NOT_CONFIGURED)
-        seen, revoked = state
-        now = self._now()
 
         if request.revoke_grant_id is not None:
-            if request.revoke_grant_id not in revoked:
-                revoked.append(request.revoke_grant_id)
-            self._save_state(seen, revoked)
+            if request.request_id in self._recent:
+                return self._recent[request.request_id]
+            # With an implausible clock the expiry cannot be computed: keep it for good
+            # (bounded by `_MAX_ENTRIES`); calls are refused anyway until the clock is fixed.
+            state.revoked[request.revoke_grant_id] = (
+                now + _REVOCATION_KEPT if now >= EARLIEST_PLAUSIBLE_TIME else _FOREVER
+            )
+            if not self._save_state(state):
+                return self._reject(request, RejectionReason.NOT_CONFIGURED)
             self._log(f"widerrufen freigabe={request.revoke_grant_id} id={request.request_id}")
             return MaintenanceResult(request_id=request.request_id, ok=True)
 
-        if request.request_id in seen:
+        if request.request_id in state.seen:
+            # Delivered again (the upload of the answer failed): the same answer.
+            if request.request_id in self._recent:
+                return self._recent[request.request_id]
             return self._reject(request, RejectionReason.DUPLICATE)
         if request.expires_at <= now:
             return self._reject(request, RejectionReason.REQUEST_EXPIRED)
-        seen.append(request.request_id)
-        self._save_state(seen, revoked)
+        if len(state.seen) >= _MAX_ENTRIES or len(state.revoked) >= _MAX_ENTRIES:
+            return self._reject(request, RejectionReason.NOT_CONFIGURED)
+        state.seen[request.request_id] = request.expires_at
+        if not self._save_state(state):
+            return self._reject(request, RejectionReason.NOT_CONFIGURED)
 
         signed = request.grant
         assert signed is not None and request.tool is not None  # model invariant
@@ -252,7 +310,7 @@ class MaintenanceExecutor:
         except (InvalidSignature, ValueError):
             return self._reject(request, RejectionReason.BAD_SIGNATURE)
 
-        reason = self._check_grant(grant, request.tool, now, revoked)
+        reason = self._check_grant(grant, request.tool, now, state.revoked)
         if reason is not None:
             return self._reject(request, reason, grant.grant_id)
 
@@ -274,7 +332,11 @@ class MaintenanceExecutor:
         )
 
     def _check_grant(
-        self, grant: MaintenanceGrant, tool: MaintenanceTool, now: datetime, revoked: list[str]
+        self,
+        grant: MaintenanceGrant,
+        tool: MaintenanceTool,
+        now: datetime,
+        revoked: dict[str, datetime],
     ) -> RejectionReason | None:
         if grant.apartment_id != self._apartment_id:
             return RejectionReason.WRONG_GATEWAY
@@ -454,11 +516,18 @@ class MaintenanceExecutor:
                 checks=[CheckItem(name="fleet_dns", ok=False, error="failed")],
             )
         start = time.monotonic()
+        # getaddrinfo has no timeout of its own: a hanging resolver must not hold up
+        # the command loop, so it runs in a helper thread that is abandoned on timeout.
+        resolver = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            infos = socket.getaddrinfo(s.fleet_host, s.fleet_port, type=socket.SOCK_STREAM)
-        except OSError:
+            infos = resolver.submit(
+                socket.getaddrinfo, s.fleet_host, s.fleet_port, type=socket.SOCK_STREAM
+            ).result(timeout=_CHECK_TIMEOUT_S)
+        except (OSError, concurrent.futures.TimeoutError):
             checks.append(CheckItem(name="fleet_dns", ok=False, error="dns"))
             return CheckOutput(kind="connectivity_check", checks=checks)
+        finally:
+            resolver.shutdown(wait=False)
         checks.append(CheckItem(name="fleet_dns", ok=True, duration_ms=_ms(start)))
         start = time.monotonic()
         try:

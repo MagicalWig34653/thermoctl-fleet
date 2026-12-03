@@ -530,7 +530,36 @@ def _poll_once(
     response = client.get("/v1/commands", params={"wait": 0}, headers=headers)
     _raise_for_non_200(response, "GET /v1/commands?wait=0")
     items = [_parse_command_obj(raw) for raw in response.json()]
+    items.extend(_poll_maintenance(client))
     return items, response.headers.get("Retry-After")
+
+
+def _poll_maintenance(client: httpx.Client) -> list[CommandChannelItem]:
+    """Section 7, "Maintenance access": the poll counterpart of the SSE
+    `event: maintenance`. Best effort -- a failure here never costs the
+    commands of the same poll, the next poll or stream reconnect retries."""
+
+    try:
+        response = client.get("/v1/maintenance/requests")
+    except httpx.TransportError as error:
+        logger.warning("Maintenance poll failed (%s).", error)
+        return []
+    if response.status_code != 200:
+        logger.warning("Maintenance poll answered %s.", response.status_code)
+        return []
+    try:
+        raw_items = response.json()
+    except ValueError:
+        logger.warning("Maintenance poll returned no JSON, ignoring it.")
+        return []
+    if not isinstance(raw_items, list):
+        return []
+    found: list[CommandChannelItem] = []
+    for raw in raw_items:
+        item = _parse_maintenance_event(json.dumps(raw))
+        if item is not None:
+            found.append(item)
+    return found
 
 
 def receive_commands(

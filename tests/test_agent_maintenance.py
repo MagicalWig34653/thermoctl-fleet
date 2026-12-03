@@ -248,11 +248,27 @@ def test_revocation_sticks_even_if_fleet_replays_a_valid_grant(
 def test_request_is_executed_at_most_once_and_not_late(
     tmp_path: Path, key: Ed25519PrivateKey
 ) -> None:
+    from tests.maintenance_fixtures import seeded_container_state
+
+    reads: list[str] = []
+
+    def counting_reader(container: str) -> dict[str, object]:
+        reads.append(container)
+        return seeded_container_state(container)
+
     grant = signed(key, make_grant(APARTMENT, now=NOW))
-    executor = _executor(tmp_path, key)
+    executor = _executor(tmp_path, key, container_state_reader=counting_reader)
     request = call(grant, MaintenanceTool.SERVICES, now=NOW)
-    assert executor.handle(request).ok is True
-    _assert_rejected(executor.handle(request), RejectionReason.DUPLICATE)
+    first = executor.handle(request)
+    assert first.ok is True
+    runs = len(reads)
+    # Delivered again (the result upload failed): the same answer, not run again.
+    assert executor.handle(request) == first
+    assert len(reads) == runs
+    # After a restart the answer is gone, the id is still known: refused.
+    restarted = _executor(tmp_path, key, container_state_reader=counting_reader)
+    _assert_rejected(restarted.handle(request), RejectionReason.DUPLICATE)
+    assert len(reads) == runs
 
     stale = call(grant, MaintenanceTool.SERVICES, now=NOW - timedelta(minutes=10))
     _assert_rejected(executor.handle(stale), RejectionReason.REQUEST_EXPIRED)
@@ -366,3 +382,114 @@ def test_cli_without_apartment_id_has_no_executor(tmp_path: Path) -> None:
 
     config = AgentRegistrationFile.model_construct(fleet_address="https://fleet.example")
     assert _maintenance_executor(_cli_args(tmp_path, None), config, tmp_path, "no-shape") is None
+
+
+def test_unwritable_state_refuses_instead_of_crashing(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    """A full or read-only disk must not crash the agent loop: refused, closed."""
+
+    state_dir = tmp_path / "ro"
+    state_dir.mkdir()
+    executor = MaintenanceExecutor(
+        apartment_id=APARTMENT,
+        public_key=key.public_key(),
+        state_path=state_dir / "maintenance-state.json",
+        local_log_path=tmp_path / "local.log",
+        sources=seeded_sources(tmp_path),
+        now=lambda: NOW,
+    )
+    state_dir.chmod(0o500)
+    try:
+        grant = signed(key, make_grant(APARTMENT, now=NOW))
+        _assert_rejected(
+            executor.handle(call(grant, MaintenanceTool.SERVICES, now=NOW)),
+            RejectionReason.NOT_CONFIGURED,
+        )
+        revoke = MaintenanceRequest(
+            request_id="f" * 32,
+            expires_at=NOW + timedelta(minutes=2),
+            revoke_grant_id=grant.grant().grant_id,
+        )
+        _assert_rejected(executor.handle(revoke), RejectionReason.NOT_CONFIGURED)
+    finally:
+        state_dir.chmod(0o700)
+
+
+def test_unsafe_state_file_refuses(tmp_path: Path, key: Ed25519PrivateKey) -> None:
+    target = tmp_path / "elsewhere.json"
+    target.write_text('{"seen": {}, "revoked": {}}', encoding="utf-8")
+    (tmp_path / "maintenance-state.json").symlink_to(target)
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+    result = _executor(tmp_path, key).handle(call(grant, MaintenanceTool.SERVICES, now=NOW))
+    _assert_rejected(result, RejectionReason.NOT_CONFIGURED)
+
+
+def test_many_revocations_never_push_out_a_real_one(tmp_path: Path, key: Ed25519PrivateKey) -> None:
+    import agent.maintenance as module
+
+    executor = _executor(tmp_path, key)
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+
+    def revoke(grant_id: str) -> MaintenanceRequest:
+        return MaintenanceRequest(
+            request_id=secrets.token_hex(16),
+            expires_at=NOW + timedelta(minutes=2),
+            revoke_grant_id=grant_id,
+        )
+
+    assert executor.handle(revoke(grant.grant().grant_id)).ok
+    for _ in range(module._MAX_ENTRIES + 5):
+        executor.handle(revoke(secrets.token_hex(16)))
+    # Over the limit everything is refused; the real revocation was never dropped.
+    _assert_rejected(
+        executor.handle(call(grant, MaintenanceTool.SERVICES, now=NOW)),
+        RejectionReason.NOT_CONFIGURED,
+    )
+    state = json.loads((tmp_path / "maintenance-state.json").read_text(encoding="utf-8"))
+    assert grant.grant().grant_id in state["revoked"]
+
+
+def test_revocation_expires_only_after_the_longest_grant(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    grant = signed(key, make_grant(APARTMENT, now=NOW, hours=24))
+    revoke = MaintenanceRequest(
+        request_id="e" * 32,
+        expires_at=NOW + timedelta(minutes=2),
+        revoke_grant_id=grant.grant().grant_id,
+    )
+    assert _executor(tmp_path, key).handle(revoke).ok
+    later = NOW + timedelta(hours=23, minutes=59)
+    result = _executor(tmp_path, key, now=later).handle(
+        call(grant, MaintenanceTool.SERVICES, now=later)
+    )
+    _assert_rejected(result, RejectionReason.REVOKED)
+
+
+def test_connectivity_check_survives_a_hanging_resolver(
+    tmp_path: Path, key: Ed25519PrivateKey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    import agent.maintenance as module
+
+    release = threading.Event()
+
+    def hanging(*args: object, **kwargs: object) -> object:
+        release.wait(5)
+        raise OSError("late")
+
+    monkeypatch.setattr(module, "_CHECK_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(module.socket, "getaddrinfo", hanging)
+    try:
+        executor = _executor(tmp_path, key, fleet_host="fleet.invalid")
+        grant = signed(key, make_grant(APARTMENT, now=NOW))
+        result = executor.handle(call(grant, MaintenanceTool.CONNECTIVITY_CHECK, now=NOW))
+    finally:
+        release.set()
+    assert result.ok and result.output is not None
+    dumped = result.output.model_dump()
+    assert dumped["checks"] == [
+        {"name": "fleet_dns", "ok": False, "duration_ms": None, "error": "dns"}
+    ]
