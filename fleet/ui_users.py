@@ -79,6 +79,11 @@ PERMISSION_LABELS: dict[Permission, tuple[str, str]] = {
         "Nutzer und Rollen verwalten",
         "Rollen, Einladungen und Konten verwalten.",
     ),
+    Permission.MAINTENANCE_MCP: (
+        "Wartungszugang",
+        "Gateways befristet für den Wartungs-MCP freigeben (nur Ansehen und Prüfen) "
+        "und eigene MCP-Tokens erstellen.",
+    ),
 }
 
 _OUTCOME_TEXT: dict[AdminOutcome, str] = {

@@ -23,6 +23,49 @@ Tests: `tests/test_ui_signal.py`, `tests/test_ui_zigbee_texts.py`, Browsertest
 `fleet-funkuebersicht-gut-und-ohne-karte-*`; Hinweis bei 1280 px verborgen, bei 390 px mit
 30 Geräten sichtbar).
 
+## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
+
+Spezifikation Abschnitt 7, neuer Unterabschnitt „Maintenance access“. Grundlage: thermoctl
+`docs/konzept-gateway-updates.md`, „Zwei MCP-Server“.
+
+- **Protokoll** `protocol/maintenance.py`: signierte Freigabe (`MaintenanceGrant`,
+  Ed25519, Domänentrenner), Anfrage, Ergebnis und geschlossene Antwortmodelle je Werkzeug
+  (`extra="forbid"`). Werkzeuge: `system_status`, `services`, `network`, `zigbee`, `logs`
+  (Sehen), `connectivity_check`, `self_test` (Prüfen). Kein neuer `CommandType`.
+- **Agent** `agent/maintenance.py`: `MaintenanceExecutor` prüft lokal Wiederholung,
+  Anfrageablauf, Signatur, Gateway, Uhr, Beginn, Ablauf, Widerruf, Klasse; schreibt jede
+  Anfrage und Ablehnung ins lokale Log. Antworten werden Feld für Feld gebaut. Öffentlicher
+  Schlüssel nur aus lokaler Datei (`--maintenance-public-key`), ohne ihn `not_configured`.
+  Empfang über `event: maintenance` im SSE-Befehlskanal (`agent/commands_channel.py`).
+- **Fleet:** Endpunkt `POST /mcp/maintenance` (JSON-RPC, `initialize`, `tools/list`,
+  `tools/call`, `ping`), persönliches Token `fmcp_…` nur nach frischem TOTP-Code (30 Tage,
+  widerrufbar), Recht `maintenance.mcp` (Administrator per Migration 0025). Seite
+  `/ui/maintenance`: Freigabe je Gateway mit Grund, 8 h (max. 24 h), widerrufbar; Tokens;
+  Protokoll. Geräteseite `GET /v1/maintenance/requests`, `POST /v1/maintenance/results`.
+- **Signierdienst** `fleet/maintenance_signer.py`: eigener Prozess mit eigenem Schlüssel
+  und eigenem Audit-Log; der Webdienst hält keinen privaten Schlüssel (Test prüft das).
+  Ohne Signierdienst keine Freigabe (503).
+- **Tests:** `tests/test_agent_maintenance.py`, `tests/test_fleet_maintenance.py`
+  (eingesäte Namen und Werte in keiner Antwort, Ablauf ohne Fleet, Widerruf, fremdes
+  Gateway, Tokentrennung, Ende zu Ende über TLS und SSE). Browsertest um
+  `/ui/maintenance` erweitert (390/1440 px, hell und dunkel).
+- **Kreuzreview eingearbeitet:** Agent schließt bei unlesbarem oder nicht schreibbarem
+  Zustand (fail closed), hält Widerrufe 24 h plus Skew statt nach Anzahl (höchstens 1000
+  Einträge), beantwortet eine erneut zugestellte Anfrage aus dem Zwischenspeicher, holt
+  Anfragen auch über den Poll-Weg ab, begrenzt DNS-Auflösung per Zeitlimit. Fleet: falscher
+  TOTP-Code beim Token zählt gegen die Kontosperre, gesperrte Konten erhalten weder Token
+  noch MCP-Zugang, Dauer muss endlich sein (`nan`/`inf` → 400), höchstens 4 wartende
+  MCP-Aufrufe je Person (asynchrones Warten, kein blockierter Thread).
+- **Betrieb:** `FLEET_MAINTENANCE_SIGNER_URL`, `FLEET_MAINTENANCE_SIGNER_TOKEN`,
+  `FLEET_MAINTENANCE_MCP_WAIT_S` in `deploy/compose/.env.example` (auskommentiert).
+- **Offen:** Lino hat am 3.12. entschieden (Review 53967C93): 9a eingeschränkte Shell ohne
+  Root, höchstens 1 h, für alle Gateways; 10a Stellprobe; 11a Reparaturwerkzeuge schon im
+  Pilot. Noch nicht gebaut, je eigener Schritt nach Anpassung des Konzepts. Zu klären dabei:
+  `agent.loop.open_access` verlangt heute `pilot_mode` (CLAUDE.md, Grundsatz 5); „für alle
+  Geräte“ betrifft diese Prüfung, das ist eine Sicherheitsänderung. Betrieb: Signierdienst
+  und Schlüsseldatei auf dem Gateway (Image-Rezept) sind noch nicht eingerichtet; ohne sie
+  bleibt der Zugang aus.
+
 ## Zigbee-Netz, Abnahme Runde 4 (2026-12-03, Karte 1E9E3185)
 
 **Netzkarte als radialer Baum (wie thermoctl):** Jedes Gerät hängt an seiner stärksten

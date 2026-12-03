@@ -8787,3 +8787,9 @@ def get_storage() -> Storage:
             )
         _storage_singleton = create_storage(url)
     return _storage_singleton
+
+
+# Registers the maintenance tables on `Base.metadata` (thermoctl-fleet-mcp,
+# section 7). At the end of this module on purpose: `fleet.maintenance` imports
+# `Base` and `Storage` from here.
+import fleet.maintenance  # noqa: E402, F401

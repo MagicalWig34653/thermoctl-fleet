@@ -10,6 +10,7 @@ import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import pydantic
@@ -18,6 +19,13 @@ from agent import loop, reauth_backoff
 from agent.commands_channel import CommandStreamAuthError, CommandStreamReauthRequired
 from agent.encryption import DEFAULT_RECIPIENTS_FILE
 from agent.endpoints import FleetConnection
+from agent.maintenance import (
+    DEFAULT_MAINTENANCE_PUBLIC_KEY,
+    DEFAULT_MAINTENANCE_STATE_FILE,
+    MaintenanceExecutor,
+    MaintenanceSources,
+    load_maintenance_public_key,
+)
 from agent.registration import (
     DEFAULT_DATA_DIR,
     DEFAULT_REGISTRATION_FILE,
@@ -126,6 +134,33 @@ def _fleet_clients(
     return connection.client, connection
 
 
+def _maintenance_executor(
+    args: argparse.Namespace, config: AgentRegistrationFile, data_dir: Path, token: str
+) -> MaintenanceExecutor | None:
+    """Specification section 7, "Maintenance access". The verification key comes
+    from a local file (`--maintenance-public-key`), never from the fleet. A missing
+    or unusable key still builds the executor: every request is then answered with
+    `not_configured`, nothing runs."""
+
+    apartment_id = args.apartment_id or apartment_id_from_token(token)
+    if not apartment_id:
+        return None
+    address = urlsplit(config.fleet_address)
+    return MaintenanceExecutor(
+        apartment_id=apartment_id,
+        public_key=load_maintenance_public_key(Path(args.maintenance_public_key)),
+        state_path=data_dir / DEFAULT_MAINTENANCE_STATE_FILE,
+        local_log_path=data_dir / loop.DEFAULT_LOCAL_LOG_FILE,
+        sources=MaintenanceSources(
+            state_dir=data_dir,
+            agent_version=AGENT_VERSION,
+            zigbee_snapshot_path=Path(args.zigbee_snapshot_file),
+            fleet_host=address.hostname,
+            fleet_port=address.port or 443,
+        ),
+    )
+
+
 def _run_agent(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     # HTTP request logs include URLs with cloud-controlled IDs.
@@ -228,6 +263,8 @@ def _run_agent(args: argparse.Namespace) -> int:
                 thread_client.headers["Authorization"] = f"Bearer {token}"
                 return thread_client
 
+            maintenance = _maintenance_executor(args, config, data_dir, token)
+
             reauthenticated = False
             while True:
                 try:
@@ -242,6 +279,7 @@ def _run_agent(args: argparse.Namespace) -> int:
                         health_report_path=Path(args.health_report_file),
                         agent_version=AGENT_VERSION,
                         zigbee_snapshot_path=Path(args.zigbee_snapshot_file),
+                        maintenance=maintenance,
                         backup_config=backup_config,
                         restore_targets=restore_targets,
                         restore_poll_interval_s=args.restore_poll_interval_s,
@@ -440,6 +478,16 @@ def main(argv: list[str] | None = None) -> int:
             "reboot); this device has no other way to learn that program's "
             "outcome (it has no fleet connection of its own, section 18.3's "
             "own no-network condition)."
+        ),
+    )
+
+    run_parser.add_argument(
+        "--maintenance-public-key",
+        default=str(DEFAULT_MAINTENANCE_PUBLIC_KEY),
+        help=(
+            "Section 7, maintenance access: the maintenance signer's Ed25519 public "
+            "key (base64url, 32 bytes). Missing or unusable: every maintenance "
+            f"request is refused. Default: {DEFAULT_MAINTENANCE_PUBLIC_KEY}."
         ),
     )
 

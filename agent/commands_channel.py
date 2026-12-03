@@ -96,6 +96,7 @@ from agent.registration import _parse_and_clamp_retry_after
 from agent.safe_io import UnsafeStateFileError, read_text_safe
 from protocol.commands import COMMANDS_SSE_PING_INTERVAL_S, Command, CommandResult
 from protocol.desired_state import DesiredStateEvent
+from protocol.maintenance import MaintenanceRequest
 from protocol.version import PROTOCOL_VERSION
 
 logger = logging.getLogger(__name__)
@@ -188,7 +189,18 @@ class DesiredStateReceived:
     event: DesiredStateEvent
 
 
-CommandChannelItem = Command | RejectedCommand | DesiredStateReceived
+@dataclass(frozen=True)
+class MaintenanceReceived:
+    """One validated `event: maintenance` SSE event (thermoctl-fleet-mcp,
+    section 7 "Maintenance access") -- a tool call or a revocation for
+    `agent.maintenance.MaintenanceExecutor`, which does every check itself.
+    Like `DesiredStateReceived`, deliberately not a `Command`: the stage-1
+    command list stays untouched. A malformed event is logged and dropped."""
+
+    request: MaintenanceRequest
+
+
+CommandChannelItem = Command | RejectedCommand | DesiredStateReceived | MaintenanceReceived
 
 
 class CommandStreamError(Exception):
@@ -313,6 +325,15 @@ def _parse_desired_state_event(raw_data: str) -> DesiredStateReceived | None:
         logger.warning("Malformed desired_state event, ignoring it (%s).", error)
         return None
     return DesiredStateReceived(event=event)
+
+
+def _parse_maintenance_event(raw_data: str) -> MaintenanceReceived | None:
+    try:
+        request = MaintenanceRequest.model_validate_json(raw_data)
+    except pydantic.ValidationError as error:
+        logger.warning("Malformed maintenance event, ignoring it (%s).", error)
+        return None
+    return MaintenanceReceived(request=request)
 
 
 def _parse_command_obj(raw: object) -> CommandChannelItem:
@@ -456,8 +477,12 @@ def _stream_once(
             # never a `Command` -- dispatched by the SSE event name
             # (`fleet.app._stream_command_events` is the only place that
             # ever sets it to something other than the default `"message"`).
-            if sse.event == "desired_state":
-                item = _parse_desired_state_event(sse.data)
+            if sse.event in ("desired_state", "maintenance"):
+                item = (
+                    _parse_desired_state_event(sse.data)
+                    if sse.event == "desired_state"
+                    else _parse_maintenance_event(sse.data)
+                )
                 if item is not None:
                     yield item
                 # Reached only once the caller's own handling of `item` has
@@ -505,7 +530,36 @@ def _poll_once(
     response = client.get("/v1/commands", params={"wait": 0}, headers=headers)
     _raise_for_non_200(response, "GET /v1/commands?wait=0")
     items = [_parse_command_obj(raw) for raw in response.json()]
+    items.extend(_poll_maintenance(client))
     return items, response.headers.get("Retry-After")
+
+
+def _poll_maintenance(client: httpx.Client) -> list[CommandChannelItem]:
+    """Section 7, "Maintenance access": the poll counterpart of the SSE
+    `event: maintenance`. Best effort -- a failure here never costs the
+    commands of the same poll, the next poll or stream reconnect retries."""
+
+    try:
+        response = client.get("/v1/maintenance/requests")
+    except httpx.TransportError as error:
+        logger.warning("Maintenance poll failed (%s).", error)
+        return []
+    if response.status_code != 200:
+        logger.warning("Maintenance poll answered %s.", response.status_code)
+        return []
+    try:
+        raw_items = response.json()
+    except ValueError:
+        logger.warning("Maintenance poll returned no JSON, ignoring it.")
+        return []
+    if not isinstance(raw_items, list):
+        return []
+    found: list[CommandChannelItem] = []
+    for raw in raw_items:
+        item = _parse_maintenance_event(json.dumps(raw))
+        if item is not None:
+            found.append(item)
+    return found
 
 
 def receive_commands(
