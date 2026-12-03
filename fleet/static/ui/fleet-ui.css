@@ -905,6 +905,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
   .signal-table :is(th,td){white-space:normal;padding-inline:8px}
   .signal-table td{overflow-wrap:anywhere}
 }
+.maintenance-subheading{margin:20px 0 4px;font-size:15px}
+.mcp-token{overflow-wrap:anywhere;word-break:break-all}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}
