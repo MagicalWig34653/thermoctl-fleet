@@ -84,7 +84,9 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
 from fleet.storage import ApartmentOverview, Storage
+from fleet.storage_wear import WearLight, wear_light
 from fleet.ui_house import FAULT_KIND_LABELS
+from fleet.ui_storage_wear import wear_task_summary
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 from protocol.heartbeat import OpenFault
 
@@ -194,6 +196,18 @@ class FaultTask:
 
 
 @dataclass(frozen=True)
+class StorageWearTask:
+    """Card 027AE586: a gateway whose eMMC wear is yellow or red."""
+
+    apartment_id: str
+    apartment_href: str
+    red: bool
+    summary: str
+    stale: bool
+    stale_hint: str | None
+
+
+@dataclass(frozen=True)
 class TaskOverview:
     """Everything `fleet/templates/ui/tasks.html` renders -- three already
     sorted, already German-rendered lists, one per task kind. An empty list
@@ -204,6 +218,7 @@ class TaskOverview:
     updates: list[UpdateTask]
     unconfirmed_faults: list[FaultTask]
     weak_signals: list[WeakSignalTask] = field(default_factory=list)
+    storage_wear: list[StorageWearTask] = field(default_factory=list)
 
 
 def _apartment_href(apartment_id: str) -> str:
@@ -306,6 +321,25 @@ def _update_task(overview: ApartmentOverview, now: datetime) -> UpdateTask | Non
     )
 
 
+def _storage_wear_task(overview: ApartmentOverview, now: datetime) -> StorageWearTask | None:
+    """From yellow on (concept: "Gelb erzeugt einen Eintrag im
+    Aufgaben-Posteingang, ausdrücklich ohne automatische Wirkung am Gerät")."""
+
+    assert overview.latest is not None  # _eligible already checked this
+    report = overview.latest.heartbeat.storage
+    light = wear_light(report)
+    if report is None or light not in (WearLight.YELLOW, WearLight.RED):
+        return None
+    return StorageWearTask(
+        apartment_id=overview.apartment_id,
+        apartment_href=_apartment_href(overview.apartment_id),
+        red=light is WearLight.RED,
+        summary=wear_task_summary(report),
+        stale=overview.open_alarm is not None,
+        stale_hint=_stale_hint(now, overview),
+    )
+
+
 def _fault_overdue(fault: OpenFault, now: datetime) -> bool:
     age = _naive_utc(now) - _naive_utc(fault.since)
     return age > FAULT_OPEN_THRESHOLD
@@ -399,7 +433,12 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
         (task for task in (_weak_signal_task(overview, now) for overview in overviews) if task),
         key=lambda task: (task.worst_signal_quality, task.apartment_id),
     )
+    storage_wear = sorted(
+        (task for task in (_storage_wear_task(overview, now) for overview in eligible) if task),
+        key=lambda task: (not task.red, task.apartment_id),
+    )
     return TaskOverview(
+        storage_wear=storage_wear,
         weak_signals=weak_signals,
         battery_rounds=battery_rounds,
         updates=updates,
@@ -414,6 +453,7 @@ __all__ = [
     "SIGNAL_WEAK_BELOW",
     "BatteryTask",
     "FaultTask",
+    "StorageWearTask",
     "TaskOverview",
     "UpdateTask",
     "WeakSignalTask",

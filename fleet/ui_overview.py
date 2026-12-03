@@ -95,6 +95,7 @@ from fleet.ui_rollout import RolloutListEntry, build_rollout_list
 from fleet.ui_tasks import (
     BatteryTask,
     FaultTask,
+    StorageWearTask,
     TaskOverview,
     UpdateTask,
     WeakSignalTask,
@@ -112,6 +113,7 @@ _KIND_UPDATE = "update"
 _KIND_NEVER_REPORTED = "never_reported"
 _KIND_ROLLOUT = "rollout"
 _KIND_WEAK_SIGNAL = "weak_signal"
+_KIND_STORAGE_WEAR = "storage_wear"
 
 
 @dataclass(frozen=True)
@@ -255,6 +257,21 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
     )
 
 
+def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxItem:
+    return InboxItem(
+        kind=_KIND_STORAGE_WEAR,
+        title="Speicher fast verbraucht" if task.red else "Speicher verschleißt",
+        subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.summary}",
+        apartment_id=task.apartment_id,
+        since_text=None,
+        action_label="Ansehen",
+        action_href=_apartment_href(task.apartment_id, ansicht="technik"),
+        stale_hint=task.stale_hint,
+        icon="server",
+        warn=not task.red,
+    )
+
+
 def _rollout_item(entry: RolloutListEntry) -> InboxItem:
     return InboxItem(
         kind=_KIND_ROLLOUT,
@@ -295,6 +312,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     inbox.extend(_update_item(task, names) for task in task_overview.updates)
     inbox.extend(_battery_item(task, names) for task in task_overview.battery_rounds)
     inbox.extend(_weak_signal_item(task, names) for task in task_overview.weak_signals)
+    inbox.extend(_storage_wear_item(task, names) for task in task_overview.storage_wear)
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_NEVER_REPORTED)
     inbox.extend(_rollout_item(entry) for entry in rollouts if entry.state == "stopped")
 

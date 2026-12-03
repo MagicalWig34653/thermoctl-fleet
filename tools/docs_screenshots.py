@@ -116,6 +116,11 @@ _BORDERLINE_SIGNAL = 12  # Parkallee 3, Wohnung 01 -- borderline reception (30-4
 _ROLLOUT = range(6, 12)  # Gartenweg 8 -- the running rollout's apartments
 _RECOVERED = 14  # Parkallee 3, Wohnung 03 -- was unreachable, came back
 _FRESH_BACKUP = 15  # Parkallee 3, Wohnung 04 -- backup a few minutes ago
+# eMMC wear (card 027AE586): every other gateway reports a healthy eMMC.
+_WEAR_YELLOW = 6  # Gartenweg 8, Wohnung 01 -- 60 days of history, level B 70-80 %
+_WEAR_RED = 13  # Parkallee 3, Wohnung 02 -- reserve "urgent"
+_WEAR_SD = 1  # Lindenstraße 12, Wohnung 02 -- runs from an SD card
+_WEAR_NO_VALUES = 4  # Lindenstraße 12, Wohnung 05 -- module reports no levels
 
 
 def _free_port() -> int:
@@ -156,6 +161,8 @@ def seed(database_url: str) -> None:
         Heartbeat,
         OpenFault,
         PerDeviceState,
+        StorageMedium,
+        StorageReport,
         SystemState,
         ThermoctlState,
     )
@@ -186,11 +193,13 @@ def seed(database_url: str) -> None:
         weakest_battery: int,
         worst_signal: int,
         per_device: list[PerDeviceState] | None = None,
+        storage_report: StorageReport | None = None,
+        sent_at: datetime | None = None,
     ) -> Heartbeat:
         return Heartbeat(
             apartment="placeholder",
             protocol_version=PROTOCOL_VERSION,
-            sent_at=now - timedelta(seconds=30),
+            sent_at=sent_at or now - timedelta(seconds=30),
             agent="0.3.0",
             thermoctl=ThermoctlState(version="0.9.5", reachable=True, mode="armed"),
             control=ControlState(
@@ -210,7 +219,50 @@ def seed(database_url: str) -> None:
                 uptime_s=962114, memory_free_percent=41, disk_free_percent=68, clock_drift_s=0.4
             ),
             open_faults=open_faults,
+            storage=storage_report,
         )
+
+    def emmc(a: int | None, b: int | None, pre_eol: int | None, counter: int) -> StorageReport:
+        return StorageReport(
+            medium=StorageMedium.EMMC,
+            life_time_a=a,
+            life_time_b=b,
+            pre_eol=pre_eol,
+            written_bytes_since_boot=counter,
+            fs_errors=0,
+            data_free_percent=71,
+            staging_used_bytes=0,
+        )
+
+    wear_reports = {
+        _WEAR_YELLOW: emmc(2, 8, 1, 1_700_000_000).model_copy(
+            update={"data_free_percent": 58, "staging_used_bytes": 1_900_000_000}
+        ),
+        _WEAR_RED: emmc(4, 9, 3, 900_000_000),
+        _WEAR_NO_VALUES: emmc(None, None, None, 700_000_000),
+        _WEAR_SD: StorageReport(
+            medium=StorageMedium.SD,
+            written_bytes_since_boot=500_000_000,
+            fs_errors=0,
+            data_free_percent=64,
+            staging_used_bytes=0,
+        ),
+    }
+    # 60 days of history for the yellow gateway: level B rose from 6 to 8,
+    # 1.0-1.6 GB written a day (two heartbeats a day, counter since boot).
+    yellow = APARTMENTS[_WEAR_YELLOW].id
+    for days_ago in range(60, 0, -1):
+        level_b = 6 if days_ago > 32 else 7 if days_ago > 6 else 8
+        written = 1_000_000_000 + (days_ago * 97_000_000) % 600_000_000
+        for counter, hours in ((0, 2), (written, 22)):
+            moment = (now - timedelta(days=days_ago)).replace(hour=hours, minute=0)
+            storage.save_heartbeat(
+                yellow,
+                heartbeat(
+                    [], 70, 70, storage_report=emmc(2, level_b, 1, counter), sent_at=moment
+                ),
+                received_at=moment,
+            )
 
     for index, entry in enumerate(APARTMENTS):
         if index == _ALARM:
@@ -237,7 +289,11 @@ def seed(database_url: str) -> None:
         storage.save_heartbeat(
             entry.id,
             heartbeat(
-                faults, weakest_battery=battery, worst_signal=signal, per_device=per_device
+                faults,
+                weakest_battery=battery,
+                worst_signal=signal,
+                per_device=per_device,
+                storage_report=wear_reports.get(index, emmc(1, 1, 1, 300_000_000 + index)),
             ),
             received_at=now - timedelta(seconds=20 + index),
         )

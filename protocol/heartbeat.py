@@ -163,6 +163,49 @@ class FleetPathReport(BaseModel):
     fallback: PathState | None = None
 
 
+class StorageMedium(StrEnum):
+    """What the base station's system storage is (card 027AE586). Only
+    `emmc` carries the JEDEC wear registers; an SD card or an SSD/NVMe
+    (amd64 base stations) reports the host-side write counter at most."""
+
+    EMMC = "emmc"
+    SD = "sd"
+    OTHER = "other"
+
+
+class StorageReport(BaseModel):
+    """eMMC wear telemetry (card 027AE586; thermoctl
+    `docs/konzept-gateway-updates.md`, "Verschleißwerte als Telemetrie in
+    Fleet"). Register levels and counters only, never a kernel message,
+    path, serial number or model name (section 6, `extra="forbid"`).
+
+    `life_time_a`/`life_time_b`: JEDEC `DEVICE_LIFE_TIME_EST_TYP_A/B`
+    (EXT_CSD bytes 268/269), `1` = 0-10 % of the rated write cycles used up
+    ... `10` = 90-100 %, `11` = exceeded. `None` when the module reports
+    "not defined" (0x00) or a reserved value, or the medium is no eMMC.
+    `pre_eol`: `PRE_EOL_INFO` (byte 267), `1` normal, `2` warning (80 % of
+    the reserve blocks used), `3` urgent (90 %).
+    `written_bytes_since_boot`: host-side write counter of the device
+    (`/sys/block/<dev>/stat`), resets on reboot; Fleet forms the daily
+    volume from consecutive heartbeats. `fs_errors`: ext4 error counter of
+    the device's file systems. `data_free_percent`: free share of the
+    `data` partition (`statvfs`, space available to unprivileged writers);
+    `staging_used_bytes`: size of `data/staging`, where downloaded update
+    bundles wait (thermoctl `docs/konzept-gateway-updates.md`: "Füllstand
+    von data und Staging"). Both `None` when the agent could not read them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    medium: StorageMedium
+    life_time_a: int | None = Field(default=None, ge=1, le=11)
+    life_time_b: int | None = Field(default=None, ge=1, le=11)
+    pre_eol: int | None = Field(default=None, ge=1, le=3)
+    written_bytes_since_boot: int | None = Field(default=None, ge=0)
+    fs_errors: int | None = Field(default=None, ge=0)
+    data_free_percent: int | None = Field(default=None, ge=0, le=100)
+    staging_used_bytes: int | None = Field(default=None, ge=0)
+
+
 class Heartbeat(BaseModel):
     """A single heartbeat, as the agent sends it every 120 s.
 
@@ -189,3 +232,5 @@ class Heartbeat(BaseModel):
     open_faults: list[OpenFault] = Field(default_factory=list)
     # PROTOCOL_VERSION 10 (card B307C101): additive, absent from older agents.
     fleet_path: FleetPathReport | None = None
+    # PROTOCOL_VERSION 14 (card 027AE586): additive, absent from older agents.
+    storage: StorageReport | None = None

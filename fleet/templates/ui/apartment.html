@@ -435,6 +435,51 @@
     {% endif %}
 </section>
 
+{% if detail.storage_wear %}
+{% set wear = detail.storage_wear %}
+<section class="panel wear-panel" aria-labelledby="storage-wear-heading" id="speicher">
+    <div class="section-head">
+        <h2 id="storage-wear-heading">Speicherverschleiß</h2>
+        <span class="badge{% if wear.badge %} {{ wear.badge }}{% endif %}">{{ "!" if wear.badge == "error" else "◔" if wear.badge == "warn" else "–" if wear.badge == "gray" else "✓" }} {{ wear.state_label }}</span>
+    </div>
+    <p class="subtitle">{{ wear.explanation }}</p>
+    {% if wear.medium_text %}
+    <div class="list-row"><span class="muted">Speicher</span><span>{{ wear.medium_text }}</span></div>
+    {% endif %}
+    {% if wear.show_levels %}
+    <div class="list-row"><span class="muted">Verbraucht, Bereich A<small>Das Modul meldet zwei Bereiche, der höhere Wert zählt</small></span><span>{{ wear.life_a_text }}</span></div>
+    <div class="list-row"><span class="muted">Verbraucht, Bereich B</span><span>{{ wear.life_b_text }}</span></div>
+    <div class="list-row"><span class="muted">Reserveblöcke</span><span>{{ wear.pre_eol_text }}</span></div>
+    <div class="list-row"><span class="muted">80 % verbraucht{% if wear.projection_is_estimate %}<small>Hochrechnung bei gleicher Schreiblast</small>{% endif %}</span><span>{{ wear.projection_text }}</span></div>
+    {% endif %}
+    {% if wear.average_written_text %}
+    <div class="list-row"><span class="muted">Schreibvolumen<small>Durchschnitt der letzten 7 Tage</small></span><span>{{ wear.average_written_text }}</span></div>
+    <div class="list-row"><span class="muted">Dateisystemfehler</span><span>{{ wear.fs_errors_text }}</span></div>
+    <div class="list-row"><span class="muted">Datenbereich<small>Platz für Datenbank, Geräte und Updates</small></span><span>{{ wear.data_free_text }}</span></div>
+    <div class="list-row"><span class="muted">Zwischenspeicher<small>heruntergeladene, noch nicht eingespielte Updates</small></span><span>{{ wear.staging_text }}</span></div>
+    {% endif %}
+    {% if wear.history %}
+    <figure class="wear-history">
+        <figcaption class="tiny muted">Geschriebene Daten je Tag, letzte {{ wear.history | length }} Tage</figcaption>
+        {% if wear.history_complete %}
+        <svg class="wear-bars" viewBox="0 0 {{ wear.history | length * 10 }} 40" preserveAspectRatio="none" role="img" aria-label="Geschriebene Daten je Tag">
+            {% for bar in wear.history %}
+            {% set height = [bar.percent * 0.38, 1] | max %}
+            <rect class="{{ 'wear-bar-missing' if not bar.known else 'wear-bar wear-bar-today' if bar.today else 'wear-bar' }}" x="{{ loop.index0 * 10 + 1 }}" y="{{ 40 - height }}" width="8" height="{{ height }}" rx="1"><title>{{ bar.label }}: {{ bar.text }}</title></rect>
+            {% endfor %}
+        </svg>
+        <ul class="visually-hidden">
+            {% for bar in wear.history %}<li>{{ bar.label }}: {{ bar.text }}</li>{% endfor %}
+        </ul>
+        <div class="progress-meta" aria-hidden="true"><span>{{ wear.history[0].label }}</span><span>{{ wear.history[-1].label }}</span></div>
+        {% else %}
+        <p class="tiny muted">Der Verlauf erscheint, sobald ein ganzer Tag gemeldet ist.</p>
+        {% endif %}
+    </figure>
+    {% endif %}
+</section>
+{% endif %}
+
 <section class="panel" aria-labelledby="desired-state-heading">
     <div class="section-head">
         <h2 id="desired-state-heading">Software &amp; Sollzustand</h2>

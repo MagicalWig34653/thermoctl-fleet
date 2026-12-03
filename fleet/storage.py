@@ -61,7 +61,7 @@ import os
 import re
 import secrets
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -73,6 +73,7 @@ from alembic import command
 from alembic.config import Config
 from pydantic import ValidationError
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -99,7 +100,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -117,6 +118,7 @@ from fleet.device_lifecycle import (
     validate_manual_device_transition,
 )
 from fleet.permissions import Permission, parse_permissions
+from fleet.storage_wear import WearDay, written_delta
 from fleet.totp_crypto import encrypt_totp_secret
 from protocol import Event, Heartbeat, LogExcerpt, fault_kind_from_key
 from protocol.backups import BackupKind
@@ -246,6 +248,36 @@ class HeartbeatRecord(Base):
     # (section 18.2: "a field may only ever be added") does not require a
     # migration to become readable again via `Heartbeat.model_validate_json`.
     payload_json: Mapped[str] = mapped_column(Text(), nullable=False)
+
+
+class StorageWearDayRecord(Base):
+    """eMMC wear telemetry, one row per gateway and UTC day (card 027AE586,
+    migration 0024). Kept apart from `heartbeats` (90-day retention): the
+    projection until level 80 % needs months to years of history, and one
+    small row a day is cheap. Device data only, no tenant relation -- a
+    tenant change keeps it; a new module shows as a drop in level, which
+    `fleet.storage_wear.project_level_80` treats as a fresh start.
+
+    `last_counter`/`last_sent_at` carry the agent's since-boot write counter
+    and the heartbeat it came from, so the next heartbeat (also on the next
+    day) adds only its difference to `written_bytes`."""
+
+    __tablename__ = "storage_wear_days"
+    __table_args__ = (
+        Index("ux_storage_wear_days_apartment_id_day", "apartment_id", "day", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    apartment_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    day: Mapped[date] = mapped_column(Date(), nullable=False)
+    medium: Mapped[str] = mapped_column(String(8), nullable=False)
+    life_time_a: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    life_time_b: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pre_eol: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fs_errors: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    written_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    last_counter: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_sent_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
 
 
 class EventRecord(Base):
@@ -1616,6 +1648,8 @@ logger = logging.getLogger(__name__)
 # How many of an apartment's newest rows `get_latest_heartbeat` looks through
 # for one that still validates.
 _LATEST_HEARTBEAT_SCAN_LIMIT = 50
+# Ten years of daily wear rows -- far beyond a module's projection needs.
+_MAX_WEAR_DAYS = 3660
 
 
 def _parse_stored_heartbeat(payload_json: str) -> Heartbeat | None:
@@ -1627,6 +1661,67 @@ def _parse_stored_heartbeat(payload_json: str) -> Heartbeat | None:
     except ValidationError:
         logger.warning("Skipping a stored heartbeat row that no longer validates.")
         return None
+
+
+# A `sent_at` further ahead of the receipt time than this comes from a wrong
+# clock. Folding it in would set `last_sent_at` into the future and make every
+# correct heartbeat after it look "older" (cross review, card 027AE586).
+_WEAR_MAX_CLOCK_AHEAD = timedelta(minutes=10)
+
+
+def _apply_storage_wear(
+    session: Session,
+    apartment_id: str,
+    heartbeats: Sequence[Heartbeat],
+    received_at: datetime,
+) -> None:
+    """Folds the `storage` field of `heartbeats` into `storage_wear_days`
+    (see `StorageWearDayRecord`), oldest `sent_at` first. A heartbeat not
+    newer than the last one applied (a repeat, or a late catch-up entry) is
+    skipped, so nothing is counted twice and levels never rewind; one dated
+    more than `_WEAR_MAX_CLOCK_AHEAD` after `received_at` is skipped too."""
+
+    limit = _naive_utc(received_at) + _WEAR_MAX_CLOCK_AHEAD
+    reports = sorted(
+        (
+            heartbeat
+            for heartbeat in heartbeats
+            if heartbeat.storage is not None and _naive_utc(heartbeat.sent_at) <= limit
+        ),
+        key=lambda heartbeat: _naive_utc(heartbeat.sent_at),
+    )
+    if not reports:
+        return
+    latest = session.scalar(
+        select(StorageWearDayRecord)
+        .where(StorageWearDayRecord.apartment_id == apartment_id)
+        .order_by(StorageWearDayRecord.day.desc())
+        .limit(1)
+        .with_for_update()
+    )
+    for heartbeat in reports:
+        report = heartbeat.storage
+        assert report is not None
+        sent_at = _naive_utc(heartbeat.sent_at)
+        if latest is not None and sent_at <= latest.last_sent_at:
+            continue
+        delta = written_delta(
+            latest.last_counter if latest is not None else None, report.written_bytes_since_boot
+        )
+        if latest is None or latest.day != sent_at.date():
+            latest = StorageWearDayRecord(
+                apartment_id=apartment_id, day=sent_at.date(), written_bytes=0
+            )
+            session.add(latest)
+        latest.medium = report.medium.value
+        latest.life_time_a = report.life_time_a
+        latest.life_time_b = report.life_time_b
+        latest.pre_eol = report.pre_eol
+        latest.fs_errors = report.fs_errors
+        latest.written_bytes = (latest.written_bytes or 0) + delta
+        latest.last_counter = report.written_bytes_since_boot
+        latest.last_sent_at = sent_at
+        session.flush()
 
 
 class Storage:
@@ -1796,6 +1891,7 @@ class Storage:
                     }
                 ],
             )
+        self._record_storage_wear(apartment_id, [heartbeat], received_at)
 
     def save_heartbeats_batch(
         self, apartment_id: str, heartbeats: list[Heartbeat], received_at: datetime
@@ -1845,6 +1941,44 @@ class Storage:
         ]
         with self.session() as session:
             _insert_heartbeats_ignoring_conflicts(session, rows)
+        self._record_storage_wear(apartment_id, heartbeats, received_at)
+
+    def _record_storage_wear(
+        self, apartment_id: str, heartbeats: Sequence[Heartbeat], received_at: datetime
+    ) -> None:
+        """Wear telemetry after the heartbeat itself is committed, in its own
+        transaction: a failure here (e.g. two concurrent first rows of a
+        day) loses at most one difference, never the heartbeat."""
+
+        if all(heartbeat.storage is None for heartbeat in heartbeats):
+            return
+        try:
+            with self.session() as session:
+                _apply_storage_wear(session, apartment_id, heartbeats, received_at)
+        except SQLAlchemyError:
+            logger.warning("Storing the storage wear values failed; heartbeat kept.", exc_info=True)
+
+    def list_storage_wear_days(self, apartment_id: str) -> list[WearDay]:
+        """All stored wear days of `apartment_id`, oldest first (at most
+        `_MAX_WEAR_DAYS`, the newest ones)."""
+
+        with self.session() as session:
+            rows = session.scalars(
+                select(StorageWearDayRecord)
+                .where(StorageWearDayRecord.apartment_id == apartment_id)
+                .order_by(StorageWearDayRecord.day.desc())
+                .limit(_MAX_WEAR_DAYS)
+            ).all()
+            return [
+                WearDay(
+                    day=row.day,
+                    life_time_a=row.life_time_a,
+                    life_time_b=row.life_time_b,
+                    pre_eol=row.pre_eol,
+                    written_bytes=row.written_bytes,
+                )
+                for row in reversed(rows)
+            ]
 
     def list_heartbeats(self, apartment_id: str) -> list[Heartbeat]:
         """Read-back, oldest first -- reconstructed `Heartbeat` models, not
