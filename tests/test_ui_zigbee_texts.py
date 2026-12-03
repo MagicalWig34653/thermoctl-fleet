@@ -19,6 +19,7 @@ from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, up
 from fleet.ui_nav import nav_links
 from protocol.zigbee_topology import ZigbeeTopology
 from tests.conftest import ensure_admin_role
+from tests.test_ui_signal import _heartbeat
 
 NOW = datetime(2026, 12, 2, 15, 7, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +76,21 @@ def _gateway(storage: Storage, apartment: str, report: ZigbeeTopology | None = N
         storage.save_zigbee_topology(apartment, report)
 
 
+def _reporting(storage: Storage, apartment: str) -> None:
+    """A base station that reports (a heartbeat) but has sent no map."""
+
+    _gateway(storage, apartment)
+    storage.save_heartbeat(apartment, _heartbeat(apartment, 80), datetime.now(UTC))
+
+
+def _zigbee_section(html: str) -> str:
+    return html.split('id="zigbee-netz"')[1].split("</section>")[0]
+
+
+def _text(html: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+
+
 def _chart(html: str) -> str:
     match = re.search(r'<svg class="zigbee-topology".*?</svg>', html, re.S)
     assert match, "Netzdiagramm fehlt"
@@ -102,7 +118,8 @@ def test_overview_explains_missing_values(
 def test_apartment_page_explains_the_missing_map(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
 ) -> None:
-    _gateway(storage, "w-never")
+    # Runde 4: der Opt-in-Hinweis gilt nur, wenn sich die Basisstation meldet.
+    _reporting(storage, "w-never")
     login_as(role_id=ensure_admin_role(storage))
 
     section = client.get("/ui/apartments/w-never").text.split('id="zigbee-netz"')[1]
@@ -159,3 +176,84 @@ def test_every_sidebar_icon_exists_in_the_svelte_navigation() -> None:
 
     names = {link.icon for link in nav_links(frozenset(Permission), None)}
     assert names <= known, names - known
+
+
+# -- Runde 4, Punkt 2: nie gemeldet vs. meldet sich ohne Karte, ein Gerätebegriff ----
+
+
+def test_never_reported_base_station_names_exactly_that_cause(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-never")
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-never").text
+    section = _text(_zigbee_section(html))
+
+    assert "Die Basisstation hat sich noch nie gemeldet" in section
+    assert "erst danach kann eine Netzkarte ankommen" in section
+    assert "Einrichtung" in section
+    # Keine zweite Ursache und kein Verweis auf die Variable.
+    assert "nicht eingeschaltet" not in section
+    assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT" not in section
+    # Die Meldung darunter nennt dieselbe Ursache mit demselben Begriff.
+    page = _text(html)
+    assert "Noch nie gemeldet" in page
+    assert "Einrichtung der Basisstation prüfen" in page
+
+
+def test_reporting_base_station_without_map_gets_the_opt_in_hint(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _reporting(storage, "w-quiet")
+    login_as(role_id=ensure_admin_role(storage))
+
+    raw = _zigbee_section(client.get("/ui/apartments/w-quiet").text)
+    section = _text(raw)
+
+    assert "noch nie gemeldet" not in section
+    assert "Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt" in section
+    # Der Haupttext kommt ohne Fachwissen aus; Variable und Pfad stehen abgesetzt darunter.
+    setup = re.search(r'<p class="[^"]*zigbee-setup[^"]*">(.*?)</p>', raw, re.S)
+    assert setup, "abgesetzter Zusatz „Für die Einrichtung“ fehlt"
+    assert _text(setup.group(1)).strip().startswith("Für die Einrichtung:")
+    assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json" in setup.group(1)
+    main = _text(raw.split('class="subtitle zigbee-setup')[0])
+    assert "THERMOCTL" not in main and "/data" not in main and "Container" not in main
+
+
+def test_overview_marks_never_reported_base_stations(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    _gateway(storage, "w-never")
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    section = _text(html[html.index("signal-unknown-heading"):])
+
+    assert "w-never · hat sich noch nie gemeldet" in section
+    assert "Für die Einrichtung:" in section
+
+
+def test_zigbee_texts_use_one_term_for_the_device(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Fleet-Oberfläche und Spezifikation sagen überwiegend „Basisstation“ (base
+    station); die Zigbee-Texte sagten teils „Gateway“ für dasselbe Gerät."""
+
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    _gateway(storage, "w-never")
+    _gateway(storage, "w-empty", ZigbeeTopology(taken_at=datetime.now(UTC), nodes=[], links=[]))
+    _reporting(storage, "w-quiet")
+    login_as(role_id=ensure_admin_role(storage))
+
+    texts = [_text(_zigbee_section(client.get(f"/ui/apartments/{a}").text))
+             for a in ("w-a", "w-never", "w-empty", "w-quiet")]
+    funk = client.get("/ui/funk").text
+    texts.append(_text(funk[funk.index("<h1"):]))
+    texts.append(_text(client.get("/ui/").text))  # Posteingang
+    for name in ("_zigbee_topology.html", "signal.html"):
+        texts.append((ROOT / "fleet/templates/ui" / name).read_text())
+    for text in texts:
+        assert "Gateway" not in text
+    assert any("Basisstation" in text for text in texts)

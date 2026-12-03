@@ -9,7 +9,7 @@
     <div>
         <div class="eyebrow">Betrieb</div>
         <h1>Zigbee-Netz</h1>
-        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte des Gateways. LQI misst die Empfangsstärke von 0 bis 255. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
+        <p class="subtitle">Wohnungen nach Funkempfang, die schwächste zuerst. Grundlage ist die letzte Netzkarte der Basisstation. LQI misst die Empfangsstärke von 0 bis 255. Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl als schwach. Wohnungen ohne Netzkarte zeigen noch die frühere Messart: Signalqualität von 0 bis 100 aus der Statusmeldung.</p>
     </div>
 </div>
 
@@ -51,10 +51,11 @@
 {% if view.unknown_rows %}
 <section aria-labelledby="signal-unknown-heading" class="signal-unknown">
     <h2 id="signal-unknown-heading">Keine Angabe</h2>
-    <p class="subtitle signal-unknown-hint">Von diesen Gateways liegt noch keine Netzkarte mit Empfangswerten vor. Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> im thermoctl-Container des Gateways <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> des Gateways) und bis zu einer Stunde warten. Die Anleitung steht im Gateway-Handbuch unter „Zigbee-Netzkarte“.</p>
+    <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt noch keine Netzkarte mit Empfangswerten vor. Steht „hat sich noch nie gemeldet“ dabei, zuerst die Einrichtung der Basisstation prüfen; erst danach kann eine Netzkarte ankommen. Meldet sie sich, ist entweder die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
+    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
     <ul class="list-plain">
         {% for row in view.unknown_rows %}
-        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet</span>{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
         {% endfor %}
     </ul>
 </section>

@@ -1,10 +1,7 @@
-{% macro snapshot_hint() -%}
-Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> im thermoctl-Container des Gateways <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> des Gateways) und bis zu einer Stunde warten.
-{%- endmacro %}
 <section class="panel panel-wide" id="zigbee-netz" aria-labelledby="zigbee-heading">
     <h2 id="zigbee-heading">Zigbee-Netz</h2>
     {% if topology %}
-    <p class="subtitle zigbee-stand">Stand <time datetime="{{ topology.taken_at.isoformat() }}">{{ topology.taken_at_text }}</time> ({{ topology.age_text }}){% if topology.stale %} · <strong>Veraltet:</strong> älter als zwei Stunden, das Gateway hat seitdem keine neue Netzkarte geschickt{% endif %}</p>
+    <p class="subtitle zigbee-stand">Stand <time datetime="{{ topology.taken_at.isoformat() }}">{{ topology.taken_at_text }}</time> ({{ topology.age_text }}){% if topology.stale %} · <strong>Veraltet:</strong> älter als zwei Stunden, die Basisstation hat seitdem keine neue Netzkarte geschickt{% endif %}</p>
     {% if topology.nodes %}
     <p class="subtitle">{{ topology.weak_count }} von {{ topology.device_count }} {{ "Gerät" if topology.device_count == 1 else "Geräten" }} schwach{% if topology.no_path_count %}, davon {{ topology.no_path_count }} ohne Pfad zum Koordinator{% endif %}. Empfangsstärke (LQI) von 0 bis 255, höher ist besser.</p>
     <ul class="zigbee-legend" aria-label="Legende">
@@ -77,9 +74,15 @@ Entweder ist die Netzkarte am Gateway nicht eingeschaltet, oder der erste stünd
         {% endif %}
     </details>
     {% else %}
-    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte. Das Gateway hat die Karte geschickt, aber in ihr steht kein Zigbee-Gerät, auch nicht der Koordinator. Bei angelernten Geräten den Zigbee-Dienst des Gateways prüfen.</p>
+    <p class="subtitle">Die letzte Netzkarte enthält keine Geräte. Die Basisstation hat die Karte geschickt, aber in ihr steht kein Zigbee-Gerät, auch nicht der Koordinator. Bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen.</p>
     {% endif %}
     {% else %}
-    <p class="subtitle zigbee-missing">Dieses Gateway hat noch keine Netzkarte geschickt. {{ snapshot_hint() }}</p>
+    {% if detail is defined and detail.never_reported %}
+    {# Never reported at all: no map can arrive yet, so the opt-in setting is not the cause. #}
+    <p class="subtitle zigbee-missing">Die Basisstation hat sich noch nie gemeldet; erst danach kann eine Netzkarte ankommen. Zuerst die Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung), siehe den Hinweis darunter.</p>
+    {% else %}
+    <p class="subtitle zigbee-missing">Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
+    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
+    {% endif %}
     {% endif %}
 </section>

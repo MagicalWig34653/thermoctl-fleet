@@ -15,6 +15,17 @@ oder knapp daneben, wenn er keine Lücke hat. Der erste Ring hat 84 px Radius. T
 `tests/test_ui_zigbee_layout.py` (kleines Netz, 30-Geräte-Netz des Browsertests,
 30 Geräte mit zwei Routern, jeweils mit Nicht-Baum-Kanten).
 
+**Nie gemeldet vs. keine Karte, ein Gerätebegriff:** Hat sich eine Basisstation noch nie
+gemeldet (keine Statusmeldung), nennt der Zigbee-Kasten der Wohnungsseite genau diese
+Ursache und verweist auf die Einrichtung, wie die Meldung „Noch nie gemeldet“ darunter;
+die Variable steht dort nicht. Nur wenn sie sich meldet, aber keine Karte schickt, kommt
+der Hinweis zum Einschalten, in Alltagssprache; Variable und Pfad stehen abgesetzt unter
+„Für die Einrichtung:“ (`.zigbee-setup`). `/ui/funk` markiert unter „Keine Angabe“ nie
+gemeldete Basisstationen („hat sich noch nie gemeldet“). Begriff für das Gerät in allen
+Zigbee-Texten und auf der Wohnungsseite: **Basisstation** (Fleet-Vorlagen 46× gegenüber
+24× „Gateway“, Spezifikation „base station“); „Gateway“ steht nur noch im Formular der
+externen Zigbee2MQTT-Instanz. Tests: `tests/test_ui_zigbee_texts.py`.
+
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
 Fleet now runs on **MariaDB (10.6+, tested with 11.4 LTS)** besides SQLite (default)
@@ -101,10 +112,11 @@ kleinste Diagrammschrift ≥ 11 px, Rahmen scrollt bei 30 Geräten auf 390 px, S
 rahmt das geänderte Element 3 px gestrichelt magenta und fotografiert den Viewport.
 
 **Leerzustände und Begriffe:** „Keine Angabe“ auf `/ui/funk` und die Wohnungsseite ohne
-Netzkarte nennen Grund (Netzkarte am Gateway nicht eingeschaltet oder erster stündlicher
-Scan steht aus) und nächsten Schritt (`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json`
-im thermoctl-Container setzen, bis zu einer Stunde warten); das Gateway-Handbuch
-(`image/common/README.md`, „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
+Netzkarte nennen Grund und nächsten Schritt (Stand Runde 4 siehe oben: nie gemeldet →
+Einrichtung; meldet sich ohne Karte → Netzkarte einschalten, technisch
+`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` im thermoctl-Container, bis zu
+einer Stunde warten); das Handbuch der Basisstation (`image/common/README.md`,
+„Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
 thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
 „Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
 „x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:

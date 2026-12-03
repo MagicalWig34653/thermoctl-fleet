@@ -23,6 +23,7 @@ from fleet.permissions import Permission
 from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
 from protocol.zigbee_topology import ZigbeeTopology
+from tests.test_ui_signal import _heartbeat as signal_heartbeat
 from tests.test_zigbee_topology_e2e import snapshot
 from tools import docs_screenshots as demo
 
@@ -201,7 +202,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     expect(page.get_by_role("heading", level=1)).to_contain_text("Wohnung 06")
 
                 if label == "wohnung-ueberblick":
-                    expect(page.get_by_text("Letzte Meldung des Gateways")).to_be_visible()
+                    expect(page.get_by_text("Letzte Meldung der Basisstation")).to_be_visible()
                     expect(page.get_by_text("0 Geräte", exact=False)).to_have_count(0)
                 if label == "wohnung-wartung":
                     technical = page.get_by_text("Technische Details", exact=True).first
@@ -399,7 +400,12 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     storage = create_storage(database)
     storage.set_apartment_token("gateway-eins", token)
     storage.set_apartment_token("gateway-zwei", stale_token)
-    storage.set_apartment_token("gateway-drei", secrets.token_urlsafe(32))
+    storage.set_apartment_token("gateway-drei", secrets.token_urlsafe(32))  # nie gemeldet
+    # Meldet sich (Statusmeldung), schickt aber keine Netzkarte.
+    storage.set_apartment_token("gateway-vier", secrets.token_urlsafe(32))
+    storage.save_heartbeat(
+        "gateway-vier", signal_heartbeat("gateway-vier", 80), datetime.now(UTC),
+    )
     storage.engine.dispose()
 
     monkeypatch.setenv("FLEET_TOTP_KEY", key)
@@ -491,13 +497,32 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda width: [page.locator(".signal-unknown")],
             )
             capture(
-                "/ui/apartments/gateway-drei", "keine-karte",
+                "/ui/apartments/gateway-drei", "nie-gemeldet",
                 lambda: page.get_by_text(
-                    "Dieses Gateway hat noch keine Netzkarte geschickt.", exact=False
+                    "Die Basisstation hat sich noch nie gemeldet", exact=False
                 ),
-                "Die Wohnungsseite ohne Netzkarte nennt Grund und nächsten Schritt; "
-                "der Text ist ohne Fachwissen verständlich.",
+                "Zigbee-Kasten und Hinweis darunter nennen dieselbe Ursache mit demselben "
+                "Wort: Die Basisstation hat sich noch nie gemeldet, Einrichtung prüfen; "
+                "keine Variable im Kasten.",
+                lambda width: [page.locator("#zigbee-netz"), page.locator(".notice")],
+            )
+            nie = page.locator("#zigbee-netz")
+            expect(nie).not_to_contain_text("THERMOCTL_FLEET_ZIGBEE_SNAPSHOT")
+            expect(nie).not_to_contain_text("nicht eingeschaltet")
+            expect(page.locator(".notice")).to_contain_text("Einrichtung der Basisstation")
+            capture(
+                "/ui/apartments/gateway-vier", "keine-karte",
+                lambda: page.get_by_text(
+                    "Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt",
+                    exact=False,
+                ),
+                "Meldet sich die Basisstation ohne Netzkarte, kommt der Hinweis zum "
+                "Einschalten in Alltagssprache; Variable und Pfad stehen abgesetzt unter "
+                "„Für die Einrichtung:“.",
                 lambda width: [page.locator("#zigbee-netz")],
+            )
+            expect(page.locator("#zigbee-netz .zigbee-setup")).to_contain_text(
+                "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json"
             )
             capture(
                 "/ui/funk", "schwacher-empfang",

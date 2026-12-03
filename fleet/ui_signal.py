@@ -46,6 +46,8 @@ class UnknownRow:
     label: str | None
     property_name: str | None
     floor: str | None
+    # No heartbeat and no map ever: the setup is the cause, not the map setting.
+    never_reported: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,6 +124,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
                     label=overview.label,
                     property_name=overview.property_name,
                     floor=overview.floor,
+                    never_reported=overview.latest is None and overview.zigbee_topology is None,
                 )
             )
             continue

@@ -84,7 +84,7 @@
 {% if active_tab == "ueberblick" %}
 {% include "_zigbee_topology.html" %}
 {% if topology and detail.never_reported %}
-<p class="subtitle">Das Gateway hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
+<p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% elif detail.status != "ok" and detail.next_step_text %}
 <div class="notice{% if tone == 'error' %} error{% endif %}">
     {{ icons.icon("alert") }}
@@ -128,7 +128,7 @@
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung (Herzschlag) des Gateways im gewählten Zeitraum. Das Gateway schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist es ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
+    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung (Herzschlag) der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist es ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
     {% endif %}
 </section>
 
@@ -185,7 +185,7 @@
         {% if detail.per_device %}
         <span class="tiny muted">{{ detail.per_device | length }} {{ "Gerät" if detail.per_device | length == 1 else "Geräte" }} · letzter gemeldeter Stand</span>
         {% elif not detail.never_reported %}
-        <span class="tiny muted">Letzte Meldung des Gateways</span>
+        <span class="tiny muted">Letzte Meldung der Basisstation</span>
         {% endif %}
     </div>
     {% if detail.never_reported %}
