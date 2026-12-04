@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-04.
 
+## Pflege-Runde: Entflechten-Analyse und Ponytail-Audit (2026-12-04, Karte 3ACB6732)
+
+- Nur Analyse, kein Code geändert. Bericht: `docs/entflechten-2026-12-04.md`
+  (14 Befunde, Lösungen L1 bis L9).
+- Drei Aufräumkarten im Backlog, alle gegen doppelte Lösungen:
+  - L1: Zustandsdateien im Agenten nur über `agent.safe_io.write_bytes_safe` (12
+    Handkopien).
+  - L2: Zeit- und Dauertexte der Fleet-UI an einem Ort (`fleet/ui_format.py`).
+  - L3: ein Testzertifikat-Erzeuger statt vier.
+- Rest als „Später“ im Bericht, darunter die Aufteilung von `fleet/storage.py` (8794
+  Zeilen) und die Prüfung, ob `tools/e2e` noch läuft.
+
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 
 - **Trigger:** `ci.yml`, `go.yml` und `image.yml` liefen bei `push` auf jedem Branch und
