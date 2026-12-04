@@ -14,26 +14,25 @@ konfigurierten Knoten ein.
 Der Datenknoten ist ein aktiver Docker-Swarm-Manager auf amd64 oder arm64.
 Führe die folgenden Befehle mit dem Docker-Kontext dieses Managers aus.
 Benötigt werden Docker Engine, Git, Bash, OpenSSL, ein vorhandener
-TLS-Reverse-Proxy und Zugriff auf GHCR. Bei einem privaten Image vorab
+TLS-Reverse-Proxy, eine Firewall vor den Swarm-Knoten und Zugriff auf GHCR. Bei einem privaten Image vorab
 `docker login ghcr.io` ausführen.
 
 ```bash
 git clone --branch deploy --single-branch https://github.com/MagicalWig34653/thermoctl-fleet.git
 cd thermoctl-fleet
-docker network create --driver overlay fleet-proxy
-./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet fleet-proxy
+./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet
 ./deploy/swarm/settings.sh
 ./deploy/swarm/update.sh
 ./deploy/swarm/healthcheck.sh
 ./deploy/swarm/admin.sh exec python -m fleet.admin create-user '<BENUTZERNAME>'
 ```
 
-Hänge den bestehenden Proxy-Dienst an `fleet-proxy`. Die Beispiele
-verwenden den Stack-Namen `thermoctl-fleet` als DNS-Namen auf diesem
-Overlay. Verwende ein eigenes Overlay für Fleet und den Proxy, ohne
-weitere Dienste. Wenn der Proxy als einzelner Container statt als
-Swarm-Dienst läuft, braucht das Overlay bei seiner Erstellung
-`--attachable`.
+Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über
+das Swarm-Routing-Mesh (`mode: ingress`): Jeder Knoten nimmt auf
+`PUBLISHED_PORT` an (Standard `28000`; Timetrack nutzt 18080, Todolino
+38080) und leitet an Fleet weiter. Der Reverse Proxy zeigt auf diesen
+Port. Ein eigenes Overlay ist nicht nötig; wer den Proxy weiter über ein
+Overlay anbindet, nimmt `override.yaml` (siehe „Proxy-Overlay (optional)“).
 
 Wähle für `<IMAGE_REF>` einen veröffentlichten `sha-…`-Tag, eine
 vollständige Versionsnummer oder die vollständige GHCR-Adresse mit
@@ -57,18 +56,50 @@ wörtlich gelesen. Hinterlege den Namen in `FLEET_ALERTS_SECRET` und
 aktualisiere den Stack. Bewahre die zum Rückfall benötigten Secrets und
 Docker-Configs auf. TLS-Schlüssel bleiben beim Proxy.
 
+### Port und Firewall
+
+`PUBLISHED_PORT` in `stack.env` legt den Port fest (leer = `28000`). Er ist
+auf **jedem** Swarm-Knoten offen und spricht unverschlüsseltes HTTP.
+
+**Pflicht:** Die Firewall lässt den Port nur vom Reverse Proxy zu, sonst
+niemanden. Hinter dem Routing-Mesh sieht Fleet das `ingress`-Netz als
+Gegenstelle. Damit `X-Forwarded-For` zählt, gehört das `ingress`-Subnetz in
+`FLEET_UI_TRUSTED_PROXIES`:
+
+```bash
+docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress
+```
+
+Dann kann jede Verbindung, die den Port erreicht, `X-Forwarded-For`
+fälschen und die adressbasierten Anmeldegrenzen umgehen. Ist der Port für
+andere erreichbar, das `ingress`-Subnetz nicht eintragen: Dann teilen sich
+alle Clients eine adressbasierte Grenze, der sicherere Fehlerfall.
+Am einfachsten sperrt die Firewall des Anbieters vor den Knoten den Port
+für alle außer dem Proxy. Auf dem Knoten selbst greift `ufw` bei
+veröffentlichten Docker-Ports nicht; die Regel gehört in die Kette
+`DOCKER-USER` (Schnittstelle und Proxy-Adresse anpassen, dauerhaft z. B.
+über `iptables-persistent`):
+
+```bash
+iptables -I DOCKER-USER -i <EXTERNE_SCHNITTSTELLE> -p tcp --dport 28000 ! -s <PROXY_IP> -j DROP
+```
+
+Prüfe von einem fremden Rechner, dass `curl http://<KNOTEN>:28000/healthz`
+scheitert und vom Proxy aus `{"status":"ok"}` liefert.
+
 ### TLS-Reverse-Proxy
 
 Leite am Proxy die öffentliche HTTPS-Origin an
-`http://thermoctl-fleet:8000` weiter. Fleet veröffentlicht keine Host-Ports.
+`http://<KNOTEN>:28000` weiter (beliebiger Swarm-Knoten, `PUBLISHED_PORT`).
 Erhalte den ursprünglichen `Host`, setze `X-Forwarded-Proto: https` und
 ersetze am äußeren Proxy das eingehende `X-Forwarded-For` durch die
 tatsächliche Client-IP. Setze `FLEET_PUBLIC_URL` auf die öffentliche
 HTTPS-Adresse für Einladungslinks und Geräte-Registrierung. Setze
 `FLEET_UI_TRUSTED_PROXIES` auf die unmittelbaren
-Proxy-Adressen aus Sicht von Fleet. Bei wechselnden Proxy-Task-IPs kann
-der CIDR des dedizierten Overlays dienen. Mitglieder dieses Netzes
-müssen dann vollständig unter Betreiberkontrolle stehen.
+Proxy-Adressen aus Sicht von Fleet: über den veröffentlichten Port das
+`ingress`-Subnetz (siehe „Port und Firewall“), über ein Proxy-Overlay
+dessen CIDR. Mitglieder dieses Netzes müssen dann vollständig unter
+Betreiberkontrolle stehen.
 
 Für Basisstationen setze zusätzlich `FLEET_CERT_FINGERPRINT` auf den
 SHA-256-Fingerabdruck des öffentlich ausgelieferten Zertifikats
@@ -76,6 +107,48 @@ SHA-256-Fingerabdruck des öffentlich ausgelieferten Zertifikats
 Origin und RP-ID wie im [Compose-Betriebshandbuch](BETRIEB.md).
 Deaktiviere die Pufferung für `/v1/commands` (SSE) und setze den
 Proxy-Lese-Timeout über das Fleet-Ping-Intervall.
+
+### Proxy-Overlay (optional)
+
+Läuft der Proxy im selben Swarm und soll Fleet über ein eigenes Overlay
+erreichen (`http://thermoctl-fleet:8000`), kommt das Netz nur per
+Override dazu, wie bei Timetrack:
+
+```bash
+docker network create --driver overlay fleet-proxy   # nur falls noch nicht vorhanden
+cp deploy/swarm/override.example.yaml deploy/swarm/override.yaml
+# in deploy/swarm/stack.env: FLEET_PROXY_NETWORK=fleet-proxy
+./deploy/swarm/settings.sh --check
+./deploy/swarm/update.sh
+```
+
+`update.sh` nimmt `override.yaml` hinter `stack.yaml` auf, sobald die Datei
+existiert. Sie ist nicht versioniert, `git pull` lässt sie in Ruhe. Ist
+`FLEET_PROXY_NETWORK` gesetzt und fehlt `override.yaml`, bricht `update.sh`
+ab, statt dem Proxy still den Weg zu nehmen. Der veröffentlichte Port
+bleibt auch mit Overlay bestehen (ein Override kann ihn nicht entfernen),
+die Firewall-Regel gilt also immer.
+
+### Rückweg für bestehende Overlay-Installationen
+
+Installationen von vor dem veröffentlichten Port haben in `stack.env`
+`FLEET_PROXY_NETWORK=fleet-proxy` und ein angeschlossenes Overlay. Nach
+`git pull --ff-only`:
+
+1. Firewall-Regel für `28000` (oder den gewählten `PUBLISHED_PORT`) auf
+   allen Knoten setzen, **bevor** `update.sh` läuft.
+2. Weiter über das Overlay (nichts am Proxy ändern):
+   `cp deploy/swarm/override.example.yaml deploy/swarm/override.yaml`,
+   dann `./deploy/swarm/update.sh`.
+3. Oder auf den Port umstellen: Proxy auf `http://<KNOTEN>:28000` zeigen,
+   `FLEET_UI_TRUSTED_PROXIES` auf das `ingress`-Subnetz,
+   `FLEET_PROXY_NETWORK=` leeren, `rm deploy/swarm/override.yaml` (sonst
+   verlangt die Vorlage weiter das Netz), `./deploy/swarm/update.sh`. Danach den
+   Proxy vom Overlay lösen und `docker network rm fleet-proxy`.
+
+Zurück zum alten Stand: `override.yaml` behalten und mit dem bisherigen
+Digest `./deploy/swarm/update.sh '<ALTER_DIGEST>'`; die Betriebsdateien bei
+Bedarf mit `git checkout <ALTER_COMMIT> -- deploy/swarm` zurücksetzen.
 
 ### Externe MariaDB (optional)
 
@@ -110,8 +183,8 @@ läuft mit demselben `docker run` vor `update.sh`; vorher mit
 nicht transaktional aus, und der alte Dienst soll nicht auf ein halb migriertes
 Schema schreiben. `update.sh` setzt die Replik danach wieder auf 1. `admin.sh backup`, `restore`
 und `migrate` gelten nur für SQLite und brechen bei gesetztem
-`FLEET_DATABASE_SECRET` ab. Der Fleet-Dienst muss den MariaDB-Server über
-das Overlay erreichen können.
+`FLEET_DATABASE_SECRET` ab. Der Fleet-Dienst muss den MariaDB-Server
+erreichen können (über die Knoten-Adresse oder ein Overlay per `override.yaml`).
 
 ## Update und Rollback
 
