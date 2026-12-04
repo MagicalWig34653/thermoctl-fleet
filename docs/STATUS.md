@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-04.
 
+## Zigbee-Netz, Abnahme-Nit Runde 8 (2026-12-04, Karte 1E9E3185)
+
+- **Einleitung `/ui/funk`** in kurzen Sätzen ohne Semikolon: „Empfang je Wohnung nach der
+  letzten Netzkarte ihrer Basisstation. Gemessen wird die Empfangsstärke (LQI, 0 bis 255):
+  unter 60 schwach, 60 bis 129 mittel, ab 130 gut. Ein Gerät ohne Pfad zur Basisstation
+  zählt als schwach.“ Danach unverändert der Satz zur Sortierung, „Ohne Netzkarte“ und
+  „Keine Angabe“ (Wortlaut siehe Runde 7). Der Test liest die Grenzen aus `WEAK_BELOW` und
+  `GOOD_FROM` (`protocol/zigbee_topology.py`) und lässt höchstens sechs Sätze zu, jeder
+  höchstens 25 Wörter.
+
 ## N-1 check for fleet/migrations (2026-12-04, card 8A8DB16F)
 
 Transferred from thermoctl (cards 59CE18DD, PR #15/#16). Rule: a migration
@@ -66,9 +76,8 @@ migration carries `n_minus_1_ausnahme = "reason"`.
   Ringabstand) über seinem Tiefpunkt gekürzt, sonst ganz gezeigt. Ringe enden an der
   Bandlinie. 30-Geräte-Netz: Höhe 988 → 721 px, höchster leerer Streifen 245 → 32 px
   (Test: höchstens 104 px, für alle Testnetze); kleine Netze unverändert.
-- **Einleitung `/ui/funk`** in vier Sätzen ohne doppelte Verneinung (Wortlaut siehe
-  Runde 7); „Gerät ohne Pfad“ wird als „ohne Verbindung zur Basisstation“ erklärt. Test
-  legt jeden Fall aus `fleet/ui_signal.py` an.
+- **Einleitung `/ui/funk`** ohne doppelte Verneinung (Wortlaut siehe Runden 7 und 8).
+  Test legt jeden Fall aus `fleet/ui_signal.py` an.
 - **Zählung:** Bildunterschriften und Diagrammname zählen wie die Seite („29 Geräte und
   Koordinator“, `aria-label` „Netzdiagramm: Koordinator und 29 anonyme Geräte, davon 2
   schwach; …“).
