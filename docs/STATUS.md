@@ -5,12 +5,15 @@ Last updated: 2026-12-04.
 ## Zigbee-Netz, Abnahme-Nits Runde 5 (2026-12-04, Karte 1E9E3185)
 
 - **Einleitung `/ui/funk`** trennt die beiden Gruppen ohne Einstufung mit den Wörtern der
-  Abschnitte: „Ohne Netzkarte“ (meldet sich, hat aber noch keine Netzkarte geschickt) und
-  „Keine Angabe“ (hat sich noch nie gemeldet, oder die Netzkarte enthält keine
-  Empfangswerte). Test `tests/test_ui_signal.py`.
-- **Bild `fleet-funkuebersicht-gut-und-ohne-karte-*`** rahmt Einleitung, Kopfzeile, Tabelle,
-  „Ohne Netzkarte“ und „Keine Angabe“; das Bild reicht bis zum letzten Abschnitt. Die
-  Tabelle hat dort keinen eigenen Rahmen mehr (er strich die Kopfzeile durch).
+  Abschnitte: „Ohne Netzkarte“ (hat sich gemeldet, auch veraltet, aber noch keine Netzkarte
+  geschickt) und „Keine Angabe“ (hat sich noch nie gemeldet, oder die Netzkarte enthält
+  keine Empfangswerte und kein Gerät ohne Pfad; eine Karte ohne Werte, aber mit einem Gerät
+  ohne Pfad steht als „Schwach“ in der Tabelle). Test `tests/test_ui_signal.py` legt jeden
+  Fall aus `fleet/ui_signal.py` echt an und prüft, dass er im Teil landet, dessen Satz ihn
+  beschreibt.
+- **Bild `fleet-funkuebersicht-gut-und-ohne-karte-*`** reicht bis „Keine Angabe“. Einleitung,
+  Kopfzeile, „Ohne Netzkarte“ und „Keine Angabe“ haben je einen Rahmen; die Tabelle ist
+  ganz zu sehen, hat aber keinen eigenen (er lag über der Kopfzeile und strich sie durch).
 - **Verschiebe-Hinweis** über dem Wohnungsdiagramm: Auf aktuellem `main` erschien er im
   Browser nur bei Überlauf, auch nach Größenänderung ohne Neuladen (geprüft bei 390, 768,
   1024 und 1280 px, kleines und 30-Geräte-Netz). Text jetzt „Das Diagramm ist breiter als

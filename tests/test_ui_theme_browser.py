@@ -664,8 +664,9 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda: page.locator(".signal-table tbody tr", has_text="gateway-fuenf"),
                 "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
                 "jede Zahl ist darunter abzuzählen, das Bild reicht bis „Keine Angabe“. Die "
-                "Einleitung trennt „Ohne Netzkarte“ (meldet sich, keine Netzkarte) und „Keine "
-                "Angabe“ (nie gemeldet oder Karte ohne Empfangswerte). gateway-fuenf (gut, "
+                "Einleitung trennt „Ohne Netzkarte“ (hat sich gemeldet, keine Netzkarte) und "
+                "„Keine Angabe“ (nie gemeldet, oder Karte ohne Empfangswerte und ohne Gerät "
+                "ohne Pfad). gateway-fuenf (gut, "
                 "mit Netzkarte) steht als letzte Tabellenzeile, schwächste zuerst; "
                 "gateway-vier steht nur unter „Ohne Netzkarte“, ohne „gut“/„mittel“/"
                 "„schwach“, mit „Signal 80 von 100 (frühere Messart)“; gateway-drei unter "
