@@ -1,0 +1,57 @@
+/* Nur für die Konzept-Mockups. Nutzt die Tokens aus thermoctl-ui.css/fleet-theme.css,
+   damit hell und dunkel wie in der echten Oberfläche aussehen. */
+.mk-stack{display:grid;gap:18px}
+.mk-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.mk-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}
+.mk-row:first-of-type{border-top:0}
+.mk-row .mk-grow{flex:1;min-width:0}
+.mk-row p{font-size:13px}
+.mk-row .tiny{margin-top:3px}
+.mk-switch{flex:0 0 auto;width:42px;height:24px;border-radius:12px;background:var(--muted);border:1px solid var(--border);position:relative;margin-top:2px}
+.mk-switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--background);box-shadow:0 1px 2px rgb(0 0 0/30%)}
+.mk-switch.on{background:var(--success);border-color:var(--success)}
+.mk-switch.on::after{left:20px}
+.mk-switch.off-disabled{opacity:.45}
+.mk-list{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px}
+.mk-list li{display:flex;gap:8px;align-items:baseline}
+.mk-ok{color:var(--success);font-weight:700}
+.mk-warn{color:var(--warning);font-weight:700}
+.mk-err{color:var(--danger);font-weight:700}
+.mk-todo{color:var(--fleet-muted-text,var(--muted-foreground));font-weight:700}
+.mk-box{border:1px solid var(--border);border-radius:8px;padding:14px;background:var(--secondary)}
+.mk-box.ok{border-color:var(--success);background:var(--success-surface)}
+.mk-box.warn{border-color:var(--warning);background:var(--warning-surface)}
+.mk-box.err{border-color:var(--danger);background:var(--danger-surface)}
+.mk-box h3{font-size:14px;margin:0 0 6px}
+.mk-box p{font-size:13px}
+.mk-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.mk-field{display:grid;gap:6px;margin-top:12px;font-size:13px}
+.mk-field input,.mk-field select{padding:9px 10px;border:1px solid var(--input,var(--border));border-radius:6px;background:var(--background);color:var(--foreground);width:100%;max-width:520px}
+.mk-choice{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:14px;margin-top:10px}
+.mk-choice.sel{border:2px solid var(--primary)}
+.mk-choice.dis{opacity:.55}
+.mk-radio{flex:0 0 auto;width:18px;height:18px;border-radius:50%;border:2px solid var(--border);margin-top:2px}
+.mk-choice.sel .mk-radio{border:5px solid var(--primary)}
+.mk-choice p{font-size:13px}
+.mk-check{display:flex;gap:10px;align-items:center;font-size:13px;margin-top:10px}
+.mk-check span.box{width:18px;height:18px;border:2px solid var(--border);border-radius:4px;flex:0 0 auto}
+.mk-steps{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;margin:4px 0 16px;color:var(--fleet-muted-text,var(--muted-foreground))}
+.mk-steps b{color:var(--foreground)}
+.mk-progress{height:8px;border-radius:4px;background:var(--muted);overflow:hidden;margin-top:10px}
+.mk-progress i{display:block;height:100%;background:var(--primary)}
+.mk-room{margin-top:14px}
+.mk-room h3{font-size:13px;margin:0 0 4px;text-transform:uppercase;letter-spacing:1px;color:var(--fleet-muted-text,var(--muted-foreground))}
+code.mk{font-size:12px;word-break:break-all}
+
+/* thermoctl-Oberfläche (Add-on, Gateway): eigene schlichte Hülle */
+body.mk-tc{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
+.mk-tc-top{display:flex;align-items:center;gap:12px;padding:14px 24px;border-bottom:1px solid var(--border);background:var(--sidebar,var(--secondary))}
+.mk-tc-top .logo{width:30px;height:30px;border-radius:8px;background:var(--primary);color:var(--primary-foreground);display:grid;place-items:center;font-weight:700}
+.mk-tc-top strong{font-size:16px}
+.mk-tc-top small{display:block;font-size:11px;color:var(--muted-foreground)}
+.mk-tc-main{max-width:980px;margin:0 auto;padding:24px}
+.mk-tc-main h1{font-size:26px;letter-spacing:-.5px;margin:4px 0 6px}
+.mk-tc-main .lead{font-size:14px;color:var(--muted-foreground);max-width:720px}
+.mk-tc-main h2{font-size:16px;margin:0 0 8px}
+.mk-crumb{font-size:12px;color:var(--muted-foreground)}
+@media (max-width:640px){.mk-tc-main{padding:16px}.mk-tc-top{padding:12px 16px}.mk-tc-main h1{font-size:22px}}

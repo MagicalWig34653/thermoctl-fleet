@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-04.
 
+## Kurzkonzept externe Instanz: Backups und Umzug aufs Gateway (2026-12-04, Karte 6ADE9278)
+
+Nur Konzept, keine Umsetzung. Quelle `docs/konzepte/externe-instanz/konzept-externe-instanz.typ`
+(PDF mit `typst compile` im selben Ordner, hängt an der Karte), Diagramme in `bilder/*.svg`,
+Mockups in `mockups/` (`render.py` rendert sie in die echte Fleet-Hülle, hell/dunkel, 1280/390 px).
+Inhalt: Ist-Stand von Schritt 1 und 2, Freigaben im Add-on, Backup = thermoctl-Datenpunkt mit
+`age`, „Backup prüfen“ im Browser, Umzug als zweite Quelle im Gerätetausch (15.3) mit
+Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
+Fragen 2 bis 6 hat Lino am 4.12. entschieden, Frage 1 (Schlüssel) ist offen. Umsetzung danach als Karten U1–U6.
+
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 
 - **Trigger:** `ci.yml`, `go.yml` und `image.yml` liefen bei `push` auf jedem Branch und

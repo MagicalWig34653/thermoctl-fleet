@@ -2,6 +2,37 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Externe Instanz: Zigbee2MQTT, Backup-Prüfung, MariaDB, Schlüssel im Pilot (Lino, Karte 6ADE9278)
+
+- **Entscheidung (Lino, 4.12., Fragen 2, 3, 4, 5, 6):**
+  - Zigbee2MQTT wird nur mitgesichert, wenn es im selben System wie thermoctl läuft. Läuft es
+    getrennt (z. B. eigenes HA-Add-on), kommt es nicht ins Backup, und Add-on, Fleet und
+    „Backup prüfen“ weisen darauf hin. Beim Umzug heißt das: Zigbee-Geräte neu koppeln.
+  - „Wiederherstellen testen“ ist „Backup prüfen“ im Browser (Schlüssel bleibt lokal),
+    Erinnerung alle 90 Tage.
+  - MariaDB-Instanzen werden von Anfang an unterstützt: Das Gateway überträgt den Dump beim
+    Einspielen in SQLite (Zeilenzahlen und `integrity_check` geprüft, sonst Abbruch).
+  - Fleet zeigt von den Räumen einer Instanz nur die Zahl, wie gebaut. Namen können
+    Mieterdaten enthalten.
+  - Kein eigener Schlüsselweg für fremde Besitzer: Im Pilot ist Lino einziger Betreiber und
+    Pilotnutzer, Mieter bekommen später gleich ein Gateway.
+- **Grund:** Linos Antworten auf der Karte. Offen bleibt Frage 1 (wem der Backup-Schlüssel
+  gehört).
+
+## 2026-12-04: Umzug einer externen Instanz nutzt den Gerätetausch, kein eigener Weg (Karte 6ADE9278, Vorschlag)
+
+- **Entscheidung (Vorschlag im Kurzkonzept, Lino entscheidet):** Der Umzug einer externen
+  Instanz aufs Gateway ist eine zweite Datenquelle im vorhandenen Gerätetausch
+  (Spezifikation 15.3: Schlüssel im Browser für das Gerät verschlüsselt, Einspielen nur in
+  ein leeres Gateway). Das Backup der Instanz ist der vorhandene thermoctl-Datenpunkt,
+  verschlüsselt mit `age`. Konzeptquellen liegen als Typst unter `docs/konzepte/<thema>/`,
+  das PDF hängt an der Karte.
+- **Grund:** Registrierung (Schritt 1) und Backups (Schritt 2) sind gebaut, Datenpunkt und
+  Wiederherstellungsprogramm gibt es schon. Ein eigener Umzugs- oder Backupweg wäre eine
+  zweite Lösung für ein gelöstes Problem.
+- **Folge:** Neu sind nur Add-on-Seite, „Backup prüfen“ im Browser, die Quelle „externe
+  Instanz“ mit Vorprüfungen und der Umzugsbericht. Fragen 1 bis 6 stehen auf der Karte.
+
 ## 2026-12-04: CI läuft auf Feature-Branches nur über den PR (Karte D837E75D)
 
 - **Entscheidung:** `push` startet `ci.yml`, `go.yml`, `image.yml` und `docker.yml` nur auf
