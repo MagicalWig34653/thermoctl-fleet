@@ -1069,7 +1069,7 @@ def test_the_audit_reads_without_knowing_the_internal_values(
         ("Eingeschränkte Shell", "df -h", "Keine Antwort vom Gateway", ""),
         ("Eingeschränkte Shell", "true", "Ausgeführt", "0 · ohne Fehler"),
         ("Eingeschränkte Shell", "ls /x", "Ausgeführt", "2 · Befehl meldet Fehler"),
-        ("Eingeschränkte Shell", "sleep 99", "Abgebrochen: Zeitlimit 15 s", "124 · abgebrochen"),
+        ("Eingeschränkte Shell", "sleep 99", "Abgebrochen: Zeitlimit erreicht", "124 · abgebrochen"),  # noqa: E501
         ("Dienste", "", "Ausgeführt", ""),
         ("Systemprotokoll", "", "Vom Gateway abgelehnt: Signatur ungültig", ""),
         ("Freigabe", "", "Freigabe widerrufen", ""),
@@ -1129,3 +1129,45 @@ def test_the_refusal_marks_the_field_it_is_about(
     section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
     marked = re.findall(r'<(?:input|select)[^>]*aria-invalid="true"[^>]*>', section)
     assert len(marked) == 1 and f'name="{field}"' in marked[0], marked
+
+
+def test_a_refused_unknown_gateway_is_not_replaced_by_another_one(
+    client: TestClient, ready: str
+) -> None:
+    """Retired between loading and sending: the browser must not silently pick
+    the first gateway of the list for the next attempt."""
+
+    data = {
+        "apartment_id": "stillgelegt-01",
+        "kind": "shell",
+        "reason": "x",
+        "hours": "1",
+        "csrf_token": _csrf(client),
+    }
+    section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
+    assert '<option value="" selected disabled>' in section
+    assert not re.search(r'<option value="[^"]+" selected>', section)
+
+
+def test_values_sent_back_into_the_form_are_escaped(client: TestClient, ready: str) -> None:
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "kind": "shell",
+        "reason": '"><script>alert(1)</script>',
+        "hours": '9"><blink>',
+        "csrf_token": _csrf(client),
+    }
+    section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
+    assert "<script>alert(1)" not in section and "<blink>" not in section
+    assert "&#34;&gt;&lt;script&gt;" in section or "&quot;&gt;&lt;script&gt;" in section
+
+
+def test_without_signer_the_form_says_so_before_anything_else(
+    client: TestClient, ready: str
+) -> None:
+    from fleet.app import app
+
+    app.dependency_overrides[get_grant_signer] = lambda: None
+    response = _grant(client, apartment_id=OTHER_APARTMENT, hours="eine", kind="shell")
+    assert response.status_code == 503
+    assert "nicht eingerichtet" in _form_section(response.text)

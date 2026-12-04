@@ -49,7 +49,6 @@ from protocol.maintenance import (
     DEFAULT_GRANT_DURATION,
     MAX_GRANT_DURATION,
     MAX_SHELL_GRANT_DURATION,
-    SHELL_COMMAND_TIMEOUT_S,
     MaintenanceTool,
     RejectionReason,
     ToolClass,
@@ -79,7 +78,9 @@ _STATUS_LABELS = {
     "ok": "Ausgeführt",
     "no_grant": "Abgewiesen: keine Freigabe",
     "timeout": "Keine Antwort vom Gateway",
-    "command_timeout": f"Abgebrochen: Zeitlimit {SHELL_COMMAND_TIMEOUT_S} s",
+    # Not "15 s": near the grant's end the agent's limit is shorter, and a command
+    # that floods or keeps the output open is stopped the same way.
+    "command_timeout": "Abgebrochen: Zeitlimit erreicht",
 }
 _GRANT_STATUS_LABELS = {"created": "Freigabe erteilt", "revoked": "Freigabe widerrufen"}
 _REJECTION_LABELS = {
@@ -251,6 +252,12 @@ def maintenance_grant_create(
             signer_ready=signer is not None,
         )
 
+    if signer is None:
+        # First: no correction of the form would help without the signer.
+        return _error(
+            "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.",
+            503,
+        )
     if kind not in ("maintenance", "shell"):
         return _error("Unbekannte Art der Freigabe.")
     shell = kind == "shell"
@@ -265,11 +272,6 @@ def maintenance_grant_create(
             return _error(
                 "Bitte die Dauer als Zahl in Stunden angeben, z. B. 1 oder 0,5.", field="hours"
             )
-    if signer is None:
-        return _error(
-            "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.",
-            503,
-        )
     try:
         MaintenanceStore(storage).create_grant(
             signer,

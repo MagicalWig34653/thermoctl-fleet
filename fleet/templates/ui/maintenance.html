@@ -69,6 +69,10 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="grant-apartment"><span class="field-label-text">Gateway</span>
             <select id="grant-apartment" name="apartment_id" required{% if f.field == "apartment_id" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
+                {% if f.apartment_id and f.apartment_id not in gateways | map(attribute="id") %}
+                {# Gone since the page was loaded: never fall back to another gateway silently. #}
+                <option value="" selected disabled>Bitte ein Gateway wählen</option>
+                {% endif %}
                 {% for gateway in gateways %}
                 <option value="{{ gateway.id }}"{% if gateway.id == f.apartment_id %} selected{% endif %}>{{ gateway.id }}{% if gateway.label %} – {{ gateway.label }}{% endif %}</option>
                 {% endfor %}
