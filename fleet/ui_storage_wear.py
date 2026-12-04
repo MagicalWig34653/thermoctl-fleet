@@ -310,6 +310,11 @@ def _gray_state(report: StorageReport) -> WearLight:
     return WearLight.NOT_EMMC if report.medium is not StorageMedium.EMMC else WearLight.NO_VALUES
 
 
+# `Heartbeat.storage` exists since protocol 14; an agent of that version or newer
+# is current, so "update the agent" would be the wrong advice.
+_STORAGE_PROTOCOL_VERSION = 14
+
+
 def build_storage_wear_display(
     report: StorageReport | None,
     days: Sequence[WearDay],
@@ -317,6 +322,7 @@ def build_storage_wear_display(
     *,
     reported_at: datetime | None = None,
     stale: bool = False,
+    protocol_version: int | None = None,
 ) -> StorageWearDisplay:
     """The panel for the latest heartbeat's `storage` field and the stored
     wear days of the gateway. `reported_at` is when Fleet received that
@@ -324,6 +330,8 @@ def build_storage_wear_display(
 
     light, badge, label, explanation = _headline(report)
     if report is None:
+        if protocol_version is not None and protocol_version >= _STORAGE_PROTOCOL_VERSION:
+            explanation = "Diese Meldung enthält keine Speicherwerte."
         return StorageWearDisplay(
             light=light.value, badge=badge, state_label=label, explanation=explanation
         )

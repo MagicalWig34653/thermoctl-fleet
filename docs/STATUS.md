@@ -17,6 +17,22 @@ sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Ab
 Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
 `render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Umsetzung danach als Karten U1–U6.
 
+## thermoctl alarm: order, wording, counts (2026-12-04, card 0DC50CB8)
+
+- Apartment overview: the status notice stands above the Zigbee panel; the fault panel
+  does not say "Keine offenen Störungen" while the status is an alarm.
+- "Agent aktualisieren" for missing storage values only for agents before protocol 14.
+- Terms: "Meldet sich nicht" (symbol offline) and "thermoctl nicht erreichbar" (symbol
+  server). "Erreichbar" does not count an apartment with unreachable thermoctl.
+
+## Swarm follow-up after review f-fc0e53eb (2026-12-04, card 5F4E8E9A)
+
+- `docker.yml` tags `:latest` on every push to `main` (rulebook F1), test in `tests/test_workflows.py`.
+- `docs/SWARM.md`: way back to the old operating files for both paths (overlay kept / switched to
+  the port); the old `lib.sh` rejects any `PUBLISHED_PORT` line and needs `FLEET_PROXY_NETWORK`.
+- Env location (`.env` in the project folder, rulebook ENV-WURZEL/ENV-ORT) deferred to its own card 42E0A609
+  (rulebook F5), see `docs/entscheidungen.md`.
+
 ## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
 
 - `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
@@ -54,6 +70,14 @@ Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf fa
   LTE-Klassen, Datenvolumen (SSE-Ping und Heartbeat-Verbindung nachgerechnet), Strom.
 - Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
   folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
+- Fassung 4 (Nachforderung aus der Abnahme): Thread mit zweitem Stick als spätere Option
+  (Pilot nur Zigbee), Maße und Hutschienenbreite (ca. 10 TE samt Netzteil), RAM-Bedarf
+  je Dienst (ca. 530–1.000 MiB, Grund für den Ausschluss des Pi Zero), Produktfotos nur
+  im PDF, neue Fragen 4b (Netzteil/Kühler) und 6 (Thread im Muster). Das alte
+  CM4-Konzept im thermoctl-Repo trägt einen Hinweis „überholt“.
+- Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
+  bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
+  Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
 
 ## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
 
@@ -118,6 +142,21 @@ Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf fa
   command wraps in its column instead of pushing "Rückgabe" out of the card; on phones the
   exit code carries its own label; "Widerrufen" in the grants table is the outlined danger
   button (was dark red on red, from card 727E6FCC).
+- **Grant form and audit after the acceptance review ("Needs changes"):** the duration
+  is empty by default and takes the kind's own default (8 h, shell 1 h), so a shell grant
+  with the defaults is issued instead of refused; fractions like 0,5 are allowed (no
+  integer pattern). A refusal keeps gateway, kind, reason and duration, sits in the form
+  (`#grant-heading`, also on a phone) and marks the field (`aria-invalid`,
+  `GrantError.field`). The audit shows German tool and result names, the exit code with
+  its meaning ("2 · Befehl meldet Fehler"), and a command stopped at its 15 s limit as
+  `command_timeout` instead of `ok`. On phones every value of the three tables carries
+  its column name (`labeled-cards`). Covers card 960F86E4.
+  Cross-review of PR #36 (no high/medium): the signer check comes before the form
+  checks, a gateway gone since loading is not silently replaced by the first one, the
+  limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
+  Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
+  "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
+  `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.

@@ -59,3 +59,31 @@ def test_every_workflow_with_a_pr_trigger_is_covered() -> None:
     names = (path.name for path in WORKFLOWS.glob("*.yml"))
     with_pr = sorted(name for name in names if "pull_request" in _triggers(_load(name)))
     assert with_pr == PR_WORKFLOWS
+
+
+def _image_tag_rules() -> dict[str, str]:
+    """`type=...` lines of the metadata step in docker.yml, keyed by type/value."""
+    steps = _load("docker.yml")["jobs"]["build"]["steps"]  # type: ignore[index]
+    tags = next(s["with"]["tags"] for s in steps if s.get("id") == "tags")
+    rules = {}
+    for line in tags.splitlines():
+        line = line.strip()
+        if not line.startswith("type="):
+            continue
+        # `enable=${{ ... }}` may contain commas, so it is split off first.
+        head, _, enable = line.partition(",enable=")
+        fields = dict(part.split("=", 1) for part in head.split(","))
+        fields["enable"] = enable
+        rules[fields["type"] + ":" + fields.get("value", fields.get("prefix", ""))] = fields.get(
+            "enable", ""
+        )
+    return rules
+
+
+def test_every_main_push_tags_sha_and_latest() -> None:
+    # Regelwerk F1 (Lino 4.12., C724B1F9) and the rule "Image-Push nach grünen
+    # Smokes" (17.11.): `:sha-<short>` and `:latest` on every push to main.
+    rules = _image_tag_rules()
+    on_main = "${{ github.ref == 'refs/heads/main' }}"
+    assert rules["sha:sha-"] == on_main
+    assert rules["raw:latest"] == on_main

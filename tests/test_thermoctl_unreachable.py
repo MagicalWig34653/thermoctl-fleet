@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 from fleet.alarms import AlarmKind, AlarmNotification, Urgency, check_absence_alarms
 from fleet.storage import Storage
 from fleet.ui_house import build_house_overview
+from fleet.ui_overview import _tile_item
+from fleet.ui_portfolio import build_metrics
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
 from tests.test_ui_faults import (  # noqa: F401 -- fixtures
@@ -130,3 +132,53 @@ def test_reachable_apartment_with_missing_values_names_the_reason(
 
     assert "Die Basisstation hat diese Werte nicht mitgeschickt" in technik
     assert "Nächster Schritt:" in technik
+
+
+def _page(client: TestClient, tab: str) -> str:
+    return client.get(f"/ui/apartments/{APARTMENT}?ansicht={tab}").text
+
+
+def test_technik_gives_one_next_step_and_no_agent_update_for_a_current_agent(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    _save(storage, False, datetime.now(UTC) - timedelta(seconds=30))
+    _login(client, password, totp_secret)
+
+    technik = _page(client, "technik")
+
+    assert technik.count("Nächster Schritt:") == 1
+    assert "Agent aktualisieren" not in technik
+    assert "Diese Meldung enthält keine Speicherwerte" in technik
+
+
+def test_overview_shows_the_alarm_first_and_no_all_clear_in_the_fault_panel(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    now = datetime.now(UTC)
+    _save(storage, False, now - timedelta(seconds=30))
+    check_absence_alarms(storage, now, [])
+    _login(client, password, totp_secret)
+
+    page = _page(client, "ueberblick")
+
+    assert page.index('class="notice error"') < page.index("Zigbee-Netz</h2>")
+    assert "Keine offenen Störungen." not in page
+    assert 'href="#alarms-heading"' in page
+
+
+def test_each_disorder_has_one_term_one_symbol_and_is_not_counted_reachable(
+    storage: Storage,
+) -> None:
+    _make_apartment(storage)
+    now = datetime.now(UTC)
+    _save(storage, False, now - timedelta(seconds=30))
+    tiles = build_house_overview(storage, now)
+
+    metrics = build_metrics(tiles, [], {"alarm": 2, "unreachable": 1}, {}, now)
+    item = _tile_item(tiles[0])
+
+    assert (metrics.reachable_count, metrics.reachable_ok) == (0, False)
+    assert metrics.attention_foot == "2 melden sich nicht · 1 thermoctl nicht erreichbar"
+    assert item.icon == "server"
