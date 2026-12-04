@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Example overlay for stack.yaml, ONLY for special cases that stack.env cannot
+# Example overlay for stack.yaml, ONLY for special cases that ./.env cannot
 # express: an existing proxy overlay, labels, resource limits. Copy it to
 # deploy/swarm/override.yaml (not tracked) and keep only what you need;
 # update.sh merges override.yaml after stack.yaml whenever the file exists.
@@ -8,7 +8,7 @@
 #
 # Default use: way back for installations from before the published port
 # (docs/SWARM.md, "Rückweg"): the proxy keeps reaching http://<FLEET_STACK>:8000
-# over the dedicated overlay named in FLEET_PROXY_NETWORK (stack.env).
+# over the dedicated overlay named in FLEET_PROXY_NETWORK (./.env).
 # `version` must equal stack.yaml, otherwise `docker stack deploy` refuses.
 version: "3.8"
 services:
@@ -19,4 +19,4 @@ services:
 networks:
   proxy:
     external: true
-    name: "${FLEET_PROXY_NETWORK:?set FLEET_PROXY_NETWORK in stack.env}"
+    name: "${FLEET_PROXY_NETWORK:?set FLEET_PROXY_NETWORK in ./.env}"

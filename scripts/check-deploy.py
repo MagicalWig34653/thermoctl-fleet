@@ -10,14 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = Path(".github/workflows/deploy-branch.yml")
-TEMPLATE = Path("deploy/compose/.env.example")
+TEMPLATE = Path(".env.example")
 RENAMED = {"deploy/branch/README.md": "README.md", "deploy/branch/.gitignore": ".gitignore"}
 BASE_FILES = {
     "LICENSE",
     "docs/BETRIEB.md",
     "docs/SWARM.md",
     str(TEMPLATE),
-    "deploy/swarm/stack.env.example",
     "deploy/compose/compose.yaml",
     "deploy/compose/setup.sh",
     "deploy/compose/settings.sh",

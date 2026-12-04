@@ -29,6 +29,20 @@ Last updated: 2026-12-04.
 - **Deploy note:** still no rollout to real gateways (the deploy note of 0DC50CB8 stands until
   the image with these units is flashed).
 
+## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
+
+- One template `.env.example` in the repository root (blocks `swarm` and `compose`); the old
+  `deploy/swarm/stack.env.example` and `deploy/compose/.env.example` are gone. Both `setup.sh` write
+  `./.env` (mode 0600) in the root of the deploy checkout, only with their own block.
+- `deploy/swarm/lib.sh` and `scripts/db-common.sh` read `./.env`; for one release they fall back to
+  the old file with "bitte nach ./.env umziehen" and stop when both exist. Compose follows the
+  rulebook command `docker compose --env-file .env -f deploy/compose/compose.yaml`.
+- Deploy export (`deploy-branch.yml`, `scripts/check-deploy.py`) carries `.env.example`.
+- Docs: `docs/SWARM.md` ("Umzug nach ./.env", way back with `mv .env deploy/swarm/stack.env`),
+  `docs/BETRIEB.md`, `deploy/branch/README.md`. Tests: `tests/test_env_location.py`.
+- `regelwerk_pruefen.py`: ENV-WURZEL and ENV-ORT green. Open from the rulebook (own cards):
+  UPDATE-DRYRUN, UPDATE-RUECKWEG, STATELESS (MariaDB in the Swarm), SECRETS, MIGRATION-JOB.
+
 ## thermoctl alarm: order, wording, counts (2026-12-04, card 0DC50CB8)
 
 - Apartment overview: the status notice stands above the Zigbee panel; the fault panel
@@ -151,6 +165,21 @@ Last updated: 2026-12-04.
   command wraps in its column instead of pushing "Rückgabe" out of the card; on phones the
   exit code carries its own label; "Widerrufen" in the grants table is the outlined danger
   button (was dark red on red, from card 727E6FCC).
+- **Grant form and audit after the acceptance review ("Needs changes"):** the duration
+  is empty by default and takes the kind's own default (8 h, shell 1 h), so a shell grant
+  with the defaults is issued instead of refused; fractions like 0,5 are allowed (no
+  integer pattern). A refusal keeps gateway, kind, reason and duration, sits in the form
+  (`#grant-heading`, also on a phone) and marks the field (`aria-invalid`,
+  `GrantError.field`). The audit shows German tool and result names, the exit code with
+  its meaning ("2 · Befehl meldet Fehler"), and a command stopped at its 15 s limit as
+  `command_timeout` instead of `ok`. On phones every value of the three tables carries
+  its column name (`labeled-cards`). Covers card 960F86E4.
+  Cross-review of PR #36 (no high/medium): the signer check comes before the form
+  checks, a gateway gone since loading is not silently replaced by the first one, the
+  limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
+  Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
+  "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
+  `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.

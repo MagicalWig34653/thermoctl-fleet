@@ -743,7 +743,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .chevron-cell a{display:flex;justify-content:flex-end}
 .table-wrap tbody tr:hover{background:var(--secondary)}
 .table-wrap td.status-cell,.table-wrap td.storage-cell{white-space:nowrap}
-.table-wrap td.storage-cell .cell-label,.table-wrap td.exit-cell .cell-label{display:none}
+.table-wrap td.storage-cell .cell-label{display:none}
 .unit-title small{display:block}
 .unit-title>span:last-child{min-width:0}
 
@@ -802,7 +802,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .table-wrap td.empty{grid-column:1/-1;grid-row:auto;padding:30px 0}
 .signal-table td.devices-cell{grid-column:1/-1;grid-row:4;font-size:11px}
 .table-wrap td.storage-cell{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:8px}
-.table-wrap td.storage-cell .cell-label,.table-wrap td.exit-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
+.table-wrap td.storage-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
 .table-wrap{position:static}
 .rollout-form-pair{grid-template-columns:1fr}
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
@@ -817,6 +817,14 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .external-table tbody td{padding:3px 0}
 .external-table tbody td:first-child{font-weight:600}
 .external-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+/* Wartungszugang (card 068303EB): every value carries its column name, the
+ * first one too (a bare time or gateway id is ambiguous); empty cells go. */
+.labeled-cards tbody tr,.labeled-cards tbody tr:last-child{display:block}
+.labeled-cards tbody td{padding:3px 0;overflow-wrap:anywhere}
+.labeled-cards tbody td:first-child{font-weight:600}
+.labeled-cards tbody td::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.labeled-cards tbody td:empty{display:none}
+.labeled-cards .shell-command{max-width:none}
 .inventory-subnav{flex-wrap:wrap;gap:0 15px;overflow-x:visible}
 .inventory-apartment-row{flex-wrap:wrap}
 .inventory-apartment-actions{flex-direction:row;flex-wrap:wrap;text-align:left}
@@ -914,7 +922,10 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .grant-kind label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .grant-kind input{margin-top:3px;flex:none}
 /* Wraps inside its column instead of widening the table past its card. */
-.shell-command{display:inline-block;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+.shell-command{display:inline-block;min-width:16ch;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+/* Results and exit codes in words are longer than the old raw values: they wrap
+   instead of pushing the table past its card (acceptance 068303EB, round 2). */
+.labeled-cards table{white-space:normal}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}
