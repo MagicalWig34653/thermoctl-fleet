@@ -67,7 +67,9 @@ jobs:
           python-version: "3.14"
           cache: pip
       - run: pip install -e ".[dev,fleet,agent,flash]"
-      - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl
+      # Same cap as pyproject.toml: thermoctl's fastapi breaks with
+      # opentelemetry-api 1.46.0 (every request 500). Drop together.
+      - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl "opentelemetry-api<1.46"
       - run: pytest --no-cov -v tests/test_agent_thermoctl_reader.py tests/test_agent_heartbeat_run_e2e.py
 
   # The restricted maintenance shell (card 068303EB) on a real systemd host: installs
