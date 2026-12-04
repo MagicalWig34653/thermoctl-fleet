@@ -2,15 +2,30 @@
 
 Last updated: 2026-12-04.
 
+## Zigbee-Netz, Abnahme-Nits Runde 6 (2026-12-04, Karte 1E9E3185)
+
+- **Schwache Geräte zuerst sichtbar:** Ein Zweig mit schwachem Gerät steht zuerst um den
+  Koordinator (oben), schwache Kinder in der Mitte des Fächers ihres Routers. Im
+  30-Geräte-Netz (29 Geräte und Koordinator) stehen auf 390 px beim Laden beide schwachen
+  Geräte (LQI 40 oben, ohne Pfad im Band) samt Warnring, Warndreieck und Beschriftung im
+  sichtbaren Teil des Rahmens; natürliche Größe, kleinste Schrift 12 px (Test: mindestens
+  11). Grenze: Liegen schwache Geräte unter verschiedenen Routern weit auseinander, passt
+  auf 390 px nicht jedes in den ersten Ausschnitt; der Verschiebe-Hinweis steht dann darüber.
+- **Keine Leerfläche im Ring:** Das Diagramm endet einen Rand unter dem tiefsten Gerät
+  statt unter dem äußeren Ring (`_bottom_edge`); ein Ring wird nur deutlich (mehr als ein
+  Ringabstand) über seinem Tiefpunkt gekürzt, sonst ganz gezeigt. Ringe enden an der
+  Bandlinie. 30-Geräte-Netz: Höhe 988 → 721 px, höchster leerer Streifen 245 → 32 px
+  (Test: höchstens 104 px, für alle Testnetze); kleine Netze unverändert.
+- **Einleitung `/ui/funk`** in vier Sätzen ohne doppelte Verneinung: „Keine Angabe“ heißt
+  „hat sich noch nie gemeldet, oder ihre Netzkarte ist leer oder enthält nur verbundene
+  Geräte ohne Empfangswert“; „Gerät ohne Pfad“ wird als „ohne Verbindung zur
+  Basisstation“ erklärt. Test legt jeden Fall aus `fleet/ui_signal.py` an.
+- **Zählung:** Bildunterschriften und Diagrammname zählen wie die Seite („29 Geräte und
+  Koordinator“, `aria-label` „Netzdiagramm: Koordinator und 29 anonyme Geräte, davon 2
+  schwach; …“).
+
 ## Zigbee-Netz, Abnahme-Nits Runde 5 (2026-12-04, Karte 1E9E3185)
 
-- **Einleitung `/ui/funk`** trennt die beiden Gruppen ohne Einstufung mit den Wörtern der
-  Abschnitte: „Ohne Netzkarte“ (hat sich gemeldet, auch veraltet, aber noch keine Netzkarte
-  geschickt) und „Keine Angabe“ (hat sich noch nie gemeldet, oder die Netzkarte enthält
-  keine Empfangswerte und kein Gerät ohne Pfad; eine Karte ohne Werte, aber mit einem Gerät
-  ohne Pfad steht als „Schwach“ in der Tabelle). Test `tests/test_ui_signal.py` legt jeden
-  Fall aus `fleet/ui_signal.py` echt an und prüft, dass er im Teil landet, dessen Satz ihn
-  beschreibt.
 - **Bild `fleet-funkuebersicht-gut-und-ohne-karte-*`** reicht bis „Keine Angabe“. Einleitung,
   Kopfzeile, „Ohne Netzkarte“ und „Keine Angabe“ haben je einen Rahmen; die Tabelle ist
   ganz zu sehen, hat aber keinen eigenen (er lag über der Kopfzeile und strich sie durch).
