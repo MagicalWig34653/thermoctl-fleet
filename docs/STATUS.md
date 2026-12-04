@@ -4,6 +4,10 @@ Last updated: 2026-12-04.
 
 ## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
 
+- `opentelemetry-api<1.46` in the `fleet` extra: with 1.46.0 (released 2026-12-04) fastapi
+  0.165.1 answered every request with 500 (`get_logger()` signature). Without the cap every
+  freshly built image and the N-1/browser CI jobs break. Lift it once fastapi is fixed.
+
 - `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
   (`${PUBLISHED_PORT:-28000}`, `mode: ingress`), security comment as in Timetrack (firewall
   only for the proxy, `FLEET_UI_TRUSTED_PROXIES` = ingress subnet).
