@@ -14,6 +14,11 @@ dependencies = [
 # Cloud side: FastAPI application, SSE output.
 fleet = [
     "fastapi>=0.115",
+    # fastapi 0.165.1 telemetry calls opentelemetry's get_logger() with the
+    # pre-1.46 signature; with opentelemetry-api 1.46.0 (2026-12-04) every
+    # request answers 500 (TypeError). Lift the cap once fastapi is fixed;
+    # tests/test_n_minus_1_migrations.py and the browser job go red otherwise.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.32",
     "sse-starlette>=2.1",
     # Storage layer (P1.3): SQLAlchemy + Alembic migrations, cloud side only --

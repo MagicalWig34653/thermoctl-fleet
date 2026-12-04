@@ -6,7 +6,7 @@ source "$(dirname "$0")/lib.sh"
 
 [[ $# -le 1 ]] || fail 'Aufruf: update.sh [IMAGE_REF]'
 load_settings
-check_proxy "$FLEET_PROXY_NETWORK"
+check_override
 docker volume inspect "$volume" >/dev/null
 docker secret inspect "$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET" >/dev/null
 compose_files=("$swarm_dir/stack.yaml")
@@ -14,6 +14,7 @@ if external_database; then
   docker secret inspect "$FLEET_DATABASE_SECRET" >/dev/null
   compose_files+=("$swarm_dir/stack.mariadb.yaml")
 fi
+[[ ! -f "$override_file" ]] || compose_files+=("$override_file")
 FLEET_IMAGE=$(resolve_image "${1:-$FLEET_IMAGE_REF}")
 export FLEET_IMAGE
 

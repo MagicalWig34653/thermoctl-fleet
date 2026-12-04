@@ -2,6 +2,21 @@
 
 Last updated: 2026-12-04.
 
+## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
+
+- `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
+  (`${PUBLISHED_PORT:-28000}`, `mode: ingress`), security comment as in Timetrack (firewall
+  only for the proxy, `FLEET_UI_TRUSTED_PROXIES` = ingress subnet).
+- No mandatory overlay: `setup.sh IMAGE_REF STACK`; an existing proxy overlay only via
+  untracked `deploy/swarm/override.yaml` (`override.example.yaml`, exported to `deploy`).
+  `update.sh` stops when `FLEET_PROXY_NETWORK` is set without `override.yaml`.
+- `docs/SWARM.md`: "Port und Firewall", "Proxy-Overlay (optional)", "Rückweg für bestehende
+  Overlay-Installationen". `tools/swarm-e2e.sh` checks the published port end to end and the
+  way back over the overlay.
+- `opentelemetry-api<1.46` in the `fleet` extra: with 1.46.0 (released 2026-12-04) fastapi
+  0.165.1 answered every request with 500 (`get_logger()` signature). Without the cap every
+  freshly built image and the N-1/browser CI jobs break. Lift it once fastapi is fixed.
+
 ## Entflechten L2: Zeit- und Dauertexte an einem Ort (2026-12-04, Karte 0CE6E3EB)
 
 - **Eine Quelle:** `fleet.storage` besitzt `naive_utc`, `BERLIN` und `wear_day` (vorher in

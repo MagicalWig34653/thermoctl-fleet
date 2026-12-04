@@ -5,16 +5,13 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 umask 077
 
-[[ $# == 3 ]] || fail 'Aufruf: setup.sh IMAGE_REF STACK PROXY_NETWORK'
+(( $# != 3 )) || fail 'Das Proxy-Overlay ist kein Setup-Argument mehr: nach setup.sh FLEET_PROXY_NETWORK in stack.env setzen und override.example.yaml nach override.yaml kopieren (docs/SWARM.md).'
+[[ $# == 2 ]] || fail 'Aufruf: setup.sh IMAGE_REF STACK'
 image_ref=$1
 stack=$2
-proxy=$3
-if ! valid_name "$stack" || ! valid_name "$proxy"; then
-  fail 'Ungültiger Stack- oder Netzwerkname.'
-fi
+valid_name "$stack" || fail 'Ungültiger Stack-Name.'
 [[ ! -e "$env_file" && ! -L "$env_file" ]] || fail "Vorhandene Konfiguration bleibt erhalten: $env_file"
 node=$(local_node)
-check_proxy "$proxy"
 image=$(resolve_image "$image_ref")
 volume="${stack}_data"
 totp="${stack}_totp_v1"
@@ -52,11 +49,10 @@ while IFS= read -r line; do
     FLEET_IMAGE_REF) printf 'FLEET_IMAGE_REF=%s\n' "$image_ref" ;;
     FLEET_STACK) printf 'FLEET_STACK=%s\n' "$stack" ;;
     FLEET_NODE_ID) printf 'FLEET_NODE_ID=%s\n' "$node" ;;
-    FLEET_PROXY_NETWORK) printf 'FLEET_PROXY_NETWORK=%s\n' "$proxy" ;;
     FLEET_TOTP_SECRET) printf 'FLEET_TOTP_SECRET=%s\n' "$totp" ;;
     FLEET_ALERTS_SECRET) printf 'FLEET_ALERTS_SECRET=%s\n' "$alerts" ;;
     *) printf '%s\n' "$line" ;;
   esac
 done < "$swarm_dir/stack.env.example" > "$tmp"
 ln "$tmp" "$env_file"
-echo "Konfiguration erstellt: $env_file. HTTPS/Proxy ergänzen, dann update.sh ausführen."
+echo "Konfiguration erstellt: $env_file. HTTPS/Proxy und Firewall für PUBLISHED_PORT einrichten, dann update.sh ausführen."

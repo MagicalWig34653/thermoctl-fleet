@@ -3,6 +3,8 @@
 
 swarm_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 env_file=${FLEET_SWARM_ENV:-"$swarm_dir/stack.env"}
+# Optional, untracked: attaches an existing proxy overlay (override.example.yaml).
+override_file=${FLEET_SWARM_OVERRIDE:-"$swarm_dir/override.yaml"}
 database_url=sqlite:////data/fleet.sqlite3
 
 fail() { echo "$*" >&2; exit 1; }
@@ -21,6 +23,16 @@ check_proxy() {
     fail 'Das Proxy-Overlay muss im Swarm bereits vorhanden sein.'
 }
 
+# The proxy overlay is optional (docs/SWARM.md, "Proxy-Overlay"). An
+# installation that names one needs override.yaml, otherwise the proxy would
+# silently lose its route to the Fleet alias after the next update.
+check_override() {
+  [[ -n "${FLEET_PROXY_NETWORK:-}" ]] || return 0
+  [[ -f "$override_file" ]] ||
+    fail "FLEET_PROXY_NETWORK ist gesetzt, aber $override_file fehlt. cp $swarm_dir/override.example.yaml $override_file (docs/SWARM.md, Rückweg) oder FLEET_PROXY_NETWORK leeren."
+  check_proxy "$FLEET_PROXY_NETWORK"
+}
+
 load_settings() {
   [[ -f "$env_file" ]] || fail "Fehlende Konfiguration: $env_file"
   local line key
@@ -32,7 +44,7 @@ load_settings() {
       *) fail 'Ungültige Zeile in der Swarm-Konfiguration.' ;;
     esac
     case "$key" in
-      FLEET_IMAGE_REF|FLEET_STACK|FLEET_NODE_ID|FLEET_PROXY_NETWORK|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|\
+      FLEET_IMAGE_REF|FLEET_STACK|FLEET_NODE_ID|FLEET_PROXY_NETWORK|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|PUBLISHED_PORT|\
       FLEET_PUBLIC_URL|FLEET_CERT_FINGERPRINT|FLEET_UI_TRUSTED_PROXIES|\
       FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|\
       FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|\
@@ -41,9 +53,16 @@ load_settings() {
       *) fail "Unbekannter Konfigurationsschlüssel: $key" ;;
     esac
   done < "$env_file"
-  : "${FLEET_IMAGE_REF:?}" "${FLEET_STACK:?}" "${FLEET_NODE_ID:?}" "${FLEET_PROXY_NETWORK:?}"
+  : "${FLEET_IMAGE_REF:?}" "${FLEET_STACK:?}" "${FLEET_NODE_ID:?}"
   : "${FLEET_TOTP_SECRET:?}" "${FLEET_ALERTS_SECRET:?}"
   valid_name "$FLEET_STACK" || fail 'Ungültiger Stack-Name.'
+  if [[ -n "${FLEET_PROXY_NETWORK:-}" ]] && ! valid_name "$FLEET_PROXY_NETWORK"; then
+    fail 'Ungültiger Netzwerkname in FLEET_PROXY_NETWORK.'
+  fi
+  if [[ -n "${PUBLISHED_PORT:-}" ]] &&
+    ! [[ "$PUBLISHED_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PUBLISHED_PORT" -le 65535 ]]; then
+    fail 'PUBLISHED_PORT muss eine Portnummer von 1 bis 65535 sein.'
+  fi
   [[ "$(local_node)" == "$FLEET_NODE_ID" ]] || fail 'Befehl auf dem konfigurierten Daten-Manager ausführen.'
   service="${FLEET_STACK}_fleet"
   volume="${FLEET_STACK}_data"
