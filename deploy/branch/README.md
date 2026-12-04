@@ -52,7 +52,7 @@ Die folgenden Skriptbefehle starten im Wurzelverzeichnis dieses Checkouts.
 Suche unter **Packages → thermoctl-fleet** im GitHub-Repository nach einer
 veröffentlichten Image-Version. Der Docker-Workflow veröffentlicht auf
 `main` kurze `sha-…`-Tags und bei semantischen Release-Tags die Version ohne
-führendes `v` sowie den Major.Minor-Tag. `latest` wird bei `v*`-Tags gesetzt.
+führendes `v` sowie den Major.Minor-Tag. `latest` folgt jedem Push auf `main`; für Deploys immer den `sha-…`-Tag oder Digest nehmen.
 Wähle für eine festgelegte Version den vollständigen Versions- oder den
 veröffentlichten `sha-…`-Tag. Wenn du das Image zum Stand der Betriebsdateien
 suchst, zeigt `git log -1 --format=%s` den Quellcommit des Exports. Gleiche

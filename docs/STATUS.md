@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-04.
 
+## Swarm follow-up after review f-fc0e53eb (2026-12-04, card 5F4E8E9A)
+
+- `docker.yml` tags `:latest` on every push to `main` (rulebook F1), test in `tests/test_workflows.py`.
+- `docs/SWARM.md`: way back to the old operating files for both paths (overlay kept / switched to
+  the port); the old `lib.sh` rejects any `PUBLISHED_PORT` line and needs `FLEET_PROXY_NETWORK`.
+- Env location (`.env` in the project folder, rulebook ENV-WURZEL/ENV-ORT) deferred to its own card 42E0A609
+  (rulebook F5), see `docs/entscheidungen.md`.
+
 ## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
 
 - `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
