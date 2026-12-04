@@ -1,7 +1,7 @@
 # Konzept: Wohnungs-Gateway (Hardware)
 
-Stand 4.12.2026 (Fassung 4), Karte 4366C90C. Reines Konzept: Es baut nichts, löst keine
-Bestellung aus und misst nichts. Die Zahlen zu Strom, Datenvolumen und Speicher sind Planwerte, bis die
+Stand 4.12.2026 (Fassung 4), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
+keinen Bau, keine Bestellung, keine Messung. Die Zahlen zu Strom, Datenvolumen und Speicher sind Planwerte, bis die
 Pilotkarten sie am Muster messen.
 
 Dieses Dokument fasst den Stand nach der Bestellung vom 2.12. zusammen. Es ersetzt
@@ -37,8 +37,8 @@ W100 (39,99 €). Das Gerät sitzt auf der Hutschiene im Sicherungs- oder Heizun
 und zieht geschätzt 3,5–5,5 W.
 
 **Platz im Kasten:** Gehäuse 145 × 90 × 40 mm, Netzteil 35 × 90 × 54,5 mm (2 TE). Auf der
-Hutschiene sind das zusammen **ca. 10 TE**, also knapp eine Reihe eines kleinen
-Verteilers (1 TE = 18 mm). Dazu kommt der Dongle Max (169 × 32,5 × 22 mm, zwei
+Hutschiene sind das zusammen **ca. 10 TE**, also knapp eine Reihe (12 TE) eines
+kleinen Verteilers (1 TE = 18 mm). Dazu kommt der Dongle Max (169 × 32,5 × 22 mm, zwei
 Stabantennen) am USB-Kabel daneben. Das Gehäuse ist kein Reiheneinbaugerät mit
 45-mm-Front: Es gehört in einen Kasten ohne Abdeckungsausschnitt oder hinter eine
 Blindabdeckung, z. B. Heizungs- oder Medienkasten. Lage auf der Schiene (lange oder kurze
@@ -109,14 +109,15 @@ Warum diese Wahl:
 
 Der Dongle Max (Chip EFR32MG24) kann **Zigbee oder Thread**, je nachdem, welche Firmware
 aufgespielt ist. SONOFF dokumentiert eine Zigbee-Firmware (Koordinator für Zigbee2MQTT)
-und eine Thread-Firmware (OpenThread-RCP für einen Border Router). Beides gleichzeitig
+und eine Thread-Firmware (OpenThread-RCP: der Stick funkt nur, das Thread-Netz verwaltet
+ein „Border Router“-Dienst auf dem Gateway, der Thread-Funk und Gateway verbindet). Beides gleichzeitig
 auf einem Chip (MultiPAN) beschreibt SONOFF für den Dongle Max nicht; es gilt als
 experimentell.
 
 | Weg | Was in der Wohnung läuft | Folge |
 | --- | --- | --- |
 | **Pilot: nur Zigbee** (gesetzt, Antwort D0880834 im thermoctl-Projekt) | Dongle Max als Zigbee-Koordinator. W100, Fühler und Stellantriebe sind Zigbee-Geräte. | Kein zusätzlicher Dienst, nichts weiter zu kaufen. |
-| **Später: Zigbee und Thread mit zweitem Stick** (Empfehlung, sobald Thread-Geräte kommen) | Zweiter Dongle Max (42,91 €) mit Thread-Firmware an einer freien USB-Buchse, auf dem Gateway ein OpenThread Border Router | Zwei getrennte Funkchips, kein gemeinsames Zeitfenster. Ca. 20–50 MiB RAM und 0,3–0,6 W mehr. Kanäle von Zigbee, Thread und WLAN je Wohnung getrennt wählen. |
+| **Später: Zigbee und Thread mit zweitem Stick** (Empfehlung, sobald Thread-Geräte kommen) | Zweiter Dongle Max (42,91 €) mit Thread-Firmware an einer freien USB-Buchse, auf dem Gateway ein OpenThread Border Router | Zwei getrennte Funkchips, die beiden Funknetze teilen sich keinen Chip. Ca. 20–50 MiB RAM und 0,3–0,6 W mehr. Kanäle von Zigbee, Thread und WLAN je Wohnung getrennt wählen. |
 | MultiPAN auf einem Stick | Zigbee und Thread auf demselben Chip | Spart den zweiten Stick, aber Firmware experimentell, Verhalten unter Funklast und nach Neustart unklar. Erst nach eigener Messung. |
 
 **Bezug zu Matter.** Matter kommt auf zwei Wegen vor, die nichts miteinander zu tun haben:
@@ -129,6 +130,9 @@ experimentell.
   funken zum eigenen Thread-Netz des Gateways und brauchen **kein** Mieter-WLAN, genau wie
   Zigbee. Das setzt den zweiten Stick voraus. Ein Thread-Netz des Mieters (HomePod, Apple
   TV, Nest) bleibt getrennt.
+
+Den Netzschlüssel des Thread-Netzes erzeugt das Gateway je Wohnung; er bleibt im Gerät und
+geht nur verschlüsselt ins Backup, nie im Klartext in die Cloud.
 
 Ob der zweite Stick schon für das Muster gekauft wird, ist Frage 6 in Abschnitt 11.
 
@@ -310,7 +314,7 @@ Die Spitze bleibt unter den 24 W des Netzteils. 3,5–5,5 W sind 31–48 kWh im 
 
 | Dienst | MiB | Herkunft |
 | --- | ---: | --- |
-| Betriebssystem, Docker und containerd | 200–350 | Schätzung für Raspberry Pi OS Lite ohne Oberfläche |
+| Betriebssystem und Container-Laufzeit | 200–350 | Schätzung für Raspberry Pi OS Lite ohne Oberfläche |
 | thermoctl mit Fleet-Agent und Watchdog | 120–250 | `thermoctl/docs/konzept-rust.md`, Grundbetrieb |
 | Zigbee2MQTT und Mosquitto | 110–200 | dort, Differenz der Profile |
 | Matter-Bridge | 100–200 | dort, Differenz der Profile |
@@ -319,12 +323,12 @@ Die Spitze bleibt unter den 24 W des Netzteils. 3,5–5,5 W sind 31–48 kWh im 
 | Thread Border Router, nur mit zweitem Stick | +20–50 | Schätzung |
 | **Summe mit Spitze und Thread** | **ca. 650–1.250** | |
 
-- **2 GB reichen** mit rund 40 % Reserve auch im schlechtesten Fall. Ziel aus dem
+- **2 GB reichen** mit rund 35–40 % Reserve auch im schlechtesten Fall. Ziel aus dem
   Rust-Konzept: mindestens 25 % Reserve im Lastfall, ohne Auslagerung und ohne verpasste
   Regelzyklen.
-- **Der Pi Zero 2 W fällt heraus:** 512 MB, davon nach Grafikspeicher rund 420–460 MB
-  nutzbar. Das ist weniger als schon der untere Planwert für den Betrieb (530 MiB). Ohne
-  Matter-Bridge (ca. 430–800 MiB) wäre er immer noch zu knapp.
+- **Der Pi Zero 2 W fällt heraus:** 512 MiB, davon nach Grafikspeicher rund 420–460 MiB
+  nutzbar. Das ist weniger als schon der untere Planwert für den Betrieb (530 MiB). Selbst
+  ohne Matter-Bridge (430–800 MiB) bräuchte er mit 25 % Reserve über 570 MiB.
 - Ein 4-GB-CM5 mit WLAN ist der Ausweg, falls der Lasttest am Muster knapp wird.
   Gemessen wird nach dem Verfahren im Rust-Konzept, Abschnitt „Speichervergleich auf
   kleiner Hardware“ (Karte BAC55EB3).
@@ -344,7 +348,7 @@ Diese Punkte weichen ab oder sind durch spätere Entscheidungen offen:
 | 19.6: kein A/B für das System, ein misslungenes Systemupdate ist ein Vor-Ort-Termin | Zwei Systemstände (A/B) mit automatischem Rückfall auf dem CM5 | `konzept-gateway-updates.md`, entschieden 2.12. |
 | 23.4: mit LTE bleibt WLAN aus | Mieter-WLAN ist Ersatzweg zu Fleet und trägt lokales Matter | Karte 4366C90C, Lino 30.11. |
 | 23.4: LTE als Aufsteckmodul auf der Stiftleiste | LTE als M.2-Modul im Board | Bestellung 2.12. |
-| 13 und 19.3: das Gerät installiert Sicherheitsupdates selbst | Mit schreibgeschütztem System kommen Systemupdates als fertiges Paket von Fleet, das Gerät installiert nichts mehr selbst | Folge aus `konzept-gateway-updates.md`, dort noch nicht ausgesprochen |
+| 13 und 19.3: das Gerät installiert Sicherheitsupdates selbst | Mit schreibgeschütztem System kommen Systemupdates als fertiges, geprüftes Paket; Fleet nennt nur Version und Prüfsumme, die Bezugsquelle ist im Gerät fest hinterlegt. Das Gerät installiert keine Einzelpakete mehr | Folge aus `konzept-gateway-updates.md`, dort noch nicht ausgesprochen |
 | 19.1: ein Rezept für „pi“ und „x86“ | Der A/B-Rückfall nutzt eine Startfunktion, die es nur beim Raspberry Pi gibt; „x86“ bleibt beim alten Modell, die beiden Images laufen auseinander | Folge aus `konzept-gateway-updates.md` |
 | 23.1–23.3: Status-LEDs an GPIO 23/24 der 40-Pin-Leiste | Ungeklärt, ob das IO-WIRELESS-BASE die Leiste herausführt und ob LEDs im geschlossenen Gehäuse sichtbar sind | am Muster prüfen (Karte BAC55EB3) |
 | 23.4: Ethernet bleibt frei | Ethernet nimmt nichts an, Techniker nur über USB-C (kein „Ethernet-Servicezugang“ mehr wie im alten Konzept) | Lino 1.12., im System-Image umgesetzt |
