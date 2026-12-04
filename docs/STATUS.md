@@ -67,7 +67,8 @@ Last updated: 2026-12-04.
   limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
 - **CI dependency fix (same PR):** `opentelemetry-api<1.46` in the `fleet` extra --
   1.46.0 changed `_logs.get_logger`, fastapi's built-in telemetry still calls the old
-  signature, so every request answered 500 (jobs `browser`, `Fleet Swarm`). Lift the
+  signature, so every request answered 500 (jobs `browser`, `Fleet Swarm`; the same bound
+  for the thermoctl venv of `thermoctl-e2e` in `ci.yml`). Lift the
   bound once fastapi follows.
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
