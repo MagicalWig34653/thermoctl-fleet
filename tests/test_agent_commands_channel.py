@@ -6,7 +6,7 @@ layer's *behaviour*, or of `httpx_sse` anywhere in this file.
 The "interrupted stream, falls back to polling, resumes" scenario needs
 actual control over starting and stopping a real TLS server without losing
 the certificate the agent has already pinned -- built directly from
-`tls_support`'s own lower-level pieces (`generate_ca`/`generate_leaf`,
+`tls_support`'s own lower-level pieces (`write_tls_files`,
 `_UvicornThread`, `_free_port`) rather than its `run_tls_fleet_app`
 context manager, which only ever starts one server for its whole `with`
 block. The injected `sleep=` callable (the same test hook
@@ -32,7 +32,6 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import agent.commands_channel as commands_channel_module
@@ -58,7 +57,7 @@ from agent.commands_channel import (
     receive_commands,
     report_result,
 )
-from agent.transport import build_client, fingerprint_for_certificate
+from agent.transport import build_client
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.commands import Command, CommandResult, CommandType
@@ -68,11 +67,10 @@ from tests.tls_support import (
     _free_port,
     _UvicornThread,
     _wait_until_reachable,
-    generate_ca,
-    generate_leaf,
     run_disconnecting_tls_server,
     run_recording_tls_server,
     run_tls_fleet_app,
+    write_tls_files,
 )
 
 APARTMENT = "house7-a03"
@@ -379,17 +377,9 @@ def test_receive_commands_falls_back_to_polling_on_a_dropped_stream_and_resumes(
         now=datetime.now(UTC),
     )
 
-    ca_cert, ca_key = generate_ca()
-    cert_pem, key_pem, cert_der = generate_leaf(ca_cert, ca_key, "127.0.0.1")
-    tls_dir = tmp_path / "tls"
-    tls_dir.mkdir()
-    ca_file = tls_dir / "ca.pem"
-    ca_file.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
-    cert_file = tls_dir / "cert.pem"
-    cert_file.write_bytes(cert_pem)
-    key_file = tls_dir / "key.pem"
-    key_file.write_bytes(key_pem)
-    fingerprint = fingerprint_for_certificate(cert_der)
+    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+        tmp_path / "tls", "", "127.0.0.1"
+    )
     port = _free_port()
     base_url = f"https://127.0.0.1:{port}"
 

@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-04.
 
+## Entflechten L3: ein Testzertifikat-Erzeuger statt vier (2026-12-04, Karte 4912AE25)
+
+- `tools/test_tls.generate_ca_and_leaf(sans, not_before=, not_after=)` ersetzt die vier
+  Kopien in `tests/tls_support.py`, `tools/e2e/gen_test_ca.py`,
+  `tools/mac_test_vm/fleet_local.py` und `tools/sim/env/tls.py` (Befund B9). `tests`
+  importiert `tools`, nie umgekehrt. Kein Produktcode berührt.
+- `tools/e2e/02_setup_fleet.sh` ruft `python -m tools.e2e.gen_test_ca` aus der
+  Repo-Wurzel auf.
+- `tools/mac-test-vm`: `127.0.0.1` steht jetzt als IP-Eintrag im Zertifikat (vorher ein
+  DNS-Name, der bei Verbindungen auf die IP nie passte).
+- Tests: `tests/test_tools_test_tls.py` (SAN-Liste, `not_before` in der Vergangenheit,
+  Kette, CLI mit echtem Handshake).
+
 ## Restricted maintenance shell over thermoctl-fleet-mcp (2026-12-04, card 068303EB)
 
 - **Tool `shell`** (protocol 16): one command line per call, own grant class `shell`
