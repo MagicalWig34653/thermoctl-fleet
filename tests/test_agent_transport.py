@@ -13,7 +13,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.serialization import Encoding
 
 from agent.transport import (
     CertificateFingerprintMismatch,
@@ -24,7 +23,8 @@ from agent.transport import (
     fingerprint_for_certificate,
     parse_certificate_fingerprint,
 )
-from tests.tls_support import generate_ca, generate_leaf, run_recording_tls_server
+from tests.tls_support import run_recording_tls_server
+from tools.test_tls import generate_ca_and_leaf
 
 
 def test_matching_pin_and_trusted_ca_succeeds(tmp_path: Path) -> None:
@@ -66,9 +66,8 @@ def test_untrusted_ca_with_matching_pin_is_still_refused(tmp_path: Path) -> None
     be exactly the pinned one."""
 
     with run_recording_tls_server(tmp_path) as (base_url, _ca_file, fingerprint, received):
-        other_ca_cert, _other_ca_key = generate_ca("a different, untrusted CA")
-        other_ca_file = tmp_path / "other-ca.pem"
-        other_ca_file.write_bytes(other_ca_cert.public_bytes(Encoding.PEM))
+        other_ca_file = tmp_path / "other-ca.pem"  # a different, untrusted CA
+        other_ca_file.write_bytes(generate_ca_and_leaf(["127.0.0.1"]).ca_pem)
         with build_client(base_url, fingerprint, ca_file=str(other_ca_file), timeout=5.0) as client:
             with pytest.raises(httpx.ConnectError):
                 client.get("/")
@@ -108,9 +107,7 @@ def test_valid_fingerprint_roundtrips() -> None:
 
 
 def test_fingerprint_for_certificate_matches_parse(tmp_path: Path) -> None:
-    ca_cert, ca_key = generate_ca()
-    _cert_pem, _key_pem, cert_der = generate_leaf(ca_cert, ca_key)
-    fingerprint = fingerprint_for_certificate(cert_der)
+    fingerprint = fingerprint_for_certificate(generate_ca_and_leaf(["127.0.0.1"]).cert_der)
     assert fingerprint.startswith("sha256:")
     assert parse_certificate_fingerprint(fingerprint) == fingerprint.split(":", 1)[1]
 

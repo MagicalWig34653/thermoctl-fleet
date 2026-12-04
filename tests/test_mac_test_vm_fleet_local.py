@@ -35,6 +35,19 @@ def test_generate_self_signed_cert_fingerprint_is_sha256_prefixed() -> None:
     assert len(tls.fingerprint) == len("sha256:") + 64
 
 
+def test_generate_self_signed_cert_covers_the_vm_name_and_loopback() -> None:
+    import ipaddress
+
+    from cryptography import x509
+
+    leaf = x509.load_pem_x509_certificate(generate_self_signed_cert().cert_pem)
+    san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert san.get_values_for_type(x509.DNSName) == ["host.lima.internal", "localhost"]
+    # An IP entry, not a DNS name spelled like an IP: only that matches a
+    # connection to https://127.0.0.1 with hostname checking on.
+    assert san.get_values_for_type(x509.IPAddress) == [ipaddress.ip_address("127.0.0.1")]
+
+
 def test_ensure_tls_materials_is_stable_across_calls(tmp_path: Path) -> None:
     first = ensure_tls_materials(tmp_path)
     second = ensure_tls_materials(tmp_path)

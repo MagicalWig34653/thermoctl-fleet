@@ -24,7 +24,7 @@ it again.**
 - No credentials leave this machine. The fleet's TLS certificate is a
   throwaway CA generated fresh by `gen_test_ca.py` on every run (never
   committed -- same "no secrets in the repo" reasoning as
-  `tests/tls_support.py`). The UI admin password
+  `tools/test_tls.py`). The UI admin password
   (`tools/e2e/provision/create-ui-user.sh`) and its TOTP secret are
   test-only, printed once, never written to disk here.
 
@@ -177,7 +177,7 @@ session to schedule.
 | Path | Purpose |
 |---|---|
 | `00_create_vm.sh` / `01_provision.sh` / `02_setup_fleet.sh` | one-time setup, in order |
-| `gen_test_ca.py` | throwaway CA/leaf certificate generator (multi-SAN variant of `tests/tls_support.py`'s own logic) |
+| `gen_test_ca.py` | writes a throwaway CA/leaf certificate for all given names (`python -m tools.e2e.gen_test_ca`, built on `tools/test_tls.py`) |
 | `provision/` | scripts run *inside* the VM by `01_provision.sh`/`02_setup_fleet.sh`, and shared helpers (`build-agent-v1.sh`, `build-v2-fixtures.{sh,py}`) the scenario scripts also call |
 | `scenarios/a`..`f` | the six required scenarios, each independently runnable, each ending in `PASS: ...` or a non-zero exit |
 | `run_all.sh` | runs all six in order |

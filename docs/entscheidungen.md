@@ -2,6 +2,12 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Ein Testzertifikat-Erzeuger für Tests und Werkzeuge (Karte 4912AE25)
+Entscheidung: Wegwerf-CA und Leaf entstehen nur in `tools/test_tls.generate_ca_and_leaf`.
+Unterschiede (SAN-Liste, Gültigkeit) sind Parameter, keine Kopie. `tests` darf `tools`
+importieren, `tools` nie `tests`; `fleet/`, `agent/`, `protocol/` importieren es nicht.
+Grund: vier Kopien drifteten schon (DNS-Eintrag `127.0.0.1` in `mac-test-vm`).
+
 ## 2026-12-04: Protokoll 15, unbekannte Werte bleiben leer
 Entscheidung: Version, Modus, Regelung, Geräte und Systemwerte dürfen fehlen.
 Grund: Ist thermoctl nicht lesbar, wäre jeder Ersatzwert erfunden. Folge: erst Fleet,

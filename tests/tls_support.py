@@ -4,9 +4,10 @@
 Not a test file itself (no `test_` prefix, not collected by pytest) --
 helpers used by `tests/test_agent_transport.py`,
 `tests/test_agent_registration.py`, and `tests/test_agent_heartbeat_sender.py`
-to run **real** TLS: a throwaway CA and leaf certificate generated fresh with
-`cryptography` at test runtime (never committed, never a real-looking
-placeholder -- CLAUDE.md's "no secrets in the repo"), and a real
+to run **real** TLS: a throwaway CA and leaf certificate generated fresh at
+test runtime by `tools.test_tls.generate_ca_and_leaf` (never committed,
+never a real-looking placeholder -- CLAUDE.md's "no secrets in the repo"),
+and a real
 `uvicorn` server (the actual `fleet.app.app`) bound to `127.0.0.1` with that
 certificate. No TLS is ever mocked -- every test that uses this module
 performs a real handshake against a real socket.
@@ -14,114 +15,35 @@ performs a real handshake against a real socket.
 
 from __future__ import annotations
 
-import ipaddress
 import socket
 import ssl
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import uvicorn
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-from cryptography.x509.oid import NameOID
 
-from agent.transport import fingerprint_for_certificate
+from tools.test_tls import generate_ca_and_leaf
 
 
-def _make_key() -> RSAPrivateKey:
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+def write_tls_files(directory: Path, prefix: str, common_name: str) -> tuple[Path, Path, Path, str]:
+    """Writes a fresh CA, leaf certificate and leaf key for `common_name`
+    into `directory` as `<prefix>ca.pem`, `<prefix>cert.pem`,
+    `<prefix>key.pem`. Returns `(ca_file, cert_file, key_file, fingerprint)`."""
 
-
-def generate_ca(
-    common_name: str = "thermoctl-fleet test CA",
-) -> tuple[x509.Certificate, RSAPrivateKey]:
-    """A throwaway root CA, self-signed, valid for an hour -- long enough
-    for one test run, never persisted beyond a `tmp_path`."""
-
-    key = _make_key()
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
-    now = datetime.now(UTC)
-    cert = (
-        x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(minutes=5))
-        .not_valid_after(now + timedelta(hours=1))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .add_extension(
-            x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
-        )
-        .add_extension(
-            x509.KeyUsage(
-                digital_signature=False,
-                content_commitment=False,
-                key_encipherment=False,
-                data_encipherment=False,
-                key_agreement=False,
-                key_cert_sign=True,
-                crl_sign=True,
-                encipher_only=False,
-                decipher_only=False,
-            ),
-            critical=True,
-        )
-        .sign(key, hashes.SHA256())
-    )
-    return cert, key
-
-
-def generate_leaf(
-    ca_cert: x509.Certificate,
-    ca_key: RSAPrivateKey,
-    common_name: str = "127.0.0.1",
-) -> tuple[bytes, bytes, bytes]:
-    """A leaf certificate issued by `ca_cert`/`ca_key`, for `common_name`
-    (both as CN and as a `subjectAltName`, DNS and IP forms, so either a
-    hostname or a raw IP connection validates). Returns
-    `(cert_pem, key_pem, cert_der)`."""
-
-    key = _make_key()
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
-    now = datetime.now(UTC)
-    builder = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(ca_cert.subject)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(minutes=5))
-        .not_valid_after(now + timedelta(hours=1))
-    )
-    try:
-        ip = ipaddress.ip_address(common_name)
-        san = x509.SubjectAlternativeName([x509.IPAddress(ip)])
-    except ValueError:
-        san = x509.SubjectAlternativeName([x509.DNSName(common_name)])
-    builder = builder.add_extension(san, critical=False)
-    builder = builder.add_extension(
-        x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
-        critical=False,
-    )
-    cert = builder.sign(ca_key, hashes.SHA256())
-
-    key_pem = key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.TraditionalOpenSSL,
-        serialization.NoEncryption(),
-    )
-    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
-    cert_der = cert.public_bytes(serialization.Encoding.DER)
-    return cert_pem, key_pem, cert_der
+    bundle = generate_ca_and_leaf([common_name])
+    directory.mkdir(parents=True, exist_ok=True)
+    ca_file = directory / f"{prefix}ca.pem"
+    ca_file.write_bytes(bundle.ca_pem)
+    cert_file = directory / f"{prefix}cert.pem"
+    cert_file.write_bytes(bundle.cert_pem)
+    key_file = directory / f"{prefix}key.pem"
+    key_file.write_bytes(bundle.key_pem)
+    return ca_file, cert_file, key_file, bundle.fingerprint
 
 
 def _free_port() -> int:
@@ -159,16 +81,7 @@ def run_tls_fleet_app(
     the leaf certificate this server presents.
     """
 
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    ca_cert, ca_key = generate_ca()
-    cert_pem, key_pem, cert_der = generate_leaf(ca_cert, ca_key, common_name)
-
-    ca_file = tmp_path / "ca.pem"
-    ca_file.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
-    cert_file = tmp_path / "leaf-cert.pem"
-    cert_file.write_bytes(cert_pem)
-    key_file = tmp_path / "leaf-key.pem"
-    key_file.write_bytes(key_pem)
+    ca_file, cert_file, key_file, fingerprint = write_tls_files(tmp_path, "", common_name)
 
     port = _free_port()
     config = uvicorn.Config(
@@ -183,7 +96,6 @@ def run_tls_fleet_app(
     thread.start()
 
     base_url = f"https://127.0.0.1:{port}"
-    fingerprint = fingerprint_for_certificate(cert_der)
     _wait_until_reachable(base_url, str(ca_file))
     try:
         yield base_url, str(ca_file), fingerprint
@@ -226,15 +138,9 @@ def run_recording_tls_server(
 
     import http.server
 
-    ca_cert, ca_key = generate_ca()
-    cert_pem, key_pem, cert_der = generate_leaf(ca_cert, ca_key, common_name)
-
-    ca_file = tmp_path / "recording-ca.pem"
-    ca_file.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
-    cert_file = tmp_path / "recording-cert.pem"
-    cert_file.write_bytes(cert_pem)
-    key_file = tmp_path / "recording-key.pem"
-    key_file.write_bytes(key_pem)
+    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+        tmp_path, "recording-", common_name
+    )
 
     received: list[dict[str, str]] = []
 
@@ -268,7 +174,6 @@ def run_recording_tls_server(
     thread.start()
 
     base_url = f"https://127.0.0.1:{port}"
-    fingerprint = fingerprint_for_certificate(cert_der)
     try:
         yield base_url, str(ca_file), fingerprint, received
     finally:
@@ -301,15 +206,9 @@ def run_disconnecting_tls_server(
     Yields `(base_url, ca_file, certificate_fingerprint)`.
     """
 
-    ca_cert, ca_key = generate_ca()
-    cert_pem, key_pem, cert_der = generate_leaf(ca_cert, ca_key, common_name)
-
-    ca_file = tmp_path / "disconnecting-ca.pem"
-    ca_file.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
-    cert_file = tmp_path / "disconnecting-cert.pem"
-    cert_file.write_bytes(cert_pem)
-    key_file = tmp_path / "disconnecting-key.pem"
-    key_file.write_bytes(key_pem)
+    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+        tmp_path, "disconnecting-", common_name
+    )
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(cert_file), str(key_file))
@@ -353,7 +252,6 @@ def run_disconnecting_tls_server(
     thread.start()
 
     base_url = f"https://127.0.0.1:{port}"
-    fingerprint = fingerprint_for_certificate(cert_der)
     try:
         yield base_url, str(ca_file), fingerprint
     finally:

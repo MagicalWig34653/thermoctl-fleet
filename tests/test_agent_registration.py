@@ -294,13 +294,10 @@ def test_untrusted_ca_with_matching_pin_refuses_registration(
         _write_registration_file(registration_file, base_url, fingerprint, raw_code)
         data_dir = tmp_path / "data"
 
-        from tests.tls_support import generate_ca
+        from tools.test_tls import generate_ca_and_leaf
 
-        other_ca_cert, _other_ca_key = generate_ca("untrusted CA")
-        from cryptography.hazmat.primitives.serialization import Encoding
-
-        other_ca_file = tmp_path / "other-ca.pem"
-        other_ca_file.write_bytes(other_ca_cert.public_bytes(Encoding.PEM))
+        other_ca_file = tmp_path / "other-ca.pem"  # an untrusted CA
+        other_ca_file.write_bytes(generate_ca_and_leaf(["127.0.0.1"]).ca_pem)
 
         with pytest.raises(httpx.ConnectError):  # CA verification stays on
             register(
