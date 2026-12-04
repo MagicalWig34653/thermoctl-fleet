@@ -874,6 +874,8 @@ def build_topology_view(
                 None if bend is None else (round(center_x + bend[0]), round(center_y + bend[1])),
                 drawn, drawn_grid, coordinators,
             )
+            # After every link, tree links included: a net of only tree links must not
+            # slip past the limit (Kreuzreview Runde 7, Wächter Befund 2).
             if give_up is not None and crossings >= give_up:
                 return None
         lines = [

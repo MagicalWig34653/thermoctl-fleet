@@ -7,9 +7,12 @@ Last updated: 2026-12-04.
 - **Schwache Zweige zuerst, ohne neue Linien durch fremde Symbole:** Die Reihenfolge
   „schwach zuerst“ (oben, mittig im Fächer) gilt nur, wenn sie nicht mehr Linien durch ein
   fremdes Symbol hat als die Reihenfolge der Meldung; sonst gilt diese (Gleichstand:
-  schwach zuerst). Dafür wird das Netz zuerst in der Reihenfolge der Meldung ausgelegt,
-  dann „schwach zuerst“, abgebrochen, sobald diese mehr Kreuzungen hat (Netz am
-  Protokolllimit: 0,87 s Rechenzeit, vorher 1,05 s). Die zwischenzeitliche
+  schwach zuerst). Gezählt wird an der fertigen Zeichnung (ganze Pixel, Kurven wie
+  gezeichnet) mit `foreign_crossings`, demselben Maß wie im Test, nach jeder Linie,
+  Baumkanten eingeschlossen. Dafür wird das Netz zuerst in der Reihenfolge der Meldung
+  ausgelegt, dann „schwach zuerst“, abgebrochen, sobald diese mehr Kreuzungen hat (Netz
+  am Protokolllimit: 1,16 s Rechenzeit, vorher 1,05 s). Geprüft an Zufallsnetzen 1 bis
+  200 und einem Baum mit 307 Geräten. Die zwischenzeitliche
   Bahnführung (dae6ddb) ist zurückgenommen. Grenze: Linien, für die `_bend` keine freie
   Kurve findet, laufen weiter gerade durch ein Symbol, wenn das schon in der Reihenfolge
   der Meldung so ist -- wie auf `main` (z. B. neun Router, Endgerät an Router 4, Verbindung

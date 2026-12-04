@@ -315,11 +315,40 @@ def _crossing_links(view: TopologyView) -> int:
     return count
 
 
+def _random_tree(seed: int, size: int = 307) -> ZigbeeTopology:
+    """Festes Pseudozufallsnetz ohne Querverbindungen: jedes Gerät hängt an einem
+    zufälligen Router (Abstand 1 bis 4), LQI zufällig, also auch schwache."""
+
+    state = seed
+
+    def draw(limit: int) -> int:
+        nonlocal state
+        state = (state * 1103515245 + 12345) % 2**31
+        return (state >> 8) % limit
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    links: list[dict[str, Any]] = []
+    routers = [0]
+    for i in range(1, size):
+        up = routers[draw(len(routers))]
+        depth = nodes[up]["depth"] + 1
+        role = "router" if depth < 4 and draw(4) == 0 else "end_device"
+        lqi = 20 + draw(220)
+        nodes.append({"role": role, "depth": depth, "lqi": lqi})
+        links.append({"source": up, "target": i, "lqi": lqi})
+        if role == "router":
+            routers.append(i)
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
 # Kreuzreview Runde 7, Wächter: Seed 22 nahm „schwach zuerst“ mit 15 statt 14 Linien
 # durch fremde Symbole (7-39 durch den Koordinator), weil der Wächter anders zählte als
-# gemessen.
+# gemessen; im Baum 72 (307 Geräte, nur Baumkanten) prüfte er die Schwelle nie (1 statt 0).
 NO_REGRESSION = {
     **{f"zufall-{seed}": (lambda seed=seed: _random_net(seed)) for seed in range(1, 201)},
+    "baum-307": lambda: _random_tree(72),
 }
 
 
