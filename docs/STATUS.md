@@ -49,6 +49,10 @@ Last updated: 2026-12-04.
 - **Tests:** `tests/test_agent_maintenance_shell.py`, `tests/test_fleet_maintenance.py`,
   `tests/test_image_shell.py`; `tests/test_shell_e2e.py` on a real systemd host (CI job
   `shell-e2e`, root on the runner).
+- **Maintenance page after review of the screenshots (light/dark, 390 px/1440 px):** the
+  command wraps in its column instead of pushing "Rückgabe" out of the card; on phones the
+  exit code carries its own label; "Widerrufen" in the grants table is the outlined danger
+  button (was dark red on red, from card 727E6FCC).
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.

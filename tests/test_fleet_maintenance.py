@@ -750,6 +750,10 @@ def test_shell_output_reaches_the_caller_but_fleet_keeps_only_command_and_exit_c
     ]
     page = client.get("/ui/maintenance").text
     assert "cat /etc/os-release" in page and marker not in page
+    # On a phone the table becomes cards without a header row: the exit code
+    # carries its own label, otherwise it is a bare "2" next to the result.
+    exit_cell = r'class="exit-cell"[^>]*><span class="cell-label">Rückgabe</span>\s*2</td>'
+    assert re.search(exit_cell, page)
 
 
 def test_shell_rejection_is_audited_with_the_command(
