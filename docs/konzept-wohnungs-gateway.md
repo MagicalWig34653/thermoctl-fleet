@@ -33,14 +33,16 @@ die Lino am 2.12. für das Muster bestellt hat, nur das LTE-Modul fehlt noch.
 
 Rund **350 € je Wohnung** ohne Raumgeräte und SIM-Tarif (Abschnitt 4). Dazu je Raum ein
 W100 (39,99 €). Das Gerät sitzt auf der Hutschiene im Sicherungs- oder Heizungskasten
-und zieht geschätzt 4–6 W.
+und zieht geschätzt 3,5–5,5 W.
 
 Warum diese Wahl:
 
 - **Ein Gerät, eine Versorgung.** Board, CM5, LTE-Modul und SIM-Halter sitzen in einem
   Gehäuse. Kein zweiter USB-Kasten für das Modem, kein LTE-Router (Spezifikation 23.4).
-- **Läuft auf dem vorhandenen Image.** Das CM5 gehört zur Pi-5-Familie, das Image „pi“
-  (Spezifikation 19.1) deckt es ab. Keine dritte Wartungskette.
+- **Bleibt beim Image „pi“.** Das CM5 gehört zur Pi-5-Familie, das Image „pi“
+  (Spezifikation 19.1) deckt es ab, keine dritte Wartungskette. Für RAUC A/B braucht das
+  Image allerdings ein neues Partitionslayout und ein schreibgeschütztes System
+  (Abschnitt 10).
 - **eMMC statt SD-Karte, 64 GB** für A/B-Systemupdates mit Reserve
   (`konzept-gateway-updates.md`, entschieden 2.12.).
 - **WLAN eingebaut.** Nur das CM5102064 hat WLAN zum Preis eines CM4 mit WLAN. Das WLAN
@@ -68,11 +70,12 @@ Warum diese Wahl:
                                                     Stellantriebe
 ```
 
-- **Regelung lokal.** thermoctl, Zigbee2MQTT und die Matter-Bridge laufen auf dem
-  Gateway. Fleet sieht nur den Heartbeat (Spezifikation 5 und 6).
+- **Regelung lokal.** thermoctl, Zigbee2MQTT, Mosquitto und die Matter-Bridge laufen auf
+  dem Gateway. Fleet sieht nur den Heartbeat (Spezifikation 5 und 6).
 - **Wege nach außen.** LTE ist der Standardweg. Fällt er aus und ist ein Mieter-WLAN mit
-  Internet eingetragen, wechselt der Agent dorthin (`agent/endpoints.py`, Hauptweg und
-  Ersatzweg). Ohne beides regelt das Gateway weiter und holt den Heartbeat nach (bis
+  Internet eingetragen, wechselt das Gateway dorthin. Dieser Wechsel der Verbindung
+  (Link-Management, `thermoctl/docs/konzept-fleet.md`) ist noch nicht gebaut;
+  `agent/endpoints.py` wechselt heute nur zwischen zwei Fleet-Adressen. Ohne beides regelt das Gateway weiter und holt den Heartbeat nach (bis
   8 Stunden, Spezifikation 5).
 - **Techniker-Zugang** nur über USB-C (Netz und Konsole als USB-Gadget), der
   Ethernet-Port nimmt nichts an. Entschieden am 1.12., umgesetzt in
@@ -80,11 +83,13 @@ Warum diese Wahl:
 - **Antennen nach außen.** Das ABS-Gehäuse des IO-WIRELESS-BASE hat keine
   Antennenlöcher. Zwei Löcher mit 6,5 mm an einer Schmalseite, ca. 25 mm Abstand. Im
   Metallkasten schirmt das Gehäuse ab: Antenne durch die Kastenwand oder mit Magnetfuß
-  außen (Tausch WS-21371 mit Delock 88814, falls das Signal zu schwach ist).
+  außen: Bei schwachem Signal die WS-18574 gegen die WS-21371 (Magnetfuß, 3 m Kabel)
+  samt Adapter Delock 88814 tauschen.
 
 ## 4. Stückliste je Wohnung
 
-Preise brutto aus der Bestellliste vom 2.12. (Listenpreise, keine Rechnungsbeträge).
+Preise brutto aus der Bestellliste vom 2.12. (Listenpreise, keine Rechnungsbeträge). Der
+Dongle Max steht nicht in der Liste, sein Preis ist der Listenpreis von Sonoff.
 
 | Teil | Zweck | Preis | Stand |
 | --- | --- | ---: | --- |
@@ -95,14 +100,14 @@ Preise brutto aus der Bestellliste vom 2.12. (Listenpreise, keine Rechnungsbetr�
 | Waveshare WS-18574 | LTE-Antenne, SMA | 4,90 € | bestellt |
 | Raspberry Pi Antennenkit RPICM4-A | WLAN-Antenne, SMA | 5,45 € | bestellt |
 | VARTA CR1220 | Uhr bei Stromausfall | 1,25 € | bestellt |
-| Mean Well HDR-30-12 (12 V, 30 W) | Versorgung | 11,34 € | bestellt, Modell bestätigen |
+| Mean Well HDR-30-12 (12 V, 2 A, 24 W) | Versorgung | 11,34 € | bestellt, Modell bestätigen |
 | **Zwischensumme bestellt** | | **269,43 €** | |
 | SIMCom SIM7600G-H-M.2 | LTE Cat-4 | 63,90 € | zurückgestellt (Frage 1) |
-| USB-A auf USB-C, 2 m | Flashen, Dongle-Kabel | 2,80 € | fehlt (Frage 4) |
+| USB-A auf USB-C, 1 m (goobay 61076) | Flashen, Dongle-Kabel | 2,80 € | fehlt (Frage 4) |
 | KKSB DIN-Schienenclip 35 mm | Gehäuse auf Hutschiene | 4,50 € | fehlt (Frage 4) |
 | 12-V-Leitung, Aderendhülsen, Zugentlastung | Verdrahtung | ca. 8,00 € | fehlt (Frage 4) |
 | **Summe Gateway** | | **ca. 348,63 €** | ohne Versand |
-| o2-Multi-SIM (physisch) | Mobilfunk | im Vertrag | Lino 1.12. |
+| o2-Datacard aus dem Multi-SIM-Vertrag (Nano, physisch) | Mobilfunk | im Vertrag | Lino 1.12. |
 | Aqara W100 je Raum | Messen und Bedienen | 39,99 € | vorhanden |
 
 Nicht in der Summe, weil optional oder später:
@@ -121,8 +126,8 @@ Gateway ohne Raumgeräte und Tarif.
 
 | Kandidat | RAM / Speicher | LTE | Preis | Strom | Urteil |
 | --- | --- | --- | ---: | ---: | --- |
-| **CM5 + IO-WIRELESS-BASE** (Empfehlung) | 2 GB / 64 GB eMMC | M.2 im Board (Cat-4) | ca. 349 € | 4–6 W | Ein Gehäuse, Hutschiene, M.2 und SIM eingebaut. Antennenlöcher selbst bohren. |
-| CM5 + CM5-HMI-BOX-A | 2 GB / 64 GB eMMC | M.2 im Gehäuse (Cat-4) | ca. 378 € | 4–6 W | Zwei fertige Antennendurchführungen, Clip dabei, Alu-Passivkühlung, Superkondensator. Rechnung: Box 113,99 € und RTC-Akku 5,70 € statt Board, Kühler, CR1220 und Clip. Gute Alternative für die Serie (Frage 3). |
+| **CM5 + IO-WIRELESS-BASE** (Empfehlung) | 2 GB / 64 GB eMMC | M.2 im Board (Cat-4) | ca. 349 € | 3,5–5,5 W | Ein Gehäuse, Hutschiene, M.2 und SIM eingebaut. Antennenlöcher selbst bohren. |
+| CM5 + CM5-HMI-BOX-A | 2 GB / 64 GB eMMC | M.2 im Gehäuse (Cat-4) | ca. 378 € | 3,5–5,5 W | Zwei fertige Antennendurchführungen, Clip dabei, Alu-Passivkühlung, laut Waveshare Superkondensator (Recherche 1.12., nicht geprüft). Rechnung: Box 113,99 € und RTC-Akku SC1163 5,90 € statt Board, Kühler, CR1220 und Clip. Gute Alternative für die Serie (Frage 3). |
 | CM4 + Carrier + Cat-1-HAT (Plan vom 30.11.) | 2 GB / 16 GB eMMC | A7670E per USB | 232–247 € (ohne WLAN-Aufpreis) | 3–6 W | 16 GB zu knapp für A/B, CM4 mit WLAN teurer als CM5 mit WLAN, Modem als zweites Teil. Überholt. |
 | Pi Zero 2 W | 512 MB / microSD | A7670E per USB, OTG-Hub | 133–158 € | 2–4 W | Kein eMMC, kein A/B, zu wenig RAM für z2m, Matter und thermoctl zusammen. Nein. |
 | Fertiges Industriegateway (Seeed reComputer R1026-10) | 4 GB / 64 GB eMMC | EC25 mini-PCIe nachrüsten | 464–504 € | 4–9 W | Robust, Hutschiene, aber teurer und LTE muss trotzdem nachgerüstet werden. |
@@ -131,7 +136,20 @@ Gateway ohne Raumgeräte und Tarif.
 | **Nur Cloud** (Dongle Max im Mieter-WLAN) | Regelung in der Cloud | keins | 51–58 € plus Cloudbetrieb | 1–3 W | Nicht ausfallsicher, siehe Abschnitt 6. |
 
 Das CM5 läuft wie das CM4 mit 64-Bit-Raspberry-Pi-OS. Die Wahl zwischen
-IO-WIRELESS-BASE und HMI-BOX-A ändert am Image nichts.
+IO-WIRELESS-BASE und HMI-BOX-A ändert am Image nur die Gerätedatei für das Board.
+
+Stücklisten der Vergleichskandidaten (Quelle `thermoctl/docs/konzept-hardware.md`,
+Preise vom 30.11.):
+
+- **CM4:** CM4102016 (2 GB, 16 GB, WLAN) 93,30 €, Waveshare CM4-IO-BASE-BOX-B 44,90 €,
+  A7670E-HAT 35,69 €, Dongle Max 42,91 €, Antennen und Kleinteile 15–30 €.
+- **Pi Zero 2 W:** Board 18,90 €, A7670E 35,69 €, Dongle Max 42,91 €, Netzteil,
+  High-Endurance-microSD, aktiver OTG-Hub, Gehäuse und Kabel 35–60 € (Schätzung).
+- **Seeed R1026-10:** 355,81 €, EC25-EUX mit Antennen 50–70 €, WLAN-Antenne und Netzteil
+  15–35 €, Dongle Max 42,91 €.
+- **Eigene Platine:** CM5 118,60 €, Cat-1-bis-Modul 15–25 € (Zielpreis), bestückter
+  Träger 45–80 €, Antennen, Netzteil, Gehäuse, Uhr 20–35 €, Dongle Max 42,91 €.
+- **Nur Cloud:** Dongle Max 42,91 €, USB-Netzteil oder PoE 8–15 €.
 
 ## 6. Variante „nur Cloud“
 
@@ -176,7 +194,7 @@ Was beim Einbau zählt (Spezifikation 23.4):
 - **Antenne nach außen.** Der Kasten ist aus Metall. Ohne Außenantenne ist der Empfang
   dort am schlechtesten, wo das Gerät sitzt.
 - **Spitzenstrom.** Ein Cat-4-Modul zieht beim Verbindungsaufbau kurz bis etwa 2 A an
-  3,8 V. Das HDR-30-12 liefert 30 W, das reicht mit Reserve; gemessen wird auf Karte
+  3,8 V. Das HDR-30-12 liefert 24 W, das reicht mit Reserve; gemessen wird auf Karte
   9AB7690F.
 - **M.2-Jumper auf 4 V** am Board prüfen, bevor das Modul gesteckt wird (Prüfliste vom
   1.12.).
@@ -189,21 +207,21 @@ Die ausführliche Rechnung steht in `thermoctl/docs/konzept-fleet.md`, Abschnitt
 „Datenvolumen und Tarif“. Zwei Nachträge aus dem heutigen Code:
 
 - **SSE-Ping alle 15 s** (`protocol/commands.py`, `COMMANDS_SSE_PING_INTERVAL_S`): rund
-  5.760 Pings am Tag mit je etwa 100–150 Byte samt TCP-Bestätigung, also **ca.
-  17–26 MB im Monat**. Das ist mehr als die 5–20 MB Reserve der Fleet-Rechnung.
+  5.760 Pings am Tag mit je etwa 150–180 Byte samt TLS, TCP/IP und Bestätigung, also
+  **ca. 26–31 MB im Monat**. Das ist mehr als die 5–20 MB Reserve der Fleet-Rechnung.
 - **Heartbeat alle 120 s:** Die Fleet-Rechnung nimmt eine wiederverwendete Verbindung an
   (2–3 kB je Heartbeat). Schließt der Server die Verbindung zwischen zwei Heartbeats, kommt
   jedes Mal ein TLS-Handshake mit Zertifikatskette dazu (ca. 4–6 kB). Dann sind es **ca.
-  130–190 MB statt 43–65 MB** im Monat. Am Muster mit dem Modemzähler messen.
+  130–195 MB statt 43–65 MB** im Monat. Am Muster mit dem Modemzähler messen.
 
 | Anteil | MB je 30 Tage |
 | --- | ---: |
-| Heartbeat (Verbindung wiederverwendet / jedes Mal neu) | 43–65 / 130–190 |
-| SSE-Ping und Wiederverbindungen | 20–30 |
+| Heartbeat (Verbindung wiederverwendet / jedes Mal neu) | 43–65 / 130–195 |
+| SSE-Ping und Wiederverbindungen | 26–35 |
 | WireGuard-Keepalive (falls dauerhafter Tunnel) | 6–9 |
-| Fernwartung (Shell, MCP, Diagnose) | 20–100 |
+| Fernbedienung durch Mieter und Wartung (Planwert Fleet-Konzept) | 20–100 |
 | Betriebsdaten-Backup (täglich, verschlüsselt) | 150+ |
-| **Grundlast** | **ca. 240–480** |
+| **Grundlast** | **ca. 245–490** |
 | Anwendungsupdate (je Update) | 100–300 |
 | Systemupdate RAUC (selten, je Bundle, Planwert) | 500–1.000 |
 
@@ -211,7 +229,8 @@ Die ausführliche Rechnung steht in `thermoctl/docs/konzept-fleet.md`, Abschnitt
 
 - **1 GB je Wohnung und Monat** reicht für Betrieb mit einem Anwendungsupdate. Monate mit
   Systemupdate brauchen bis zu 2 GB.
-- Beim **o2-Multi-SIM-Vertrag** teilen sich bis zu fünf Gateways das Volumen des
+- Beim **o2-Multi-SIM-Vertrag** (Lino 1.12.: ein Vertrag, höchstens fünf Wohnungen) teilen
+  sich die Gateways das Volumen des
   Hauptvertrags: rund **2–4 GB im Monat** mit je einem Anwendungsupdate, in Monaten mit
   Systemupdate mehr. Systemupdates
   daher gestaffelt ausrollen (wie Spezifikation 13 ohnehin vorsieht: eine Wohnung nach der
@@ -228,12 +247,13 @@ Die ausführliche Rechnung steht in `thermoctl/docs/konzept-fleet.md`, Abschnitt
 | CM5 mit Board (12-V-Wandler) | 2,5–3,5 W | bis 8 W |
 | SIM7600G-H, eingebucht / Senden | 0,1–0,3 W | 2–3 W, kurz bis 7 W |
 | Dongle Max (Zigbee, WLAN des Dongles aus) | 0,3–0,6 W | 1 W |
-| Netzteil-Verluste (ca. 85–88 %) | 0,5–0,8 W | 1,5 W |
-| **Summe** | **ca. 4–6 W** | **Spitze ca. 12–15 W** |
+| Netzteil-Verluste (bei so kleiner Last ca. 80 %) | 0,6–1,1 W | 2–3 W |
+| **Summe** | **ca. 3,5–5,5 W** | **Spitze ca. 14–19 W** |
 
-4–6 W sind 35–53 kWh im Jahr, bei 0,35 €/kWh rund **12–18 € im Jahr**.
+Die Spitze bleibt unter den 24 W des Netzteils. 3,5–5,5 W sind 31–48 kWh im Jahr, bei
+0,35 €/kWh rund **11–17 € im Jahr**.
 
-**RAM:** 2 GB. thermoctl, Zigbee2MQTT, Matter-Bridge, Agent und Watchdog passen nach den
+**RAM:** 2 GB. thermoctl, Zigbee2MQTT, Mosquitto, Matter-Bridge, Agent und Watchdog passen nach den
 bisherigen Planwerten hinein. Messung nach `thermoctl/docs/konzept-rust.md`, Abschnitt
 „Speichervergleich auf kleiner Hardware“. Ein 4-GB-CM5 mit WLAN ist der Ausweg, falls der
 Lasttest knapp wird.
@@ -246,29 +266,37 @@ BAC55EB3.
 ## 10. Abweichungen von der Spezifikation
 
 Die Spezifikation ist eine Kopie eines lokalen Dokuments und wird hier nicht geändert.
-Diese Punkte weichen ab, jeweils mit Linos späterer Entscheidung:
+Diese Punkte weichen ab oder sind durch spätere Entscheidungen offen:
 
 | Spezifikation | Stand heute | Quelle |
 | --- | --- | --- |
 | 19.6: kein A/B für das System, Fehlschlag bei `apt` ist ein Vor-Ort-Termin | RAUC A/B mit Rückfall auf dem CM5 | `konzept-gateway-updates.md`, entschieden 2.12. |
 | 23.4: mit LTE bleibt WLAN aus | Mieter-WLAN ist Ersatzweg zu Fleet und trägt lokales Matter | Karte 4366C90C, Lino 30.11. |
 | 23.4: LTE als Aufsteckmodul auf der Stiftleiste | LTE als M.2-Modul im Board | Bestellung 2.12. |
+| 13 und 19.3: `unattended-upgrades` installiert Sicherheitsupdates auf dem Gerät | Mit schreibgeschütztem System und RAUC kommen Systemupdates als Bundle, `apt` auf dem Gerät entfällt | Folge aus `konzept-gateway-updates.md`, dort noch nicht ausgesprochen |
+| 19.1: ein Rezept für „pi“ und „x86“ | A/B mit `tryboot` gibt es nur für „pi“; „x86“ bleibt beim alten Modell, die Ziele laufen auseinander | Folge aus `konzept-gateway-updates.md` |
+| 23.1–23.3: Status-LEDs an GPIO 23/24 der 40-Pin-Leiste | Ungeklärt, ob das IO-WIRELESS-BASE die Leiste herausführt und ob LEDs im geschlossenen Gehäuse sichtbar sind | am Muster prüfen (Karte BAC55EB3) |
+| 23.4: Ethernet bleibt frei | Ethernet nimmt nichts an, Techniker nur über USB-C (kein „Ethernet-Servicezugang“ mehr wie im alten Konzept) | Lino 1.12., `image/common/technician/` |
+
+**Widerspruch im eigenen Stand:** Lokales Matter über das Mieter-WLAN (Abschnitt 3) geht
+mit der heutigen Firewall nicht. `image/common/technician/nftables.conf` verwirft jede
+eingehende Verbindung außer über USB-C, also auch mDNS (UDP 5353) und Matter (Port 5540)
+auf `wl*`. Matter im WLAN braucht eine Ausnahme. Das ist sicherheitsrelevant und deshalb
+Frage 5.
 
 Sollte die lokale Spezifikation nachgezogen werden, sind das die Stellen.
 
 ## 11. Offene Entscheidungen
 
-Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst:
+Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst.
 
-1. **LTE-Modul und Zeitpunkt.** SIM7600G-H-M.2 nachbestellen, sobald der CM5/RAUC-Spike
-   läuft (Empfehlung) – oder sofort, oder Cat-1 per USB, oder Cat-M.
-2. **Variante „nur Cloud“.** Nicht weiter verfolgen (Empfehlung) – oder als Laborvergleich
-   mit dem bestellten Dongle Max.
-3. **Plattform für die weiteren Wohnungen.** IO-WIRELESS-BASE wie im Muster, Löcher bohren
-   (Empfehlung) – oder ab der zweiten Wohnung CM5-HMI-BOX-A (ca. 29 € mehr).
-4. **Fehlendes Zubehör für den ersten Aufbau.** USB-A-auf-USB-C-Kabel, DIN-Clip und
-   12-V-Kleinteile nachbestellen (Empfehlung) – oder Vorhandenes nutzen. Dazu bitte das
-   bestellte Netzteil- und Kühlermodell nennen.
+| Frage | Empfehlung | Andere Wege und ihr Nachteil |
+| --- | --- | --- |
+| **1. LTE-Modul und Zeitpunkt** | SIM7600G-H-M.2 (63,90 €) nachbestellen, sobald der CM5/RAUC-Spike (BAC55EB3) läuft. Passt in das Board, kein Zusatzteil; vorher lohnt das Modem nicht, weil ohne laufendes System nichts zu prüfen ist. | Sofort bestellen: Geld liegt früher fest, Prüfung trotzdem erst nach dem Spike. Cat-1 per USB (A7670E, ca. 36 €): billiger, aber zweites Teil im Kasten. Cat-M: zu langsam für Updates. |
+| **2. Variante „nur Cloud“** | Nicht weiter verfolgen. Nicht ausfallsicher, ohne LTE, Regelung und Mieterdaten lägen in der Cloud. | Laborvergleich mit dem bestellten Dongle Max: kostet Zeit für eine Variante, die nicht eingesetzt wird. |
+| **3. Plattform für die weiteren Wohnungen** | IO-WIRELESS-BASE wie im Muster, Antennenlöcher bohren. Eine Plattform, schon bestellt, günstiger. | CM5-HMI-BOX-A ab der zweiten Wohnung: fertige Antennenlöcher und Clip, ca. 29 € mehr je Wohnung, zweite Gerätedatei im Image. |
+| **4. Fehlendes Zubehör für den ersten Aufbau** | Nachbestellen: USB-A-auf-USB-C-Kabel (Flashen), DIN-Clip, 12-V-Leitung mit Aderendhülsen, zusammen ca. 15 €. Ohne Kabel kann BAC55EB3 nicht starten. | Vorhandenes nutzen: geht, wenn passende Teile da sind. Dazu bitte nennen, welches Netzteil und welcher Kühler bestellt wurden. |
+| **5. Matter im Mieter-WLAN** | Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umsetzung als eigene Karte mit Gegenlesen in der Hauptsitzung. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
 
 ## 12. Nächste Schritte (Pilotkarten)
 
