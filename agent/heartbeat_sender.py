@@ -105,8 +105,12 @@ def _is_auth_failure(status_code: int) -> bool:
     return status_code in (401, 403)
 
 
-def _flush_buffer_if_any(client: httpx.Client, buffer_path: Path) -> None:
-    buffer = _load_buffer(buffer_path)
+def _flush_buffer_if_any(client: httpx.Client, buffer_path: Path, apartment: str) -> None:
+    stored = _load_buffer(buffer_path)
+    # Left over from an earlier registration of this device: never sendable.
+    buffer = [entry for entry in stored if entry.apartment == apartment]
+    if len(buffer) != len(stored):
+        _save_buffer(buffer_path, buffer)
     if not buffer:
         return
 
@@ -153,7 +157,7 @@ def send_heartbeat(
             f"using the token for {apartment!r}."
         )
 
-    _flush_buffer_if_any(client, buffer_path)
+    _flush_buffer_if_any(client, buffer_path, apartment)
 
     try:
         response = client.post("/v1/heartbeat", json=heartbeat.model_dump(mode="json"))

@@ -339,6 +339,7 @@ def _run_agent(args: argparse.Namespace) -> int:
                             # nothing to back off from, so left alone.
                             reauth_backoff.record_failure(backoff_path, datetime.now(UTC))
                         raise
+                    heartbeat_client.close()  # carries the rotated-away token
                     reauthenticated = True
                     reauth_backoff.wait_if_needed(backoff_path, datetime.now(UTC))
                     try:
