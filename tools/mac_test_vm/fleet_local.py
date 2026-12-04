@@ -169,9 +169,7 @@ def ensure_tls_materials(state_dir: Path) -> LocalFleetTls:
     key_file = state_dir / "fleet-key.pem"
     ca_file = state_dir / "fleet-ca.pem"
     fingerprint_file = state_dir / "fleet-cert.fingerprint"
-    all_exist = all(
-        path.is_file() for path in (cert_file, key_file, ca_file, fingerprint_file)
-    )
+    all_exist = all(path.is_file() for path in (cert_file, key_file, ca_file, fingerprint_file))
     if all_exist:
         return LocalFleetTls(
             cert_pem=cert_file.read_bytes(),
@@ -220,9 +218,7 @@ def ensure_test_apartment_and_device(database_url: str) -> str:
 
     apartment = storage.get_apartment(TEST_APARTMENT_ID)
     if apartment is None:
-        existing_properties = [
-            p for p in storage.list_properties() if p.name == TEST_PROPERTY_NAME
-        ]
+        existing_properties = [p for p in storage.list_properties() if p.name == TEST_PROPERTY_NAME]
         if existing_properties:
             property_record = existing_properties[0]
         else:

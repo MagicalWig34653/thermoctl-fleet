@@ -274,9 +274,7 @@ def seed(database_url: str) -> None:
             moment = (now - timedelta(days=days_ago)).replace(hour=hours, minute=0)
             storage.save_heartbeat(
                 yellow,
-                heartbeat(
-                    [], 70, 70, storage_report=emmc(2, level_b, 1, counter), sent_at=moment
-                ),
+                heartbeat([], 70, 70, storage_report=emmc(2, level_b, 1, counter), sent_at=moment),
                 received_at=moment,
             )
 
