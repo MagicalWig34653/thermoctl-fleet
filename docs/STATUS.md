@@ -2,6 +2,29 @@
 
 Last updated: 2026-12-04.
 
+## Zigbee-Netz, Kreuzreview Runde 7 (2026-12-04, Karte 1E9E3185)
+
+- **Keine Linie durch ein fremdes Symbol, allgemein:** Findet eine Verbindung weder eine
+  freie Gerade noch eine freie Kurve (`_bend`), läuft sie über Bahnen (`_Lanes`): Kreise
+  knapp außerhalb jedes Rings, radiale Schritte durch Lücken eines Rings, seitlich am
+  Diagramm vorbei und unter der Bandreihe hinein. Gilt auch für Baumkanten, wenn das
+  Wachsen der Ringe an seiner Grenze endet. Geprüft an allen Testnetzen, dem Netz aus dem
+  Review (neun Router) und vier festen Zufallsnetzen mit 40 Geräten und 70 Verbindungen;
+  dort sehen Bahnen gedrängt aus (mehrere Linien auf demselben Kreis), echte Netze sind
+  meist baumförmig und brauchen sie selten.
+- **Schmaler Rahmen:** Beim Laden und nach jeder Größenänderung steht der sichtbare
+  Ausschnitt mittig über allen schwachen Geräten zusammen (auch ohne Pfad), bis man selbst
+  verschoben hat; ohne schwache Geräte über der Mitte. Grenze: Sind die schwachen Geräte
+  zusammen breiter als der Rahmen (auf 390 px ab etwa 320 px, z. B. sechs schwache
+  Endgeräte an einem von acht Routern), sind nur die mittleren ganz zu sehen; der
+  Verschiebe-Hinweis steht dann darüber.
+- **Einleitung `/ui/funk`** sagt die echte Reihenfolge („Sortiert ist nach der Zahl der
+  Geräte ohne Pfad, die meisten zuerst, dann nach dem schlechtesten LQI, der niedrigste
+  zuerst.“); „Keine Angabe“ umfasst „ihre Netzkarte zeigt außer ihr selbst nichts oder nur
+  verbundene Geräte ohne Empfangswert“ (auch eine Karte nur mit Koordinator samt LQI).
+- **Tests:** Zweigreihenfolge mit dem schwachen Gerät am dritten Router (scheitert ohne
+  `roots.sort`); Bildunterschrift muss die Gerätezahl der Seite genau nennen.
+
 ## Zigbee-Netz, Abnahme-Nits Runde 6 (2026-12-04, Karte 1E9E3185)
 
 - **Schwache Geräte zuerst sichtbar:** Ein Zweig mit schwachem Gerät steht zuerst um den
@@ -9,17 +32,15 @@ Last updated: 2026-12-04.
   30-Geräte-Netz (29 Geräte und Koordinator) stehen auf 390 px beim Laden beide schwachen
   Geräte (LQI 40 oben, ohne Pfad im Band) samt Warnring, Warndreieck und Beschriftung im
   sichtbaren Teil des Rahmens; natürliche Größe, kleinste Schrift 12 px (Test: mindestens
-  11). Grenze: Liegen schwache Geräte unter verschiedenen Routern weit auseinander, passt
-  auf 390 px nicht jedes in den ersten Ausschnitt; der Verschiebe-Hinweis steht dann darüber.
+  11). Grenze und Ausschnitt: siehe Runde 7.
 - **Keine Leerfläche im Ring:** Das Diagramm endet einen Rand unter dem tiefsten Gerät
   statt unter dem äußeren Ring (`_bottom_edge`); ein Ring wird nur deutlich (mehr als ein
   Ringabstand) über seinem Tiefpunkt gekürzt, sonst ganz gezeigt. Ringe enden an der
   Bandlinie. 30-Geräte-Netz: Höhe 988 → 721 px, höchster leerer Streifen 245 → 32 px
   (Test: höchstens 104 px, für alle Testnetze); kleine Netze unverändert.
-- **Einleitung `/ui/funk`** in vier Sätzen ohne doppelte Verneinung: „Keine Angabe“ heißt
-  „hat sich noch nie gemeldet, oder ihre Netzkarte ist leer oder enthält nur verbundene
-  Geräte ohne Empfangswert“; „Gerät ohne Pfad“ wird als „ohne Verbindung zur
-  Basisstation“ erklärt. Test legt jeden Fall aus `fleet/ui_signal.py` an.
+- **Einleitung `/ui/funk`** in vier Sätzen ohne doppelte Verneinung (Wortlaut siehe
+  Runde 7); „Gerät ohne Pfad“ wird als „ohne Verbindung zur Basisstation“ erklärt. Test
+  legt jeden Fall aus `fleet/ui_signal.py` an.
 - **Zählung:** Bildunterschriften und Diagrammname zählen wie die Seite („29 Geräte und
   Koordinator“, `aria-label` „Netzdiagramm: Koordinator und 29 anonyme Geräte, davon 2
   schwach; …“).
@@ -40,7 +61,7 @@ Last updated: 2026-12-04.
 
 **Funkübersicht `/ui/funk`, eine Messart:** Eingestuft (schwach/mittel/gut) wird nur nach
 dem LQI der Netzkarte (schwach unter 60, gut ab 130). Jede eingestufte Wohnung steht in
-der Tabelle, auch die guten, schwächste zuerst (Geräte ohne Pfad vorn). Eine Wohnung, die
+der Tabelle, auch die guten (Reihenfolge siehe Runde 7). Eine Wohnung, die
 sich ohne Netzkarte meldet, wird nicht eingestuft: Sie steht nur unter „Ohne Netzkarte“,
 mit dem Rohwert der früheren Messart („Signal 80 von 100 (frühere Messart)“), ein „!“ nur
 unter 30 (Alarmgrenze aus Spezifikation Abschnitt 8; dieser Alarm bleibt im Posteingang

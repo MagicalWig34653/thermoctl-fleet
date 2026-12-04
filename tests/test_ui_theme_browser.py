@@ -1031,7 +1031,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             assert counted is not None
             for width in SHOT_WIDTHS:
-                assert f"{counted.group(2)} Geräte und Koordinator" in many_caption(width)
+                # Die ganze Zahl, nicht nur ihr Ende: „9 Geräte“ steckt auch in „29 Geräte“
+                # (Kreuzreview Runde 7, Nit 4).
+                named = re.findall(r"(?<!\d)(\d+) Geräte und Koordinator", many_caption(width))
+                assert named == [counted.group(2)], (named, counted.group(2))
             if shot_dir:
                 for width in SHOT_WIDTHS:
                     for mode in ("light", "dark"):

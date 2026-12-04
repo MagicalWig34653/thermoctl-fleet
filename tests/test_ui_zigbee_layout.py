@@ -539,3 +539,32 @@ def test_weak_device_of_the_browser_net_is_on_top_above_the_coordinator() -> Non
     (band,) = [n for n in view.nodes if n.no_path]
     assert weak.y == min(n.y for n in view.nodes)
     assert abs(weak.x - view.center_x) <= 1 and abs(band.x - view.center_x) <= 1
+
+
+def test_branch_with_the_weak_device_goes_on_top_whatever_its_place_in_the_report() -> None:
+    """Kreuzreview Runde 7, Nit 4: Bisher hing das schwache Gerät in jedem Testnetz am
+    ersten Router der Meldung, oben stand es also auch ohne Umsortieren der Zweige. Hier
+    hängt es am dritten von drei Routern; sein Zweig muss trotzdem oben stehen, und es
+    selbst oben in der Mitte über dem Koordinator."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    nodes += [{"role": "router", "depth": 1, "lqi": 180} for _ in range(3)]
+    links = [{"source": 0, "target": r, "lqi": 180} for r in (1, 2, 3)]
+    for router, lqi in ((1, 150), (1, 160), (2, 150), (2, 160), (3, 40)):
+        links.append({"source": router, "target": len(nodes), "lqi": lqi})
+        nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    view = build_topology_view(
+        ZigbeeTopology.model_validate(
+            {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+        ),
+        NOW,
+    )
+    (weak,) = [n for n in view.nodes if n.weak]
+    routers = [n for n in view.nodes if n.role == "router"]
+    (top_router,) = [r for r in routers if r.y == min(n.y for n in routers)]
+    assert any(
+        {link.source.index, link.target.index} == {top_router.index, weak.index}
+        for link in view.links
+    ), top_router.label
+    assert weak.y == min(n.y for n in view.nodes)
+    assert abs(weak.x - view.center_x) <= 1
