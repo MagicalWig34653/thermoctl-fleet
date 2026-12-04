@@ -281,15 +281,17 @@ Diese Punkte weichen ab oder sind durch spätere Entscheidungen offen:
 **Widerspruch im eigenen Stand:** Lokales Matter über das Mieter-WLAN (Abschnitt 3) geht
 mit der heutigen Firewall nicht. `image/common/technician/nftables.conf` verwirft jede
 eingehende Verbindung außer über USB-C, also auch mDNS (UDP 5353) und Matter (Port 5540)
-auf `wl*`. Matter im WLAN braucht eine Ausnahme. Das ist sicherheitsrelevant und deshalb
-Frage 5.
+auf `wl*`. Matter im WLAN braucht eine Ausnahme. **Entschieden (Lino, 4.12., Frage
+7DECB3D1):** Ausnahme nur für Matter und die Gerätesuche (mDNS), nur im WLAN, nur aus dem
+lokalen Netz. Umsetzung auf eigener Karte 79C4B820 mit Sicherheitsprüfung, nicht Teil
+dieses Konzepts.
 
 Sollte die lokale Spezifikation nachgezogen werden, sind das die Stellen.
 
 ## 11. Offene Entscheidungen
 
-Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst. Fragen 2 und 3 hat Lino
-am 4.12. beantwortet, jeweils mit der Empfehlung.
+Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst. Fragen 2, 3 und 5 hat
+Lino am 4.12. beantwortet, jeweils mit der Empfehlung.
 
 | Frage | Empfehlung | Andere Wege und ihr Nachteil |
 | --- | --- | --- |
@@ -297,7 +299,7 @@ am 4.12. beantwortet, jeweils mit der Empfehlung.
 | **2. Variante „nur Cloud“** – entschieden 4.12. | **Gewählt:** nicht weiter verfolgen. Nicht ausfallsicher, ohne LTE, Regelung und Mieterdaten lägen in der Cloud. | Laborvergleich mit dem bestellten Dongle Max: kostet Zeit für eine Variante, die nicht eingesetzt wird. |
 | **3. Plattform für die weiteren Wohnungen** – entschieden 4.12. | **Gewählt:** IO-WIRELESS-BASE wie im Muster, Antennenlöcher bohren. Eine Plattform, schon bestellt, günstiger. | CM5-HMI-BOX-A ab der zweiten Wohnung: fertige Antennenlöcher und Clip, ca. 29 € mehr je Wohnung, zweite Gerätedatei im Image. |
 | **4. Fehlendes Zubehör für den ersten Aufbau** | Nachbestellen: USB-A-auf-USB-C-Kabel (Flashen), DIN-Clip, 12-V-Leitung mit Aderendhülsen, zusammen ca. 15 €. Ohne Kabel kann BAC55EB3 nicht starten. | Vorhandenes nutzen: geht, wenn passende Teile da sind. Dazu bitte nennen, welches Netzteil und welcher Kühler bestellt wurden. |
-| **5. Matter im Mieter-WLAN** | Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umsetzung als eigene Karte mit Gegenlesen in der Hauptsitzung. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
+| **5. Matter im Mieter-WLAN** – entschieden 4.12. | **Gewählt:** Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umsetzung auf Karte 79C4B820 mit Rücklesen in der Hauptsitzung. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
 
 ## 12. Nächste Schritte (Pilotkarten)
 
