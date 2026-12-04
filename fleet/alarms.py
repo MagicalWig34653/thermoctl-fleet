@@ -71,7 +71,7 @@ from typing import Literal, Protocol
 
 import httpx
 
-from fleet.storage import AlarmRecord, Storage
+from fleet.storage import AlarmRecord, Storage, naive_utc
 
 logger = logging.getLogger(__name__)
 
@@ -152,12 +152,6 @@ class Notifier(Protocol):
 
 def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-def _ensure_naive_utc(value: datetime) -> datetime:
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
 
 
 def _payload_dict(notification: AlarmNotification) -> dict[str, str | None]:
@@ -591,7 +585,7 @@ def check_absence_alarms(
     the same stale heartbeat that caused the alarm in the first place.
     """
 
-    now_naive = _ensure_naive_utc(now)
+    now_naive = naive_utc(now)
 
     for apartment_id in storage.list_apartment_ids():
         # Raw receipt time of the newest row: absence must not depend on
@@ -601,7 +595,7 @@ def check_absence_alarms(
         if newest_received_at is None:
             continue
 
-        received_at = _ensure_naive_utc(newest_received_at)
+        received_at = naive_utc(newest_received_at)
         is_absent = (now_naive - received_at) > ABSENCE_THRESHOLD
 
         latest_alarm = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING.value)

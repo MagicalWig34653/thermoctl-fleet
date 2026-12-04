@@ -135,7 +135,7 @@ def test_battery_round_last_contact_text_and_sorting_ascending(storage: Storage)
 
 
 def test_battery_round_last_contact_text_under_a_minute(storage: Storage) -> None:
-    """Covers `_relative_duration`'s "< 1 Min." branch -- the other tests in
+    """Covers `relative_duration`'s "< 1 Min." branch -- the other tests in
     this file already cover the "X Min." and "X Std." branches, and the
     fault "seit 2 Std." assertion above covers that same branch a second
     way for `_fault_task`'s use of the same helper."""

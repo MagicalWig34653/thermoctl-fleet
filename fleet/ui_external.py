@@ -33,8 +33,7 @@ from fleet.external_api import end_instance_and_remove_backups, pairing_code_has
 from fleet.permissions import Permission
 from fleet.storage import ExternalInstanceRecord, Storage, get_storage
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, has_permission, require_permission
-from fleet.ui_format import format_local_datetime
-from fleet.ui_house import _relative_duration
+from fleet.ui_format import format_local_datetime, naive_utc, relative_duration
 from fleet.ui_routes import router, templates
 from protocol.external import (
     PAIRING_CODE_ALPHABET,
@@ -113,7 +112,7 @@ def _backup_cell(
         return "Backup angefordert", "warn"
     if latest is None:
         return "Noch kein Backup", "gray"
-    age = _relative_duration(naive_now, latest)
+    age = relative_duration(naive_now, latest)
     if naive_now - latest > _backup_stale_after():
         return f"Backup überfällig (vor {age})", "warn"
     return f"vor {age}", ""
@@ -131,8 +130,8 @@ def build_row(
     """`latest_backup_at` is aware UTC (as `Storage.latest_external_backup_at_by_instance`
     returns it)."""
 
-    naive_now = now.astimezone(UTC).replace(tzinfo=None)
-    latest = latest_backup_at.astimezone(UTC).replace(tzinfo=None) if latest_backup_at else None
+    naive_now = naive_utc(now)
+    latest = naive_utc(latest_backup_at) if latest_backup_at else None
     backup, backup_badge = _backup_cell(record, latest, naive_now)
     detail = ""
     if record.ended_at is not None:
@@ -152,7 +151,7 @@ def build_row(
         detail = "Noch keine Statusmeldung."
     elif record.last_seen_at is not None and naive_now - record.last_seen_at > _stale_after():
         status, badge = (
-            f"Keine Meldung seit {_relative_duration(naive_now, record.last_seen_at)}",
+            f"Keine Meldung seit {relative_duration(naive_now, record.last_seen_at)}",
             "warn",
         )
     else:
@@ -167,7 +166,7 @@ def build_row(
         platform=_PLATFORM_LABELS.get(record.platform or "", "–"),
         rooms=_rooms_text(record.room_count),
         last_seen=(
-            f"vor {_relative_duration(naive_now, record.last_seen_at)}"
+            f"vor {relative_duration(naive_now, record.last_seen_at)}"
             if record.last_seen_at
             else "–"
         ),
@@ -330,13 +329,12 @@ def external_backups_page(
 ) -> HTMLResponse:
     record = _require_instance(storage, instance_id)
     now = datetime.now(UTC)
-    naive_now = now.replace(tzinfo=None)
     summaries = storage.list_external_backups(instance_id)
     rows = [
         BackupRow(
             id=summary.backup_id,
             created=format_local_datetime(summary.created_at),
-            age=f"vor {_relative_duration(naive_now, summary.created_at.replace(tzinfo=None))}",
+            age=f"vor {relative_duration(now, summary.created_at)}",
             size=_size_text(summary.size_bytes),
             hash_short=summary.content_hash[:12],
         )

@@ -41,9 +41,10 @@ and none do.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fleet.storage import ApartmentOverview, Storage
+from fleet.ui_format import relative_duration
 from fleet.ui_storage_wear import list_badge
 from protocol import FaultKind
 from protocol.heartbeat import OpenFault
@@ -234,38 +235,6 @@ class PropertyGroup:
     floors: list[FloorGroup]
 
 
-def _naive_utc(value: datetime) -> datetime:
-    """Mirrors `fleet.storage._naive_utc`/`fleet.ui_auth._naive_utc_now` --
-    a small, private duplicate rather than importing a leading-underscore
-    helper across module boundaries; see either original for the reasoning
-    (SQLite stores naive UTC, so a tz-aware `now` must be normalized the
-    same way before arithmetic against a stored timestamp)."""
-
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
-
-
-def _relative_duration(now: datetime, moment: datetime) -> str:
-    """`"< 1 Min."`, `"3 Min."`, `"2 Std."`, or `"5 Tagen"` -- the bare
-    duration, no `"vor"`/`"seit"` prefix (the two callers below attach their
-    own). A clock that moved backwards (same class of issue
-    `fleet/alarms.py`'s "clock going backwards" guard addresses for alarm
-    clearing) is clamped to zero rather than shown as a negative age."""
-
-    seconds = max((_naive_utc(now) - _naive_utc(moment)).total_seconds(), 0.0)
-    minutes = int(seconds // 60)
-    if minutes < 1:
-        return "< 1 Min."
-    if minutes < 60:
-        return f"{minutes} Min."
-    hours = int(seconds // 3600)
-    if hours < 24:
-        return f"{hours} Std."
-    days = int(seconds // 86400)
-    return f"{days} Tag{'en' if days != 1 else ''}"
-
-
 def _short_label(apartment_id: str, label: str | None) -> str:
     """The short name the compact "Alle Wohnungen" site-map block prints
     (brief, UI-redesign stage 2 polish: "per apartment a small labelled
@@ -324,7 +293,7 @@ _CATEGORY_STATUS = {
 def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
     latest = overview.latest
     alarm_since_text = (
-        f"seit {_relative_duration(now, overview.open_alarm.raised_at)}"
+        f"seit {relative_duration(now, overview.open_alarm.raised_at)}"
         if overview.open_alarm is not None
         else None
     )
@@ -375,7 +344,7 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
         property_address=overview.property_address,
         short_label=short_label,
         never_reported=False,
-        last_contact_text=f"vor {_relative_duration(now, latest.received_at)}",
+        last_contact_text=f"vor {relative_duration(now, latest.received_at)}",
         mode=heartbeat.thermoctl.mode,
         thermoctl_reachable=heartbeat.thermoctl.reachable,
         agent_version=heartbeat.agent,
