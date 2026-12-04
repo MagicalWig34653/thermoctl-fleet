@@ -663,13 +663,21 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 "/ui/funk", "funkuebersicht-gut-und-ohne-karte",
                 lambda: page.locator(".signal-table tbody tr", has_text="gateway-fuenf"),
                 "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
-                "jede Zahl ist darunter abzuzählen. Die gute Wohnung gateway-fuenf (mit "
-                "Netzkarte) steht als letzte Tabellenzeile, schwächste zuerst; gateway-vier "
-                "(ohne Netzkarte) steht nicht in der Tabelle, sondern darunter, ohne "
-                "„gut“/„mittel“/„schwach“, nur mit „Signal 80 von 100 (frühere Messart)“.",
+                "jede Zahl ist darunter abzuzählen, das Bild reicht bis „Keine Angabe“. Die "
+                "Einleitung trennt „Ohne Netzkarte“ (hat sich gemeldet, keine Netzkarte) und "
+                "„Keine Angabe“ (nie gemeldet, oder Karte ohne Empfangswerte und ohne Gerät "
+                "ohne Pfad). gateway-fuenf (gut, "
+                "mit Netzkarte) steht als letzte Tabellenzeile, schwächste zuerst; "
+                "gateway-vier steht nur unter „Ohne Netzkarte“, ohne „gut“/„mittel“/"
+                "„schwach“, mit „Signal 80 von 100 (frühere Messart)“; gateway-drei unter "
+                "„Keine Angabe“.",
+                # Abnahme Runde 5: Die Kopfzeile verspricht jede Zahl darunter, also rahmt das
+                # Bild jeden Abschnitt bis „Keine Angabe“; der unterste Rahmen verlängert das
+                # Bild (shoot_for_review), statt am Bildrand abzuschneiden. Die Tabelle bekommt
+                # keinen eigenen Rahmen: Er läge 4 px über ihr und striche die Kopfzeile durch.
                 lambda width: [
-                    page.locator("#signal-summary"), page.locator(".signal-table"),
-                    page.locator(".signal-no-map"),
+                    page.locator(".page-heading .subtitle"), page.locator("#signal-summary"),
+                    page.locator(".signal-no-map"), page.locator(".signal-unknown"),
                 ],
             )
             expect(page.locator("#signal-summary")).to_have_text(re.compile(
@@ -749,6 +757,22 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             hint = page.locator(".zigbee-scroll-hint")
             expect(row).to_contain_text("kein Pfad")
 
+            def resize_without_reload(width: int, height: int) -> bool:
+                """Abnahme Runde 5: Der Hinweis folgt dem Rahmen auch, wenn nur das Fenster
+                seine Größe ändert. Ein früherer Test lud dazu neu und bewies daher nichts;
+                die Marke auf `window` überlebt nur, solange die Seite nicht neu lädt."""
+
+                page.evaluate("window.__ohneNeuladen = true")
+                page.set_viewport_size({"width": width, "height": height})
+                frame = page.locator(".zigbee-scroll")
+                overflow = bool(frame.evaluate("(e) => e.scrollWidth > e.clientWidth"))
+                if overflow:
+                    expect(hint).to_be_visible()
+                else:
+                    expect(hint).to_be_hidden()
+                assert page.evaluate("window.__ohneNeuladen === true"), "Seite neu geladen"
+                return overflow
+
             page.get_by_role("link", name="gateway-eins").click()
             page.wait_for_url("**/ui/apartments/gateway-eins#zigbee-netz")
             chart = page.get_by_role("img", name=re.compile("Netzdiagramm"))
@@ -797,6 +821,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             page.reload()
             expect(page.locator(".zigbee-scroll")).to_be_visible()
             expect(hint).to_be_hidden()
+            # Ohne Neuladen: auf 390 px läuft auch das kleine Netz über (Hinweis da), zurück
+            # auf 1280 px passt es wieder (Hinweis weg).
+            assert resize_without_reload(390, 844)
+            assert not resize_without_reload(1280, 900)
             # Auf 390 px steht das Diagramm im ersten Bildschirm, die Legende folgt.
             page.set_viewport_size({"width": 390, "height": 844})
             page.reload()
@@ -915,10 +943,20 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             assert extent[0] > extent[1], extent  # natural size, scrolls in its own frame
             expect(hint).to_be_visible()
             expect(hint).to_have_text(
-                "Das Diagramm ist breiter als der Bildschirm und lässt sich waagerecht verschieben."
+                "Das Diagramm ist breiter als der Platz hier und lässt sich waagerecht verschieben."
             )
             assert scroll.evaluate("(e) => e.scrollLeft") > 0  # starts centred on the middle
             assert page.evaluate("document.documentElement.scrollWidth") == 390
+            # Ohne Neuladen, 30 Geräte: bei 1280 px passt das Netz (kein Hinweis); bei 1024 px
+            # ist es schmaler als der Bildschirm, aber breiter als der Rahmen neben der
+            # Seitenleiste -- deshalb sagt der Hinweis „Platz hier“, nicht „Bildschirm“.
+            assert not resize_without_reload(1280, 900)
+            assert resize_without_reload(1024, 900)
+            drawing = page.locator(".zigbee-topology").evaluate(
+                "(e) => e.getBoundingClientRect().width"
+            )
+            assert drawing < 1024, drawing
+            assert resize_without_reload(390, 844)
 
             def open_menu(width: int) -> None:
                 if width < 1024:

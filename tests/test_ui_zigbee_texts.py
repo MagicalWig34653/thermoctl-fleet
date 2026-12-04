@@ -415,6 +415,11 @@ def test_scroll_hint_is_hidden_until_the_diagram_is_wider_than_its_frame(
     assert hint, "Verschiebe-Hinweis fehlt"
     assert "hidden" in hint.group(1)
     assert "Originalgröße" not in hint.group(2)
+    # Abnahme Runde 5: Maßstab ist der Rahmen, nicht der Bildschirm. Bei 1024 px ist das
+    # 30-Geräte-Netz schmaler als der Bildschirm, aber breiter als der Rahmen daneben.
+    assert _text(hint.group(2)).strip() == (
+        "Das Diagramm ist breiter als der Platz hier und lässt sich waagerecht verschieben."
+    )
     script = (ROOT / "fleet/static/ui/shell.js").read_text()
     assert "zigbee-scroll-hint" in script
 

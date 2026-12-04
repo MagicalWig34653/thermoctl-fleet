@@ -481,6 +481,102 @@ def test_intro_promises_only_what_the_table_holds(
     assert "zeigen noch die frühere Messart" not in page
 
 
+def test_intro_tells_the_two_ungraded_groups_apart_in_the_heading_words(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Abnahme Runde 5, Nit 1: Der Einleitungssatz sprach nur von „Basisstationen ohne
+    Netzkarte“ und warf damit beide Abschnitte darunter zusammen. Er nennt jetzt beide
+    mit den Wörtern ihrer Überschriften und sagt, worin sie sich unterscheiden."""
+
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    heading = re.search(r'<div class="page-heading">.*?</p>', html, re.S)
+    assert heading is not None
+    intro = _text(heading.group(0))
+
+    assert (
+        "„Ohne Netzkarte“: Die Basisstation hat sich gemeldet, aber noch keine Netzkarte "
+        "geschickt." in intro
+    )
+    assert (
+        "„Keine Angabe“: Die Basisstation hat sich noch nie gemeldet, oder ihre Netzkarte "
+        "enthält keine Empfangswerte und kein Gerät ohne Pfad." in intro
+    )
+    assert "Basisstationen ohne Netzkarte stehen darunter" not in intro
+
+
+def _map_without_values(storage: Storage, apartment: str, *, unconnected: bool) -> None:
+    """Netzkarte ganz ohne LQI-Werte; mit `unconnected` zusätzlich ein Gerät ohne Pfad."""
+
+    nodes: list[dict[str, object]] = [
+        {"role": "coordinator", "depth": 0, "lqi": None},
+        {"role": "end_device", "depth": 1, "lqi": None},
+    ]
+    if unconnected:
+        nodes.append({"role": "end_device", "depth": None, "lqi": None})
+    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate(
+        {"taken_at": datetime.now(UTC).isoformat(), "nodes": nodes, "links": []}
+    ))
+
+
+def test_intro_names_each_case_in_the_group_it_really_lands_in(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Kreuzreview zu Runde 5: Die Einleitung muss für jeden Fall aus
+    `fleet.ui_signal` stimmen, nicht nur für die beiden naheliegenden. Jeder Fall wird
+    echt angelegt; geprüft wird, in welchem Teil der Seite die Wohnung landet und dass
+    genau der Satz der Einleitung für diesen Teil ihren Grund nennt."""
+
+    # Nie gemeldet: weder Statusmeldung noch Netzkarte.
+    storage.set_apartment_token("c-never", secrets.token_urlsafe(32))
+    # Netzkarte ohne Geräte.
+    storage.set_apartment_token("c-empty", secrets.token_urlsafe(32))
+    storage.save_zigbee_topology("c-empty", ZigbeeTopology.model_validate(
+        {"taken_at": datetime.now(UTC).isoformat(), "nodes": [], "links": []}
+    ))
+    # Netzkarte ohne Empfangswerte, alle Geräte verbunden.
+    _map_without_values(storage, "c-novalues", unconnected=False)
+    # Netzkarte ohne Empfangswerte, aber mit einem Gerät ohne Pfad: Tabelle, „Schwach“.
+    _map_without_values(storage, "c-nopath", unconnected=True)
+    # Veraltete Statusmeldung (zwei Tage alt), nie eine Netzkarte.
+    _report(storage, "c-stale", 80, age=timedelta(days=2), base=datetime.now(UTC))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    heading = re.search(r'<div class="page-heading">.*?</p>', html, re.S)
+    assert heading is not None
+    intro = _text(heading.group(0))
+    table_part, rest = intro.split("„Ohne Netzkarte“:")
+    no_map_part, unknown_part = rest.split("„Keine Angabe“:")
+    sentence = {"table": table_part, "signal-no-map": no_map_part,
+                "signal-unknown": unknown_part}
+    table = html[html.index("<tbody"):html.index("</tbody>")]
+    place = {
+        "table": table,
+        "signal-no-map": _section(html, "signal-no-map"),
+        "signal-unknown": _section(html, "signal-unknown"),
+    }
+    cases = {
+        "c-never": ("signal-unknown", "Die Basisstation hat sich noch nie gemeldet"),
+        "c-empty": ("signal-unknown", "ihre Netzkarte enthält keine Empfangswerte und kein "
+                    "Gerät ohne Pfad"),
+        "c-novalues": ("signal-unknown", "ihre Netzkarte enthält keine Empfangswerte und "
+                       "kein Gerät ohne Pfad"),
+        "c-nopath": ("table", "Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl "
+                     "als schwach"),
+        "c-stale": ("signal-no-map", "Die Basisstation hat sich gemeldet, aber noch keine "
+                    "Netzkarte geschickt"),
+    }
+    for apartment, (group, reason) in cases.items():
+        landed = [name for name, part in place.items() if apartment in part]
+        assert landed == [group], (apartment, landed)
+        assert reason in sentence[group], (apartment, group, sentence[group])
+    row = next(r for r in re.findall(r"<tr>.*?</tr>", table, re.S) if "c-nopath" in r)
+    assert "Schwach · Kein Pfad" in _text(row)
+
+
 def test_read_only_role_can_open_the_page_and_the_route_is_guarded(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
 ) -> None:
