@@ -3,7 +3,10 @@
 The drawing puts the coordinator in the middle and every other device on the
 ring of its distance (`depth`) to it, as a radial tree like thermoctl's map: each
 device hangs below its strongest link one ring further in, and the children of a
-router fan out in at most 240 degrees seen from the router. The rings grow until no tree link
+router fan out in at most 240 degrees seen from the router. Weak devices (and the
+routers they hang from) go first round the middle and into the middle of their
+router's fan, so they sit near the top centre, where a narrow screen shows the
+drawing first. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
 line would, bows round them. Ring labels go where no line crosses them, beside their
 ring or, in a net too dense for that, above the rings. The drawing ends a margin
@@ -278,13 +281,28 @@ def _ring_radius(
     return float(ceil(needed))
 
 
+def _middle_first(ids: list[int], flagged: dict[int, bool]) -> list[int]:
+    """The flagged ones in the middle of the row, the others either side of them, each
+    group in its own order."""
+
+    rest = [i for i in ids if not flagged[i]]
+    half = len(rest) // 2
+    return rest[:half] + [i for i in ids if flagged[i]] + rest[half:]
+
+
 def _tree_layout(
-    members: dict[int, list[int]], centre: int | None, parent: dict[int, int | None],
+    members: dict[int, list[int]],
+    centre: int | None,
+    parent: dict[int, int | None],
+    weak: set[int],
 ) -> tuple[dict[int, float], dict[int, float]]:
     """Radial tree, ring by ring from the middle: every device gets an angular slot in
     proportion to the devices hanging below it, and its children share a wedge round
     the middle inside that slot, narrow enough to stay within 240 degrees seen from the
-    router (`_fan_wedge`, from the router ring's actual radius). Angles and radii."""
+    router (`_fan_wedge`, from the router ring's actual radius). A branch holding a weak
+    device goes first round the middle (the first sits on top) and into the middle of
+    its router's fan: the page shows the drawing's top centre first, also on a narrow
+    screen where the rest needs scrolling. Angles and radii."""
 
     estimate = _ring_estimate(members)
     depth_of = {i: depth for depth, ids in members.items() for i in ids}
@@ -300,8 +318,13 @@ def _tree_layout(
             else:
                 children[up].append(i)
     weight: dict[int, int] = {}
+    flagged: dict[int, bool] = {}
     for i in sorted(depth_of, key=lambda i: -depth_of[i]):
         weight[i] = max(1, sum(weight[c] for c in children[i]))
+        flagged[i] = i in weak or any(flagged[c] for c in children[i])
+    roots.sort(key=lambda i: not flagged[i])
+    for up, kids in children.items():
+        children[up] = _middle_first(kids, flagged)
     angle: dict[int, float] = {}
     slot: dict[int, float] = {}
 
@@ -640,7 +663,8 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
     centre = members[0][0] if len(members.get(0, [])) == 1 else None
     depth_of = {i: depth for depth in ordered for i in members[depth]}
     parent, tree = _parents(report)
-    angles, base = _tree_layout(members, centre, parent)
+    weak_on_rings = {i for i in depth_of if node_is_weak(report.nodes[i])}
+    angles, base = _tree_layout(members, centre, parent, weak_on_rings)
     tree_lines = [(a, b) for a, b in sorted(tree) if a in depth_of and b in depth_of]
     # Grow every ring together until no link of the tree crosses a symbol: the angles
     # stay, so the distance between a line and a foreign symbol grows with the radius.

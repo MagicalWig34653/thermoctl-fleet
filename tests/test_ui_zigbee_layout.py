@@ -446,3 +446,35 @@ def test_no_large_empty_strip_in_the_drawing(view: TopologyView) -> None:
 
     height, top, bottom = _largest_empty_strip(view)
     assert height <= EMPTY_STRIP, (height, top, bottom, view.height)
+
+
+def test_weak_devices_sit_in_the_middle_of_their_routers_fan(view: TopologyView) -> None:
+    """Abnahme Runde 6, Befund 4: Gerät 3 (LQI 40) lag als erstes Kind links außen im
+    Fächer und auf 390 px außerhalb des sichtbaren Ausschnitts. Schwache Kinder stehen
+    jetzt als zusammenhängender Block in der Mitte des Fächers ihres Routers (gleich
+    viele andere links wie rechts, höchstens eins Unterschied)."""
+
+    by_index = {node.index: node for node in view.nodes}
+    centre = (view.center_x, view.center_y)
+    for parent_index, kids in _tree_children(view).items():
+        router = by_index[parent_index]
+        if router.role == "coordinator" or not any(kid.weak for kid in kids):
+            continue
+        outward = math.atan2(router.y - centre[1], router.x - centre[0])
+
+        def turn(kid: PlacedNode, router: PlacedNode = router, outward: float = outward) -> float:
+            angle = math.atan2(kid.y - router.y, kid.x - router.x)
+            return (angle - outward + math.pi) % (2 * math.pi) - math.pi
+
+        row = [kid.weak for kid in sorted(kids, key=turn)]
+        first, last = row.index(True), len(row) - 1 - row[::-1].index(True)
+        assert all(row[first:last + 1]), (router.label, row)
+        assert abs(first - (len(row) - 1 - last)) <= 1, (router.label, row)
+
+
+def test_weak_device_of_the_browser_net_is_on_top_above_the_coordinator() -> None:
+    view = build_topology_view(_browser_net(), NOW)
+    (weak,) = [n for n in view.nodes if n.weak and not n.no_path]
+    (band,) = [n for n in view.nodes if n.no_path]
+    assert weak.y == min(n.y for n in view.nodes)
+    assert abs(weak.x - view.center_x) <= 1 and abs(band.x - view.center_x) <= 1

@@ -566,6 +566,25 @@ def shoot_centre(page: Any, path: Path, caption: str) -> None:
     page.screenshot(path=str(path), clip=clip)
 
 
+# Warnring, Warndreieck and "LQI 40"/"Kein Pfad" of every weak device, each with
+# whether it lies wholly inside the visible part of the scroll frame.
+WEAK_PARTS_JS = """(frame) => {
+    const box = frame.getBoundingClientRect();
+    const left = box.left + frame.clientLeft;
+    const right = left + frame.clientWidth;
+    return [...frame.querySelectorAll('.zigbee-node[data-weak="true"]')].flatMap((node) =>
+        ['.zigbee-weak-ring', '.zigbee-weak-mark', '.zigbee-label'].map((part) => {
+            const r = node.querySelector(part).getBoundingClientRect();
+            return {
+                node: node.querySelector('title').textContent, part,
+                left: r.left - left, right: r.right - left,
+                inside: r.left >= left && r.right <= right
+                    && r.top >= box.top && r.bottom <= box.bottom,
+            };
+        }));
+}"""
+
+
 def smallest_chart_text_px(page: Any) -> float:
     """Smallest rendered font size inside the Zigbee diagram, in CSS px."""
 
@@ -987,6 +1006,15 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             assert scroll.evaluate("(e) => e.scrollLeft") > 0  # starts centred on the middle
             assert page.evaluate("document.documentElement.scrollWidth") == 390
+            # Abnahme Runde 6, Befund 4: Beim Laden stehen beide schwachen Geräte (LQI 40
+            # und ohne Pfad) samt Warnzeichen und Beschriftung ganz im sichtbaren Teil des
+            # Rahmens, ohne zu verschieben -- in natürlicher Größe, die kleinste Schrift
+            # im Diagramm bleibt mindestens 11 px.
+            weak_parts = scroll.evaluate(WEAK_PARTS_JS)
+            assert len(weak_parts) == 2 * 3, weak_parts
+            cut = [part for part in weak_parts if not part["inside"]]
+            assert cut == [], cut
+            assert smallest_chart_text_px(page) >= 11
             # Ohne Neuladen, 30 Geräte: bei 1280 px passt das Netz (kein Hinweis); bei 1024 px
             # ist es schmaler als der Bildschirm, aber breiter als der Rahmen neben der
             # Seitenleiste -- deshalb sagt der Hinweis „Platz hier“, nicht „Bildschirm“.
