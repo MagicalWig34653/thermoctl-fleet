@@ -1141,6 +1141,19 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 assert resize_without_reload(360, 844)
                 assert resize_without_reload(390, 844)
                 assert frame.evaluate("(e) => e.scrollLeft") == 0, "eigenes Verschieben bleibt"
+                # Kreuzreview Runde 7, Nachprüfung B: Passt das Diagramm zwischendurch ganz
+                # in den Rahmen, setzt der Browser die Verschiebung auf 0; beim Schmalerwerden
+                # steht der Ausschnitt dann wieder über den schwachen Geräten, nicht bei 0.
+                frame.evaluate("(e) => { e.scrollLeft = 150; }")
+                page.evaluate(
+                    "() => new Promise((r) => requestAnimationFrame(() => "
+                    "requestAnimationFrame(r)))"
+                )
+                assert frame.evaluate("(e) => e.scrollLeft") > 0
+                assert not resize_without_reload(1280, 900)
+                assert frame.evaluate("(e) => e.scrollLeft") == 0
+                assert resize_without_reload(390, 844)
+                assert_centred_on_weak(frame.evaluate(WEAK_SPAN_JS))
 
             def open_menu(width: int) -> None:
                 if width < 1024:

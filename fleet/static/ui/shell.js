@@ -58,7 +58,7 @@
         // says the rest is a scroll away. Only then is the hint above it shown (it is
         // rendered hidden). The frame, not the screen, is the measure: at 1024 px the
         // sidebar leaves the frame narrower than the screen. A resize centres again
-        // until the user has scrolled the frame himself.
+        // until the user has scrolled the frame himself, and again once it has fitted.
         var zigbeeFrames = document.querySelectorAll(".zigbee-scroll");
         function centreZigbeeFrame(frame) {
             var target = frame.scrollWidth / 2;
@@ -81,6 +81,11 @@
         }
         function showZigbeeScrollHints() {
             zigbeeFrames.forEach(function (frame) {
+                // Once the whole diagram fits, there is nothing the user scrolled to any
+                // more (the browser has set the frame back to 0): centre again later.
+                if (frame.scrollWidth <= frame.clientWidth) {
+                    delete frame.dataset.userScrolled;
+                }
                 if (frame.dataset.userScrolled !== "true") {
                     centreZigbeeFrame(frame);
                 }
