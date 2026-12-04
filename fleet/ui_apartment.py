@@ -1278,7 +1278,7 @@ def build_apartment_detail(
             )
             for entry in latest.heartbeat.devices.per_device
         ]
-        if latest is not None
+        if latest is not None and latest.heartbeat.devices is not None
         else []
     )
 
@@ -1368,6 +1368,7 @@ def build_apartment_detail(
         )
 
     heartbeat = latest.heartbeat
+    devices, control = heartbeat.devices, heartbeat.control
     status, status_label, next_step_text = _detail_status(
         never_reported=False,
         has_open_alarm=has_open_alarm,
@@ -1385,16 +1386,24 @@ def build_apartment_detail(
         next_step_text=next_step_text,
         open_faults=open_faults,
         past_faults=past_faults,
-        weakest_battery_percent=heartbeat.devices.weakest_battery_percent,
-        worst_signal_quality=heartbeat.devices.worst_signal_quality,
-        silent_devices=heartbeat.devices.silent_devices,
-        zigbee_bridge=_format_zigbee_bridge(heartbeat.devices.zigbee_bridge),
+        weakest_battery_percent=devices.weakest_battery_percent if devices else None,
+        worst_signal_quality=devices.worst_signal_quality if devices else None,
+        silent_devices=devices.silent_devices if devices else None,
+        zigbee_bridge=(
+            _format_zigbee_bridge(devices.zigbee_bridge)
+            if devices and devices.zigbee_bridge != "unknown"
+            else None
+        ),
         per_device=per_device,
         agent_version=heartbeat.agent,
         thermoctl_version=heartbeat.thermoctl.version,
         protocol_version=heartbeat.protocol_version,
         outdated=latest.outdated,
-        uptime_text=_duration_text(heartbeat.system.uptime_s),
+        uptime_text=(
+            None
+            if heartbeat.system.uptime_s is None
+            else _duration_text(heartbeat.system.uptime_s)
+        ),
         memory_free_percent=heartbeat.system.memory_free_percent,
         disk_free_percent=heartbeat.system.disk_free_percent,
         # Acceptance check B1: once the agent reports the data area, the
@@ -1404,10 +1413,14 @@ def build_apartment_detail(
         clock_drift_s=heartbeat.system.clock_drift_s,
         mode=heartbeat.thermoctl.mode,
         thermoctl_reachable=heartbeat.thermoctl.reachable,
-        last_decision_text=f"vor {_relative_duration(now, heartbeat.control.last_decision)}",
-        zones=heartbeat.control.zones,
-        zones_without_reading=heartbeat.control.zones_without_reading,
-        zones_with_heat_demand=heartbeat.control.zones_with_heat_demand,
+        last_decision_text=(
+            f"vor {_relative_duration(now, control.last_decision)}"
+            if control and control.last_decision
+            else None
+        ),
+        zones=control.zones if control else None,
+        zones_without_reading=control.zones_without_reading if control else None,
+        zones_with_heat_demand=control.zones_with_heat_demand if control else None,
         alarms=alarms,
         alarms_paging=alarms_paging,
         past_faults_paging=faults_paging,

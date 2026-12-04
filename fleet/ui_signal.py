@@ -138,9 +138,11 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
             never_reported=overview.latest is None and overview.zigbee_topology is None,
         )
         if overview.zigbee_topology is None and overview.latest is not None:
-            worst = overview.latest.heartbeat.devices.worst_signal_quality
+            devices = overview.latest.heartbeat.devices
+            worst = devices.worst_signal_quality if devices else None
             without_map.append(replace(
-                entry, signal_quality=worst, signal_alarm=worst < SIGNAL_WEAK_BELOW,
+                entry, signal_quality=worst,
+                signal_alarm=worst is not None and worst < SIGNAL_WEAK_BELOW,
                 stale_hint=_stale_hint(now, overview),
             ))
             continue

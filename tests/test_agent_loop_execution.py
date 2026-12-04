@@ -10,6 +10,8 @@ separately in `tests/test_agent_loop_run.py`.
 
 from __future__ import annotations
 
+import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,6 +20,7 @@ import pytest
 import agent.loop as loop_module
 from agent.commands_channel import RejectedCommand
 from agent.loop import (
+    HEARTBEAT_INTERVAL_S,
     MAX_EXECUTED_IDS,
     AgentState,
     ExecutionContext,
@@ -26,6 +29,7 @@ from agent.loop import (
     execute_command,
     load_agent_state,
     report_led_status,
+    run_heartbeat_loop,
     save_agent_state,
 )
 from protocol.commands import Command, CommandType
@@ -160,35 +164,60 @@ def test_rejected_command_with_invalid_id_is_not_reported(tmp_path: Path, bad_id
     assert bad_id not in state.executed_ids
 
 
-# --- report_now: still an honest failed result, never a fake success ------
+# --- report_now: sends one heartbeat at once, honest failure otherwise -----
+
+
+class _Reporter:
+    def __init__(self, delivered: bool) -> None:
+        self.delivered = delivered
+        self.calls = 0
+
+    def report(self) -> bool:
+        self.calls += 1
+        return self.delivered
 
 
 @pytest.mark.parametrize(
-    ("command_type", "expected_substring"),
-    [
-        (CommandType.REPORT_NOW, "P2.3"),
-    ],
+    ("delivered", "expected_error"),
+    [(True, None), (False, "nicht zugestellt"), (None, "nicht eingerichtet")],
 )
-def test_not_yet_available_commands_report_honest_failure(
-    tmp_path: Path, command_type: CommandType, expected_substring: str
+def test_report_now_result_matches_what_really_happened(
+    tmp_path: Path, delivered: bool | None, expected_error: str | None
 ) -> None:
-    """`fetch_logs` (P5.3a) and `diagnostic_bundle` (P5.3b) are no longer in
-    this list -- both now have real handlers, see
-    `tests/test_agent_fetch_logs.py` and
-    `tests/test_agent_diagnostic_bundle.py` respectively."""
-
     state = AgentState()
-    ctx = _ctx(tmp_path)
-    command = _command(command_type)
+    reporter = None if delivered is None else _Reporter(delivered)
+    ctx = replace(_ctx(tmp_path), heartbeat=reporter)
+    command = _command(CommandType.REPORT_NOW)
 
     outcome = execute_command(command, state, ctx, state_path=tmp_path / "executed_ids")
 
     assert outcome.result is not None
-    assert outcome.result.successful is False
-    assert expected_substring in (outcome.result.error_text or "")
-    assert outcome.exit_after_report is False
-    # Still recorded as "seen" so a redelivery does not report a second time.
+    assert outcome.result.successful is (delivered is True)
+    if expected_error is None:
+        assert outcome.result.error_text is None
+    else:
+        assert expected_error in (outcome.result.error_text or "")
+    assert reporter is None or reporter.calls == 1
     assert command.id in state.executed_ids
+
+
+def test_heartbeat_loop_sends_at_once_and_survives_a_failure() -> None:
+    stop = threading.Event()
+
+    class _Failing:
+        calls = 0
+
+        def report(self) -> bool:
+            self.calls += 1
+            if self.calls == 3:
+                stop.set()
+            raise OSError("boom")
+
+    reporter = _Failing()
+    run_heartbeat_loop(reporter, stop, interval_s=0.001)  # type: ignore[arg-type]
+
+    assert reporter.calls == 3
+    assert HEARTBEAT_INTERVAL_S == 120.0
 
 
 # --- backup_now (P5.5a): genuinely executed, honest failure only when ------
@@ -948,7 +977,7 @@ def test_local_log_truncates_one_absurdly_long_message(tmp_path: Path) -> None:
     assert log_path.stat().st_size <= 200
 
 
-# --- report_led_status: fault/control stay honestly unknown until P2.3 ----
+# --- report_led_status: unknown fault/control stay honestly unknown -------
 
 
 def test_report_led_status_unknown_fault_control_forces_stale_timestamp(
