@@ -1213,13 +1213,51 @@ def test_granting_the_same_again_points_at_the_one_already_active(
     assert notice is not None
     text = notice.group(1)
     # Exactly the other shell grant is meant, not the "Ansehen" one.
-    assert "schon 1 weitere gleiche Freigabe aktiv" in text
+    assert "Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv" in text
     assert "Widerrufen" in text
 
 
-def test_an_unknown_or_foreign_marker_is_ignored(client: TestClient, ready: str) -> None:
-    page = client.get('/ui/maintenance?erteilt="><blink>').text
-    assert "notice success" not in page and "<blink>" not in page
+def _colleague_shell_grant(storage: Storage, signer_app: Any, signer_token: str) -> str:
+    """A shell grant someone else issued for OTHER_APARTMENT."""
+
+    signer = HttpGrantSigner(TestClient(signer_app, base_url="http://signer"), signer_token)
+    # S604: `shell` is the grant kind here, not a subprocess shell.
+    grant = MaintenanceStore(storage).create_grant(  # noqa: S604
+        signer,
+        apartment_id=OTHER_APARTMENT,
+        user_id=4711,
+        username="kollegin",
+        reason="Eigene Suche",
+        hours=1,
+        now=datetime.now(UTC),
+        shell=True,
+    )
+    return grant.grant_id
+
+
+def test_an_unknown_or_someone_elses_grant_is_not_announced_as_mine(
+    client: TestClient, storage: Storage, signer_app: Any, signer_token: str, ready: str
+) -> None:
+    assert "notice success" not in client.get("/ui/maintenance?erteilt=unbekannt").text
+    foreign = _colleague_shell_grant(storage, signer_app, signer_token)
+    page = client.get(f"/ui/maintenance?erteilt={foreign}").text
+    assert "notice success" not in page and "is-new" not in page
+
+
+def test_a_colleagues_equal_grant_is_not_called_superfluous(
+    client: TestClient, storage: Storage, signer_app: Any, signer_token: str, ready: str
+) -> None:
+    _colleague_shell_grant(storage, signer_app, signer_token)
+    mine = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(mine.headers["location"]).text
+    assert "Freigabe erteilt" in page and "weitere gleiche" not in page
+
+
+def test_two_equal_grants_still_active_read_as_plural(client: TestClient, ready: str) -> None:
+    for _ in range(3):
+        last = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(last.headers["location"]).text
+    assert "Von Ihnen sind für dieses Gateway schon 2 weitere gleiche Freigaben aktiv" in page
 
 
 def test_without_signer_the_page_says_who_sets_it_up(client: TestClient, ready: str) -> None:

@@ -158,8 +158,11 @@ Last updated: 2026-12-04.
   `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
 - **Acceptance round 2 (nits):** after "Freigabe erteilen" the page says so above
   "Aktive Freigaben" (gateway, kind, valid until) and marks the new row
-  (`?erteilt=<grant id>`, ignored when unknown); an equal grant still active for the
-  same gateway is pointed out with the hint to revoke what is no longer needed. "Signierdienst
+  (`?erteilt=<grant id>`, only for the person's own grant); an equal grant of theirs
+  still active for the same gateway is pointed out with the hint to revoke what is no
+  longer needed (a colleague's grant is never counted). Cross-review of PR #45 (no
+  high): own grants only, plural, row mark in the phone cards, one source for the
+  signer text. "Signierdienst
   nicht eingerichtet" names who sets it up (whoever runs the fleet server) and the two
   variables. Not done: a time for "Später erneut versuchen" -- only the signer knows its
   window.

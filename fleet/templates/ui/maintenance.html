@@ -29,7 +29,7 @@
 <section class="panel" aria-labelledby="grants-heading">
     <h2 id="grants-heading">Aktive Freigaben</h2>
     {% if created %}{% set g = created.grant %}
-    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {% if g.shell %}Eingeschränkte Shell{% else %}Ansehen und Prüfen{% endif %} · gültig bis {{ g.expires }}.{% if created.same %}<p>Für dieses Gateway ist schon {{ created.same }} weitere gleiche {{ "Freigabe" if created.same == 1 else "Freigaben" }} aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
+    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {% if g.shell %}Eingeschränkte Shell{% else %}Ansehen und Prüfen{% endif %} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für dieses Gateway schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
     {% endif %}
     {% if grants %}
     <div class="table-wrap labeled-cards"><table>
@@ -60,7 +60,7 @@
 <section class="panel" aria-labelledby="grant-heading">
     <h2 id="grant-heading">Gateway freigeben</h2>
     {% if not signer_ready and not grant_form.error %}
-    <div class="notice error" role="status">{{ icons.icon("lock") }}<div>Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.<p>Wer den Fleet-Server betreibt, richtet ihn ein: Signierdienst starten und <code>FLEET_MAINTENANCE_SIGNER_URL</code> und <code>FLEET_MAINTENANCE_SIGNER_TOKEN</code> setzen.</p></div></div>
+    <div class="notice error" role="status">{{ icons.icon("lock") }}<div>Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.<p>{{ signer_setup }}</p></div></div>
     {% endif %}
     {% set f = grant_form %}
     {% if f.error %}

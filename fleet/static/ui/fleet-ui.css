@@ -355,11 +355,11 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .notice.error svg{color:var(--red)}
 .notice.error p{color:var(--danger)}
 .notice.warn{background:var(--amberbg);border-color:var(--warning)}
-.notice.success{background:var(--mint);border-color:var(--success)}
-.notice.success svg{color:var(--green)}
-tr.is-new td{background:var(--mint)}
 .notice.warn svg{color:var(--amber)}
 .notice.warn p{color:var(--warning)}
+.notice.success{background:var(--mint);border-color:var(--success)}
+.notice.success svg{color:var(--green)}
+.table-wrap tbody tr.is-new,.table-wrap tbody tr.is-new td,.table-wrap tbody tr.is-new:hover{background:var(--mint)}
 .notice b{font-weight:600}
 .apt-icon-gap{gap:8px}
 @media(max-width:900px){

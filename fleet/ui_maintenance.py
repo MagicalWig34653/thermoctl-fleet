@@ -122,25 +122,38 @@ def _exit_label(status: str, exit_code: int | None) -> str:
     return f"{exit_code} · ohne Fehler" if exit_code == 0 else f"{exit_code} · Befehl meldet Fehler"
 
 
-# Who can fix a missing signer: not the person in front of this page.
-_SIGNER_MISSING = (
-    "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt. "
+# Who can fix a missing signer: not the person in front of this page. One text
+# for the page's hint and the refusal.
+_SIGNER_SETUP = (
     "Wer den Fleet-Server betreibt, richtet ihn ein: Signierdienst starten und "
     "FLEET_MAINTENANCE_SIGNER_URL und FLEET_MAINTENANCE_SIGNER_TOKEN setzen."
 )
+_SIGNER_MISSING = (
+    "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt. "
+    + _SIGNER_SETUP
+)
 
 
-def _created_notice(grants: list[dict[str, Any]], created: str | None) -> dict[str, Any] | None:
-    """The grant just issued (marks its row) and how many equal ones are still
-    active -- a second shell grant for the same gateway is rarely intended."""
+def _created_notice(
+    grants: list[dict[str, Any]], created: str | None, username: str
+) -> dict[str, Any] | None:
+    """The grant this person just issued (marks its row) and how many equal ones
+    of theirs are still active -- a colleague's grant is not theirs to call
+    superfluous, and someone else's grant id is not announced as their own."""
 
-    new = next((g for g in grants if created and g["grant_id"] == created), None)
+    new = next(
+        (g for g in grants if created and g["grant_id"] == created and g["username"] == username),
+        None,
+    )
     if new is None:
         return None
     same = [
         g
         for g in grants
-        if g is not new and g["apartment_id"] == new["apartment_id"] and g["shell"] == new["shell"]
+        if g is not new
+        and g["username"] == username
+        and g["apartment_id"] == new["apartment_id"]
+        and g["shell"] == new["shell"]
     ]
     return {"grant": new, "same": len(same)}
 
@@ -204,7 +217,8 @@ def _render(
             "csrf_token": authenticated.session.csrf_token,
             "gateways": [{"id": a.id, "label": a.label} for a in gateways],
             "grants": grants,
-            "created": _created_notice(grants, created),
+            "created": _created_notice(grants, created, authenticated.user.username),
+            "signer_setup": _SIGNER_SETUP,
             "tokens": tokens,
             "audit": audit,
             "error": error,
