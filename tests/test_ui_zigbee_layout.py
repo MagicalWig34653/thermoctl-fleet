@@ -404,3 +404,45 @@ def test_dense_report_at_the_protocol_limit_is_laid_out_quickly() -> None:
     elapsed = time.process_time() - started
     assert len(view.nodes) == MAX_NODES
     assert elapsed < 8.0, f"{elapsed:.2f} s"
+
+
+# Höchste leere Waagerechte im Diagramm: zwei Ringabstände (2 × 52 px). Weniger ist
+# Abstand zwischen Ringen und Rand, mehr ist eine Leerfläche, die man scrollen muss,
+# ohne dass dort etwas steht. Vorher im 30-Geräte-Netz 245 px, ein Viertel der Höhe:
+# der untere Teil von Ring 2, in dem kein Gerät liegt (Abnahme Runde 6, Befund 4).
+EMPTY_STRIP = 2 * 52
+
+
+def _largest_empty_strip(view: TopologyView) -> tuple[float, float, float]:
+    """Höhe, Ober- und Unterkante des höchsten waagerechten Streifens, in dem weder ein
+    Symbol noch eine Beschriftung steht. Ringe zählen nicht: ein Bogen ohne Gerät
+    daran ist genau die Leerfläche."""
+
+    taken = []
+    for node in view.nodes:
+        taken.append((node.y - NODE_SYMBOL, node.y + NODE_SYMBOL))
+        if node.weak:
+            taken.append((node.y + node.label_dy - 12, node.y + node.label_dy + 3))
+    for ring in view.rings:
+        if ring.radius:
+            box = _label_box(ring.label, ring.label_x, ring.label_y)
+            taken.append((box[1], box[3]))
+    if view.no_path_band_y is not None:
+        taken.append((view.no_path_band_y, view.no_path_band_y + 21))
+    gaps = []
+    reach = 0.0
+    for top, bottom in sorted(taken):
+        if top > reach:
+            gaps.append((top - reach, reach, top))
+        reach = max(reach, bottom)
+    gaps.append((view.height - reach, reach, float(view.height)))
+    return max(gaps)
+
+
+def test_no_large_empty_strip_in_the_drawing(view: TopologyView) -> None:
+    """Abnahme Runde 6, Befund 4: Hängen alle Geräte an einem Router oben, bleibt der
+    untere Teil des äußeren Rings leer; die Zeichnung endet dann unter dem tiefsten
+    Gerät, statt den ganzen Kreis zu zeigen. Gilt für jedes Netz, auch die kleinen."""
+
+    height, top, bottom = _largest_empty_strip(view)
+    assert height <= EMPTY_STRIP, (height, top, bottom, view.height)

@@ -6,7 +6,9 @@ device hangs below its strongest link one ring further in, and the children of a
 router fan out in at most 240 degrees seen from the router. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
 line would, bows round them. Ring labels go where no line crosses them, beside their
-ring or, in a net too dense for that, above the rings. Devices
+ring or, in a net too dense for that, above the rings. The drawing ends a margin
+below its lowest device instead of below the outermost ring, so a ring whose lower
+part holds no device does not leave an empty strip (`_bottom_edge`). Devices
 without a path have no distance; they sit in a labelled band below the rings, placed
 before any line is routed, so links in and to the band avoid their symbols too.
 Like thermoctl, a device counts as weak when its LQI is below `WEAK_BELOW` **or**
@@ -190,6 +192,22 @@ def _ring_estimate(layers: dict[int, list[int]]) -> dict[int, int]:
         radii[depth] = radius
         previous = radius
     return radii
+
+
+def _bottom_edge(lowest: float, radii: Iterable[int]) -> float:
+    """Lower edge of the drawing below the middle: a margin below the lowest device and
+    its label, not below the outermost ring, when the rings' lower part holds no device
+    (all of them hang from a router on top, say). A ring is either cut well above its
+    bottom -- by more than a ring gap -- or shown whole with room for its label, never
+    clipped just short of it, which would look like a drawing error."""
+
+    edge = lowest + MARGIN
+    outer = 0
+    for radius in sorted(radii):
+        outer = max(outer, radius)
+        if radius and radius - RING_GAP < edge < radius + MARGIN:
+            edge = radius + MARGIN
+    return min(edge, outer + MARGIN)
 
 
 def _parents(report: ZigbeeTopology) -> tuple[dict[int, int | None], set[tuple[int, int]]]:
@@ -572,13 +590,13 @@ def _label_spot(
     line_grid: _Grid,
     spots: dict[int, Point],
     spot_grid: _Grid,
-    limit: float,
+    area: Box,
     taken: list[Box],
 ) -> Point | None:
     """A place for the ring's label that no line crosses, no symbol covers and no other
     ring label overlaps: on the ring where it has a gap, otherwise as close beside it as
     possible (`LABEL_OFFSETS`); as far from the symbols as the ring allows, preferably at
-    the bottom. `limit` bounds the drawing. None if the ring has no such place at all."""
+    the bottom. The label stays inside `area`. None if the ring has no such place at all."""
 
     best: tuple[tuple[float, float, float], Point] | None = None
     for offset in LABEL_OFFSETS:
@@ -588,7 +606,7 @@ def _label_spot(
             turn = step * TAU / LABEL_STEPS
             x, y = (radius + offset) * cos(turn), (radius + offset) * sin(turn) + 4
             box = _label_box(text, x, y)
-            if max(-box[0], box[2], -box[1], box[3]) > limit:
+            if box[0] < area[0] or box[1] < area[1] or box[2] > area[2] or box[3] > area[3]:
                 continue
             room = min(
                 (
@@ -642,7 +660,14 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
     diameter = 2 * (outer + MARGIN)
     width = max(diameter, min(len(no_path_ids), 6) * NODE_SPACING + 2 * BAND_PADDING)
     center_x, center_y = width // 2, outer + MARGIN
-    height = diameter if ordered else 0
+    # A weak device below the middle carries its "LQI 40" 34 px below its centre.
+    lowest = max(
+        (y + (37 if y >= 0 and node_is_weak(report.nodes[i]) else NODE_CLEARANCE)
+         for i, (_, y) in spot.items()),
+        default=0.0,
+    )
+    bottom = ceil(_bottom_edge(lowest, radii.values()))
+    height = center_y + bottom if ordered else 0
     # The band is placed before any link is routed, in the same frame as the rings
     # (relative to the middle): its devices are symbols the lines must avoid as well.
     band_y = None
@@ -693,7 +718,8 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
         text = f"Abstand {depth}"
         found = _label_spot(
             text, radii[depth], lines, line_grid, obstacles, obstacle_grid,
-            outer + MARGIN - 2, taken,
+            (-(outer + MARGIN) + 2, -(outer + MARGIN) + 2, outer + MARGIN - 2, bottom - 2),
+            taken,
         )
         if found is None:
             crowded.append(depth)

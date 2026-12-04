@@ -201,11 +201,14 @@ def test_nodes_sit_on_the_ring_of_their_depth(extra: int) -> None:
     radius = {ring.depth: ring.radius for ring in view.rings}
     assert list(radius) == sorted(radius)
     assert list(radius.values()) == sorted(radius.values())
+    lowest_on_a_ring = max(node.y for node in view.nodes if node.depth is not None)
     for node in view.nodes:
         if node.depth is None:
-            # Kein Abstand, also kein Ring: unterhalb aller Ringe in eigenem Band.
+            # Kein Abstand, also kein Ring: unter allen Geräten auf den Ringen in eigenem
+            # Band. Unter dem äußeren Ring nur, wenn dort Geräte liegen: Sein leerer
+            # unterer Teil wird abgeschnitten (Abnahme Runde 6, Befund 4).
             assert view.no_path_band_y is not None
-            assert node.y > view.no_path_band_y > view.center_y + max(radius.values())
+            assert node.y > view.no_path_band_y > lowest_on_a_ring + 21
             continue
         distance = math.hypot(node.x - view.center_x, node.y - view.center_y)
         assert abs(distance - radius[node.depth]) <= 1, node
@@ -219,6 +222,31 @@ def test_nodes_sit_on_the_ring_of_their_depth(extra: int) -> None:
     # Alles liegt innerhalb der Zeichenfläche.
     for node in view.nodes:
         assert 30 <= node.x <= view.width - 30 and 30 <= node.y <= view.height - 30
+
+
+def test_rings_end_at_the_band_line(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Ist der leere untere Teil des äußeren Rings abgeschnitten, liefe der Ring sonst
+    durch das Band „Ohne Pfad zum Koordinator“: Die Ringe enden an dessen Linie."""
+
+    report = _topology(datetime.now(UTC), extra=25)
+    view = build_topology_view(report, datetime.now(UTC))
+    outer = max(ring.radius for ring in view.rings)
+    assert view.no_path_band_y is not None
+    assert view.no_path_band_y < view.center_y + outer  # der Ring ist wirklich gekürzt
+    _gateway(storage, "w-a", report)
+    login_as(role_id=ensure_admin_role(storage))
+
+    chart = _chart(client.get("/ui/apartments/w-a").text)
+
+    clip = re.search(r'<clipPath id="zigbee-ring-clip"><rect x="0" y="0" width="(\d+)" '
+                     r'height="(\d+)" /></clipPath>', chart)
+    assert clip, "Ringe ohne Begrenzung"
+    assert (int(clip.group(1)), int(clip.group(2))) == (view.width, view.no_path_band_y)
+    rings = re.search(r'<g clip-path="url\(#zigbee-ring-clip\)">(.*?)</g>', chart, re.S)
+    assert rings and rings.group(1).count('class="zigbee-ring"') == len(view.rings) - 1
+    assert chart.count('class="zigbee-ring"') == len(view.rings) - 1
 
 
 def test_ring_legend_matches_the_drawing(
