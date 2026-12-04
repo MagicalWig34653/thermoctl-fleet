@@ -33,7 +33,7 @@ from fleet.ui_tasks import (
 )
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
-from protocol.zigbee_topology import ZigbeeTopology
+from protocol.zigbee_topology import GOOD_FROM, WEAK_BELOW, ZigbeeTopology
 from tests.conftest import ensure_admin_role
 
 NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=UTC)
@@ -609,8 +609,7 @@ def test_intro_names_each_case_in_the_group_it_really_lands_in(
         "c-empty": ("signal-unknown", "ihre Netzkarte zeigt außer ihr selbst nichts"),
         "c-coordinator": ("signal-unknown", "ihre Netzkarte zeigt außer ihr selbst nichts"),
         "c-novalues": ("signal-unknown", "oder nur verbundene Geräte ohne Empfangswert"),
-        "c-nopath": ("table", "ein Gerät ohne Pfad, also ohne Verbindung zur Basisstation, "
-                     "zählt als schwach"),
+        "c-nopath": ("table", "Ein Gerät ohne Pfad zur Basisstation zählt als schwach"),
         "c-stale": ("signal-no-map", "Die Basisstation hat sich gemeldet, aber noch keine "
                     "Netzkarte geschickt"),
     }
@@ -625,11 +624,12 @@ def test_intro_names_each_case_in_the_group_it_really_lands_in(
 def test_intro_is_short_and_says_each_group_positively(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
 ) -> None:
-    """Abnahme Runde 6, Befund 5: Die Einleitung war auf sechs Sätze gewachsen, der
-    letzte („…keine Empfangswerte und kein Gerät ohne Pfad“) mit doppelter Verneinung
-    und Fachbegriff. Höchstens vier Sätze; „Pfad zum Koordinator“ heißt hier
-    „Verbindung zur Basisstation“, „LQI“ und „ohne Pfad“ bleiben, weil die Tabelle
-    darunter genau diese Wörter zeigt („LQI 40“, „Kein Pfad“)."""
+    """Abnahme Runde 6, Befund 5: Der letzte Satz („…keine Empfangswerte und kein Gerät
+    ohne Pfad“) hatte doppelte Verneinung und Fachbegriff. Runde 8, Befund 5: Statt
+    weniger, aber verschachtelter Sätze höchstens sechs kurze, ohne Semikolon.
+    „Pfad zum Koordinator“ heißt hier „Verbindung zur Basisstation“, „LQI“ und „ohne
+    Pfad“ bleiben, weil die Tabelle darunter genau diese Wörter zeigt („LQI 40“,
+    „Kein Pfad“)."""
 
     login_as(role_id=ensure_admin_role(storage))
 
@@ -639,7 +639,18 @@ def test_intro_is_short_and_says_each_group_positively(
     intro = _text(heading.group(0)).split("Zigbee-Netz", 1)[1].strip()
 
     sentences = re.findall(r"[^.]+\.(?:\s|$)", intro)
-    assert len(sentences) <= 4, sentences
+    assert len(sentences) <= 6, sentences
+    # Abnahme Runde 8, Befund 5: Der erste Satz reihte Maß, drei Grenzen und die Regel
+    # „ohne Pfad zählt als schwach“ mit Semikolons aneinander. Jeder Satz bleibt kurz,
+    # keine Semikolonkette, und die Grenzen stehen so da, wie der Code einstuft.
+    assert ";" not in intro
+    for sentence_text in sentences:
+        assert len(sentence_text.split()) <= 25, sentence_text
+    assert (
+        f"Gemessen wird die Empfangsstärke (LQI, 0 bis 255): unter {WEAK_BELOW} schwach, "
+        f"{WEAK_BELOW} bis {GOOD_FROM - 1} mittel, ab {GOOD_FROM} gut." in intro
+    ), intro
+    assert "Ein Gerät ohne Pfad zur Basisstation zählt als schwach." in intro
     assert "Koordinator" not in intro
     assert "und kein" not in intro and "weder" not in intro
     assert "LQI" in intro and "ohne Pfad" in intro

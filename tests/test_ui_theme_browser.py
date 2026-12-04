@@ -782,7 +782,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda: page.locator(".signal-table tbody tr", has_text="gateway-fuenf"),
                 "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
                 "jede Zahl ist darunter abzuzählen, das Bild reicht bis „Keine Angabe“. Die "
-                "Einleitung hat vier Sätze und trennt „Ohne Netzkarte“ (hat sich gemeldet, "
+                "Einleitung hat sechs kurze Sätze ohne Semikolon, darunter „Gemessen wird die "
+                "Empfangsstärke (LQI, 0 bis 255): unter 60 schwach, 60 bis 129 mittel, ab 130 "
+                "gut.“ und „Ein Gerät ohne Pfad zur Basisstation zählt als schwach.“ Sie trennt "
+                "„Ohne Netzkarte“ (hat sich gemeldet, "
                 "keine Netzkarte) und „Keine Angabe“ (nie gemeldet, oder Karte zeigt außer "
                 "der Basisstation nichts oder nur verbundene Geräte ohne Empfangswert) und "
                 "sagt, wie sortiert ist (Geräte ohne Pfad, dann LQI). gateway-fuenf (gut, "
@@ -817,6 +820,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             capture(
                 "/ui/funk", "funkuebersicht-nie-gemeldet",
                 lambda: page.get_by_role("heading", name="Keine Angabe"),
+                "Die kurze Einleitung (sechs Sätze, Grenzen „unter 60 schwach, 60 bis 129 "
+                "mittel, ab 130 gut“ in einem eigenen Satz) steht über der Tabelle, außerhalb "
+                "dieses Ausschnitts, und ist im Bild funkuebersicht-gut-und-ohne-karte zu "
+                "prüfen. "
                 "„Keine Angabe“ beginnt mit einem kurzen Satz; Ursache und nächster Schritt "
                 "stehen an der Zeile: „gateway-drei · hat sich noch nie gemeldet – Einrichtung "
                 "der Basisstation prüfen (Strom, Internet, Registrierung)“, ohne Hinweis zum "
