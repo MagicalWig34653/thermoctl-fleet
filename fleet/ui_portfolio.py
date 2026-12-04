@@ -28,8 +28,8 @@ from protocol.heartbeat import FaultKind
 # A backup counts as "recent" for the metric when it is younger than this.
 RECENT_BACKUP_MAX_AGE = timedelta(hours=24)
 
-# Tile statuses (fleet.ui_house) the base station is not reachable for.
-_UNREACHABLE_STATUSES = frozenset({"alarm", "never_reported"})
+# Tile statuses (fleet.ui_house) an apartment does not count as "Erreichbar" for.
+_UNREACHABLE_STATUSES = frozenset({"alarm", "unreachable", "never_reported"})
 
 _MAX_WINDOWS_PER_ROW = 4
 _HOUSE_VARIANTS = ("", "two", "three")
@@ -140,8 +140,8 @@ def build_building_cards(groups: list[PropertyGroup]) -> list[BuildingCard]:
 # -- metrics -------------------------------------------------------------------
 
 _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
-    "alarm": ("nicht erreichbar", "nicht erreichbar"),
-    "unreachable": ("ohne thermoctl", "ohne thermoctl"),
+    "alarm": ("meldet sich nicht", "melden sich nicht"),
+    "unreachable": ("thermoctl nicht erreichbar", "thermoctl nicht erreichbar"),
     "fault": ("Störung", "Störungen"),
     "battery": ("Batterie", "Batterien"),
     "weak_signal": ("schwacher Empfang", "schwacher Empfang"),
@@ -273,7 +273,7 @@ def build_activity(
                 alarm.cleared_at,
                 "wifi",
                 "",
-                "Basisstation wieder erreichbar",
+                "Meldet sich wieder",
                 alarm.apartment_id,
             )
         else:
@@ -281,7 +281,7 @@ def build_activity(
                 alarm.raised_at,
                 "offline",
                 "error",
-                "Basisstation nicht erreichbar",
+                "Meldet sich nicht",
                 alarm.apartment_id,
             )
     for event in storage.list_recent_fault_events(limit):

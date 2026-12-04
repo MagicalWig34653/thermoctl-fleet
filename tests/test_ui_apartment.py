@@ -1679,7 +1679,11 @@ def test_technik_tab_shows_the_storage_wear_panel(
 
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport.model_validate(storage_field) if storage_field else None
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1718,7 +1722,11 @@ def test_disk_free_row_only_without_the_data_area(
 
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=data_free)
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1774,7 +1782,11 @@ def test_apartments_list_shows_the_storage_light_in_its_own_cell(
 
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(medium=StorageMedium.EMMC, life_time_a=10, life_time_b=1, pre_eol=1)
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1809,7 +1821,11 @@ def test_panel_marks_the_rows_of_its_findings_and_an_old_state(
     report = StorageReport(
         medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=3, fs_errors=2
     )
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 

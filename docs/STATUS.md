@@ -16,6 +16,14 @@ Last updated: 2026-12-04.
 - `regelwerk_pruefen.py`: ENV-WURZEL and ENV-ORT green. Open from the rulebook (own cards):
   UPDATE-DRYRUN, UPDATE-RUECKWEG, STATELESS (MariaDB in the Swarm), SECRETS, MIGRATION-JOB.
 
+## thermoctl alarm: order, wording, counts (2026-12-04, card 0DC50CB8)
+
+- Apartment overview: the status notice stands above the Zigbee panel; the fault panel
+  does not say "Keine offenen Störungen" while the status is an alarm.
+- "Agent aktualisieren" for missing storage values only for agents before protocol 14.
+- Terms: "Meldet sich nicht" (symbol offline) and "thermoctl nicht erreichbar" (symbol
+  server). "Erreichbar" does not count an apartment with unreachable thermoctl.
+
 ## Swarm follow-up after review f-fc0e53eb (2026-12-04, card 5F4E8E9A)
 
 - `docker.yml` tags `:latest` on every push to `main` (rulebook F1), test in `tests/test_workflows.py`.

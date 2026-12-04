@@ -1415,6 +1415,7 @@ def build_apartment_detail(
             reported_at=latest.received_at,
             # Only the absence alarm says the values are old (cross review).
             stale=_absence_alarm_open(storage, apartment_id),
+            protocol_version=heartbeat.protocol_version,
         ),
     )
 
