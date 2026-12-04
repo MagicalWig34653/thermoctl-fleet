@@ -1,15 +1,14 @@
-<!-- fleet: /ui/external/1/backups mit „Backup prüfen“ -->
-<div class="page-heading"><div><div class="eyebrow">Externe Instanzen</div><h1>Backups von Home Assistant Zuhause.</h1><p class="subtitle">Die Instanz verschlüsselt ihre Sicherung selbst. Den Schlüssel hat nur der Besitzer.</p></div></div>
+<!-- fleet: /ui/external/1/backups mit „Backup prüfen“ (Variante A: in Fleet mit der Schlüsseldatei); sizes=1280-light,1280-dark -->
+<div class="page-heading"><div><span class="mk-var rec">Variante A · Empfehlung</span><div class="eyebrow">Externe Instanzen</div><h1>Backups von Home Assistant Zuhause.</h1><p class="subtitle">Die Instanz verschlüsselt ihre Sicherung selbst. Den Schlüssel hat nur der Besitzer.</p></div></div>
 <div class="stack external-page">
 <section class="panel">
   <h2>Backup prüfen</h2>
-  <p class="subtitle">Zeigt, ob sich ein Backup wiederherstellen lässt, ohne etwas einzuspielen. Ihr Schlüssel bleibt in diesem Browser und wird nicht gesendet.</p>
+  <p class="subtitle">Zeigt, ob sich ein Backup mit Ihrer Schlüsseldatei öffnen lässt, ohne etwas einzuspielen. Die Datei bleibt in diesem Browser und wird nicht gesendet.</p>
   <div class="mk-grid2" style="margin-top:6px">
     <div>
       <label class="mk-field"><span>Backup</span><select><option>4.12.2026, 03:12 · 2,4 MB</option></select></label>
-      <label class="mk-field"><span>Schlüssel des Besitzers</span><input type="password" value="xxxxxxxxxxxxxxxxxxxxxxxx"></label>
-      <div class="mk-actions"><button class="button primary">Prüfen</button></div>
-      <p class="tiny muted" style="margin-top:10px">Prüfskript sha256 <code>9f2c…e41a</code>, Sollwert steht im Betriebshandbuch.</p>
+      <div class="mk-field"><span>Schlüsseldatei des Besitzers</span></div><div class="mk-file done" style="margin-top:6px"><span class="mk-ok">✓</span><div class="mk-grow"><b>Home Assistant Zuhause.thermoctl-schluessel</b></div><button class="button small">Andere Datei</button></div>
+      <div class="mk-actions"><button class="button primary">Backup prüfen</button></div>
     </div>
     <div class="mk-box ok">
       <h3>✓ Lässt sich wiederherstellen</h3>

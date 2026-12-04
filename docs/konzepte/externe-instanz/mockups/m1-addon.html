@@ -1,4 +1,5 @@
-<!-- tc: thermoctl-Add-on, Einstellungen > Fleet-Verbindung (verbunden) -->
+<!-- tc: thermoctl-Add-on, Einstellungen > Fleet-Verbindung (verbunden, Variante A: drei Freigaben); sizes=1280-light,390-dark -->
+<span class="mk-var rec">Variante A · Empfehlung</span>
 <div class="mk-crumb">Einstellungen › Fleet-Verbindung</div>
 <h1>Fleet-Verbindung</h1>
 <p class="lead">Hier entscheiden Sie, was die Flotte von dieser Heizungssteuerung sehen darf. Ohne Ihre Freigabe bekommt sie nichts. Die Flotte kann hier nichts ändern.</p>
@@ -9,9 +10,9 @@
 </section>
 <section class="panel">
   <h2>Freigaben</h2>
-  <div class="mk-row"><span class="mk-switch on"></span><div class="mk-grow"><p><b>Status melden</b></p><p class="tiny muted">Version, Zustand und Zahl der Räume, alle 5 Minuten. Ohne diese Freigabe gibt es keine Verbindung.</p></div></div>
-  <div class="mk-row"><span class="mk-switch"></span><div class="mk-grow"><p><b>Backups an die Flotte senden</b></p><p class="tiny muted">Täglich ein verschlüsseltes Backup und eins vor jedem Update. Nur Sie haben den Schlüssel. Aus, bis Sie einschalten.</p></div></div>
-  <div class="mk-row"><span class="mk-switch off-disabled"></span><div class="mk-grow"><p><b>Auf „Backup jetzt“ der Flotte reagieren</b></p><p class="tiny muted">Erst möglich, wenn Backups freigegeben sind.</p></div></div>
+  <div class="mk-row"><span class="mk-sw"><span class="mk-switch on"></span>An</span><div class="mk-grow"><p><b>Status melden</b></p><p class="tiny muted">Version, Zustand und Zahl der Räume, alle 5 Minuten. Ohne diese Freigabe gibt es keine Verbindung.</p></div></div>
+  <div class="mk-row"><span class="mk-sw"><span class="mk-switch"></span>Aus</span><div class="mk-grow"><p><b>Backups an die Flotte senden</b></p><p class="tiny muted">Täglich ein verschlüsseltes Backup und eins vor jedem Update. Nur Sie haben den Schlüssel. Aus, bis Sie einschalten.</p></div></div>
+  <div class="mk-row"><span class="mk-sw disabled"><span class="mk-switch"></span>Aus</span><div class="mk-grow"><p><b>Auf „Backup jetzt“ der Flotte reagieren</b></p><p class="tiny muted">Lässt sich einschalten, sobald „Backups an die Flotte senden“ an ist.</p></div></div>
 </section>
 <div class="mk-grid2">
 <section class="panel">
@@ -22,10 +23,9 @@
 </section>
 <section class="panel">
   <h2>Backup-Schlüssel</h2>
-  <p style="font-size:13px">Erstellt am 2.12.2026. Den privaten Schlüssel haben Sie einmal gesehen und ausgedruckt. Diese Steuerung kennt nur den öffentlichen Teil:</p>
-  <p style="margin-top:8px"><code class="mk">age1qz7…k8z4</code></p>
-  <p class="tiny muted" style="margin-top:8px">Ohne den privaten Schlüssel lässt sich kein Backup wiederherstellen, auch nicht von der Flotte.</p>
-  <div class="mk-actions"><button class="button small">Neuen Schlüssel erzeugen</button></div>
+  <p style="font-size:13px"><span class="badge">✓ Heruntergeladen</span> am 2.12.2026 als Schlüsseldatei und Notfallblatt (PDF).</p>
+  <p class="tiny muted" style="margin-top:8px">Der Schlüssel entsteht hier und bleibt hier und bei Ihnen. Die Flotte bekommt ihn nie. Ohne ihn lässt sich kein Backup öffnen, auch nicht von der Flotte. Bewahren Sie die Datei außerhalb dieser Home-Assistant-Installation auf.</p>
+  <div class="mk-actions"><button class="button small">Schlüsseldatei herunterladen</button><button class="button small">Notfallblatt (PDF)</button></div>
 </section>
 </div>
 <section class="panel">

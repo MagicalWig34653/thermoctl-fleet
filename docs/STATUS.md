@@ -10,7 +10,12 @@ Mockups in `mockups/` (`render.py` rendert sie in die echte Fleet-Hülle, hell/d
 Inhalt: Ist-Stand von Schritt 1 und 2, Freigaben im Add-on, Backup = thermoctl-Datenpunkt mit
 `age`, „Backup prüfen“ im Browser, Umzug als zweite Quelle im Gerätetausch (15.3) mit
 Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
-Fragen 2 bis 6 hat Lino am 4.12. entschieden, Frage 1 (Schlüssel) ist offen. Umsetzung danach als Karten U1–U6.
+Alle sechs Fragen hat Lino am 4.12. entschieden. Fassung 3 (Nachforderung der Abnahme):
+Kopplung per Link, Backup-Schlüssel entsteht in der Instanz und wird als Datei und
+Notfallblatt heruntergeladen (Frage 1), neue Mockups für „noch nicht verbunden“, „Schlüssel
+sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Abwägung eigener
+Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
+`render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Umsetzung danach als Karten U1–U6.
 
 ## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
 

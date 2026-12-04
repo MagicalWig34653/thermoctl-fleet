@@ -69,18 +69,30 @@ def compose(fragment: str, shell: str) -> str:
     return page.replace("</head>", '<link rel="stylesheet" href="/mockup.css"></head>', 1)
 
 
-def build_site(root: Path) -> list[str]:
+def sizes(fragment: str) -> set[tuple[int, str]]:
+    """`sizes=390-light,1280-dark` in der ersten Zeile begrenzt die Aufnahmen, sonst alle vier."""
+
+    m = re.search(r"sizes=([0-9a-z,-]+)", fragment.splitlines()[0] if fragment else "")
+    if not m:
+        return {(w, s) for w in WIDTHS for s in SCHEMES}
+    out = set()
+    for item in m.group(1).split(","):
+        width, scheme = item.split("-")
+        out.add((int(width), scheme))
+    return out
+
+
+def build_site(root: Path) -> dict[str, set[tuple[int, str]]]:
     (root / "ui").mkdir()
     # Kopie der echten Stylesheets, damit die Mockups wie die Oberfläche aussehen.
     shutil.copytree(REPO / "fleet" / "static" / "ui", root / "ui" / "static")
     shutil.copy(HERE / "mockup.css", root / "mockup.css")
     shell = (HERE / "_fleet-shell.html").read_text(encoding="utf-8")
-    names = []
+    names = {}
     for src in sorted(HERE.glob("m*.html")):
-        (root / src.name).write_text(
-            compose(src.read_text(encoding="utf-8"), shell), encoding="utf-8"
-        )
-        names.append(src.stem)
+        fragment = src.read_text(encoding="utf-8")
+        (root / src.name).write_text(compose(fragment, shell), encoding="utf-8")
+        names[src.stem] = sizes(fragment)
     return names
 
 
@@ -107,8 +119,8 @@ def main() -> int:  # pragma: no cover -- braucht Browser und Server
                             device_scale_factor=2,
                         )
                         page = ctx.new_page()
-                        for name in names:
-                            if only and name not in only:
+                        for name, wanted in names.items():
+                            if (only and name not in only) or (width, scheme) not in wanted:
                                 continue
                             page.goto(f"{base}/{name}.html", wait_until="networkidle")
                             height = page.evaluate("document.documentElement.scrollHeight")

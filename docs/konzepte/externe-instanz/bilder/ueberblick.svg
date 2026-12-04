@@ -21,8 +21,8 @@
   <text x="145" y="254" text-anchor="middle" fill="#555">Hinweis im Add-on</text>
   <rect x="40" y="290" width="210" height="70" rx="8" fill="#fff7e6" stroke="#a07800"/>
   <text x="145" y="312" text-anchor="middle" font-weight="bold" fill="#7a5c00">Backup-Schlüssel</text>
-  <text x="145" y="330" text-anchor="middle">nur beim Besitzer</text>
-  <text x="145" y="346" text-anchor="middle" fill="#555">(Passwortmanager, Ausdruck)</text>
+  <text x="145" y="330" text-anchor="middle">entsteht im Add-on, Besitzer</text>
+  <text x="145" y="346" text-anchor="middle" fill="#555">lädt Datei und Notfallblatt</text>
 
   <!-- Fleet -->
   <rect x="330" y="80" width="250" height="300" rx="12" fill="#f4f6f8" stroke="#6b7680" stroke-width="2"/>

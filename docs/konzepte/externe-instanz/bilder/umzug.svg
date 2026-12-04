@@ -27,8 +27,9 @@
     <text x="235" y="158" text-anchor="middle">stoppen, Zigbee2MQTT</text>
     <text x="235" y="176" text-anchor="middle">stoppen, wenn der</text>
     <text x="235" y="194" text-anchor="middle">Stick umzieht</text>
-    <text x="235" y="222" text-anchor="middle" fill="#b23b3b">sonst regeln zwei</text>
-    <text x="235" y="238" text-anchor="middle" fill="#b23b3b">Systeme dieselbe Heizung</text>
+    <text x="235" y="216" text-anchor="middle" fill="#b23b3b">sonst regeln zwei</text>
+    <text x="235" y="232" text-anchor="middle" fill="#b23b3b">Systeme dieselbe</text>
+    <text x="235" y="248" text-anchor="middle" fill="#b23b3b">Heizung</text>
   </g>
   <line x1="305" y1="165" x2="314" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
   <g>
@@ -45,12 +46,12 @@
   <g>
     <rect x="464" y="70" width="135" height="190" rx="10" fill="#f4f6f8" stroke="#6b7680" stroke-width="2" stroke-dasharray="6 4"/>
     <text x="531" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#333">4</text>
-    <text x="531" y="118" text-anchor="middle" font-weight="bold">Schlüssel eingeben</text>
-    <text x="531" y="140" text-anchor="middle">Besitzer tippt ihn im</text>
-    <text x="531" y="158" text-anchor="middle">Browser ein, der ihn</text>
-    <text x="531" y="176" text-anchor="middle">für das Gateway</text>
-    <text x="531" y="194" text-anchor="middle">verschlüsselt</text>
-    <text x="531" y="222" text-anchor="middle" fill="#555">Eingabe = Freigabe</text>
+    <text x="531" y="118" text-anchor="middle" font-weight="bold">Schlüssel senden</text>
+    <text x="531" y="140" text-anchor="middle">Schlüsseldatei wählen,</text>
+    <text x="531" y="158" text-anchor="middle">der Browser</text>
+    <text x="531" y="176" text-anchor="middle">verschlüsselt sie nur</text>
+    <text x="531" y="194" text-anchor="middle">für dieses Gateway</text>
+    <text x="531" y="222" text-anchor="middle" fill="#555">Datei = Freigabe</text>
   </g>
   <line x1="601" y1="165" x2="610" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
   <g>

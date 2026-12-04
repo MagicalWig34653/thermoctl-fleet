@@ -2,6 +2,28 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Externe Instanz: Kopplung per Link, Backup-Schlüssel als Datei beim Besitzer (Lino, Karte 6ADE9278, Frage 1)
+
+- **Entscheidung (Lino, 4.12. 16:30, Frage 1):** „Vielleicht kann man das so machen, dass der
+  Mieter einfach einen Link bekommt, den er bei der thermoctl Instanz einträgt. Darüber
+  handelt die Instanz dann alles selber aus. Der Mieter kann dann den Backupschlüssel in Form
+  einer Zertifikatsdatei, PDF oder irgendwas anderes runter laden.“
+- **Umsetzung im Konzept (Fassung 3):**
+  - Fleet zeigt nach „Instanz registrieren“ einen Kopplungslink
+    (`https://<fleet>/koppeln#<code>`). Der Code steht hinter `#` und landet so in keinem
+    Server-Protokoll. Er gilt weiter 24 h und einmal. Am Protokoll (`/v1/external/pair`)
+    ändert sich nichts, der Link verpackt nur Adresse und Code. Code zum Abtippen bleibt
+    Rückfall.
+  - Die Instanz erzeugt den Backup-Schlüssel selbst und behält ihn. Der Besitzer lädt ihn als
+    Schlüsseldatei und Notfallblatt (PDF mit QR-Code) herunter, jederzeit erneut. „Backups
+    senden“ lässt sich erst einschalten, wenn er bestätigt hat, dass er ihn außerhalb der
+    HA-Installation gespeichert hat. Fleet bekommt ihn nie (Grundsatz 3).
+  - „Backup prüfen“ und der Schritt „Schlüssel“ im Umzug nehmen die Schlüsseldatei
+    (Notfallblatt scannen oder abtippen als Rückfall).
+- **Grund:** Linos Antwort. Dass die Instanz den Schlüssel behält statt ihn nur einmal zu
+  zeigen, folgt aus „kann dann runterladen“ und schadet nicht: Er liegt nur auf dem System des
+  Besitzers.
+
 ## 2026-12-04: Externe Instanz: Zigbee2MQTT, Backup-Prüfung, MariaDB, Schlüssel im Pilot (Lino, Karte 6ADE9278)
 
 - **Entscheidung (Lino, 4.12., Fragen 2, 3, 4, 5, 6):**
@@ -16,10 +38,9 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
     Mieterdaten enthalten.
   - Kein eigener Schlüsselweg für fremde Besitzer: Im Pilot ist Lino einziger Betreiber und
     Pilotnutzer, Mieter bekommen später gleich ein Gateway.
-- **Grund:** Linos Antworten auf der Karte. Offen bleibt Frage 1 (wem der Backup-Schlüssel
-  gehört).
+- **Grund:** Linos Antworten auf der Karte. Frage 1 steht im Eintrag darüber.
 
-## 2026-12-04: Umzug einer externen Instanz nutzt den Gerätetausch, kein eigener Weg (Karte 6ADE9278, Vorschlag)
+## 2026-12-04: Umzug einer externen Instanz nutzt den Gerätetausch, kein eigener Weg (Karte 6ADE9278, Vorschlag, im PDF abgewogen)
 
 - **Entscheidung (Vorschlag im Kurzkonzept, Lino entscheidet):** Der Umzug einer externen
   Instanz aufs Gateway ist eine zweite Datenquelle im vorhandenen Gerätetausch
