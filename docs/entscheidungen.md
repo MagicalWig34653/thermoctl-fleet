@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Gateway-Plattform und Variante „nur Cloud“ (Lino, Karte 4366C90C)
+Entscheidung: Alle Wohnungen bekommen das CM5-IO-WIRELESS-BASE wie das Muster, mit je
+zwei gebohrten Antennenlöchern (ca. 349 € je Wohnung; Frage 62159481). Die Variante
+„nur Cloud“ (nur Dongle Max im Mieter-WLAN) wird nicht weiter verfolgt, auch nicht als
+Laborvergleich (Frage FF3177B8). Grund: eine Plattform, ein Image; „nur Cloud“ ist nicht
+ausfallsicher und widerspricht Spezifikation 1 und 6.
+
 ## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
 Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB
 mit WLAN, CM5-IO-WIRELESS-BASE, Dongle Max, LTE als M.2-Modul, 12 V Hutschiene).

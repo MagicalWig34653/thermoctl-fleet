@@ -127,7 +127,7 @@ Gateway ohne Raumgeräte und Tarif.
 | Kandidat | RAM / Speicher | LTE | Preis | Strom | Urteil |
 | --- | --- | --- | ---: | ---: | --- |
 | **CM5 + IO-WIRELESS-BASE** (Empfehlung) | 2 GB / 64 GB eMMC | M.2 im Board (Cat-4) | ca. 349 € | 3,5–5,5 W | Ein Gehäuse, Hutschiene, M.2 und SIM eingebaut. Antennenlöcher selbst bohren. |
-| CM5 + CM5-HMI-BOX-A | 2 GB / 64 GB eMMC | M.2 im Gehäuse (Cat-4) | ca. 378 € | 3,5–5,5 W | Zwei fertige Antennendurchführungen, Clip dabei, Alu-Passivkühlung, laut Waveshare Superkondensator (Recherche 1.12., nicht geprüft). Rechnung: Box 113,99 € und RTC-Akku SC1163 5,90 € statt Board, Kühler, CR1220 und Clip. Gute Alternative für die Serie (Frage 3). |
+| CM5 + CM5-HMI-BOX-A | 2 GB / 64 GB eMMC | M.2 im Gehäuse (Cat-4) | ca. 378 € | 3,5–5,5 W | Zwei fertige Antennendurchführungen, Clip dabei, Alu-Passivkühlung, laut Waveshare Superkondensator (Recherche 1.12., nicht geprüft). Rechnung: Box 113,99 € und RTC-Akku SC1163 5,90 € statt Board, Kühler, CR1220 und Clip. Nicht gewählt: Lino 4.12. bleibt beim IO-WIRELESS-BASE (Frage 3). |
 | CM4 + Carrier + Cat-1-HAT (Plan vom 30.11.) | 2 GB / 16 GB eMMC | A7670E per USB | 232–247 € (ohne WLAN-Aufpreis) | 3–6 W | 16 GB zu knapp für A/B, CM4 mit WLAN teurer als CM5 mit WLAN, Modem als zweites Teil. Überholt. |
 | Pi Zero 2 W | 512 MB / microSD | A7670E per USB, OTG-Hub | 133–158 € | 2–4 W | Kein eMMC, kein A/B, zu wenig RAM für z2m, Matter und thermoctl zusammen. Nein. |
 | Fertiges Industriegateway (Seeed reComputer R1026-10) | 4 GB / 64 GB eMMC | EC25 mini-PCIe nachrüsten | 464–504 € | 4–9 W | Robust, Hutschiene, aber teurer und LTE muss trotzdem nachgerüstet werden. |
@@ -177,8 +177,8 @@ Zigbee2MQTT laufen für jede Wohnung in der Cloud.
 - Zigbee über das Internet ist empfindlich gegen Latenz und Paketverlust. Sonoff
   beschreibt den Weg für den Heimgebrauch, nicht für Betrieb über fremde Anschlüsse.
 
-**Urteil:** nicht für Mietwohnungen. Höchstens als Laborvergleich mit dem bestellten
-Dongle Max (Frage 2).
+**Entschieden (Lino, 4.12., Frage FF3177B8):** nicht weiter verfolgen. Auch kein
+Laborvergleich.
 
 ## 7. LTE-Modul
 
@@ -288,13 +288,14 @@ Sollte die lokale Spezifikation nachgezogen werden, sind das die Stellen.
 
 ## 11. Offene Entscheidungen
 
-Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst.
+Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst. Fragen 2 und 3 hat Lino
+am 4.12. beantwortet, jeweils mit der Empfehlung.
 
 | Frage | Empfehlung | Andere Wege und ihr Nachteil |
 | --- | --- | --- |
 | **1. LTE-Modul und Zeitpunkt** | SIM7600G-H-M.2 (63,90 €) nachbestellen, sobald der CM5/RAUC-Spike (BAC55EB3) läuft. Passt in das Board, kein Zusatzteil; vorher lohnt das Modem nicht, weil ohne laufendes System nichts zu prüfen ist. | Sofort bestellen: Geld liegt früher fest, Prüfung trotzdem erst nach dem Spike. Cat-1 per USB (A7670E, ca. 36 €): billiger, aber zweites Teil im Kasten. Cat-M: zu langsam für Updates. |
-| **2. Variante „nur Cloud“** | Nicht weiter verfolgen. Nicht ausfallsicher, ohne LTE, Regelung und Mieterdaten lägen in der Cloud. | Laborvergleich mit dem bestellten Dongle Max: kostet Zeit für eine Variante, die nicht eingesetzt wird. |
-| **3. Plattform für die weiteren Wohnungen** | IO-WIRELESS-BASE wie im Muster, Antennenlöcher bohren. Eine Plattform, schon bestellt, günstiger. | CM5-HMI-BOX-A ab der zweiten Wohnung: fertige Antennenlöcher und Clip, ca. 29 € mehr je Wohnung, zweite Gerätedatei im Image. |
+| **2. Variante „nur Cloud“** – entschieden 4.12. | **Gewählt:** nicht weiter verfolgen. Nicht ausfallsicher, ohne LTE, Regelung und Mieterdaten lägen in der Cloud. | Laborvergleich mit dem bestellten Dongle Max: kostet Zeit für eine Variante, die nicht eingesetzt wird. |
+| **3. Plattform für die weiteren Wohnungen** – entschieden 4.12. | **Gewählt:** IO-WIRELESS-BASE wie im Muster, Antennenlöcher bohren. Eine Plattform, schon bestellt, günstiger. | CM5-HMI-BOX-A ab der zweiten Wohnung: fertige Antennenlöcher und Clip, ca. 29 € mehr je Wohnung, zweite Gerätedatei im Image. |
 | **4. Fehlendes Zubehör für den ersten Aufbau** | Nachbestellen: USB-A-auf-USB-C-Kabel (Flashen), DIN-Clip, 12-V-Leitung mit Aderendhülsen, zusammen ca. 15 €. Ohne Kabel kann BAC55EB3 nicht starten. | Vorhandenes nutzen: geht, wenn passende Teile da sind. Dazu bitte nennen, welches Netzteil und welcher Kühler bestellt wurden. |
 | **5. Matter im Mieter-WLAN** | Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umsetzung als eigene Karte mit Gegenlesen in der Hauptsitzung. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
 
