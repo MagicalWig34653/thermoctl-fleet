@@ -7,7 +7,9 @@ Last updated: 2026-12-04.
 - **Schwache Zweige zuerst, ohne neue Linien durch fremde Symbole:** Die Reihenfolge
   „schwach zuerst“ (oben, mittig im Fächer) gilt nur, wenn sie nicht mehr Linien durch ein
   fremdes Symbol hat als die Reihenfolge der Meldung; sonst gilt diese (Gleichstand:
-  schwach zuerst). Dafür wird das Netz bei Bedarf zweimal ausgelegt. Die zwischenzeitliche
+  schwach zuerst). Dafür wird das Netz zuerst in der Reihenfolge der Meldung ausgelegt,
+  dann „schwach zuerst“, abgebrochen, sobald diese mehr Kreuzungen hat (Netz am
+  Protokolllimit: 0,87 s Rechenzeit, vorher 1,05 s). Die zwischenzeitliche
   Bahnführung (dae6ddb) ist zurückgenommen. Grenze: Linien, für die `_bend` keine freie
   Kurve findet, laufen weiter gerade durch ein Symbol, wenn das schon in der Reihenfolge
   der Meldung so ist -- wie auf `main` (z. B. neun Router, Endgerät an Router 4, Verbindung

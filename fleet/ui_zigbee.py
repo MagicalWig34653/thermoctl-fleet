@@ -688,7 +688,9 @@ def build_topology_view(
     parent, tree = _parents(report)
     weak_on_rings = {i for i in depth_of if node_is_weak(report.nodes[i])}
 
-    def arrange(weak: set[int]) -> _Arrangement:
+    def arrange(weak: set[int], give_up: int | None = None) -> _Arrangement | None:
+        """The placement with `weak` first; None once it has `give_up` crossings."""
+
         angles, base = _tree_layout(members, centre, parent, weak)
         tree_lines = [(a, b) for a, b in sorted(tree) if a in depth_of and b in depth_of]
         # Grow every ring together until no link of the tree crosses a symbol: the angles
@@ -736,6 +738,11 @@ def build_topology_view(
         ring_tree = {(a, b) for a, b in tree_lines}
         grid = _Grid.of_points(spot)
         controls: dict[tuple[int, int], Point | None] = {}
+        # Lines drawn through a foreign symbol: tree lines the growing could not clear,
+        # and other links with neither a clear straight line nor a clear curve.
+        crossings = sum(
+            not _clear([spot[a], spot[b]], (a, b), spot, grid, centre) for a, b in ring_tree
+        )
         for link in report.links:
             a, b = min(link.source, link.target), max(link.source, link.target)
             if (a, b) in controls or (a, b) in ring_tree or a == b:
@@ -744,28 +751,29 @@ def build_topology_view(
             controls[(a, b)] = (
                 None if straight else _bend(a, b, spot, grid, centre, outer, bounds, band_caption)
             )
-        drawn = {
-            (a, b): _line_points(spot[a], spot[b], controls.get((a, b)))
+            crossings += not straight and controls[(a, b)] is None
+            if give_up is not None and crossings >= give_up:
+                return None
+        lines = [
+            _line_points(spot[a], spot[b], controls.get((a, b)))
             for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
-        }
-        crossings = sum(
-            a != b and not _clear(points, (a, b), spot, grid, centre)
-            for (a, b), points in drawn.items()
-        )
+        ]
         return _Arrangement(
             radii, spot, outer, width, center_x, center_y, bottom, height, band_y,
-            controls, list(drawn.values()), grid.cell, crossings,
+            controls, lines, grid.cell, crossings,
         )
 
     # Weak branches first (on top, weak children mid-fan) -- unless that order makes
     # more lines cross a foreign symbol than the order of the report does: a line that
     # `_bend` cannot route round a symbol is drawn straight through it, and putting the
     # weak devices on top must never cost that (Kreuzreview Runde 7, Befund 1).
-    chosen = arrange(weak_on_rings if weak_first else set())
-    if weak_first and weak_on_rings and chosen.crossings:
-        plain = arrange(set())
-        if plain.crossings < chosen.crossings:
-            chosen = plain
+    # The order of the report first: the weak-first order is given up as soon as it has
+    # more crossings, which in a dense net happens long before it is fully routed.
+    plain = arrange(set())
+    assert plain is not None
+    chosen = plain
+    if weak_first and weak_on_rings:
+        chosen = arrange(weak_on_rings, give_up=plain.crossings + 1) or plain
     radii, spot, outer, width = chosen.radii, chosen.spot, chosen.outer, chosen.width
     center_x, center_y, bottom, height = (
         chosen.center_x, chosen.center_y, chosen.bottom, chosen.height,
