@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 set -Eeuo pipefail
-cd "$(dirname "$0")"
-
-if [[ ! -f .env ]]; then
-  echo 'Missing .env. Run setup.sh IMAGE_TAG first.' >&2
-  exit 2
-fi
 
 # shellcheck source=scripts/db-common.sh
-source ../../scripts/db-common.sh
+source "$(dirname "$0")/../../scripts/db-common.sh"
+resolve_compose_env
+if [[ ! -f "$compose_env" ]]; then
+  echo 'Missing ./.env in the project folder. Run deploy/compose/setup.sh IMAGE_TAG first.' >&2
+  exit 2
+fi
 trap 'echo "Fleet update failed. Check docker compose ps and docker compose logs fleet." >&2' ERR
 
 compose pull fleet

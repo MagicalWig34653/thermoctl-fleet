@@ -2,6 +2,23 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: `.env` im Projektordner, eine Vorlage `.env.example` in der Wurzel (Karte 42E0A609)
+Entscheidung (Regelwerk 3A242B13 ENV-WURZEL/ENV-ORT/COMPOSE, Abschnitt 11 Schritt 1): Swarm- und
+Compose-Skripte lesen `./.env` in der Wurzel des deploy-Checkouts. `deploy/swarm/stack.env.example`
+und `deploy/compose/.env.example` entfallen; die Wurzel-Vorlage hat einen Block `# --- swarm ---`
+und einen Block `# --- compose ---`, jedes `setup.sh` schreibt nur seinen Block. Compose:
+`docker compose --env-file .env -f deploy/compose/compose.yaml`, `env_file` zeigt per
+`${FLEET_ENV_FILE:-../../.env}` auf dieselbe Datei. Eine Version lang lesen die Skripte die alte
+Datei (`deploy/swarm/stack.env` bzw. `deploy/compose/.env`) mit „bitte nach ./.env umziehen“; liegen
+beide, brechen sie ab, `setup.sh` legt dann nichts an. Grund: zwei Blöcke statt einer gemeinsamen
+Schlüsselliste, weil Swarm nur eine Whitelist mit Secret-Namen annimmt, Compose dagegen alles an den
+Container gibt (inkl. `FLEET_TOTP_KEY`); der Rückfall statt hartem Abbruch folgt Abschnitt 11 und hält
+laufende Installationen nach `git pull` funktionsfähig. Die Rückfall-Variable heißt `old_settings`,
+damit der Prüfskript-Treffer (ENV-ORT, „Skript liest stack.env“) nur das Hauptziel meint; der
+Rückfall fällt mit der nächsten Version weg. Die Skriptnamen (setup/settings/update/healthcheck)
+entsprachen schon Todolino/Timetrack. Nicht betroffen: `tools/sim` (Wohnungs-VMs der Simulation,
+kein Server-Deploy). Ersetzt die Zurückstellung „Env-Ort noch nicht umgestellt“ unten.
+
 ## 2026-12-04: Image-Tag `:latest` bei jedem Push auf main (Regelwerk F1, Abnahme f-fc0e53eb)
 Entscheidung (Lino, Regelwerk 3A242B13 F1, endgültig C724B1F9; Regel „Image-Push nach grünen
 Smokes“ 17.11.): `docker.yml` setzt `:sha-<kurz>` und `:latest` bei jedem Push auf `main`, erst

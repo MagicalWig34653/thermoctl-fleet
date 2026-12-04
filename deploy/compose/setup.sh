@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
+# Writes ./.env in the project folder (root of the deploy checkout) from the
+# compose block of .env.example (server rulebook ENV-WURZEL, COMPOSE).
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 umask 077
 
 if [[ $# != 1 || ! "$1" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
-  echo 'Usage: setup.sh IMAGE_TAG (release version or sha-… tag)' >&2
+  echo 'Usage: deploy/compose/setup.sh IMAGE_TAG (release version or sha-… tag)' >&2
   exit 2
 fi
-if [[ -e .env || -L .env ]]; then
-  echo 'An existing .env was kept. Edit it directly to change settings.' >&2
+for existing in .env deploy/compose/.env; do
+  if [[ -e "$existing" || -L "$existing" ]]; then
+    echo "An existing $existing was kept. Edit it directly to change settings (deploy/compose/.env: bitte nach ./.env umziehen)." >&2
+    exit 1
+  fi
+done
+template=$(awk '/^# --- compose ---$/ { on = 1; next } /^# --- / { on = 0 } on' .env.example)
+if [[ -z "$template" ]]; then
+  echo 'Compose block missing in .env.example.' >&2
   exit 1
 fi
 
@@ -27,6 +36,6 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     FLEET_TOTP_KEY) printf 'FLEET_TOTP_KEY=%s\n' "$key" ;;
     *) printf '%s\n' "$line" ;;
   esac
-done < .env.example > "$tmp"
+done <<< "$template" > "$tmp"
 ln "$tmp" .env
-echo 'Created .env with mode 0600. Configure the public URL and proxy settings before running update.sh.'
+echo "Created $PWD/.env with mode 0600. Configure the public URL and proxy settings before running deploy/compose/update.sh."
