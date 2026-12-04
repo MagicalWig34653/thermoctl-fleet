@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
+Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
+letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
+Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
+Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
+Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
+
 ## 2026-12-04: `.env` im Projektordner, eine Vorlage `.env.example` in der Wurzel (Karte 42E0A609)
 Entscheidung (Regelwerk 3A242B13 ENV-WURZEL/ENV-ORT/COMPOSE, Abschnitt 11 Schritt 1): Swarm- und
 Compose-Skripte lesen `./.env` in der Wurzel des deploy-Checkouts. `deploy/swarm/stack.env.example`

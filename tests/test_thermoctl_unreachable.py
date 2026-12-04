@@ -181,4 +181,4 @@ def test_each_disorder_has_one_term_one_symbol_and_is_not_counted_reachable(
 
     assert (metrics.reachable_count, metrics.reachable_ok) == (0, False)
     assert metrics.attention_foot == "2 melden sich nicht · 1 thermoctl nicht erreichbar"
-    assert item.icon == "server"
+    assert item.icon == "unplug"

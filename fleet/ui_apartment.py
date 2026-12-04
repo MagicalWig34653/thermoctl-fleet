@@ -120,7 +120,7 @@ from fleet.ui_format import (
 )
 from fleet.ui_house import FAULT_KIND_LABELS, FAULT_NEXT_STEP_TEXT, NEXT_STEP_TEXT, STATUS_LABELS
 from fleet.ui_storage_wear import StorageWearDisplay, build_storage_wear_display
-from protocol import FaultKind
+from protocol import FaultKind, Heartbeat
 from protocol.backups import BackupKind
 from protocol.commands import CommandType
 from protocol.desired_state import DesiredState
@@ -327,6 +327,7 @@ def build_desired_state_outcome_display(
 # else is shown unmodified rather than guessed at.
 _ZIGBEE_BRIDGE_TRANSLATIONS: dict[str, str] = {
     "connected": "verbunden",
+    "disconnected": "getrennt",
 }
 
 
@@ -337,6 +338,33 @@ def _format_zigbee_bridge(raw: str) -> str:
     return format_technical_reason(raw)
 
 
+# thermoctl's two values of `mode` (its `health_report`), in its own German words.
+_MODE_LABELS: dict[str, str] = {
+    "armed": "Scharf geschaltet (schaltet die Heizung)",
+    "dry_run": "Probebetrieb (schaltet nichts)",
+}
+
+
+def _format_mode(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    return _MODE_LABELS.get(raw) or format_technical_reason(raw)
+
+
+def _bridge_text(heartbeat: Heartbeat) -> str | None:
+    """The bridge value shown next to the fault list: an open bridge fault
+    wins over "connected", the page must not say both."""
+
+    devices = heartbeat.devices
+    if devices is None or devices.zigbee_bridge == "unknown":
+        return None
+    if devices.zigbee_bridge == "connected" and any(
+        fault.kind == FaultKind.BRIDGE_FAULT for fault in heartbeat.open_faults
+    ):
+        return "gestört, siehe Störungen"
+    return _format_zigbee_bridge(devices.zigbee_bridge)
+
+
 def _truncate_error_text(error_text: str) -> str:
     if len(error_text) <= _MAX_ERROR_TEXT_DISPLAY_LENGTH:
         return error_text
@@ -344,7 +372,7 @@ def _truncate_error_text(error_text: str) -> str:
 
 
 def _format_duration_seconds(duration_s: float) -> str:
-    return f"{duration_s:.1f} s"
+    return f"{duration_s:.1f} s".replace(".", ",")
 
 
 def _absence_alarm_open(storage: Storage, apartment_id: str) -> bool:
@@ -1358,11 +1386,7 @@ def build_apartment_detail(
         weakest_battery_percent=devices.weakest_battery_percent if devices else None,
         worst_signal_quality=devices.worst_signal_quality if devices else None,
         silent_devices=devices.silent_devices if devices else None,
-        zigbee_bridge=(
-            _format_zigbee_bridge(devices.zigbee_bridge)
-            if devices and devices.zigbee_bridge != "unknown"
-            else None
-        ),
+        zigbee_bridge=_bridge_text(heartbeat),
         per_device=per_device,
         agent_version=heartbeat.agent,
         thermoctl_version=heartbeat.thermoctl.version,
@@ -1380,7 +1404,7 @@ def build_apartment_detail(
         # specification) is left out instead of contradicting it.
         show_disk_free=heartbeat.storage is None or heartbeat.storage.data_free_percent is None,
         clock_drift_s=heartbeat.system.clock_drift_s,
-        mode=heartbeat.thermoctl.mode,
+        mode=_format_mode(heartbeat.thermoctl.mode),
         thermoctl_reachable=heartbeat.thermoctl.reachable,
         last_decision_text=(
             f"vor {relative_duration(now, control.last_decision)}"

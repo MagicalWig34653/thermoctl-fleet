@@ -657,7 +657,7 @@ def test_battery_signal_version_system_and_control_fields(storage: Storage) -> N
     assert detail.memory_free_percent == 41
     assert detail.disk_free_percent == 68
     assert detail.clock_drift_s == 0.4
-    assert detail.mode == "armed"
+    assert detail.mode == "Scharf geschaltet (schaltet die Heizung)"
     assert detail.thermoctl_reachable is True
     assert detail.zones == 6
     assert detail.zones_without_reading == 0
