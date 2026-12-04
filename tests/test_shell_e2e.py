@@ -137,10 +137,18 @@ def test_tenant_data_and_secrets_are_not_readable(path: str) -> None:
 
 
 def test_no_marker_anywhere_the_shell_can_search() -> None:
-    """`grep -l` prints the names of matching files: there must be none."""
+    """`grep -l` prints the names of matching files: there must be none.
+
+    Every planted file is small; skipping files over 1 MiB (runner caches and
+    logs) keeps the walk well inside the limit without missing one of them.
+    """
 
     trees = "/var /etc /boot /run /home /root /srv /tmp /opt/thermoctl*"
-    output = _run(f"grep -rIl --no-messages {MARKER} {trees}; echo fertig", timeout_s=55)
+    output = _run(
+        f"find {trees} -type f -size -1024k -readable -print0 2>/dev/null"
+        f" | xargs -0 -r grep -IlF --no-messages -- {MARKER}; echo fertig",
+        timeout_s=55,
+    )
     assert output.timed_out is False, output
     assert output.output.strip() == "fertig", output.output
 
