@@ -132,23 +132,59 @@ die Firewall-Regel gilt also immer.
 ### Rückweg für bestehende Overlay-Installationen
 
 Installationen von vor dem veröffentlichten Port haben in `stack.env`
-`FLEET_PROXY_NETWORK=fleet-proxy` und ein angeschlossenes Overlay. Nach
-`git pull --ff-only`:
+`FLEET_PROXY_NETWORK=fleet-proxy` und ein angeschlossenes Overlay.
+Notiere vor `git pull` den bisherigen Stand: `git rev-parse HEAD` (das ist
+`<ALTER_COMMIT>`) und den laufenden Digest (`<ALTER_DIGEST>`, Ausgabe von
+`update.sh` oder `docker service inspect --format
+'{{.Spec.TaskTemplate.ContainerSpec.Image}}' thermoctl-fleet_fleet`).
+
+Nach `git pull --ff-only`:
 
 1. Firewall-Regel für `28000` (oder den gewählten `PUBLISHED_PORT`) auf
    allen Knoten setzen, **bevor** `update.sh` läuft.
-2. Weiter über das Overlay (nichts am Proxy ändern):
+2. **Weg 2, weiter über das Overlay** (nichts am Proxy ändern):
    `cp deploy/swarm/override.example.yaml deploy/swarm/override.yaml`,
    dann `./deploy/swarm/update.sh`.
-3. Oder auf den Port umstellen: Proxy auf `http://<KNOTEN>:28000` zeigen,
+3. **Weg 3, auf den Port umstellen:** Proxy auf `http://<KNOTEN>:28000` zeigen,
    `FLEET_UI_TRUSTED_PROXIES` auf das `ingress`-Subnetz,
    `FLEET_PROXY_NETWORK=` leeren, `rm deploy/swarm/override.yaml` (sonst
    verlangt die Vorlage weiter das Netz), `./deploy/swarm/update.sh`. Danach den
    Proxy vom Overlay lösen und `docker network rm fleet-proxy`.
 
-Zurück zum alten Stand: `override.yaml` behalten und mit dem bisherigen
-Digest `./deploy/swarm/update.sh '<ALTER_DIGEST>'`; die Betriebsdateien bei
-Bedarf mit `git checkout <ALTER_COMMIT> -- deploy/swarm` zurücksetzen.
+#### Zurück zum alten Stand
+
+Nur mit den neuen Skripten zurück auf das alte Image (Betriebsdateien
+bleiben neu): `./deploy/swarm/update.sh '<ALTER_DIGEST>'`. Das reicht, solange
+das alte Image kein anderes Datenbankschema braucht.
+
+Ganz zurück, also auch die alten Betriebsdateien ohne veröffentlichten Port:
+Die alten Skripte verlangen `FLEET_PROXY_NETWORK` und brechen bei jeder
+`PUBLISHED_PORT`-Zeile mit „Unbekannter Konfigurationsschlüssel“ ab, auch
+wenn sie leer ist.
+
+- **Weg 2 (Overlay behalten):** in `stack.env` die Zeile `PUBLISHED_PORT=`
+  löschen (falls vorhanden), dann
+  `git checkout <ALTER_COMMIT> -- deploy/swarm` und
+  `./deploy/swarm/update.sh '<ALTER_DIGEST>'`. `override.yaml` darf liegen
+  bleiben, die alten Skripte lesen es nicht.
+- **Weg 3 (auf den Port umgestellt):**
+  1. Overlay neu anlegen, falls gelöscht:
+     `docker network create --driver overlay fleet-proxy` (läuft der Proxy
+     als einzelner Container, zusätzlich `--attachable`) und den Proxy wieder
+     anhängen.
+  2. In `stack.env`: `FLEET_PROXY_NETWORK=fleet-proxy` setzen, die Zeile
+     `PUBLISHED_PORT=` ganz löschen und `FLEET_UI_TRUSTED_PROXIES` wieder auf
+     das Overlay-Subnetz stellen
+     (`docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' fleet-proxy`).
+  3. `git checkout <ALTER_COMMIT> -- deploy/swarm`, dann
+     `./deploy/swarm/update.sh '<ALTER_DIGEST>'`. Der alte Stack hat keine
+     `ports`; Swarm schließt den veröffentlichten Port dabei selbst.
+  4. Den Proxy wieder auf `http://thermoctl-fleet:8000` zeigen lassen und
+     `./deploy/swarm/healthcheck.sh` ausführen. Die Firewall-Regel für den
+     Port kann bleiben.
+
+Später wieder vorwärts: `git checkout HEAD -- deploy/swarm` (oder
+`git pull --ff-only`) und wie oben Weg 2 oder Weg 3.
 
 ### Externe MariaDB (optional)
 
