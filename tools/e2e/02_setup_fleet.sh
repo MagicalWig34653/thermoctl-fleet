@@ -5,7 +5,7 @@
 # namespace, so cross-VM port publishing would need extra plumbing for no
 # real benefit -- running fleet next to the agent's own Docker daemon, on
 # the VM's Docker bridge, is what "reachable from the VM" needs). TLS via a
-# throwaway CA (tools/e2e/gen_test_ca.py, never committed) passed straight
+# throwaway CA (tools/e2e/gen_test_ca.py over tools/test_tls.py, never committed) passed straight
 # to uvicorn's own --ssl-certfile/--ssl-keyfile (the same mechanism
 # tests/tls_support.py uses for real-TLS pytest runs) -- Dockerfile.fleet's
 # own CMD runs plain HTTP, so this overrides the container command instead
@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 VM_IP="$(limactl shell "$VM_NAME" -- hostname -I | awk '{print $1}')"
 echo "== generating a throwaway CA/leaf cert (127.0.0.1, 172.17.0.1, $VM_IP) =="
-python3 "$REPO_ROOT/tools/e2e/gen_test_ca.py" "$WORK/tls" 127.0.0.1 172.17.0.1 "$VM_IP" > "$WORK/fingerprint.txt"
+(cd "$REPO_ROOT" && python3 -m tools.e2e.gen_test_ca "$WORK/tls" 127.0.0.1 172.17.0.1 "$VM_IP") > "$WORK/fingerprint.txt"
 FINGERPRINT="$(cat "$WORK/fingerprint.txt")"
 echo "certificate_fingerprint=$FINGERPRINT"
 

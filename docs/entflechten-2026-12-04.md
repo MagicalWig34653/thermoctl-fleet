@@ -110,6 +110,7 @@ importieren, `tools` aber nicht `tests`.
   `tests/sim/*` und ein Lauf von `python -m tools.e2e.gen_test_ca` mit einer
   Prüfung der SAN-Liste.
 - **Sichtbares Verhalten:** keines.
+- **Stand:** umgesetzt (Karte 4912AE25), `tools/test_tls.py`.
 
 ### Später (keine Karte in dieser Runde)
 
