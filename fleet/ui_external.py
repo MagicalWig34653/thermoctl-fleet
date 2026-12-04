@@ -329,13 +329,12 @@ def external_backups_page(
 ) -> HTMLResponse:
     record = _require_instance(storage, instance_id)
     now = datetime.now(UTC)
-    naive_now = now.replace(tzinfo=None)
     summaries = storage.list_external_backups(instance_id)
     rows = [
         BackupRow(
             id=summary.backup_id,
             created=format_local_datetime(summary.created_at),
-            age=f"vor {relative_duration(naive_now, summary.created_at.replace(tzinfo=None))}",
+            age=f"vor {relative_duration(now, summary.created_at)}",
             size=_size_text(summary.size_bytes),
             hash_short=summary.content_hash[:12],
         )

@@ -528,7 +528,7 @@ def _format_size_bytes(size_bytes: int) -> str:
     "how big is this file" (unlike RAM/disk *capacity*, which this
     codebase already reports in binary percentages elsewhere) -- a comma,
     not a period, as the decimal separator, matching every other
-    German-rendered number in this module (`duration_text` et al. use
+    German-rendered number in this module (`fleet.ui_format.duration_text` et al. use
     whole numbers only, so this is the first fractional one)."""
 
     if size_bytes < 1000:

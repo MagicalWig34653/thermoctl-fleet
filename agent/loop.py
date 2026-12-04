@@ -418,7 +418,7 @@ def _as_aware_utc(value: datetime) -> datetime:
     clock either. A naive `Command.expires_at` (never produced by
     `fleet.storage.Storage.create_command`, which always stamps a
     UTC-aware value, but not excluded by the model itself) is assumed to
-    already be UTC, for the same reason `fleet/storage.py::_naive_utc`
+    already be UTC, for the same reason `fleet/storage.py::naive_utc`
     treats naive timestamps as UTC throughout that module.
     """
 
