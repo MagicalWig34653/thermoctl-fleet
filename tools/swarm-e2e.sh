@@ -20,7 +20,7 @@ if [[ "$mode" == smoke && $# != 2 ]] || [[ "$mode" == update && $# != 4 ]]; then
 fi
 
 work=$(mktemp -d)
-export FLEET_SWARM_ENV="$work/stack.env"
+export FLEET_SWARM_ENV="$work/.env"
 export FLEET_SWARM_OVERRIDE="$work/override.yaml"
 export FLEET_SWARM_LOCAL_IMAGES=1
 swarm="$root/deploy/swarm"
