@@ -362,3 +362,26 @@ def test_warning_mark_is_a_red_triangle_like_in_thermoctl(
     legend = html[html.index('class="zigbee-legend"'):]
     key = re.search(r'<svg class="zigbee-key-mark".*?</svg>', legend, re.S)
     assert key and "<polygon" in key.group(0)
+
+
+def test_page_draws_each_link_exactly_as_its_path_curves_included(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Kreuzreview Runde 7, Nachprüfung C: Die Layouttests prüfen `PlacedLink.path`; hier
+    wird geprüft, dass die Seite genau diese Pfade zeichnet, auch die Kurven (Q), und
+    nicht etwa gerade Linien zwischen den Endpunkten."""
+
+    from tests.test_ui_zigbee_layout import _small_net
+
+    report = _small_net()
+    _gateway(storage, "w-curve", report)
+    login_as(role_id=ensure_admin_role(storage))
+
+    drawn = re.findall(
+        r'<path class="zigbee-link [a-z]+" d="([^"]+)"',
+        _chart(client.get("/ui/apartments/w-curve").text),
+    )
+
+    expected = [link.path for link in build_topology_view(report, NOW).links]
+    assert drawn == expected
+    assert any(" Q" in d for d in drawn), drawn

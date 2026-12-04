@@ -4,17 +4,18 @@ Last updated: 2026-12-04.
 
 ## Zigbee-Netz, Kreuzreview Runde 7 (2026-12-04, Karte 1E9E3185)
 
-- **Keine Linie durch ein fremdes Symbol, allgemein:** Findet eine Verbindung weder eine
-  freie Gerade noch eine freie Kurve (`_bend`), läuft sie über Bahnen (`_Lanes`): Kreise
-  knapp außerhalb jedes Rings, radiale Schritte durch Lücken eines Rings, seitlich am
-  Diagramm vorbei und unter der Bandreihe hinein. Gilt auch für Baumkanten, wenn das
-  Wachsen der Ringe an seiner Grenze endet. Geprüft an allen Testnetzen, dem Netz aus dem
-  Review (neun Router) und vier festen Zufallsnetzen mit 40 Geräten und 70 Verbindungen;
-  dort sehen Bahnen gedrängt aus (mehrere Linien auf demselben Kreis), echte Netze sind
-  meist baumförmig und brauchen sie selten.
+- **Schwache Zweige zuerst, ohne neue Linien durch fremde Symbole:** Die Reihenfolge
+  „schwach zuerst“ (oben, mittig im Fächer) gilt nur, wenn sie nicht mehr Linien durch ein
+  fremdes Symbol hat als die Reihenfolge der Meldung; sonst gilt diese (Gleichstand:
+  schwach zuerst). Dafür wird das Netz bei Bedarf zweimal ausgelegt. Die zwischenzeitliche
+  Bahnführung (dae6ddb) ist zurückgenommen. Grenze: Linien, für die `_bend` keine freie
+  Kurve findet, laufen weiter gerade durch ein Symbol, wenn das schon in der Reihenfolge
+  der Meldung so ist -- wie auf `main` (z. B. neun Router, Endgerät an Router 4, Verbindung
+  von Router 9; in den Zufallstestnetzen 4 bis 11 Linien je Netz). Nicht Teil dieser Runde.
 - **Schmaler Rahmen:** Beim Laden und nach jeder Größenänderung steht der sichtbare
   Ausschnitt mittig über allen schwachen Geräten zusammen (auch ohne Pfad), bis man selbst
-  verschoben hat; ohne schwache Geräte über der Mitte. Grenze: Sind die schwachen Geräte
+  verschoben hat, und wieder, sobald es zwischendurch ganz in den Rahmen gepasst hat;
+  ohne schwache Geräte über der Mitte. Grenze: Sind die schwachen Geräte
   zusammen breiter als der Rahmen (auf 390 px ab etwa 320 px, z. B. sechs schwache
   Endgeräte an einem von acht Routern), sind nur die mittleren ganz zu sehen; der
   Verschiebe-Hinweis steht dann darüber.
@@ -23,7 +24,8 @@ Last updated: 2026-12-04.
   zuerst.“); „Keine Angabe“ umfasst „ihre Netzkarte zeigt außer ihr selbst nichts oder nur
   verbundene Geräte ohne Empfangswert“ (auch eine Karte nur mit Koordinator samt LQI).
 - **Tests:** Zweigreihenfolge mit dem schwachen Gerät am dritten Router (scheitert ohne
-  `roots.sort`); Bildunterschrift muss die Gerätezahl der Seite genau nennen.
+  `roots.sort`); Bildunterschrift muss die Gerätezahl der Seite genau nennen; die Seite
+  zeichnet jede Linie genau als `PlacedLink.path`, Kurven eingeschlossen.
 
 ## Zigbee-Netz, Abnahme-Nits Runde 6 (2026-12-04, Karte 1E9E3185)
 
