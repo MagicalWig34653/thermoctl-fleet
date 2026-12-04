@@ -18,7 +18,8 @@ and test is unaffected.
 
 `report_now` sends one heartbeat at once (card 0DC50CB8) through
 `agent.heartbeat_reporter.HeartbeatReporter`, the same object
-`run_heartbeat_loop` uses every 120 s, and fails if it was not delivered. `agent_restart` is the one stage-1 command genuinely
+`run_heartbeat_loop` uses every 120 s, and fails if it was not delivered.
+`agent_restart` is the one stage-1 command genuinely
 executed since P5.2; **`backup_now` is genuinely executed since P5.5a**
 (`create_backup`, `agent/encryption.py`, `_handle_backup_now`) -- both
 kinds of backup (device configuration, plain JSON; operational data, real
