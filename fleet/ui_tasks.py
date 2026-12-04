@@ -1,4 +1,4 @@
-""""Aufgaben" -- section 9's third view (P3.4/P3.4a): "what is due: battery
+""" "Aufgaben" -- section 9's third view (P3.4/P3.4a): "what is due: battery
 rounds, updates, unconfirmed faults -- the list people actually work from."
 
 Builds the German-language view model `fleet/templates/ui/tasks.html`
@@ -404,9 +404,7 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
         # like "3 Std." does not sort correctly against "50 Min.").
         key=lambda pair: (naive_utc(pair[1].since), pair[0].apartment_id, pair[1].zone),
     )
-    unconfirmed_faults = [
-        _fault_task(overview, fault, now) for overview, fault in overdue_faults
-    ]
+    unconfirmed_faults = [_fault_task(overview, fault, now) for overview, fault in overdue_faults]
     weak_signals = sorted(
         (task for task in (_weak_signal_task(overview, now) for overview in overviews) if task),
         key=lambda task: (task.worst_signal_quality, task.apartment_id),

@@ -334,9 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     reset_totp_parser.add_argument("username")
 
-    unlock_parser = subparsers.add_parser(
-        "unlock", help="Clear a lockout for an existing account."
-    )
+    unlock_parser = subparsers.add_parser("unlock", help="Clear a lockout for an existing account.")
     unlock_parser.add_argument("username")
 
     delete_parser = subparsers.add_parser("delete-user", help="Delete a UI account.")

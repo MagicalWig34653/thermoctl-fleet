@@ -136,9 +136,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ux_device_registrations_device_id_active", table_name="device_registrations"
-    )
+    op.drop_index("ux_device_registrations_device_id_active", table_name="device_registrations")
     op.drop_index("ix_device_registrations_apartment_id", table_name="device_registrations")
     op.drop_index("ix_device_registrations_code_hash", table_name="device_registrations")
     op.drop_index("ix_device_registrations_device_id", table_name="device_registrations")

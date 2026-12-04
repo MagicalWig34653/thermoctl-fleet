@@ -67,12 +67,8 @@ def upgrade() -> None:
         sa.Column("raised_at", sa.DateTime(), nullable=False),
         sa.Column("cleared_at", sa.DateTime(), nullable=True),
         sa.Column("snoozed_until", sa.DateTime(), nullable=True),
-        sa.Column(
-            "raise_notified", sa.Boolean(), nullable=False, server_default=sa.false()
-        ),
-        sa.Column(
-            "clear_notified", sa.Boolean(), nullable=False, server_default=sa.false()
-        ),
+        sa.Column("raise_notified", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("clear_notified", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.create_index("ix_alarms_apartment_id", "alarms", ["apartment_id"])
     create_partial_unique_index(

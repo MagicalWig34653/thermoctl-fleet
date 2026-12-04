@@ -41,7 +41,7 @@ from fleet.ui_auth import (
     totp_key,
     verify_totp,
 )
-from fleet.ui_format import format_local_datetime
+from fleet.ui_format import format_audit_result, format_audit_tool, format_local_datetime
 from fleet.ui_routes import router, templates
 from protocol.maintenance import (
     DEFAULT_GRANT_DURATION,
@@ -100,8 +100,8 @@ def _render(
             "at": format_local_datetime(e.at),
             "person": e.person,
             "apartment_id": e.apartment_id,
-            "tool": e.tool,
-            "status": e.status,
+            "tool": format_audit_tool(e.tool),
+            "status": format_audit_result(e.tool, e.status),
             "command": e.command,
             "exit_code": e.exit_code,
         }

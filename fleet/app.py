@@ -522,9 +522,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     backup_retention_interval_s = float(
         os.environ.get(_BACKUP_RETENTION_INTERVAL_ENV, _DEFAULT_BACKUP_RETENTION_INTERVAL_S)
     )
-    backup_retention_task = asyncio.create_task(
-        _backup_retention_loop(backup_retention_interval_s)
-    )
+    backup_retention_task = asyncio.create_task(_backup_retention_loop(backup_retention_interval_s))
 
     data_retention_interval_s = float(
         os.environ.get(_DATA_RETENTION_INTERVAL_ENV, _DEFAULT_DATA_RETENTION_INTERVAL_S)
@@ -542,13 +540,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     log_retention_interval_s = float(
-        os.environ.get(
-            _LOG_RETENTION_CHECK_INTERVAL_ENV, _DEFAULT_LOG_RETENTION_CHECK_INTERVAL_S
-        )
+        os.environ.get(_LOG_RETENTION_CHECK_INTERVAL_ENV, _DEFAULT_LOG_RETENTION_CHECK_INTERVAL_S)
     )
-    log_retention_days = int(
-        os.environ.get(_LOG_RETENTION_DAYS_ENV, _DEFAULT_LOG_RETENTION_DAYS)
-    )
+    log_retention_days = int(os.environ.get(_LOG_RETENTION_DAYS_ENV, _DEFAULT_LOG_RETENTION_DAYS))
     log_retention_task = asyncio.create_task(
         _log_retention_loop(log_retention_interval_s, log_retention_days)
     )
@@ -702,9 +696,7 @@ def receive_heartbeat(
 
 @app.post("/v1/heartbeats", status_code=204)
 def receive_heartbeats_batch(
-    heartbeats: Annotated[
-        list[Heartbeat], Body(min_length=1, max_length=MAX_CATCH_UP_HEARTBEATS)
-    ],
+    heartbeats: Annotated[list[Heartbeat], Body(min_length=1, max_length=MAX_CATCH_UP_HEARTBEATS)],
     authenticated_apartment: str = Depends(require_apartment_token_by_hash),
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> None:
@@ -1017,9 +1009,7 @@ async def commands_stream(
     poll_interval_s = float(
         os.environ.get(_COMMANDS_POLL_INTERVAL_ENV, _DEFAULT_COMMANDS_POLL_INTERVAL_S)
     )
-    retry_ms = int(
-        os.environ.get(_COMMANDS_SSE_RETRY_MS_ENV, _DEFAULT_COMMANDS_SSE_RETRY_MS)
-    )
+    retry_ms = int(os.environ.get(_COMMANDS_SSE_RETRY_MS_ENV, _DEFAULT_COMMANDS_SSE_RETRY_MS))
 
     if wait == 0:
         pending = await asyncio.to_thread(
@@ -1037,9 +1027,7 @@ async def commands_stream(
         )
 
     ping_interval_s = float(
-        os.environ.get(
-            _COMMANDS_SSE_PING_INTERVAL_ENV, _DEFAULT_COMMANDS_SSE_PING_INTERVAL_S
-        )
+        os.environ.get(_COMMANDS_SSE_PING_INTERVAL_ENV, _DEFAULT_COMMANDS_SSE_PING_INTERVAL_S)
     )
     events = _stream_command_events(
         storage,
@@ -1443,9 +1431,7 @@ def fetch_pending_restore(
         return Response(status_code=204)
     summary, key_block = fetched
 
-    operational_path = storage.get_backup_storage_path(
-        authenticated_apartment, summary.backup_id
-    )
+    operational_path = storage.get_backup_storage_path(authenticated_apartment, summary.backup_id)
     if operational_path is None:  # pragma: no cover -- would mean the backup row vanished
         return Response(status_code=204)
     operational_bytes = backup_storage.read(operational_path)
@@ -1459,9 +1445,9 @@ def fetch_pending_restore(
         )
         if device_config_path is not None:
             device_config_backup_id = device_config_summary.backup_id
-            device_config_b64 = base64.b64encode(
-                backup_storage.read(device_config_path)
-            ).decode("ascii")
+            device_config_b64 = base64.b64encode(backup_storage.read(device_config_path)).decode(
+                "ascii"
+            )
 
     pending = PendingRestore(
         key_block_b64=base64.b64encode(key_block).decode("ascii"),
@@ -1482,7 +1468,7 @@ def report_restore_result(
     result: RestoreResult,
     authenticated_apartment: str = Depends(require_apartment_token_by_hash),
 ) -> None:
-    """"Report result to the fleet (success/failure, no content)" (owner
+    """ "Report result to the fleet (success/failure, no content)" (owner
     decision) -- logged, not stored: there is no per-restore row left to
     attach this to by the time it arrives (`fetch_and_delete_pending_restore`
     already deleted it), and the work order is explicit that this is a
@@ -1923,9 +1909,7 @@ def _registration_throttle_config(purpose: str) -> tuple[int, float, float]:
     )
 
 
-def _enforce_registration_throttle(
-    storage: Storage, ip: str, purpose: str, now: datetime
-) -> None:
+def _enforce_registration_throttle(storage: Storage, ip: str, purpose: str, now: datetime) -> None:
     """Reserve-then-verify (P3.0's own pattern, `fleet.storage.Storage
     .reserve_registration_throttle`) -- **checked before any DB lookup of
     the registration/verification code itself** (work order's own explicit
@@ -1952,9 +1936,7 @@ def _uniform_registration_failure() -> HTTPException:
     without exception, so an attacker probing this endpoint learns nothing
     about *which* of those applies."""
 
-    return HTTPException(
-        status_code=400, detail="Registration failed.", headers=_NO_STORE_HEADERS
-    )
+    return HTTPException(status_code=400, detail="Registration failed.", headers=_NO_STORE_HEADERS)
 
 
 def _uniform_registration_lookup_failure() -> HTTPException:

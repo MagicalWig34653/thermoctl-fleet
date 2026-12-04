@@ -140,22 +140,27 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
         if overview.zigbee_topology is None and overview.latest is not None:
             devices = overview.latest.heartbeat.devices
             worst = devices.worst_signal_quality if devices else None
-            without_map.append(replace(
-                entry, signal_quality=worst,
-                signal_alarm=worst is not None and worst < SIGNAL_WEAK_BELOW,
-                stale_hint=_stale_hint(now, overview),
-            ))
+            without_map.append(
+                replace(
+                    entry,
+                    signal_quality=worst,
+                    signal_alarm=worst is not None and worst < SIGNAL_WEAK_BELOW,
+                    stale_hint=_stale_hint(now, overview),
+                )
+            )
             continue
         row = _row(overview, now)
         if row is None:
             unknown.append(entry)
         else:
             ranked.append(row)
-    ranked.sort(key=lambda row: (
-        -row.no_path,
-        row.worst_lqi if row.worst_lqi is not None else 0,
-        row.apartment_id,
-    ))
+    ranked.sort(
+        key=lambda row: (
+            -row.no_path,
+            row.worst_lqi if row.worst_lqi is not None else 0,
+            row.apartment_id,
+        )
+    )
     unknown.sort(key=lambda row: row.apartment_id)
     without_map.sort(key=lambda row: (row.signal_quality or 0, row.apartment_id))
     return SignalView(

@@ -48,9 +48,7 @@ def run_migrations_online() -> None:
     # Same per-dialect options and session settings as the running service
     # (`fleet.db_dialect`: on MariaDB strict mode, UTC, utf8mb4) -- the DDL
     # must run under the same rules as the later writes.
-    connectable = prepare_engine(
-        create_engine(url, poolclass=pool.NullPool, **engine_options(url))
-    )
+    connectable = prepare_engine(create_engine(url, poolclass=pool.NullPool, **engine_options(url)))
     with connectable.connect() as connection:
         context.configure(
             connection=connection,

@@ -1,4 +1,4 @@
-""""Wohnungen" -- the fleet UI's searchable/filterable apartment list
+""" "Wohnungen" -- the fleet UI's searchable/filterable apartment list
 (UI-redesign stage 2, information-architecture area 2).
 
 Reuses `fleet.ui_house.build_house_overview`'s already-sorted, already

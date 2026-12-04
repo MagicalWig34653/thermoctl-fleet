@@ -410,9 +410,7 @@ def resolve_client_ip(request: Request) -> str:
     if networks and _ip_in_networks(direct_peer, networks):
         forwarded_for = request.headers.get("x-forwarded-for")
         if forwarded_for:
-            chain = [
-                _strip_port(entry) for entry in forwarded_for.split(",") if entry.strip()
-            ]
+            chain = [_strip_port(entry) for entry in forwarded_for.split(",") if entry.strip()]
             for candidate in reversed(chain):
                 if not _ip_in_networks(candidate, networks):
                     resolved = candidate
@@ -607,9 +605,7 @@ def authenticate(
     # 3: a failure while already locked changes nothing there), not
     # something this function pre-empts.
     locked = (
-        user is not None
-        and user.locked_until is not None
-        and naive_utc(now) < user.locked_until
+        user is not None and user.locked_until is not None and naive_utc(now) < user.locked_until
     )
 
     using_webauthn = webauthn_assertion is not None

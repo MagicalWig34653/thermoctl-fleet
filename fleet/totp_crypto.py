@@ -87,8 +87,8 @@ def load_totp_key(raw: str | None) -> bytes:
     if not raw:
         raise TotpKeyError(
             f"{TOTP_KEY_ENV} is not set. Generate one with: "
-            "python -c \"import base64, os; "
-            "print(base64.urlsafe_b64encode(os.urandom(32)).decode())\""
+            'python -c "import base64, os; '
+            'print(base64.urlsafe_b64encode(os.urandom(32)).decode())"'
         )
     try:
         key = base64.urlsafe_b64decode(_pad_b64(raw))
@@ -96,8 +96,7 @@ def load_totp_key(raw: str | None) -> bytes:
         raise TotpKeyError(f"{TOTP_KEY_ENV} is not valid base64.") from exc
     if len(key) != _KEY_LENGTH_BYTES:
         raise TotpKeyError(
-            f"{TOTP_KEY_ENV} must decode to exactly {_KEY_LENGTH_BYTES} bytes "
-            f"(got {len(key)})."
+            f"{TOTP_KEY_ENV} must decode to exactly {_KEY_LENGTH_BYTES} bytes (got {len(key)})."
         )
     return key
 

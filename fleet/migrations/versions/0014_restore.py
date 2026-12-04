@@ -60,9 +60,7 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(), nullable=False),
         sa.Column("created_by", sa.String(length=255), nullable=False),
     )
-    op.create_index(
-        "ix_pending_restores_apartment_id", "pending_restores", ["apartment_id"]
-    )
+    op.create_index("ix_pending_restores_apartment_id", "pending_restores", ["apartment_id"])
 
 
 def downgrade() -> None:

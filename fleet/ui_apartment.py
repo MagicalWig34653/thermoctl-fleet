@@ -1,4 +1,4 @@
-""""Eine Wohnung" -- section 9's second view (P3.2): one apartment's detail page.
+""" "Eine Wohnung" -- section 9's second view (P3.2): one apartment's detail page.
 
 Builds the German-language view model `fleet/templates/ui/apartment.html`
 renders, from `Storage`'s new P3.2 read functions (`get_heartbeat_history`,
@@ -481,13 +481,9 @@ def _build_command_display(
         expires_text=_format_timestamp(record.expires_at),
         status_label=_command_status_label(record, now),
         duration_text=(
-            _format_duration_seconds(record.duration_s)
-            if record.duration_s is not None
-            else None
+            _format_duration_seconds(record.duration_s) if record.duration_s is not None else None
         ),
-        error_text=(
-            _truncate_error_text(record.error_text) if record.error_text else None
-        ),
+        error_text=(_truncate_error_text(record.error_text) if record.error_text else None),
         log_excerpt=_build_log_excerpt_display(storage, record),
         bundle=_build_diagnostic_bundle_display(storage, record),
     )
@@ -1165,9 +1161,7 @@ def build_apartment_detail(
     # P5.5b -- see `ApartmentDetail`'s own docstring for what each field
     # gates in the template.
     current_device = storage.get_current_device_for_apartment(apartment_id)
-    restore_device_recipient = (
-        current_device.age_recipient if current_device is not None else None
-    )
+    restore_device_recipient = current_device.age_recipient if current_device is not None else None
     restore_operational_backups = [
         _build_backup_display(summary)
         for summary in storage.get_operational_data_backups_for_apartment(apartment_id)
@@ -1369,9 +1363,7 @@ def build_apartment_detail(
         protocol_version=heartbeat.protocol_version,
         outdated=latest.outdated,
         uptime_text=(
-            None
-            if heartbeat.system.uptime_s is None
-            else duration_text(heartbeat.system.uptime_s)
+            None if heartbeat.system.uptime_s is None else duration_text(heartbeat.system.uptime_s)
         ),
         memory_free_percent=heartbeat.system.memory_free_percent,
         disk_free_percent=heartbeat.system.disk_free_percent,

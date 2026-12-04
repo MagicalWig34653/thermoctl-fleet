@@ -55,12 +55,8 @@ def upgrade() -> None:
     with op.batch_alter_table("apartments") as batch_op:
         batch_op.add_column(sa.Column("reauth_old_token_hash", sa.String(length=64), nullable=True))
         batch_op.add_column(sa.Column("rotation_nonce_hash", sa.String(length=64), nullable=True))
-        batch_op.add_column(
-            sa.Column("rotation_nonce_expires_at", sa.DateTime(), nullable=True)
-        )
-        batch_op.add_column(
-            sa.Column("rotation_nonce_consumed_at", sa.DateTime(), nullable=True)
-        )
+        batch_op.add_column(sa.Column("rotation_nonce_expires_at", sa.DateTime(), nullable=True))
+        batch_op.add_column(sa.Column("rotation_nonce_consumed_at", sa.DateTime(), nullable=True))
 
 
 def downgrade() -> None:

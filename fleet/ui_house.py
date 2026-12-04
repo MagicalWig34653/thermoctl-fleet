@@ -1,4 +1,4 @@
-""""Das Haus" -- section 9's first view (P3.1): one tile per apartment.
+""" "Das Haus" -- section 9's first view (P3.1): one tile per apartment.
 
 Builds the sorted, German-language view model `fleet/templates/ui/index.html`
 renders, from `Storage.get_house_overview`'s raw per-apartment data

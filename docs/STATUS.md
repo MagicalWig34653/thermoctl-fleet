@@ -2,6 +2,17 @@
 
 Last updated: 2026-12-04.
 
+## Wartungsprotokoll auf Deutsch (2026-12-04, Karte 960F86E4)
+
+- Die Spalten "Werkzeug" und "Ergebnis" im Protokoll von `/ui/maintenance` zeigten die
+  internen Wörter (`grant`, `created`, `revoked`, `no_grant`, Ablehnungsgründe). Jetzt
+  deutsch ("Freigabe" / "erteilt", "widerrufen", "keine Freigabe", "vom Gateway abgelehnt:
+  Signatur ungültig" ...), Texte in `fleet/ui_format.py` (`format_audit_tool`,
+  `format_audit_result`). Unbekannte Werte bleiben unverändert sichtbar.
+- Tests: `test_audit_log_page_speaks_german_not_internal_words` (Seite, echte Einträge),
+  `test_audit_texts_cover_every_tool_and_rejection_reason` (jedes neue Werkzeug und jeder
+  neue Ablehnungsgrund braucht seinen Text).
+
 ## Swarm follow-up after review f-fc0e53eb (2026-12-04, card 5F4E8E9A)
 
 - `docker.yml` tags `:latest` on every push to `main` (rulebook F1), test in `tests/test_workflows.py`.

@@ -75,9 +75,7 @@ def _iso_week(value: date) -> tuple[int, int]:
     return (iso.year, iso.week)
 
 
-def select_backups_to_keep(
-    backups: list[tuple[str, datetime]], now: datetime
-) -> set[str]:
+def select_backups_to_keep(backups: list[tuple[str, datetime]], now: datetime) -> set[str]:
     """Returns the `backup_id`s to keep out of `backups` (a list of
     `(backup_id, created_at)` pairs, one apartment and kind's worth) --
     see the module docstring for the exact scheme. `now` is unused by the
@@ -127,9 +125,7 @@ def select_backups_to_keep(
     return kept
 
 
-def run_backup_retention(
-    storage: Storage, blob_storage: BackupBlobStorage, now: datetime
-) -> int:
+def run_backup_retention(storage: Storage, blob_storage: BackupBlobStorage, now: datetime) -> int:
     """The real cleanup job -- for every `(apartment_id, kind)` group,
     computes `select_backups_to_keep` and deletes everything else (metadata
     row, then blob). Returns the total number of backups deleted, for

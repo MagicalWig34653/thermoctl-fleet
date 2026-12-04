@@ -76,9 +76,7 @@ def upgrade() -> None:
     op.create_index(
         "ix_diagnostic_bundles_command_id", "diagnostic_bundles", ["command_id"], unique=True
     )
-    op.create_index(
-        "ix_diagnostic_bundles_apartment_id", "diagnostic_bundles", ["apartment_id"]
-    )
+    op.create_index("ix_diagnostic_bundles_apartment_id", "diagnostic_bundles", ["apartment_id"])
 
 
 def downgrade() -> None:

@@ -504,7 +504,9 @@ def _clear(
 
 
 def _worst_crossing(
-    lines: list[tuple[int, int]], position: dict[int, Point], centre: int | None,
+    lines: list[tuple[int, int]],
+    position: dict[int, Point],
+    centre: int | None,
 ) -> float:
     """By how much the drawing must grow so that no line of `lines` crosses a symbol:
     the largest clearance / distance over all crossings (1.0 if none)."""
@@ -561,7 +563,13 @@ def _bend(
     for _, control in sorted(options, key=lambda option: option[0]):
         points = _curve(position[a], control, position[b])
         if _inside(points, bounds) and _clear(
-            points, (a, b), position, grid, centre, boxes, blockers,
+            points,
+            (a, b),
+            position,
+            grid,
+            centre,
+            boxes,
+            blockers,
         ):
             return control
     return None
@@ -713,7 +721,7 @@ def _line_crosses(
     points = _drawn_line(a, b, control)
     chunks = []
     for k in range(0, len(points) - 1, DRAWN_CHUNK):
-        piece = points[k:k + DRAWN_CHUNK + 1]
+        piece = points[k : k + DRAWN_CHUNK + 1]
         px, py = [x for x, _ in piece], [y for _, y in piece]
         chunks.append((min(px), min(py), max(px), max(py), piece))
     for x, y, limit in candidates:
@@ -738,8 +746,12 @@ def foreign_crossings(view: "TopologyView") -> int:
     return sum(
         _line_crosses(
             (link.source.index, link.target.index),
-            (link.source.x, link.source.y), (link.target.x, link.target.y),
-            link.control, position, grid, coordinators,
+            (link.source.x, link.source.y),
+            (link.target.x, link.target.y),
+            link.control,
+            position,
+            grid,
+            coordinators,
         )
         for link in view.links
     )
@@ -765,7 +777,10 @@ class _Arrangement:
 
 
 def build_topology_view(
-    report: ZigbeeTopology, now: datetime, *, weak_first: bool = True,
+    report: ZigbeeTopology,
+    now: datetime,
+    *,
+    weak_first: bool = True,
 ) -> TopologyView:
     """`weak_first=False` keeps the order of the report (for comparison in tests)."""
 
@@ -807,8 +822,10 @@ def build_topology_view(
         center_x, center_y = width // 2, outer + MARGIN
         # A weak device below the middle carries its "LQI 40" 34 px below its centre.
         lowest = max(
-            (y + (37 if y >= 0 and node_is_weak(report.nodes[i]) else NODE_CLEARANCE)
-             for i, (_, y) in spot.items()),
+            (
+                y + (37 if y >= 0 and node_is_weak(report.nodes[i]) else NODE_CLEARANCE)
+                for i, (_, y) in spot.items()
+            ),
             default=0.0,
         )
         bottom = ceil(_bottom_edge(lowest, radii.values()))
@@ -852,16 +869,29 @@ def build_topology_view(
             a, b = min(link.source, link.target), max(link.source, link.target)
             if (a, b) not in controls and (a, b) not in ring_tree and a != b:
                 straight = _clear([spot[a], spot[b]], (a, b), spot, grid, centre, band_caption)
-                controls[(a, b)] = None if straight else _bend(
-                    a, b, spot, grid, centre, outer, bounds, band_caption,
+                controls[(a, b)] = (
+                    None
+                    if straight
+                    else _bend(
+                        a,
+                        b,
+                        spot,
+                        grid,
+                        centre,
+                        outer,
+                        bounds,
+                        band_caption,
+                    )
                 )
                 bend = controls[(a, b)]
                 if trusted and straight:
                     clear_straight.add((a, b))
                 elif trusted and bend is not None:
                     (ax, ay), (bx, by) = spot[a], spot[b]
-                    sag = hypot(ax - 2 * bend[0] + bx, ay - 2 * bend[1] + by) / 4 * (
-                        1 / CURVE_STEPS**2 + 1 / DRAWN_CURVE_STEPS**2
+                    sag = (
+                        hypot(ax - 2 * bend[0] + bx, ay - 2 * bend[1] + by)
+                        / 4
+                        * (1 / CURVE_STEPS**2 + 1 / DRAWN_CURVE_STEPS**2)
                     )
                     if sag + 2 * 0.71 <= NODE_CLEARANCE - SYMBOL_REACH:
                         clear_straight.add((a, b))
@@ -869,9 +899,13 @@ def build_topology_view(
                 continue
             bend = controls.get((a, b))
             crossings += _line_crosses(
-                (link.source, link.target), drawn[link.source], drawn[link.target],
+                (link.source, link.target),
+                drawn[link.source],
+                drawn[link.target],
                 None if bend is None else (round(center_x + bend[0]), round(center_y + bend[1])),
-                drawn, drawn_grid, coordinators,
+                drawn,
+                drawn_grid,
+                coordinators,
             )
             # After every link, tree links included: a net of only tree links must not
             # slip past the limit (Kreuzreview Runde 7, Wächter Befund 2).
@@ -882,8 +916,19 @@ def build_topology_view(
             for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
         ]
         return _Arrangement(
-            radii, spot, outer, width, center_x, center_y, bottom, height, band_y,
-            controls, lines, grid.cell, crossings,
+            radii,
+            spot,
+            outer,
+            width,
+            center_x,
+            center_y,
+            bottom,
+            height,
+            band_y,
+            controls,
+            lines,
+            grid.cell,
+            crossings,
         )
 
     # Weak branches first (on top, weak children mid-fan) -- unless that order makes
@@ -899,15 +944,23 @@ def build_topology_view(
         chosen = arrange(weak_on_rings, give_up=plain.crossings + 1) or plain
     radii, spot, outer, width = chosen.radii, chosen.spot, chosen.outer, chosen.width
     center_x, center_y, bottom, height = (
-        chosen.center_x, chosen.center_y, chosen.bottom, chosen.height,
+        chosen.center_x,
+        chosen.center_y,
+        chosen.bottom,
+        chosen.height,
     )
     band_y, controls, lines, cell = chosen.band_y, chosen.controls, chosen.lines, chosen.cell
     # Ring labels also keep clear of the "LQI 40"/"Kein Pfad" marks of weak devices.
-    obstacles = dict(enumerate([*spot.values()] + [
-        (x, y + (-35 if y < 0 else 30))
-        for i, (x, y) in spot.items()
-        if node_is_weak(report.nodes[i])
-    ]))
+    obstacles = dict(
+        enumerate(
+            [*spot.values()]
+            + [
+                (x, y + (-35 if y < 0 else 30))
+                for i, (x, y) in spot.items()
+                if node_is_weak(report.nodes[i])
+            ]
+        )
+    )
     line_grid = _Grid.of_lines(lines, cell)
     obstacle_grid = _Grid.of_points(obstacles, cell)
     # A ring so dense that no place near it is free gets its label above the rings,
@@ -920,7 +973,12 @@ def build_topology_view(
             continue
         text = f"Abstand {depth}"
         found = _label_spot(
-            text, radii[depth], lines, line_grid, obstacles, obstacle_grid,
+            text,
+            radii[depth],
+            lines,
+            line_grid,
+            obstacles,
+            obstacle_grid,
             (-(outer + MARGIN) + 2, -(outer + MARGIN) + 2, outer + MARGIN - 2, bottom - 2),
             taken,
         )
@@ -937,9 +995,7 @@ def build_topology_view(
     height += lift
     if band_y is not None:
         band_y += lift
-    positions = {
-        i: (round(center_x + x), round(drawn_y + y) + lift) for i, (x, y) in spot.items()
-    }
+    positions = {i: (round(center_x + x), round(drawn_y + y) + lift) for i, (x, y) in spot.items()}
     placed: dict[int, PlacedNode] = {}
     for i, node in enumerate(report.nodes):
         weak = node_is_weak(node)
@@ -983,7 +1039,10 @@ def build_topology_view(
         + [placed[i] for i in no_path_ids],
         links=[
             PlacedLink(
-                placed[link.source], placed[link.target], link.lqi, classify_lqi(link.lqi),
+                placed[link.source],
+                placed[link.target],
+                link.lqi,
+                classify_lqi(link.lqi),
                 control(link.source, link.target),
             )
             for link in report.links

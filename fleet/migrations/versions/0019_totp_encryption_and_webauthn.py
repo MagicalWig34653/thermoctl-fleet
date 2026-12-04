@@ -117,9 +117,7 @@ def upgrade() -> None:
         for user_id, plaintext_secret in existing_rows:
             ciphertext = encrypt_totp_secret(plaintext_secret, user_id, key)
             op.execute(
-                ui_users.update()
-                .where(ui_users.c.id == user_id)
-                .values(totp_secret=ciphertext)
+                ui_users.update().where(ui_users.c.id == user_id).values(totp_secret=ciphertext)
             )
 
     op.create_table(
@@ -135,9 +133,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("last_used_at", sa.DateTime(), nullable=True),
     )
-    op.create_index(
-        "ix_webauthn_credentials_user_id", "webauthn_credentials", ["user_id"]
-    )
+    op.create_index("ix_webauthn_credentials_user_id", "webauthn_credentials", ["user_id"])
 
     op.create_table(
         "webauthn_challenges",

@@ -99,12 +99,8 @@ def upgrade() -> None:
     # `mapped_column(..., unique=True, index=True)` column, which is what
     # `alembic.autogenerate.compare_metadata` compares this migration
     # against (`fleet.storage.CommandRecord.command_id`).
-    op.create_index(
-        "ix_commands_command_id", "commands", ["command_id"], unique=True
-    )
-    op.create_index(
-        "ix_commands_apartment_id", "commands", ["apartment_id"]
-    )
+    op.create_index("ix_commands_command_id", "commands", ["command_id"], unique=True)
+    op.create_index("ix_commands_apartment_id", "commands", ["apartment_id"])
 
 
 def downgrade() -> None:

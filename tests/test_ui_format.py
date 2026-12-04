@@ -187,3 +187,18 @@ def test_format_stand_is_local_time_of_now() -> None:
     assert format_stand(datetime(2026, 1, 5, 12, 32, tzinfo=UTC)) == "heute, 13:32"
     assert format_stand(datetime(2026, 1, 5, 12, 32)) == "heute, 13:32"
 
+
+def test_audit_texts_cover_every_tool_and_rejection_reason() -> None:
+    """A new tool or rejection reason must get its German text, not show raw."""
+
+    from fleet.ui_format import format_audit_result, format_audit_tool
+    from protocol.maintenance import MaintenanceTool, RejectionReason
+
+    for tool in MaintenanceTool:
+        assert format_audit_tool(tool.value) != tool.value
+    for reason in RejectionReason:
+        assert format_audit_result("services", reason.value).startswith("vom Gateway abgelehnt: ")
+    assert format_audit_tool("grant") == "Freigabe"
+    assert format_audit_result("grant", "revoked") == "widerrufen"
+    assert format_audit_result("grant", "created") == "erteilt"
+    assert format_audit_result("shell", "neuer_status") == "neuer_status"

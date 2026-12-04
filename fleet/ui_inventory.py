@@ -1,4 +1,4 @@
-""""Inventar" -- section 9's fourth, quiet view (P4.1, section 20.4).
+""" "Inventar" -- section 9's fourth, quiet view (P4.1, section 20.4).
 
 Properties, apartments, devices, with a filter for "in_storage"/"faulty" --
 "the place for the questions that are not urgent: how many replacement
@@ -126,7 +126,7 @@ def inventory_edit_href(apartment_id: str) -> str:
 
 
 def replace_device_href(apartment_id: str) -> str:
-    """"Gerät ausbauen/tauschen" (P4.3, section 20.2 device-swap steps
+    """ "Gerät ausbauen/tauschen" (P4.3, section 20.2 device-swap steps
     1-2)."""
 
     return f"/ui/inventory/apartments/{quote(apartment_id, safe='')}/replace-device"
@@ -139,7 +139,7 @@ def device_state_href(device_id: str) -> str:
 
 
 def device_prepare_href(device_id: str) -> str:
-    """"Vorbereiten" (P4.2, section 20.2 step 2) -- one action per eligible
+    """ "Vorbereiten" (P4.2, section 20.2 step 2) -- one action per eligible
     device (`registered` or `in_storage`, see `_device_row` below), same
     encoding convention as every other href in this module. Also linked
     to from P4.3's "Gerät ausbauen/tauschen" shelf listing
@@ -149,7 +149,7 @@ def device_prepare_href(device_id: str) -> str:
 
 
 def device_confirm_href(device_id: str) -> str:
-    """"Bestätigen" (P4.2, section 20.2 step 4, 15.3 step 3) -- the POST
+    """ "Bestätigen" (P4.2, section 20.2 step 4, 15.3 step 3) -- the POST
     target for one `reported` device's confirmation form."""
 
     return f"/ui/inventory/devices/{quote(device_id, safe='')}/confirm"
@@ -306,7 +306,7 @@ class ShelfDeviceRow:
 
 @dataclass(frozen=True)
 class ReplaceDeviceView:
-    """"Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
+    """ "Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
     1-2) -- everything `fleet/templates/ui/inventory_replace_device.html`
     needs, already derived and German-rendered.
 
@@ -478,7 +478,7 @@ def build_inventory_view(storage: Storage, device_filter: str | None) -> Invento
 
 
 def build_replace_device_view(storage: Storage, apartment_id: str) -> ReplaceDeviceView | None:
-    """"Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
+    """ "Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
     1-2) -- `None` for an unknown apartment or one with no open assignment
     (nothing to remove), both turned into a 404 by the route.
 

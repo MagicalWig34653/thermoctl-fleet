@@ -60,7 +60,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ux_fault_ack_occurrence", table_name="fault_acknowledgements")
-    op.drop_index(
-        "ix_fault_acknowledgements_apartment_id", table_name="fault_acknowledgements"
-    )
+    op.drop_index("ix_fault_acknowledgements_apartment_id", table_name="fault_acknowledgements")
     op.drop_table("fault_acknowledgements")

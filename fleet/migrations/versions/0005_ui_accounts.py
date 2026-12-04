@@ -61,16 +61,12 @@ def upgrade() -> None:
         sa.Column("password_hash", sa.Text(), nullable=False),
         sa.Column("totp_secret", sa.String(length=64), nullable=False),
         sa.Column("last_totp_step", sa.Integer(), nullable=True),
-        sa.Column(
-            "failed_attempts", sa.Integer(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("failed_attempts", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("locked_until", sa.DateTime(), nullable=True),
         sa.Column("failure_window_started_at", sa.DateTime(), nullable=True),
         sa.Column("created_at", sa.DateTime(), nullable=False),
     )
-    op.create_index(
-        "ix_ui_users_username", "ui_users", ["username"], unique=True
-    )
+    op.create_index("ix_ui_users_username", "ui_users", ["username"], unique=True)
 
     op.create_table(
         "ui_sessions",
@@ -82,17 +78,13 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(), nullable=False),
         sa.Column("last_seen_at", sa.DateTime(), nullable=False),
     )
-    op.create_index(
-        "ix_ui_sessions_token_hash", "ui_sessions", ["token_hash"], unique=True
-    )
+    op.create_index("ix_ui_sessions_token_hash", "ui_sessions", ["token_hash"], unique=True)
     op.create_index("ix_ui_sessions_user_id", "ui_sessions", ["user_id"])
 
     op.create_table(
         "ui_login_throttle",
         sa.Column("ip", sa.String(length=64), primary_key=True),
-        sa.Column(
-            "failures", sa.Integer(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("failures", sa.Integer(), nullable=False, server_default=sa.text("0")),
         sa.Column("window_started_at", sa.DateTime(), nullable=False),
         sa.Column("blocked_until", sa.DateTime(), nullable=True),
     )

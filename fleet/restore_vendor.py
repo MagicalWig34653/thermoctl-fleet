@@ -75,9 +75,7 @@ from pathlib import Path
 AGE_VENDOR_PACKAGE_NAME = "age-encryption"
 AGE_VENDOR_PACKAGE_VERSION = "0.3.1"
 
-AGE_VENDOR_JS_PATH = (
-    Path(__file__).parent / "static" / "ui" / "vendor" / "age-encryption.vendor.js"
-)
+AGE_VENDOR_JS_PATH = Path(__file__).parent / "static" / "ui" / "vendor" / "age-encryption.vendor.js"
 
 # SHA-256 hex digest of `AGE_VENDOR_JS_PATH`'s exact current bytes -- see
 # the module docstring for how it was produced and why this is checked by

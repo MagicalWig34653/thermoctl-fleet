@@ -161,6 +161,7 @@ templates.env.filters["ui_view"] = jsonable_encoder
 # `apartment.html` itself, which only ever links relatively (`?days=...`).
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
+
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
 # with a copy affordance (brief) -- the full value is still always in the
 # DOM (this filter only changes what is *printed*, `fleet/static/ui/copy.js`
@@ -842,7 +843,7 @@ def index(
     authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Übersicht" (UI rebuild, phase 1: the owner's design draft) -- the
+    """ "Übersicht" (UI rebuild, phase 1: the owner's design draft) -- the
     start page: four portfolio metrics, the "Hier braucht es Sie" cards, one
     building card per property (a window per apartment), the "Zuletzt
     passiert" feed and, only while one is in flight, the rollout card. All
@@ -882,7 +883,7 @@ def tasks_page(
     authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Aufgaben" -- the full action inbox (the same items "Hier braucht es
+    """ "Aufgaben" -- the full action inbox (the same items "Hier braucht es
     Sie" on the Übersicht shows the first three of), in the draft's task-list
     style. Still behind `require_ui_user` like every `/ui` page. The data
     comes from the same `fleet.ui_overview.build_overview` as the Übersicht,
@@ -929,11 +930,17 @@ def signal_page(
 
 
 def _apartments_view(
-    storage: Storage, q: str, property_filter: str, state: str,
+    storage: Storage,
+    q: str,
+    property_filter: str,
+    state: str,
 ) -> ApartmentsListView:
     tiles = build_house_overview(storage, datetime.now(UTC))
     return build_apartments_list_view(
-        tiles, query=q, property_filter=property_filter, state_filter=state,
+        tiles,
+        query=q,
+        property_filter=property_filter,
+        state_filter=state,
     )
 
 
@@ -960,7 +967,7 @@ def apartments_list(
     authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Wohnungen" (UI-redesign stage 2, information-architecture area 2)
+    """ "Wohnungen" (UI-redesign stage 2, information-architecture area 2)
     -- a searchable (`?q=`), filterable (`?property=`, `?state=`) flat list
     of every apartment, reusing `fleet.ui_house.build_house_overview`'s
     already-sorted tiles (see `fleet.ui_apartments_list`'s own docstring).
@@ -1059,7 +1066,7 @@ def inventory(
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Inventar" (P4.1, section 9's fourth view) -- properties, apartments
+    """ "Inventar" (P4.1, section 9's fourth view) -- properties, apartments
     (each with its current device, if any), and every device not currently
     `in_service`, optionally narrowed by `?filter=in_storage` or
     `?filter=faulty` (section 20.4's own two named filters -- any other
@@ -1104,7 +1111,11 @@ def create_property_submit(
     )
     if length_error is not None:
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=length_error,
+            request,
+            storage,
+            authenticated,
+            device_filter=None,
+            error=length_error,
             status_code=400,
         )
 
@@ -1171,9 +1182,11 @@ def create_apartment_submit(
             except ValueError:
                 error = "Anzahl Heizkreise muss eine nicht-negative Zahl sein."
 
-    if error is None and parsed_property_id is not None and storage.get_property(
-        parsed_property_id
-    ) is None:
+    if (
+        error is None
+        and parsed_property_id is not None
+        and storage.get_property(parsed_property_id) is None
+    ):
         error = "Ungültige Liegenschaft."
 
     if error is not None:
@@ -1243,7 +1256,11 @@ def register_device_submit(
     )
     if length_error is not None:
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=length_error,
+            request,
+            storage,
+            authenticated,
+            device_filter=None,
+            error=length_error,
             status_code=400,
         )
 
@@ -1524,9 +1541,7 @@ def device_prepare_submit(
         ).model_dump_json(indent=2)
 
     registration = storage.get_active_registration_for_device(device_id)
-    expires_at = (
-        format_local_datetime(registration.expires_at) if registration is not None else ""
-    )
+    expires_at = format_local_datetime(registration.expires_at) if registration is not None else ""
 
     response = templates.TemplateResponse(
         request,
@@ -1575,7 +1590,7 @@ def device_confirm_list(
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Bestätigen" (P4.2, section 20.2 step 4) -- every `reported` device,
+    """ "Bestätigen" (P4.2, section 20.2 step 4) -- every `reported` device,
     with its display fingerprint and report time, **never its verification
     code** (work order's explicit instruction -- see `fleet.ui_inventory
     .build_confirm_view`'s own docstring)."""
@@ -1610,12 +1625,18 @@ def device_confirm_submit(
 
     if not verification_code.strip():
         return _confirm_response(
-            request, storage, authenticated, error="Bestätigungscode darf nicht leer sein.",
+            request,
+            storage,
+            authenticated,
+            error="Bestätigungscode darf nicht leer sein.",
             status_code=400,
         )
     if not reason.strip():
         return _confirm_response(
-            request, storage, authenticated, error="Ein Grund ist erforderlich.",
+            request,
+            storage,
+            authenticated,
+            error="Ein Grund ist erforderlich.",
             status_code=400,
         )
     length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
@@ -1636,9 +1657,7 @@ def device_confirm_submit(
             now=datetime.now(UTC),
         )
     except ValueError as exc:
-        return _confirm_response(
-            request, storage, authenticated, error=str(exc), status_code=400
-        )
+        return _confirm_response(request, storage, authenticated, error=str(exc), status_code=400)
 
     return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
 
@@ -1656,16 +1675,14 @@ def device_confirm_submit(
 # -----------------------------------------------------------------------------
 
 
-@router.get(
-    "/inventory/apartments/{apartment_id}/replace-device", response_class=HTMLResponse
-)
+@router.get("/inventory/apartments/{apartment_id}/replace-device", response_class=HTMLResponse)
 def replace_device_form(
     request: Request,
     apartment_id: str,
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
+    """ "Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
     1-2) -- the confirmation form: target state of the removed device
     (`faulty`/`in_storage`), a mandatory reason, and an optional
     pre-selected replacement device off the shelf linking straight to
@@ -1833,18 +1850,29 @@ def device_state_submit(
     length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
     if length_error is not None:
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=length_error,
+            request,
+            storage,
+            authenticated,
+            device_filter=None,
+            error=length_error,
             status_code=400,
         )
 
     try:
         storage.change_device_state(
-            device_id, target_state, reason.strip(), authenticated.user.username,
+            device_id,
+            target_state,
+            reason.strip(),
+            authenticated.user.username,
             now=datetime.now(UTC),
         )
     except ValueError as exc:
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=str(exc),
+            request,
+            storage,
+            authenticated,
+            device_filter=None,
+            error=str(exc),
             status_code=400,
         )
 
@@ -2096,8 +2124,11 @@ def _desired_state_service_display_from_form(
 
 
 def _build_desired_state_from_form(
-    service_versions: dict[str, str], service_digests: dict[str, str],
-    window_from: str, window_until: str, window_temp: str,
+    service_versions: dict[str, str],
+    service_digests: dict[str, str],
+    window_from: str,
+    window_until: str,
+    window_temp: str,
     z2m_external: Z2mExternalConfig | None = None,
 ) -> DesiredState:
     """Validates and assembles a `DesiredState` from raw form fields --
@@ -2132,9 +2163,7 @@ def _build_desired_state_from_form(
         until=_parse_window_time(window_until, "Bis"),
         not_below_outdoor_temp_c=_parse_window_temp(window_temp),
     )
-    return DesiredState(
-        revision=0, services=services, window=window, z2m_external=z2m_external
-    )
+    return DesiredState(revision=0, services=services, window=window, z2m_external=z2m_external)
 
 
 def _desired_state_edit_response(
@@ -2460,9 +2489,7 @@ def desired_state_confirm_submit(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
-    )
+    return RedirectResponse(url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303)
 
 
 # -- rollouts (P5.4c, section 13, "Rules for the rollout") ----------------------
@@ -2646,9 +2673,7 @@ def rollout_new_submit(
 
     test_apartment_id_stripped = test_apartment_id.strip()
     if test_apartment_id_stripped and test_apartment_id_stripped not in selected:
-        return _error(
-            "Die markierte Testwohnung muss eine der ausgewählten Wohnungen sein."
-        )
+        return _error("Die markierte Testwohnung muss eine der ausgewählten Wohnungen sein.")
     chosen_test_apartment_id = test_apartment_id_stripped or ordered_ids[0]
     ordered_ids = [chosen_test_apartment_id] + [
         a for a in ordered_ids if a != chosen_test_apartment_id
@@ -2733,9 +2758,7 @@ def rollout_confirm_submit(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    return RedirectResponse(
-        url=f"/ui/rollouts/{quote(rollout.id, safe='')}", status_code=303
-    )
+    return RedirectResponse(url=f"/ui/rollouts/{quote(rollout.id, safe='')}", status_code=303)
 
 
 @router.get("/rollouts/{rollout_id}", response_class=HTMLResponse)
@@ -2785,9 +2808,7 @@ def rollout_resume_submit(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    return RedirectResponse(
-        url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303
-    )
+    return RedirectResponse(url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303)
 
 
 @router.post("/rollouts/{rollout_id}/cancel")
@@ -2815,9 +2836,7 @@ def rollout_cancel_submit(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    return RedirectResponse(
-        url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303
-    )
+    return RedirectResponse(url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303)
 
 
 # P5.5b, owner decision 2026-09-28: "expiry (15 min, configurable)". Env
@@ -2828,9 +2847,7 @@ _DEFAULT_RESTORE_KEY_BLOCK_TTL_S = 15 * 60.0
 
 
 def _restore_key_block_ttl_s() -> float:
-    return float(
-        os.environ.get(_RESTORE_KEY_BLOCK_TTL_S_ENV, _DEFAULT_RESTORE_KEY_BLOCK_TTL_S)
-    )
+    return float(os.environ.get(_RESTORE_KEY_BLOCK_TTL_S_ENV, _DEFAULT_RESTORE_KEY_BLOCK_TTL_S))
 
 
 @router.post("/apartments/{apartment_id:path}/restore")
@@ -2904,9 +2921,7 @@ def apartment_restore_create(
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
-    return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
-    )
+    return RedirectResponse(url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303)
 
 
 @router.get("/apartments/{apartment_id:path}/backups/{backup_id}/download")
@@ -3228,9 +3243,7 @@ def fault_acknowledge_submit(
         now=datetime.now(UTC),
     )
 
-    return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
-    )
+    return RedirectResponse(url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303)
 
 
 # P3.2 review: any future `/ui/apartments/...` sub-route (a fixed suffix,
@@ -3271,7 +3284,7 @@ def apartment_detail(
     authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
-    """"Eine Wohnung" (P3.2, section 9's second view). **`apartment_id` uses
+    """ "Eine Wohnung" (P3.2, section 9's second view). **`apartment_id` uses
     Starlette's `:path` converter, not the plain (default) `str` one.**
     `index.html`'s `urlpath` filter (`urllib.parse.quote(value, safe="")`)
     percent-encodes even a `/` inside an apartment id, exactly so it stays
@@ -3408,9 +3421,7 @@ def install_security_headers(app: object) -> None:
             # `script-src`-governed directive is set), but explicit on
             # purpose: a future, narrower `default-src` change must not
             # silently loosen script loading along with it.
-            response.headers["Content-Security-Policy"] = (
-                "default-src 'self'; script-src 'self'"
-            )
+            response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'"
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "no-referrer"
         return response

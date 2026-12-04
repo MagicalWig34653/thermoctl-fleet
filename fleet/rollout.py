@@ -312,8 +312,7 @@ def _maybe_start_next(storage: Storage, rollout_id: str, now_naive: datetime) ->
             next_apartment.apartment_id,
             new_state,
             reason=(
-                f"Rollout {rollout_id} ({rollout.service} -> {rollout.version}): "
-                f"{rollout.reason}"
+                f"Rollout {rollout_id} ({rollout.service} -> {rollout.version}): {rollout.reason}"
             ),
             now=now_naive,
         )

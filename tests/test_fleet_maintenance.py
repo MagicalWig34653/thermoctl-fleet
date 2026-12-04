@@ -900,3 +900,39 @@ def test_signer_refuses_a_shell_grant_over_one_hour_or_mixed(
     assert signer.post("/v1/sign", json=ok, headers=headers).status_code == 200
     audit = (tmp_path / "signer-audit.jsonl").read_text(encoding="utf-8").splitlines()
     assert [json.loads(line)["classes"] for line in audit] == [["shell"]]
+
+
+def _audit_cells(page: str) -> list[tuple[str, str]]:
+    """(Werkzeug, Ergebnis) of every row of the "Protokoll" table, as shown."""
+
+    section = page.split('id="audit-heading"', 1)[1]
+    cells = re.findall(
+        r'data-label="Werkzeug">(.*?)</td>.*?data-label="Ergebnis">(.*?)</td>', section
+    )
+    return [(tool.strip(), status.strip()) for tool, status in cells]
+
+
+def test_audit_log_page_speaks_german_not_internal_words(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path
+) -> None:
+    """Card 960F86E4: the log showed `grant`/`created`/`no_grant`; a landlord reads German."""
+
+    _tool(client, ready, "shell", gateway=APARTMENT, command="id")  # no shell grant: no_grant
+    device = _device_token(storage, APARTMENT)
+    with _FakeAgent(client, device, _executor(tmp_path, Ed25519PrivateKey.generate())):
+        _tool(client, ready, "services", gateway=APARTMENT)  # agent refuses: bad_signature
+    store = MaintenanceStore(storage)
+    grant = store.list_active_grants(datetime.now(UTC))[0]
+    client.post(
+        f"/ui/maintenance/grants/{grant.grant_id}/revoke",
+        data={"csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+
+    rows = _audit_cells(client.get("/ui/maintenance").text)
+    assert ("Freigabe", "widerrufen") in rows
+    assert ("Freigabe", "erteilt") in rows
+    assert ("Eingeschränkte Shell", "keine Freigabe") in rows
+    assert ("Dienste", "vom Gateway abgelehnt: Signatur ungültig") in rows
+    raw = {"grant", "created", "revoked", "no_grant", "services", "shell", "bad_signature"}
+    assert not raw & {cell for row in rows for cell in row}

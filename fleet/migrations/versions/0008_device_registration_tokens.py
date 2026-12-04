@@ -104,9 +104,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("device_registration_throttle")
-    op.drop_index(
-        "ix_device_registrations_external_id", table_name="device_registrations"
-    )
+    op.drop_index("ix_device_registrations_external_id", table_name="device_registrations")
     with op.batch_alter_table("device_registrations") as batch_op:
         batch_op.drop_column("token_nonce_consumed_at")
         batch_op.drop_column("token_nonce_expires_at")

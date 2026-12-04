@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Wartungsprotokoll zeigt Deutsch, gespeichert bleibt der interne Wert (Karte 960F86E4)
+Entscheidung: `maintenance_audit` speichert weiter `grant`/`created`/`no_grant`/Ablehnungsgründe;
+die Übersetzung passiert nur bei der Anzeige in `fleet/ui_format.py`. Das Ergebnis hängt vom
+Werkzeug ab, weil `revoked` zugleich Freigabe-Ereignis und Ablehnungsgrund des Gateways ist.
+Grund: keine Migration, die API/MCP-Rückgaben (`no_grant`) bleiben für Maschinen stabil; ein
+Test hält neue Werkzeuge und Ablehnungsgründe an der Übersetzung fest.
+
 ## 2026-12-04: Image-Tag `:latest` bei jedem Push auf main (Regelwerk F1, Abnahme f-fc0e53eb)
 Entscheidung (Lino, Regelwerk 3A242B13 F1, endgültig C724B1F9; Regel „Image-Push nach grünen
 Smokes“ 17.11.): `docker.yml` setzt `:sha-<kurz>` und `:latest` bei jedem Push auf `main`, erst

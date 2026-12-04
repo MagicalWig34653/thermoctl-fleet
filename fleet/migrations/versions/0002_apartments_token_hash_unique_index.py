@@ -27,9 +27,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.create_index(
-        "ix_apartments_token_hash", "apartments", ["token_hash"], unique=True
-    )
+    op.create_index("ix_apartments_token_hash", "apartments", ["token_hash"], unique=True)
 
 
 def downgrade() -> None:

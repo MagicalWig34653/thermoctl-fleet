@@ -232,7 +232,9 @@ def upgrade() -> None:
         sa.column("state", sa.String()),
         sa.column("heating_circuits", sa.Integer()),
     )
-    op.execute(apartments.update().where(apartments.c.label.is_(None)).values(label=apartments.c.id))
+    op.execute(
+        apartments.update().where(apartments.c.label.is_(None)).values(label=apartments.c.id)
+    )
     op.execute(apartments.update().where(apartments.c.state.is_(None)).values(state="occupied"))
     op.execute(
         apartments.update()

@@ -206,12 +206,8 @@ class ApartmentRecord(Base):
     # exactly, one active challenge per apartment.
     reauth_old_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     rotation_nonce_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    rotation_nonce_expires_at: Mapped[datetime | None] = mapped_column(
-        DateTime(), nullable=True
-    )
-    rotation_nonce_consumed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(), nullable=True
-    )
+    rotation_nonce_expires_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    rotation_nonce_consumed_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
 
 
 class HeartbeatRecord(Base):
@@ -792,9 +788,7 @@ class DeviceRegistrationRecord(Base):
     apartment_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     # Incremented atomically on a wrong verification code; invalidated once
     # this reaches `Storage._MAX_CONFIRMATION_ATTEMPTS` (documented there).
-    failed_confirmation_attempts: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0
-    )
+    failed_confirmation_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # Set either by a later `prepare_device` call superseding this row, or
     # by `confirm_device` after the final wrong attempt.
     invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
@@ -847,9 +841,7 @@ class DeviceRegistrationThrottleRecord(Base):
 
 class InventoryAuditLogRecord(Base):
     __tablename__ = "inventory_audit_log"
-    __table_args__ = (
-        Index("ix_inventory_audit_log_entity", "entity_type", "entity_id"),
-    )
+    __table_args__ = (Index("ix_inventory_audit_log_entity", "entity_type", "entity_id"),)
 
     # "Every change to assignment, state, or token is logged: who, when,
     # why" (20.3) -- `before_json`/`after_json` are short JSON snapshots of
@@ -878,9 +870,7 @@ class CommandRecord(Base):
     # The wire `id` (`protocol.commands.Command.id`, a `uuid4` hex string) --
     # deliberately not the primary key, see the migration's own docstring
     # for why (enumeration by an agent holding a valid token).
-    command_id: Mapped[str] = mapped_column(
-        String(64), nullable=False, unique=True, index=True
-    )
+    command_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     apartment_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     # `protocol.commands.CommandType` value, plain string -- same reasoning
     # as `EventRecord.fault_kind`/`AlarmRecord.kind`.
@@ -1157,9 +1147,7 @@ class CommandLogExcerptRecord(Base):
     __tablename__ = "command_log_excerpts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    command_id: Mapped[str] = mapped_column(
-        String(64), nullable=False, unique=True, index=True
-    )
+    command_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     apartment_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     lines_json: Mapped[str] = mapped_column(Text(), nullable=False)
     dropped_lines: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -1481,6 +1469,7 @@ _MAX_COMMAND_SEQUENCE = 2**31 - 1
 # `FleetEpochRecord`'s own docstring.
 _FLEET_EPOCH_ROW_ID = 1
 
+
 # 16 random bytes, hex-encoded (32 characters) -- matches
 # `0012_fleet_epoch.py`'s own migration-time generation exactly, so a
 # defensively-created epoch (`Storage.get_epoch`'s fallback, see there) and
@@ -1597,9 +1586,7 @@ def wear_day(moment: datetime) -> date:
     return aware.astimezone(BERLIN).date()
 
 
-def _insert_heartbeats_ignoring_conflicts(
-    session: Session, rows: list[dict[str, object]]
-) -> None:
+def _insert_heartbeats_ignoring_conflicts(session: Session, rows: list[dict[str, object]]) -> None:
     """Inserts `rows` (each shaped like `HeartbeatRecord`'s columns, minus
     `id`) into `heartbeats`, silently skipping any row whose
     `(apartment_id, sent_at)` already exists -- the unique index from
@@ -2178,8 +2165,7 @@ class Storage:
 
         if lines is not None and command_type != CommandType.FETCH_LOGS:
             raise ValueError(
-                f"lines is only valid for {CommandType.FETCH_LOGS!r}, not "
-                f"{command_type!r}."
+                f"lines is only valid for {CommandType.FETCH_LOGS!r}, not {command_type!r}."
             )
 
         with self.session() as session:
@@ -2249,8 +2235,7 @@ class Storage:
 
         if lines is not None and command_type != CommandType.FETCH_LOGS:
             raise ValueError(
-                f"lines is only valid for {CommandType.FETCH_LOGS!r}, not "
-                f"{command_type!r}."
+                f"lines is only valid for {CommandType.FETCH_LOGS!r}, not {command_type!r}."
             )
 
         normalized_now = naive_utc(now)
@@ -2263,9 +2248,7 @@ class Storage:
             if self.engine.dialect.name == "sqlite":
                 session.execute(text("BEGIN IMMEDIATE"))
             apartment = session.scalar(
-                select(ApartmentRecord)
-                .where(ApartmentRecord.id == apartment_id)
-                .with_for_update()
+                select(ApartmentRecord).where(ApartmentRecord.id == apartment_id).with_for_update()
             )
             if apartment is None:
                 raise ValueError(f"Unknown apartment {apartment_id!r}.")
@@ -2419,9 +2402,7 @@ class Storage:
                 for row in rows
             ]
 
-    def get_backup_for_apartment(
-        self, apartment_id: str, backup_id: str
-    ) -> BackupSummary | None:
+    def get_backup_for_apartment(self, apartment_id: str, backup_id: str) -> BackupSummary | None:
         """One backup's metadata, scoped to `apartment_id` -- `None` for an
         unknown id *or* a backup that belongs to a different apartment
         (deliberately indistinguishable, mirroring `fleet.auth`'s own
@@ -2490,9 +2471,7 @@ class Storage:
             device.age_recipient = recipient
             return True
 
-    def get_operational_data_backups_for_apartment(
-        self, apartment_id: str
-    ) -> list[BackupSummary]:
+    def get_operational_data_backups_for_apartment(self, apartment_id: str) -> list[BackupSummary]:
         """`list_backups_for_apartment`, filtered to
         `BackupKind.OPERATIONAL_DATA` -- what the restore form's backup
         picker offers (a device-configuration backup is never something a
@@ -2560,9 +2539,7 @@ class Storage:
 
         assignment = self.get_current_assignment(apartment_id)
         if assignment is None:
-            raise ValueError(
-                f"Wohnung {apartment_id!r} hat kein aktuell zugewiesenes Gerät."
-            )
+            raise ValueError(f"Wohnung {apartment_id!r} hat kein aktuell zugewiesenes Gerät.")
         device_id = assignment.device_id
 
         normalized_now = naive_utc(now)
@@ -2717,9 +2694,7 @@ class Storage:
                 )
                 if existing is not None and existing.expires_at <= normalized_now:
                     session.execute(
-                        delete(PendingRestoreRecord).where(
-                            PendingRestoreRecord.id == existing.id
-                        )
+                        delete(PendingRestoreRecord).where(PendingRestoreRecord.id == existing.id)
                     )
                 return None
 
@@ -3420,9 +3395,7 @@ class Storage:
                 )
             )
 
-    def latest_desired_state_outcome(
-        self, apartment_id: str
-    ) -> DesiredStateOutcomeRecord | None:
+    def latest_desired_state_outcome(self, apartment_id: str) -> DesiredStateOutcomeRecord | None:
         """The most recently reported outcome for `apartment_id`, or `None`
         if the agent has never reported one -- `fleet/ui_apartment.py`'s
         "last reported outcome" display (P5.4b scope item 4)."""
@@ -3577,11 +3550,14 @@ class Storage:
                     raise ValueError(f"Unknown apartment {apartment_id!r}.")
                 if apartment.state == "retired":
                     raise ValueError(f"Apartment {apartment_id!r} is retired.")
-                if session.scalar(
-                    select(DesiredStateRecord)
-                    .where(DesiredStateRecord.apartment_id == apartment_id)
-                    .limit(1)
-                ) is None:
+                if (
+                    session.scalar(
+                        select(DesiredStateRecord)
+                        .where(DesiredStateRecord.apartment_id == apartment_id)
+                        .limit(1)
+                    )
+                    is None
+                ):
                     raise ValueError(
                         f"Apartment {apartment_id!r} has no current desired state yet."
                     )
@@ -3603,8 +3579,7 @@ class Storage:
             ).all()
             if already_touched:
                 raise ValueError(
-                    "Already part of another active rollout: "
-                    f"{sorted(set(already_touched))}."
+                    f"Already part of another active rollout: {sorted(set(already_touched))}."
                 )
 
             # P5.4e: the test apartment is the explicitly marked one, or
@@ -3855,9 +3830,7 @@ class Storage:
         with self.session() as session:
             rollout = session.scalar(
                 select(RolloutRecord)
-                .join(
-                    RolloutApartmentRecord, RolloutApartmentRecord.rollout_id == RolloutRecord.id
-                )
+                .join(RolloutApartmentRecord, RolloutApartmentRecord.rollout_id == RolloutRecord.id)
                 .where(
                     RolloutApartmentRecord.apartment_id == apartment_id,
                     RolloutRecord.state == "running",
@@ -4413,9 +4386,7 @@ class Storage:
                 content_hash=row.content_hash,
             )
 
-    def get_diagnostic_bundle_storage_path(
-        self, apartment_id: str, command_id: str
-    ) -> str | None:
+    def get_diagnostic_bundle_storage_path(self, apartment_id: str, command_id: str) -> str | None:
         """The stored blob's relative path, scoped to `apartment_id`
         exactly like `get_diagnostic_bundle_for_apartment_command` -- a
         separate method (rather than a field the UI dataclass carries
@@ -4453,9 +4424,7 @@ class Storage:
         with self.session() as session:
             rows = list(
                 session.scalars(
-                    select(DiagnosticBundleRecord).where(
-                        DiagnosticBundleRecord.created_at < cutoff
-                    )
+                    select(DiagnosticBundleRecord).where(DiagnosticBundleRecord.created_at < cutoff)
                 ).all()
             )
             paths = [row.storage_path for row in rows]
@@ -4603,11 +4572,14 @@ class Storage:
                 .where(
                     ApartmentRecord.id == apartment_id,
                     ApartmentRecord.token_hash.is_not(None),
-                    or_(ApartmentRecord.zigbee_topology_at.is_(None),
-                        ApartmentRecord.zigbee_topology_at < timestamp),
+                    or_(
+                        ApartmentRecord.zigbee_topology_at.is_(None),
+                        ApartmentRecord.zigbee_topology_at < timestamp,
+                    ),
                 )
-                .values(zigbee_topology_at=timestamp,
-                        zigbee_topology_json=topology.model_dump_json())
+                .values(
+                    zigbee_topology_at=timestamp, zigbee_topology_json=topology.model_dump_json()
+                )
             )
 
     def get_zigbee_topology(self, apartment_id: str) -> ZigbeeTopology | None:
@@ -4650,9 +4622,7 @@ class Storage:
                         PropertyRecord.name,
                         PropertyRecord.address,
                         *columns,
-                    ).outerjoin(
-                        PropertyRecord, ApartmentRecord.property_id == PropertyRecord.id
-                    )
+                    ).outerjoin(PropertyRecord, ApartmentRecord.property_id == PropertyRecord.id)
                 )
             )
         open_alarms = self._get_open_not_reporting_alarms()
@@ -4668,7 +4638,8 @@ class Storage:
                 property_name=property_name,
                 property_address=property_address,
                 zigbee_topology=ZigbeeTopology.model_validate_json(report[0])
-                if report and report[0] else None,
+                if report and report[0]
+                else None,
             )
             for (
                 apartment_id,
@@ -4760,14 +4731,17 @@ class Storage:
         `since` window) -- the "N" of "Zeige die letzten 50 von N"."""
 
         with self.session() as session:
-            return session.scalar(
-                select(func.count())
-                .select_from(EventRecord)
-                .where(
-                    EventRecord.apartment_id == apartment_id,
-                    EventRecord.received_at >= naive_utc(since),
+            return (
+                session.scalar(
+                    select(func.count())
+                    .select_from(EventRecord)
+                    .where(
+                        EventRecord.apartment_id == apartment_id,
+                        EventRecord.received_at >= naive_utc(since),
+                    )
                 )
-            ) or 0
+                or 0
+            )
 
     def has_open_alarm_for_apartment(self, apartment_id: str) -> bool:
         """Whether any alarm of `apartment_id` is still open -- independent of
@@ -4790,11 +4764,14 @@ class Storage:
         """Total of the rows `list_alarms_for_apartment` pages through."""
 
         with self.session() as session:
-            return session.scalar(
-                select(func.count())
-                .select_from(AlarmRecord)
-                .where(AlarmRecord.apartment_id == apartment_id)
-            ) or 0
+            return (
+                session.scalar(
+                    select(func.count())
+                    .select_from(AlarmRecord)
+                    .where(AlarmRecord.apartment_id == apartment_id)
+                )
+                or 0
+            )
 
     def list_alarms_for_apartment(
         self, apartment_id: str, limit: int | None = None, offset: int = 0
@@ -4818,9 +4795,7 @@ class Storage:
                 select(AlarmRecord)
                 .where(AlarmRecord.apartment_id == apartment_id)
                 .order_by(AlarmRecord.raised_at.desc(), AlarmRecord.id.desc())
-                .limit(
-                    min(limit or self._MAX_APARTMENT_ALARM_ROWS, self._MAX_APARTMENT_ALARM_ROWS)
-                )
+                .limit(min(limit or self._MAX_APARTMENT_ALARM_ROWS, self._MAX_APARTMENT_ALARM_ROWS))
                 .offset(max(offset, 0))
             ).all()
             result = list(rows)
@@ -5053,9 +5028,7 @@ class Storage:
             after={"reauth_pending": False},
         )
 
-    def create_property(
-        self, name: str, address: str, notes: str | None = None
-    ) -> PropertyRecord:
+    def create_property(self, name: str, address: str, notes: str | None = None) -> PropertyRecord:
         """Creates a property (section 20.1) -- not audit-logged: the work
         package only requires logging "every change to assignment, state,
         or token", and a brand-new property changes none of the three."""
@@ -5134,9 +5107,7 @@ class Storage:
 
     def list_apartments(self) -> list[ApartmentRecord]:
         with self.session() as session:
-            rows = list(
-                session.scalars(select(ApartmentRecord).order_by(ApartmentRecord.id)).all()
-            )
+            rows = list(session.scalars(select(ApartmentRecord).order_by(ApartmentRecord.id)).all())
             session.expunge_all()
             return rows
 
@@ -5452,7 +5423,7 @@ class Storage:
         confirmed_reset: bool,
         now: datetime,
     ) -> str:
-        """"Press "prepare"" (20.2 step 2) -- generates a fresh, single-use
+        """ "Press "prepare"" (20.2 step 2) -- generates a fresh, single-use
         registration code, invalidates any earlier active preparation for
         this device, and moves the device to `prepared`. Returns the raw
         code **exactly once** -- only its SHA-256 hash is ever stored (see
@@ -5537,9 +5508,7 @@ class Storage:
 
         return raw_code
 
-    def get_active_registration_for_device(
-        self, device_id: str
-    ) -> DeviceRegistrationRecord | None:
+    def get_active_registration_for_device(self, device_id: str) -> DeviceRegistrationRecord | None:
         """The most recent non-invalidated, unconfirmed registration for
         `device_id`, or `None` -- at most one exists at a time, enforced by
         `ux_device_registrations_device_id_active`. Used both by the
@@ -5606,10 +5575,14 @@ class Storage:
         code_hash = hash_token(registration_code)
         normalized_now = naive_utc(now)
         with self.session() as session:
-            not_decommissioned = ~select(DeviceRecord.id).where(
-                DeviceRecord.id == DeviceRegistrationRecord.device_id,
-                DeviceRecord.state == "decommissioned",
-            ).exists()
+            not_decommissioned = (
+                ~select(DeviceRecord.id)
+                .where(
+                    DeviceRecord.id == DeviceRegistrationRecord.device_id,
+                    DeviceRecord.state == "decommissioned",
+                )
+                .exists()
+            )
             row = guarded_update(
                 session,
                 DeviceRegistrationRecord,
@@ -5637,9 +5610,7 @@ class Storage:
             )
             return True
 
-    def _record_wrong_verification_code_attempt(
-        self, registration_id: int, now: datetime
-    ) -> None:
+    def _record_wrong_verification_code_attempt(self, registration_id: int, now: datetime) -> None:
         """Atomically increments `failed_confirmation_attempts` for one
         registration row and invalidates it once `_MAX_CONFIRMATION_
         ATTEMPTS` is reached. Committed as **its own transaction**,
@@ -5696,7 +5667,7 @@ class Storage:
         previous_device_target_state: str | None,
         now: datetime,
     ) -> DeviceRecord:
-        """"Assign" (20.2 step 4, 15.3 step 3) -- "only this confirmation
+        """ "Assign" (20.2 step 4, 15.3 step 3) -- "only this confirmation
         releases the configuration -- bound to the key of exactly this
         device." Raises `ValueError` (message meant to be shown to the
         landlord as-is, mirroring every other validation error in this
@@ -5769,8 +5740,7 @@ class Storage:
                 raise ValueError(f"Gerät {device_id!r} ist unbekannt.")
             if device.state != "reported":
                 raise ValueError(
-                    f"Gerät {device_id!r} hat sich nicht gemeldet oder ist bereits "
-                    "zugewiesen."
+                    f"Gerät {device_id!r} hat sich nicht gemeldet oder ist bereits zugewiesen."
                 )
 
             registration = session.scalar(
@@ -5784,9 +5754,7 @@ class Storage:
                 .limit(1)
             )
             if registration is None or registration.verification_code is None:
-                raise ValueError(
-                    f"Für Gerät {device_id!r} liegt keine offene Registrierung vor."
-                )
+                raise ValueError(f"Für Gerät {device_id!r} liegt keine offene Registrierung vor.")
             if normalized_now >= registration.expires_at:
                 raise ValueError("Die Registrierung ist abgelaufen.")
 
@@ -5858,8 +5826,7 @@ class Storage:
                 # counter and same-apartment-two-devices) already prove the
                 # underlying atomic building blocks this defends on top of.
                 raise ValueError(  # pragma: no cover -- see comment above
-                    "Die Registrierung wurde inzwischen ungültig oder wurde bereits "
-                    "bestätigt."
+                    "Die Registrierung wurde inzwischen ungültig oder wurde bereits bestätigt."
                 )
             apartment = session.get(ApartmentRecord, apartment_id)
             if apartment is None:
@@ -6043,9 +6010,7 @@ class Storage:
                 ),
             )
             if not device_result.rowcount:
-                raise ValueError(
-                    f"Gerät {device_id!r} wurde inzwischen anderweitig bearbeitet."
-                )
+                raise ValueError(f"Gerät {device_id!r} wurde inzwischen anderweitig bearbeitet.")
             self._write_inventory_audit_log(
                 session,
                 ui_username=ui_user,
@@ -6075,8 +6040,7 @@ class Storage:
             )
             if not registration_result.rowcount:
                 raise ValueError(
-                    "Die Registrierung wurde inzwischen ungültig oder wurde bereits "
-                    "bestätigt."
+                    "Die Registrierung wurde inzwischen ungültig oder wurde bereits bestätigt."
                 )
 
             session.flush()
@@ -6296,9 +6260,7 @@ class Storage:
                 )
             )
 
-    def assign_registration_external_id(
-        self, device_id: str, now: datetime
-    ) -> str | None:
+    def assign_registration_external_id(self, device_id: str, now: datetime) -> str | None:
         """Assigns a random, unguessable `external_id` to `device_id`'s
         active (reported, not invalidated/confirmed) registration, once,
         right after `record_device_report` has accepted that device's
@@ -6365,9 +6327,7 @@ class Storage:
                 return refreshed.external_id if refreshed is not None else None
             return candidate
 
-    def get_registration_by_external_id(
-        self, external_id: str
-    ) -> DeviceRegistrationRecord | None:
+    def get_registration_by_external_id(self, external_id: str) -> DeviceRegistrationRecord | None:
         """Looks up a registration by its device-facing `external_id` (not
         the row's own internal, sequential `id`) -- used by all three P4.2b
         `/v1/registration/...` endpoints once a device has its
@@ -7026,7 +6986,7 @@ class Storage:
         ui_username: str,
         now: datetime,
     ) -> AssignmentRecord:
-        """"Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
+        """ "Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
         1-2): closes the apartment's currently open assignment (`until` =
         `now`, `reason` = the given reason -- overwriting the assignment's
         own creation-time reason, since the work package's own wording
@@ -7119,9 +7079,7 @@ class Storage:
                 )
             )
             if open_assignment is None:
-                raise ValueError(
-                    f"Apartment {apartment_id!r} has no open assignment to remove."
-                )
+                raise ValueError(f"Apartment {apartment_id!r} has no open assignment to remove.")
             if open_assignment.id != expected_assignment_id:
                 # The apartment does have an open assignment, just not the
                 # one this call was told to act on -- someone else already
@@ -7225,7 +7183,6 @@ class Storage:
             session.refresh(open_assignment)
             session.expunge(open_assignment)
             return open_assignment
-
 
     # -- ui accounts / sessions (P3.0) -------------------------------------------
 
@@ -7720,9 +7677,7 @@ class Storage:
 
     def get_ui_user_by_username(self, username: str) -> UiUserRecord | None:
         with self.session() as session:
-            record = session.scalar(
-                select(UiUserRecord).where(UiUserRecord.username == username)
-            )
+            record = session.scalar(select(UiUserRecord).where(UiUserRecord.username == username))
             if record is not None:
                 session.expunge(record)
             return record
@@ -8048,9 +8003,7 @@ class Storage:
                 UiLoginThrottleRecord.blocked_until > normalized_now,
             )
             window_lapsed = UiLoginThrottleRecord.window_started_at < window_deadline
-            crosses_threshold_in_place = (
-                UiLoginThrottleRecord.failures + 1
-            ) > throttle_threshold
+            crosses_threshold_in_place = (UiLoginThrottleRecord.failures + 1) > throttle_threshold
 
             new_failures = case(
                 (currently_blocked, UiLoginThrottleRecord.failures),
@@ -8507,9 +8460,7 @@ class Storage:
             session.expunge(record)
             return record
 
-    def get_external_instance_by_token_hash(
-        self, token_hash: str
-    ) -> ExternalInstanceRecord | None:
+    def get_external_instance_by_token_hash(self, token_hash: str) -> ExternalInstanceRecord | None:
         with self.session() as session:
             record = session.scalar(
                 select(ExternalInstanceRecord).where(
@@ -8666,8 +8617,9 @@ class Storage:
 
         with self.session() as session:
             rows = session.execute(
-                select(ExternalBackupRecord.instance_id, func.max(ExternalBackupRecord.created_at))
-                .group_by(ExternalBackupRecord.instance_id)
+                select(
+                    ExternalBackupRecord.instance_id, func.max(ExternalBackupRecord.created_at)
+                ).group_by(ExternalBackupRecord.instance_id)
             ).all()
             return {int(instance_id): newest.replace(tzinfo=UTC) for instance_id, newest in rows}
 

@@ -168,9 +168,68 @@ def format_technical_reason(raw: str) -> str:
     return f"Technischer Hinweis (Agent): {raw}"
 
 
+_AUDIT_TOOLS = {
+    "grant": "Freigabe",
+    "system_status": "Systemstatus",
+    "services": "Dienste",
+    "network": "Netzwerk",
+    "zigbee": "Zigbee",
+    "logs": "Logdateien",
+    "connectivity_check": "Verbindungsprüfung",
+    "self_test": "Selbsttest",
+    "shell": "Eingeschränkte Shell",
+}
+
+_AUDIT_RESULTS = {
+    "ok": "erfolgreich",
+    "no_grant": "keine Freigabe",
+    "timeout": "keine Antwort vom Gateway",
+}
+
+# `protocol.maintenance.RejectionReason`, as the gateway reports it.
+_AUDIT_REJECTIONS = {
+    "not_configured": "Gateway nicht eingerichtet",
+    "bad_signature": "Signatur ungültig",
+    "wrong_gateway": "Freigabe gilt für ein anderes Gateway",
+    "clock_implausible": "Uhr des Gateways unplausibel",
+    "not_yet_valid": "Freigabe noch nicht gültig",
+    "expired": "Freigabe abgelaufen",
+    "revoked": "Freigabe widerrufen",
+    "class_not_granted": "Freigabe deckt dieses Werkzeug nicht ab",
+    "request_expired": "Anfrage zu alt",
+    "duplicate": "Anfrage doppelt",
+    "no_local_log": "kein lokales Protokoll vorhanden",
+    "tool_failed": "Werkzeug fehlgeschlagen",
+}
+
+
+def format_audit_tool(raw: str) -> str:
+    """Maintenance-log "Werkzeug" column: internal tool name -> German; an
+    unknown value stays as it is (never hide what was actually logged)."""
+
+    return _AUDIT_TOOLS.get(raw, raw)
+
+
+def format_audit_result(tool: str, raw: str) -> str:
+    """Maintenance-log "Ergebnis" column: internal status -> German. For the
+    tool `grant` the status is the grant's own event; for every other tool
+    a status that is a gateway rejection reason reads "vom Gateway abgelehnt:
+    ..." (`revoked` is both, hence the tool). An unknown value stays as it is."""
+
+    if tool == "grant":
+        return {"created": "erteilt", "revoked": "widerrufen"}.get(raw, raw)
+    if raw in _AUDIT_RESULTS:
+        return _AUDIT_RESULTS[raw]
+    if raw in _AUDIT_REJECTIONS:
+        return f"vom Gateway abgelehnt: {_AUDIT_REJECTIONS[raw]}"
+    return raw
+
+
 __all__ = [
     "BERLIN",
     "duration_text",
+    "format_audit_result",
+    "format_audit_tool",
     "format_activity_time",
     "format_local_date",
     "format_local_datetime",

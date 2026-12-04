@@ -87,8 +87,10 @@ class RolloutListApartment:
 def _list_apartment_display(
     record: RolloutApartmentRecord, labels: dict[str, str]
 ) -> RolloutListApartment:
-    result = "Erfolgreich" if record.status == "converged" else (
-        "Fehler" if record.status in ("failed", "timed_out") else "–"
+    result = (
+        "Erfolgreich"
+        if record.status == "converged"
+        else ("Fehler" if record.status in ("failed", "timed_out") else "–")
     )
     return RolloutListApartment(
         apartment_id=record.apartment_id,

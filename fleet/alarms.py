@@ -232,9 +232,7 @@ class WebhookNotifier:
                     response = client.post(url, json=payload)
                     response.raise_for_status()
                 except httpx.HTTPStatusError as exc:
-                    failures.append(
-                        f"webhook #{index} ({host}): HTTP {exc.response.status_code}"
-                    )
+                    failures.append(f"webhook #{index} ({host}): HTTP {exc.response.status_code}")
                 except httpx.HTTPError as exc:
                     failures.append(f"webhook #{index} ({host}): {type(exc).__name__}")
         if failures:
@@ -245,8 +243,7 @@ class WebhookNotifier:
             # the only exception `_try_notify`'s `logger.exception` will
             # ever see or log for a webhook failure.
             raise WebhookDeliveryError(
-                f"{len(failures)} of {len(self._urls)} webhook(s) failed: "
-                + "; ".join(failures)
+                f"{len(failures)} of {len(self._urls)} webhook(s) failed: " + "; ".join(failures)
             )
 
 
@@ -548,14 +545,10 @@ def notify_ui_account_locked(
         try:
             notifier.notify_raw(subject, payload)
         except Exception:
-            logger.exception(
-                "Notifier %r failed for UI account lock (%s)", notifier, username
-            )
+            logger.exception("Notifier %r failed for UI account lock (%s)", notifier, username)
 
 
-def check_absence_alarms(
-    storage: Storage, now: datetime, notifiers: Sequence[Notifier]
-) -> None:
+def check_absence_alarms(storage: Storage, now: datetime, notifiers: Sequence[Notifier]) -> None:
     """Section 8, "apartment not reporting": raises exactly one alarm per
     outage, clears it with exactly one all-clear once a heartbeat arrives
     again, and bundles repeated check runs while nothing changed.
@@ -603,8 +596,13 @@ def check_absence_alarms(
 
         if is_absent:
             _handle_absent(
-                storage, notifiers, apartment_id, AlarmKind.NOT_REPORTING,
-                latest_alarm, is_open, now_naive,
+                storage,
+                notifiers,
+                apartment_id,
+                AlarmKind.NOT_REPORTING,
+                latest_alarm,
+                is_open,
+                now_naive,
             )
         else:
             _handle_present(storage, notifiers, latest_alarm, is_open, received_at, now_naive)
@@ -629,8 +627,13 @@ def _check_thermoctl(
     is_open = alarm is not None and alarm.cleared_at is None
     if not latest.heartbeat.thermoctl.reachable:
         _handle_absent(
-            storage, notifiers, apartment_id, AlarmKind.THERMOCTL_UNREACHABLE,
-            alarm, is_open, now_naive,
+            storage,
+            notifiers,
+            apartment_id,
+            AlarmKind.THERMOCTL_UNREACHABLE,
+            alarm,
+            is_open,
+            now_naive,
         )
     else:
         _handle_present(storage, notifiers, alarm, is_open, received_at, now_naive)
@@ -646,9 +649,7 @@ def _handle_absent(
     now_naive: datetime,
 ) -> None:
     if not is_open:
-        alarm = storage.raise_alarm(
-            apartment_id, kind.value, Urgency.HIGH.value, now_naive
-        )
+        alarm = storage.raise_alarm(apartment_id, kind.value, Urgency.HIGH.value, now_naive)
         if alarm is None:
             # Lost a concurrent race to `Storage.raise_alarm`'s partial
             # unique index (`ux_alarms_apartment_id_kind_open`) -- another

@@ -67,9 +67,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_desired_state_outcomes_apartment_id", table_name="desired_state_outcomes"
-    )
+    op.drop_index("ix_desired_state_outcomes_apartment_id", table_name="desired_state_outcomes")
     op.drop_table("desired_state_outcomes")
     op.drop_index("ix_desired_states_apartment_id", table_name="desired_states")
     op.drop_table("desired_states")
