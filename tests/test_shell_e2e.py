@@ -202,9 +202,18 @@ def test_no_view_of_the_host_network_or_the_system_bus() -> None:
     assert interfaces.output.split() == ["lo"], interfaces
     neighbours = _run("tail -n +2 /proc/net/arp; ip -o neigh 2>/dev/null; true")
     assert neighbours.output.strip() == "", neighbours
-    assert Path("/run/dbus/system_bus_socket").exists()  # root sees it
-    bus = _run("test -e /run/dbus/system_bus_socket && echo da; busctl --system list")
-    assert "da" not in bus.output.split()
+    # Control: root, outside the sandbox, does reach the bus.
+    assert "org.freedesktop" in subprocess.run(  # noqa: S603
+        ["busctl", "--system", "list"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    # InaccessiblePaths= leaves the path in place as a mode-0000 node; what
+    # counts is that nobody can connect through it (connect() needs write).
+    bus = _run("test -w /run/dbus/system_bus_socket && echo schreibbar; busctl --system list")
+    assert "schreibbar" not in bus.output.split(), bus
+    assert "org.freedesktop" not in bus.output, bus
     assert bus.exit_code != 0
 
 
