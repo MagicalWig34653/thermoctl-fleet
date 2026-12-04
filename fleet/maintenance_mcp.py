@@ -353,8 +353,9 @@ def _finish_call(
     now = datetime.now(UTC)
     if result is None:
         if tool in (MaintenanceTool.SHELL, MaintenanceTool.CONTROL_PROBE):
-            # Not delivered any more (a probe never starts after "no answer"), and a
-            # late answer's output is dropped.
+            # Not delivered any more, and a late answer's output is dropped. A probe the
+            # agent did receive may still have run ("timeout" is not "refused"): the
+            # gateway's own log is the record of that.
             store.give_up(pending.request.request_id, now)
         store.audit(
             user.username, gateway, grant.grant_id, tool.value, "timeout", now, command=command
