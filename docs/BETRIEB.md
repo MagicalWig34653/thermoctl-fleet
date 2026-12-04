@@ -5,11 +5,14 @@
 Use a host with Git, OpenSSL, Docker Engine and Docker Compose with support
 for `up --wait`. Clone this repository's `deploy` branch. Run the scripts from
 the checkout root. The image registry must be reachable and authenticated
-when the package requires it.
+when the package requires it. Settings live in `./.env` in the project folder,
+the checkout root, like Todolino and Timetrack (server rulebook ENV-WURZEL);
+there is no env file in `deploy/compose/` any more.
 
 1. Run `./deploy/compose/setup.sh '<IMAGE_TAG>'` with a published version
    (without the release tag's `v` prefix) or the published `sha-…` tag. The
-   script creates `deploy/compose/.env` with mode 0600 and a locally generated
+   script creates `./.env` from the compose block of
+   [`.env.example`](../.env.example) with mode 0600 and a locally generated
    `FLEET_TOTP_KEY`.
 2. Edit that file to set `FLEET_PUBLIC_URL` to the public HTTPS base URL and
    `FLEET_CERT_FINGERPRINT` to the public leaf certificate fingerprint in
@@ -17,7 +20,7 @@ when the package requires it.
    registration files. For passkeys, set
    `FLEET_WEBAUTHN_ORIGIN` to the exact HTTPS origin and
    `FLEET_WEBAUTHN_RP_ID` to its hostname. Optional settings are documented in
-   [the env example](../deploy/compose/.env.example). Keep secret values in
+   [the env example](../.env.example). Keep secret values in
    the local file and protect its recovery copy. `./deploy/compose/settings.sh`
    opens the file with the executable in `VISUAL` or `EDITOR` and checks Compose
    syntax. Use `--check` to validate without editing.
@@ -28,8 +31,7 @@ when the package requires it.
    details securely.
 
    ```bash
-   cd deploy/compose
-   docker compose exec fleet python -m fleet.admin create-user '<USERNAME>'
+   docker compose --env-file .env -f deploy/compose/compose.yaml exec fleet python -m fleet.admin create-user '<USERNAME>'
    ```
 
 ## Database: SQLite (default) or external MariaDB
@@ -47,7 +49,7 @@ CREATE USER 'fleet'@'%' IDENTIFIED BY '<password>';
 GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';
 ```
 
-After `setup.sh`, replace `FLEET_DATABASE_URL` in `deploy/compose/.env` with
+After `setup.sh`, replace `FLEET_DATABASE_URL` in `./.env` with
 `mysql+pymysql://` followed by `fleet:PASSWORD@HOST:3306/fleet?charset=utf8mb4`
 (URL-encode special characters in the password). `update.sh` then applies the
 migrations to MariaDB. Fleet sets strict mode, UTC and the binary
@@ -194,16 +196,26 @@ for `/v1/commands` and give its SSE connection a read timeout longer than the
 configured ping interval. Keep the public certificate fingerprint current for
 new registration files if the certificate changes.
 
+## Moving an existing installation to ./.env
+
+Older checkouts kept the Compose settings in `deploy/compose/.env`. For one
+release the scripts still read that file and print "bitte nach ./.env
+umziehen". After `git pull --ff-only`, run `mv deploy/compose/.env .env` in
+the checkout root; Fleet keeps running, nothing restarts. If both files exist
+the scripts stop until only `./.env` remains. Way back to an older checkout:
+move the file back first (`mv .env deploy/compose/.env`), then reset the
+operation files; the old scripts only look in `deploy/compose/`.
+
 ## Updates and rollback
 
 Save a database snapshot and the corresponding configuration before changing
 versions. Run `git pull --ff-only`, edit `FLEET_IMAGE_TAG` in
-`deploy/compose/.env` and run `./deploy/compose/update.sh`.
+`./.env` and run `./deploy/compose/update.sh`.
 Use the tag from the file by leaving `FLEET_IMAGE_TAG` unset in the calling
 shell. The script pulls the image, prints the registry digest, stops the old
 service for migrations and waits up to 120 seconds for startup and liveness.
 Run updates and restore operations one at a time. If an update fails, inspect
-`docker compose ps` and `docker compose logs fleet` from `deploy/compose`.
+`docker compose --env-file .env -f deploy/compose/compose.yaml ps` and `... logs fleet` from the checkout root.
 
 For rollback, set the previous image tag. If the schema changed or its
 compatibility with the old image is uncertain, restore the pre-update
