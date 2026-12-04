@@ -27,8 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from math import atan2, ceil, cos, floor, hypot, log, pi, sin
 
-from fleet.ui_format import format_local_datetime
-from fleet.ui_house import _relative_duration
+from fleet.ui_format import format_local_datetime, relative_duration
 from protocol.zigbee_topology import GOOD_FROM, WEAK_BELOW, TopologyNode, ZigbeeTopology
 
 STALE_AFTER = timedelta(hours=2)
@@ -999,7 +998,7 @@ def build_topology_view(
         rings=rings,
         no_path_band_y=band_y,
         taken_at_text=format_local_datetime(report.taken_at),
-        age_text=f"vor {_relative_duration(now, report.taken_at)}",
+        age_text=f"vor {relative_duration(now, report.taken_at)}",
         weak_count=summary.weak,
         device_count=summary.devices,
         no_path_count=summary.no_path,

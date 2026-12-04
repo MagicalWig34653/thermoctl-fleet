@@ -13,6 +13,16 @@ anderen Stacks; 28000 kollidiert nicht mit Timetrack (18080) und Todolino (38080
 verhindert, dass bestehende Overlay-Installationen nach dem Update still unerreichbar werden.
 Folge: Port per Firewall nur für den Proxy; `FLEET_UI_TRUSTED_PROXIES` = `ingress`-Subnetz.
 
+## 2026-12-04: Zeitkonvention gehört `storage`, `ui_format` reicht weiter (Karte 0CE6E3EB, L2)
+
+- **Entscheidung:** `naive_utc`, `BERLIN` und `wear_day` stehen in `fleet/storage.py`.
+  `fleet/ui_format.py` importiert `naive_utc` und `BERLIN` von dort und ist der eine Ort für
+  Zeit- und Dauertexte der UI. Nicht-UI-Module (`alarms`, `rollout`, `maintenance`) holen
+  `naive_utc` aus `storage`.
+- **Grund:** `storage` darf nicht von `ui_*` abhängen, und `storage_wear` wird von `storage`
+  importiert, kann `BERLIN` also nicht von dort holen. Der Test
+  `test_no_fleet_module_keeps_its_own_time_helper_copy` hält das fest.
+
 ## 2026-12-04: Matter im Mieter-WLAN über eine enge Firewall-Ausnahme (Lino, Karte 4366C90C)
 Entscheidung: Die Gateway-Firewall bekommt eine Ausnahme nur für Matter und mDNS, nur auf
 dem WLAN-Anschluss, nur aus dem lokalen Netz (Frage 7DECB3D1). Ethernet und LTE bleiben
@@ -148,3 +158,7 @@ die Alarmgrenze liegt bei 60 s.
   23:59:30 UTC (time-machine). Diesen Lauf vergleicht man mit einem um 12:00. Er gehört
   nicht in die CI, weil die TLS- und Packaging-Tests unter einer verstellten Uhr auch
   mittags scheitern.
+
+## 2026-12-04: Zustandsdateien nur über `safe_io.write_bytes_safe` (Karte 596DFD77)
+- Entscheidung: eine gehärtete Schreibfunktion, keine Handkopien; Modus je Datei explizit (0644 für vom Watchdog gelesene Dateien und Registrierungsstatus, sonst 0600), per `fchmod` unabhängig von der umask.
+- Grund: Handkopien folgten einem Symlink auf `<name>.tmp` und riefen kein `fsync` auf.

@@ -18,14 +18,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from fleet.storage import Storage
+from fleet.ui_format import format_activity_time
 from fleet.ui_house import FAULT_KIND_LABELS, ApartmentTile, PropertyGroup, place_name, status_tone
 from fleet.ui_rollout import RolloutListEntry
 from protocol.heartbeat import FaultKind
-
-_BERLIN = ZoneInfo("Europe/Berlin")
 
 # A backup counts as "recent" for the metric when it is younger than this.
 RECENT_BACKUP_MAX_AGE = timedelta(hours=24)
@@ -239,30 +237,6 @@ class ActivityEntry:
     time_text: str
 
 
-def format_activity_time(moment: datetime, now: datetime) -> str:
-    """`"14:28 Uhr"` for today, `"gestern, 14:28 Uhr"`, else `"04.10., 14:28 Uhr"`
-    (Europe/Berlin, like every absolute time in this UI)."""
-
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    local = aware.astimezone(_BERLIN)
-    local_now = aware_now.astimezone(_BERLIN)
-    clock = local.strftime("%H:%M") + " Uhr"
-    days = (local_now.date() - local.date()).days
-    if days == 0:
-        return clock
-    if days == 1:
-        return f"gestern, {clock}"
-    return local.strftime("%d.%m.") + f", {clock}"
-
-
-def format_stand(now: datetime) -> str:
-    """`"heute, 14:32"` -- the "Letzter Stand" line of the sidebar footer."""
-
-    aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    return "heute, " + aware_now.astimezone(_BERLIN).strftime("%H:%M")
-
-
 def _location(tiles_by_id: dict[str, ApartmentTile], apartment_id: str) -> str:
     tile = tiles_by_id.get(apartment_id)
     if tile is None:
@@ -387,8 +361,6 @@ __all__ = [
     "build_building_cards",
     "build_metrics",
     "build_rollout_card",
-    "format_activity_time",
-    "format_stand",
     "german_percent",
     "plural",
 ]

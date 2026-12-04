@@ -113,7 +113,12 @@ from agent.restore import (
     RestoreTargets,
     run_restore_poll_loop,
 )
-from agent.safe_io import UnsafeStateFileError, append_bytes_safe, read_text_safe
+from agent.safe_io import (
+    UnsafeStateFileError,
+    append_bytes_safe,
+    read_text_safe,
+    write_bytes_safe,
+)
 from agent.storage_wear import read_storage_report
 from agent.zigbee_report import report_loop as report_zigbee_loop
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
@@ -327,9 +332,7 @@ def save_agent_state(path: Path, state: AgentState) -> None:
     if text:
         text += "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, text.encode("utf-8"))
 
 
 def _record_executed(state: AgentState, command_id: str, path: Path) -> None:
@@ -418,7 +421,7 @@ def _as_aware_utc(value: datetime) -> datetime:
     clock either. A naive `Command.expires_at` (never produced by
     `fleet.storage.Storage.create_command`, which always stamps a
     UTC-aware value, but not excluded by the model itself) is assumed to
-    already be UTC, for the same reason `fleet/storage.py::_naive_utc`
+    already be UTC, for the same reason `fleet/storage.py::naive_utc`
     treats naive timestamps as UTC throughout that module.
     """
 
@@ -2052,9 +2055,7 @@ def report_led_status(
     ]
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
 def _load_held_desired_state(path: Path) -> DesiredStateEvent | None:
@@ -2108,9 +2109,7 @@ def _save_held_desired_state(path: Path, event: DesiredStateEvent) -> None:
     back."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_bytes(event.model_dump_json().encode("utf-8"))
-    temp.replace(path)
+    write_bytes_safe(path, event.model_dump_json().encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -2210,9 +2209,7 @@ def _save_failed_rollback(path: Path, record: _FailedRollback | None) -> None:
         path.unlink(missing_ok=True)
         return
     payload = {"revision": record.revision, "service": record.service, "digest": record.digest}
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(payload), encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, json.dumps(payload).encode("utf-8"))
 
 
 def _report_desired_state_outcome(
@@ -3249,9 +3246,7 @@ def _save_pending_swap(path: Path, swap: PendingSwap | None) -> None:
         "new_digest": swap.new_digest,
         "since": swap.since,
     }
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(payload), encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, json.dumps(payload).encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -4014,9 +4009,7 @@ def report_watchdog_state(
         if esim_deadline is not None:
             lines.append(f"esim_deadline={esim_deadline}")
 
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
 def report_health(path: Path, digest: str, version: str) -> None:
@@ -4045,9 +4038,7 @@ def report_health(path: Path, digest: str, version: str) -> None:
         f"version={version}",
     ]
 
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
 # Section 17 step 6: "after one hour of fault-free operation, the agent

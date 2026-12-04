@@ -8,9 +8,14 @@ arbitrary file, or hang the process forever waiting for a FIFO's other end
 to open. This module reuses exactly that mechanism (`lstat` first, then
 `O_NOFOLLOW | O_NONBLOCK`, then an `fstat` re-check on the opened
 descriptor itself, closing the TOCTOU window between the two) for a
-*different* class of file: `agent.loop`'s `executed_command_ids`/local log
-and `agent.commands_channel`'s `commands_last_event_id`/
-`commands_outbox.json` -- local bookkeeping, not a secret.
+*different* class of file: `agent.loop`'s state files (executed ids, held desired
+state, pending swap, watchdog/health/LED status files, ...),
+`agent.commands_channel`'s `commands_last_event_id`/`commands_outbox.json`,
+`agent.heartbeat_sender`'s buffer, `agent.reauth_backoff`'s state and
+`agent.registration`'s status file -- local bookkeeping, not a secret.
+**Every** write of these files goes through `write_bytes_safe` (temp file
+`<name>.tmp-<pid>`, `O_EXCL | O_NOFOLLOW`, `fsync`, `os.replace`); no module
+keeps its own temp-and-replace copy (a test asserts this for all twelve).
 
 **Deliberately not the same mode-0600 requirement**
 `agent.registration._assert_safe_private_file` additionally enforces: a
@@ -169,6 +174,9 @@ def write_bytes_safe(path: Path, data: bytes, mode: int = 0o600) -> None:
     fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
         try:
+            # `os.open`'s mode is masked by the umask; the watchdog (another
+            # user) reads some of these files, so the mode must be exact.
+            os.fchmod(fd, mode)
             os.write(fd, data)
             os.fsync(fd)
         finally:

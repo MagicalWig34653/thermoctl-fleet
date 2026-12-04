@@ -31,7 +31,7 @@ from fleet.storage import (
     hash_token,
 )
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, require_permission
-from fleet.ui_format import format_local_datetime
+from fleet.ui_format import format_local_datetime, naive_utc
 from fleet.ui_routes import FLEET_PUBLIC_URL_ENV, router, templates
 from fleet.ui_users import (
     BUSY,
@@ -100,7 +100,7 @@ def _render(
 
 def _status_text(user: UiUserRecord, now: datetime) -> tuple[str, bool]:
     locked_until = user.locked_until
-    if locked_until is None or locked_until <= now.replace(tzinfo=None):
+    if locked_until is None or locked_until <= naive_utc(now):
         return "Aktiv", False
     if locked_until >= MANUAL_LOCK_UNTIL:
         return "Gesperrt (von Hand)", True
