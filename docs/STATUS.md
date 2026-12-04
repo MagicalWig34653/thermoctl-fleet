@@ -77,6 +77,7 @@ Last updated: 2026-12-04.
 - Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
   bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
   Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
+  Beide Entscheidungen stehen auch in `docs/entscheidungen.md`.
 
 ## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
 
