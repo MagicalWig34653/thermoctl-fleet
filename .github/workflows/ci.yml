@@ -1,7 +1,18 @@
 name: CI
 on:
+  # Branch pushes only on main: a feature branch runs through its PR, not
+  # twice (card D837E75D); by hand for a branch without a PR.
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
+# outside a PR (main, tags, by hand) each get their own group via run_id, so a
+# main commit is never cancelled or replaced while waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
