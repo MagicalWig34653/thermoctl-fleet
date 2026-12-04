@@ -10,7 +10,12 @@ compose_dir="$project_dir/deploy/compose"
 # COMPOSE). Until the next release the old deploy/compose/.env keeps working
 # with a hint; both files at once is ambiguous and stops. compose.yaml reads
 # the same file through FLEET_ENV_FILE.
-compose_env_file() {
+# Resolved on first use only: deploy/swarm/admin.sh sources this file for the
+# SQLite helpers and never touches Compose. Later calls reuse compose_env, so
+# the hint appears once per script run.
+compose_env=
+resolve_compose_env() {
+  [[ -z "$compose_env" ]] || return 0
   local env_file="$project_dir/.env" old_settings="$compose_dir/.env"
   if [[ -e "$old_settings" ]]; then
     if [[ -e "$env_file" ]]; then
@@ -20,13 +25,11 @@ compose_env_file() {
     echo "Hinweis: settings read from $old_settings, bitte nach ./.env umziehen: cd $project_dir && mv deploy/compose/.env .env (docs/BETRIEB.md)." >&2
     env_file=$old_settings
   fi
-  printf '%s\n' "$env_file"
+  compose_env=$env_file
 }
 
-# Resolved once, so the hint appears once per script run.
-compose_env=$(compose_env_file) || exit 1
-
 compose() {
+  resolve_compose_env || return 1
   FLEET_ENV_FILE=$compose_env docker compose --env-file "$compose_env" -f "$compose_dir/compose.yaml" "$@"
 }
 

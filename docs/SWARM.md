@@ -202,8 +202,9 @@ mv deploy/swarm/stack.env .env
 ./deploy/swarm/settings.sh --check
 ```
 
-Der Umzug ändert keinen Wert; die Rollout-Revision bleibt gleich, ein
-späteres `update.sh` startet Fleet nicht allein deshalb neu. Liegen beide
+Der Umzug ändert keinen Wert und löst allein keinen Neustart aus. Das
+erste `update.sh` nach dem Pull rollt Fleet trotzdem normal neu aus, weil
+sich Kommentare in `stack.yaml` geändert haben (Rollout-Revision). Liegen beide
 Dateien, bricht jedes Skript ab, bis nur `./.env` übrig ist; `setup.sh`
 überschreibt keine der beiden.
 

@@ -8,6 +8,7 @@ if [[ $# != 0 && ( $# != 1 || "$1" != --check ) ]]; then
 fi
 # shellcheck source=scripts/db-common.sh
 source "$(dirname "$0")/../../scripts/db-common.sh"
+resolve_compose_env
 if [[ ! -f "$compose_env" || -L "$compose_env" ]]; then
   echo 'A regular ./.env file in the project folder is required. Run deploy/compose/setup.sh IMAGE_TAG first.' >&2
   exit 2

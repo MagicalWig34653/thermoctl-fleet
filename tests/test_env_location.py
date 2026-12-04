@@ -340,3 +340,20 @@ def test_rulebook_compose_command_renders_from_the_project_folder(
     )
     assert result.returncode == 0, result.stderr
     assert '"FLEET_IMAGE_TAG": "1.2.3"' in result.stdout
+
+
+def test_swarm_admin_ignores_compose_files(checkout: Path, compose_env: dict[str, str]) -> None:
+    """Sourcing db-common.sh alone (as deploy/swarm/admin.sh does) resolves nothing."""
+    (checkout / ".env").write_text("FLEET_IMAGE_TAG=1.2.3\n")
+    (checkout / "deploy/compose/.env").write_text("FLEET_IMAGE_TAG=1.2.3\n")
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, "-c", "set -e; source scripts/db-common.sh; echo sourced"],
+        cwd=checkout,
+        env=compose_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "sourced\n"
+    assert result.stderr == ""
