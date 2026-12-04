@@ -86,6 +86,14 @@ zwei gebohrten Antennenlöchern (ca. 349 € je Wohnung; Frage 62159481). Die Va
 Laborvergleich (Frage FF3177B8). Grund: eine Plattform, ein Image; „nur Cloud“ ist nicht
 ausfallsicher und widerspricht Spezifikation 1 und 6.
 
+## 2026-12-04: Gateway-Muster mit HDR-30-12 und CM5-FAN-3007-B-5V, nur Zigbee (Karte 4366C90C)
+Entscheidung (Lino, Fragen A8631F18 und 48515A12): Netzteil Mean Well HDR-30-12 und Kühler
+Waveshare CM5-FAN-3007-B-5V wie bestellt. Das Muster läuft nur mit Zigbee; der zweite Dongle Max
+für Thread wird erst gekauft, wenn eine Wohnung Thread-Geräte bekommt.
+Grund: Beide Teile sind bestellt und passen in Strombilanz (ca. 3,5–5,7 W, Spitze unter 24 W)
+und Platz (ca. 10 TE). Der Pilot braucht kein Thread, ein Stick für eine Option kostet nur
+Geld und Zeit. Konzept Fassung 4.2, Abschnitte 3, 4, 9 und 11.
+
 ## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
 Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB
 mit WLAN, CM5-IO-WIRELESS-BASE, Dongle Max, LTE als M.2-Modul, 12 V Hutschiene).

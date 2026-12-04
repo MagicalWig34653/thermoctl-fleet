@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import quote
 
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -145,12 +147,49 @@ def _exit_label(status: str, exit_code: int | None) -> str:
     return f"{exit_code} · ohne Fehler" if exit_code == 0 else f"{exit_code} · Befehl meldet Fehler"
 
 
+# Who can fix a missing signer: not the person in front of this page. One text
+# for the page's hint and the refusal.
+_SIGNER_SETUP = (
+    "Wer den Fleet-Server betreibt, richtet ihn ein: Signierdienst starten und "
+    "FLEET_MAINTENANCE_SIGNER_URL und FLEET_MAINTENANCE_SIGNER_TOKEN setzen."
+)
+_SIGNER_MISSING = (
+    "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt. "
+    + _SIGNER_SETUP
+)
+
+
+def _created_notice(
+    grants: list[dict[str, Any]], created: str | None, username: str
+) -> dict[str, Any] | None:
+    """The grant this person just issued (marks its row) and how many equal ones
+    of theirs are still active -- a colleague's grant is not theirs to call
+    superfluous, and someone else's grant id is not announced as their own."""
+
+    new = next(
+        (g for g in grants if created and g["grant_id"] == created and g["username"] == username),
+        None,
+    )
+    if new is None:
+        return None
+    same = [
+        g
+        for g in grants
+        if g is not new
+        and g["username"] == username
+        and g["apartment_id"] == new["apartment_id"]
+        and g["kind"] == new["kind"]
+    ]
+    return {"grant": new, "same": len(same)}
+
+
 def _render(
     request: Request,
     authenticated: AuthenticatedUiSession,
     storage: Storage,
     *,
     error: str | None = None,
+    created: str | None = None,
     grant_form: dict[str, str] | None = None,
     new_token: str | None = None,
     new_token_info: TokenInfo | None = None,
@@ -209,6 +248,8 @@ def _render(
             "csrf_token": authenticated.session.csrf_token,
             "gateways": [{"id": a.id, "label": a.label} for a in gateways],
             "grants": grants,
+            "created": _created_notice(grants, created, authenticated.user.username),
+            "signer_setup": _SIGNER_SETUP,
             "tokens": tokens,
             "audit": audit,
             "error": error,
@@ -246,8 +287,11 @@ def maintenance_page(
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     signer: GrantSigner | None = Depends(get_grant_signer),  # noqa: B008
+    erteilt: str = "",
 ) -> HTMLResponse:
-    return _render(request, authenticated, storage, signer_ready=signer is not None)
+    return _render(
+        request, authenticated, storage, created=erteilt, signer_ready=signer is not None
+    )
 
 
 @router.post("/maintenance/grants")
@@ -286,10 +330,7 @@ def maintenance_grant_create(
 
     if signer is None:
         # First: no correction of the form would help without the signer.
-        return _error(
-            "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.",
-            503,
-        )
+        return _error(_SIGNER_MISSING, 503)
     if kind not in _GRANT_KINDS:
         return _error("Unbekannte Art der Freigabe.")
     shell = kind == "shell"
@@ -309,7 +350,7 @@ def maintenance_grant_create(
                 "Bitte die Dauer als Zahl in Stunden angeben, z. B. 1 oder 0,5.", field="hours"
             )
     try:
-        MaintenanceStore(storage).create_grant(
+        grant = MaintenanceStore(storage).create_grant(
             signer,
             apartment_id=apartment_id,
             user_id=authenticated.user.id,
@@ -332,8 +373,10 @@ def maintenance_grant_create(
     except SignerUnavailable:
         logger.exception("Maintenance signer refused or unreachable.")
         return _error("Der Signierdienst ist nicht erreichbar. Keine Freigabe erteilt.", 503)
-    # At the list that now shows the new grant.
-    return RedirectResponse(_PAGE + "#grants-heading", status_code=303)
+    # At the list that now shows -- and marks -- the new grant.
+    return RedirectResponse(
+        f"{_PAGE}?erteilt={quote(grant.grant_id, safe='')}#grants-heading", status_code=303
+    )
 
 
 @router.post("/maintenance/grants/{grant_id}/revoke")

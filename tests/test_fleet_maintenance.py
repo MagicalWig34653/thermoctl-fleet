@@ -947,8 +947,10 @@ def test_the_form_defaults_issue_a_grant_for_either_kind(
     assert (ToolClass.SHELL in grant.classes) == (kind == "shell")
     remaining = grant.expires_at - datetime.now(UTC)
     assert timedelta(hours=hours) - timedelta(minutes=1) < remaining <= timedelta(hours=hours)
-    # Back on the page at the list that now shows the new grant.
-    assert response.headers["location"] == "/ui/maintenance#grants-heading"
+    # Back on the page at the list that now shows (and marks) the new grant.
+    assert response.headers["location"] == (
+        f"/ui/maintenance?erteilt={grant.grant_id}#grants-heading"
+    )
 
 
 def test_fractions_of_an_hour_are_accepted_and_the_field_says_so(
@@ -1333,3 +1335,113 @@ def test_the_ui_says_when_the_signer_refuses_a_probe_grant(
     refused = _grant(client, hours="1", kind="probe")
     assert refused.status_code == 429
     assert "Stellproben-Freigaben" in refused.text
+
+
+# -- acceptance round 2 (card 068303EB): say that it worked, and what is still open --
+
+
+def test_after_granting_the_page_says_so_and_marks_the_new_row(
+    client: TestClient, ready: str
+) -> None:
+    response = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(response.headers["location"]).text
+    grants = page[page.index('id="grants-heading"') : page.index('id="grant-heading"')]
+    notice = re.search(
+        r'<div class="notice success"[^>]*role="status"[^>]*>(.*?)</div></div>', grants, re.S
+    )
+    assert notice is not None, grants
+    assert "Freigabe erteilt" in notice.group(1)
+    assert OTHER_APARTMENT in notice.group(1) and "Eingeschränkte Shell" in notice.group(1)
+    assert "gültig bis" in notice.group(1)
+    assert "schon" not in notice.group(1)  # nothing else was active
+    rows = re.findall(r'<tr id="grant-[^"]+"[^>]*>', grants)
+    marked = [row for row in rows if 'class="is-new"' in row]
+    assert len(rows) == 2 and len(marked) == 1  # the fixture's grant stays unmarked
+    new_id = response.headers["location"].split("erteilt=")[1].split("#")[0]
+    assert f'id="grant-{new_id}"' in marked[0]
+    # The plain page (reload, other visitors) shows neither.
+    plain = client.get("/ui/maintenance").text
+    assert "notice success" not in plain and "is-new" not in plain
+
+
+def test_granting_the_same_again_points_at_the_one_already_active(
+    client: TestClient, ready: str
+) -> None:
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="maintenance")
+    again = _grant(client, apartment_id=OTHER_APARTMENT, hours="0,5", kind="shell")
+    page = client.get(again.headers["location"]).text
+    notice = re.search(r'<div class="notice success"[^>]*>(.*?)</div></div>', page, re.S)
+    assert notice is not None
+    text = notice.group(1)
+    # Exactly the other shell grant is meant, not the "Ansehen" one.
+    assert "Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv" in text
+    assert "Widerrufen" in text
+
+
+def _colleague_shell_grant(storage: Storage, signer_app: Any, signer_token: str) -> str:
+    """A shell grant someone else issued for OTHER_APARTMENT."""
+
+    signer = HttpGrantSigner(TestClient(signer_app, base_url="http://signer"), signer_token)
+    # S604: `shell` is the grant kind here, not a subprocess shell.
+    grant = MaintenanceStore(storage).create_grant(  # noqa: S604
+        signer,
+        apartment_id=OTHER_APARTMENT,
+        user_id=4711,
+        username="kollegin",
+        reason="Eigene Suche",
+        hours=1,
+        now=datetime.now(UTC),
+        shell=True,
+    )
+    return grant.grant_id
+
+
+def test_an_unknown_or_someone_elses_grant_is_not_announced_as_mine(
+    client: TestClient, storage: Storage, signer_app: Any, signer_token: str, ready: str
+) -> None:
+    assert "notice success" not in client.get("/ui/maintenance?erteilt=unbekannt").text
+    foreign = _colleague_shell_grant(storage, signer_app, signer_token)
+    page = client.get(f"/ui/maintenance?erteilt={foreign}").text
+    assert "notice success" not in page and "is-new" not in page
+
+
+def test_a_colleagues_equal_grant_is_not_called_superfluous(
+    client: TestClient, storage: Storage, signer_app: Any, signer_token: str, ready: str
+) -> None:
+    _colleague_shell_grant(storage, signer_app, signer_token)
+    mine = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(mine.headers["location"]).text
+    assert "Freigabe erteilt" in page and "weitere gleiche" not in page
+
+
+def test_two_equal_grants_still_active_read_as_plural(client: TestClient, ready: str) -> None:
+    for _ in range(3):
+        last = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(last.headers["location"]).text
+    assert "Von Ihnen sind für dieses Gateway schon 2 weitere gleiche Freigaben aktiv" in page
+
+
+def test_a_probe_grant_is_announced_as_such_and_not_as_equal_to_a_viewing_one(
+    client: TestClient, ready: str
+) -> None:
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="maintenance")
+    probe = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="probe")
+    page = client.get(probe.headers["location"]).text
+    notice = re.search(r'<div class="notice success"[^>]*>(.*?)</div></div>', page, re.S)
+    assert notice is not None
+    assert "Ansehen, Prüfen und Stellprobe" in notice.group(1)
+    assert "weitere gleiche" not in notice.group(1)
+
+
+def test_without_signer_the_page_says_who_sets_it_up(client: TestClient, ready: str) -> None:
+    from fleet.app import app
+
+    app.dependency_overrides[get_grant_signer] = lambda: None
+    for page in (
+        client.get("/ui/maintenance").text,
+        _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell").text,
+    ):
+        section = _form_section(page)
+        assert "Wer den Fleet-Server betreibt" in section
+        assert "FLEET_MAINTENANCE_SIGNER_URL" in section
