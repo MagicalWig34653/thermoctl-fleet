@@ -115,6 +115,9 @@ Last updated: 2026-12-04.
   Cross-review of PR #36 (no high/medium): the signer check comes before the form
   checks, a gateway gone since loading is not silently replaced by the first one, the
   limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
+  Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
+  "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
+  `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.

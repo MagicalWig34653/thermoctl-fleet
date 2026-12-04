@@ -922,7 +922,10 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .grant-kind label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .grant-kind input{margin-top:3px;flex:none}
 /* Wraps inside its column instead of widening the table past its card. */
-.shell-command{display:inline-block;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+.shell-command{display:inline-block;min-width:16ch;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+/* Results and exit codes in words are longer than the old raw values: they wrap
+   instead of pushing the table past its card (acceptance 068303EB, round 2). */
+.labeled-cards table{white-space:normal}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}
