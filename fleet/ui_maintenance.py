@@ -4,7 +4,9 @@ grants per gateway and the personal MCP tokens for thermoctl-fleet-mcp.
 Registered on the `/ui` router of `fleet.ui_routes` (imported at the bottom of
 that module). Every route needs `Permission.MAINTENANCE_MCP`.
 
-- **Grant:** one gateway, a reason, 1 to 24 hours (default 8). The grant is
+- **Grant:** one gateway, a reason, up to 24 hours (default 8; the restricted
+  shell up to 1 hour, default 1 -- an empty duration takes the kind's
+  default, so the form's defaults never run into the limit). The grant is
   signed by the separate signer (`fleet.maintenance_signer`); without it, no
   grant is issued at all (503) -- the web service holds no signing key.
 - **MCP token:** shown exactly once, only after a fresh TOTP code (replay
@@ -15,7 +17,7 @@ that module). Every route needs `Permission.MAINTENANCE_MCP`.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -47,6 +49,9 @@ from protocol.maintenance import (
     DEFAULT_GRANT_DURATION,
     MAX_GRANT_DURATION,
     MAX_SHELL_GRANT_DURATION,
+    SHELL_COMMAND_TIMEOUT_S,
+    MaintenanceTool,
+    RejectionReason,
     ToolClass,
 )
 
@@ -57,6 +62,62 @@ _PAGE = "/ui/maintenance"
 _AUDIT_ROWS = 30
 _LOCKED = "Das Konto ist vorübergehend gesperrt. Kein Token erstellt."
 
+# The audit stores the internal values (tool names, MCP status, the agent's
+# RejectionReason); people read these. Unknown values are shown as they are.
+_TOOL_LABELS = {
+    "grant": "Freigabe",
+    MaintenanceTool.SYSTEM_STATUS: "Systemzustand",
+    MaintenanceTool.SERVICES: "Dienste",
+    MaintenanceTool.NETWORK: "Netzwerk",
+    MaintenanceTool.ZIGBEE: "Zigbee",
+    MaintenanceTool.LOGS: "Systemprotokoll",
+    MaintenanceTool.CONNECTIVITY_CHECK: "Verbindungstest",
+    MaintenanceTool.SELF_TEST: "Selbsttest",
+    MaintenanceTool.SHELL: "Eingeschränkte Shell",
+}
+_STATUS_LABELS = {
+    "ok": "Ausgeführt",
+    "no_grant": "Abgewiesen: keine Freigabe",
+    "timeout": "Keine Antwort vom Gateway",
+    "command_timeout": f"Abgebrochen: Zeitlimit {SHELL_COMMAND_TIMEOUT_S} s",
+}
+_GRANT_STATUS_LABELS = {"created": "Freigabe erteilt", "revoked": "Freigabe widerrufen"}
+_REJECTION_LABELS = {
+    RejectionReason.NOT_CONFIGURED: "Wartung dort nicht eingerichtet",
+    RejectionReason.BAD_SIGNATURE: "Signatur ungültig",
+    RejectionReason.WRONG_GATEWAY: "Freigabe für ein anderes Gateway",
+    RejectionReason.CLOCK_IMPLAUSIBLE: "Uhrzeit des Gateways unplausibel",
+    RejectionReason.NOT_YET_VALID: "Freigabe noch nicht gültig",
+    RejectionReason.EXPIRED: "Freigabe abgelaufen",
+    RejectionReason.REVOKED: "Freigabe widerrufen",
+    RejectionReason.CLASS_NOT_GRANTED: "Werkzeug nicht freigegeben",
+    RejectionReason.REQUEST_EXPIRED: "Anfrage kam zu spät an",
+    RejectionReason.DUPLICATE: "Anfrage doppelt",
+    RejectionReason.NO_LOCAL_LOG: "lokales Protokoll nicht schreibbar",
+    RejectionReason.TOOL_FAILED: "Werkzeug fehlgeschlagen",
+}
+
+
+def _status_label(tool: str, status: str) -> str:
+    if tool == "grant":
+        return _GRANT_STATUS_LABELS.get(status, status)
+    if status in _STATUS_LABELS:
+        return _STATUS_LABELS[status]
+    if status in _REJECTION_LABELS:
+        return "Vom Gateway abgelehnt: " + _REJECTION_LABELS[RejectionReason(status)]
+    return status
+
+
+def _exit_label(status: str, exit_code: int | None) -> str:
+    """The shell's exit code with its meaning: a command can run ("Ausgeführt")
+    and still report an error -- that is not a contradiction once it says so."""
+
+    if exit_code is None:
+        return ""
+    if status == "command_timeout":
+        return f"{exit_code} · abgebrochen"
+    return f"{exit_code} · ohne Fehler" if exit_code == 0 else f"{exit_code} · Befehl meldet Fehler"
+
 
 def _render(
     request: Request,
@@ -64,6 +125,7 @@ def _render(
     storage: Storage,
     *,
     error: str | None = None,
+    grant_form: dict[str, str] | None = None,
     new_token: str | None = None,
     new_token_info: TokenInfo | None = None,
     status_code: int = 200,
@@ -100,10 +162,10 @@ def _render(
             "at": format_local_datetime(e.at),
             "person": e.person,
             "apartment_id": e.apartment_id,
-            "tool": e.tool,
-            "status": e.status,
+            "tool": _TOOL_LABELS.get(e.tool, e.tool),
+            "status": _status_label(e.tool, e.status),
             "command": e.command,
-            "exit_code": e.exit_code,
+            "exit": _exit_label(e.status, e.exit_code),
         }
         for e in store.list_audit(limit=_AUDIT_ROWS)
     ]
@@ -118,20 +180,26 @@ def _render(
             "tokens": tokens,
             "audit": audit,
             "error": error,
+            # The grant form as sent, with the refusal and the field it is about.
+            "grant_form": grant_form or {"kind": "maintenance"},
             "new_token": new_token,
             "new_token_expires": (
                 format_local_datetime(new_token_info.expires_at) if new_token_info else None
             ),
             "mcp_url": str(request.base_url).rstrip("/") + "/mcp/maintenance",
-            "default_hours": int(DEFAULT_GRANT_DURATION.total_seconds() // 3600),
-            "max_hours": int(MAX_GRANT_DURATION.total_seconds() // 3600),
-            "max_shell_hours": int(MAX_SHELL_GRANT_DURATION.total_seconds() // 3600),
+            "default_hours": _hours(DEFAULT_GRANT_DURATION),
+            "max_hours": _hours(MAX_GRANT_DURATION),
+            "max_shell_hours": _hours(MAX_SHELL_GRANT_DURATION),
             "signer_ready": signer_ready,
         },
         status_code=status_code,
     )
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def _hours(duration: timedelta) -> int:
+    return int(duration.total_seconds() // 3600)
 
 
 def _require_csrf(authenticated: AuthenticatedUiSession, presented: str) -> None:
@@ -154,7 +222,7 @@ def maintenance_grant_create(
     request: Request,
     apartment_id: str = Form(...),
     reason: str = Form(""),
-    hours: str = Form(...),
+    hours: str = Form(""),
     kind: str = Form("maintenance"),
     csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
@@ -163,22 +231,40 @@ def maintenance_grant_create(
 ) -> Response:
     _require_csrf(authenticated, csrf_token)
 
-    def _error(message: str, status_code: int = 400) -> HTMLResponse:
+    def _error(message: str, status_code: int = 400, field: str | None = None) -> HTMLResponse:
+        # Everything as sent, so a refusal never silently changes or empties
+        # the form; the message goes to the form (and the field), not the top.
+        form = {
+            "apartment_id": apartment_id,
+            "kind": kind,
+            "reason": reason,
+            "hours": hours,
+            "error": message,
+            "field": field or "",
+        }
         return _render(
             request,
             authenticated,
             storage,
-            error=message,
+            grant_form=form,
             status_code=status_code,
             signer_ready=signer is not None,
         )
 
     if kind not in ("maintenance", "shell"):
         return _error("Unbekannte Art der Freigabe.")
-    try:
-        duration_hours = float(hours.replace(",", "."))
-    except ValueError:
-        return _error("Bitte eine Dauer in Stunden angeben.")
+    shell = kind == "shell"
+    if not hours.strip():
+        # Empty: the kind's own default -- one prefilled number cannot fit both.
+        default = MAX_SHELL_GRANT_DURATION if shell else DEFAULT_GRANT_DURATION
+        duration_hours = default.total_seconds() / 3600
+    else:
+        try:
+            duration_hours = float(hours.replace(",", "."))
+        except ValueError:
+            return _error(
+                "Bitte die Dauer als Zahl in Stunden angeben, z. B. 1 oder 0,5.", field="hours"
+            )
     if signer is None:
         return _error(
             "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.",
@@ -193,10 +279,10 @@ def maintenance_grant_create(
             reason=reason,
             hours=duration_hours,
             now=datetime.now(UTC),
-            shell=kind == "shell",
+            shell=shell,
         )
     except GrantError as error:
-        return _error(str(error))
+        return _error(str(error), field=error.field)
     except SignerRefused:
         return _error(
             "Der Signierdienst hat abgelehnt: In der letzten Stunde wurden schon so viele "
@@ -206,7 +292,8 @@ def maintenance_grant_create(
     except SignerUnavailable:
         logger.exception("Maintenance signer refused or unreachable.")
         return _error("Der Signierdienst ist nicht erreichbar. Keine Freigabe erteilt.", 503)
-    return RedirectResponse(_PAGE, status_code=303)
+    # At the list that now shows the new grant.
+    return RedirectResponse(_PAGE + "#grants-heading", status_code=303)
 
 
 @router.post("/maintenance/grants/{grant_id}/revoke")

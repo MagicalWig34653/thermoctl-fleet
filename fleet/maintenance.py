@@ -156,7 +156,11 @@ class TokenInfo:
 
 
 class GrantError(ValueError):
-    pass
+    """`field`: the form field the person has to correct (the UI marks it)."""
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 def _hash(token: str) -> str:
@@ -186,20 +190,20 @@ class MaintenanceStore:
 
         reason = reason.strip()
         if not reason:
-            raise GrantError("Bitte einen Grund angeben.")
+            raise GrantError("Bitte einen Grund angeben.", "reason")
         limit, message = (
             (MAX_SHELL_GRANT_DURATION, "Eine Shell-Freigabe dauert höchstens 1 Stunde.")
             if shell
             else (MAX_GRANT_DURATION, "Eine Freigabe dauert höchstens 24 Stunden.")
         )
         if not math.isfinite(hours):
-            raise GrantError(message)
+            raise GrantError(message, "hours")
         duration = timedelta(hours=hours)
         if duration <= timedelta(0) or duration > limit:
-            raise GrantError(message)
+            raise GrantError(message, "hours")
         apartment = self._storage.get_apartment(apartment_id)
         if apartment is None or apartment.state == "retired":
-            raise GrantError("Unbekanntes oder stillgelegtes Gateway.")
+            raise GrantError("Unbekanntes oder stillgelegtes Gateway.", "apartment_id")
         start = now.astimezone(UTC).replace(microsecond=0)
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,
