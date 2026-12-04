@@ -783,9 +783,10 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
                 "jede Zahl ist darunter abzuzählen, das Bild reicht bis „Keine Angabe“. Die "
                 "Einleitung hat vier Sätze und trennt „Ohne Netzkarte“ (hat sich gemeldet, "
-                "keine Netzkarte) und „Keine Angabe“ (nie gemeldet, oder Karte leer bzw. nur "
-                "verbundene Geräte ohne Empfangswert). gateway-fuenf (gut, "
-                "mit Netzkarte) steht als letzte Tabellenzeile, schwächste zuerst; "
+                "keine Netzkarte) und „Keine Angabe“ (nie gemeldet, oder Karte zeigt außer "
+                "der Basisstation nichts oder nur verbundene Geräte ohne Empfangswert) und "
+                "sagt, wie sortiert ist (Geräte ohne Pfad, dann LQI). gateway-fuenf (gut, "
+                "mit Netzkarte) steht als letzte Tabellenzeile; "
                 "gateway-vier steht nur unter „Ohne Netzkarte“, ohne „gut“/„mittel“/"
                 "„schwach“, mit „Signal 80 von 100 (frühere Messart)“; gateway-drei unter "
                 "„Keine Angabe“.",
