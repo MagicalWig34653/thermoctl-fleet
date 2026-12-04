@@ -7,7 +7,7 @@ Last updated: 2026-12-04.
 - **Tool `shell`** (protocol 16): one command line per call, own grant class `shell`
   (alone, at most 1 h; fleet UI, signer and agent each enforce it), for every gateway,
   no `pilot_mode` gate. The agent checks the signed grant like every maintenance
-  request and cuts each command to min(15 s, seconds left of the grant).
+  request and cuts each command to min(15 s, seconds left of the grant minus a 3 s stop margin).
 - **On the gateway** (`image/common/shell/`, `install.sh` step 4c): account
   `thermoctl-wartung` without root or groups, one systemd unit per command via
   `/run/thermoctl-shell/shell.sock` (mounted into the agent container), tenant data,
@@ -27,6 +27,18 @@ Last updated: 2026-12-04.
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.
+
+## Pflege-Runde: Entflechten-Analyse und Ponytail-Audit (2026-12-04, Karte 3ACB6732)
+
+- Nur Analyse, kein Code geändert. Bericht: `docs/entflechten-2026-12-04.md`
+  (14 Befunde, Lösungen L1 bis L9).
+- Drei Aufräumkarten im Backlog, alle gegen doppelte Lösungen:
+  - L1: Zustandsdateien im Agenten nur über `agent.safe_io.write_bytes_safe` (12
+    Handkopien).
+  - L2: Zeit- und Dauertexte der Fleet-UI an einem Ort (`fleet/ui_format.py`).
+  - L3: ein Testzertifikat-Erzeuger statt vier.
+- Rest als „Später“ im Bericht, darunter die Aufteilung von `fleet/storage.py` (8794
+  Zeilen) und die Prüfung, ob `tools/e2e` noch läuft.
 
 ## Heartbeat from `run`, reading thermoctl (2026-12-04, card 0DC50CB8)
 

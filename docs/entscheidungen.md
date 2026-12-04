@@ -1,5 +1,7 @@
 # Entscheidungen
 
+Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+
 ## 2026-12-04: Protokoll 15, unbekannte Werte bleiben leer
 Entscheidung: Version, Modus, Regelung, Geräte und Systemwerte dürfen fehlen.
 Grund: Ist thermoctl nicht lesbar, wäre jeder Ersatzwert erfunden. Folge: erst Fleet,
@@ -14,7 +16,16 @@ keine Mieterdaten. Adresse und Tokendatei sind nur lokal einstellbar.
 Entscheidung: `GET /healthz`, Genauigkeit rund 1 s. Grund: keine zweite Zeitquelle nötig,
 die Alarmgrenze liegt bei 60 s.
 
-Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+## 2026-12-04: Spezifikationsplatzhalter gelten in Pflege-Runden nicht als tote Pfade (Karte 3ACB6732)
+
+- **Entscheidung:** Die Stufe-2-Platzhalter in `agent/loop.py` (`factory_reset`,
+  `open_access`, `esim_*` mit `NotImplementedError` und Abschnittsverweis) sind keine
+  Aufräumbefunde. Eine Pflege-Runde schlägt sie nicht zum Löschen vor.
+- **Grund:** Die Spezifikation verlangt sie so. `open_access` ist zudem der Prüfanker für
+  Sicherheitsgrundsatz 5 (Pentest-Check). Sie zu löschen hieße, eine schon getroffene
+  Entscheidung neu aufzurollen.
+- **Folge:** Aufräumkarten zielen zuerst auf doppelte Lösungen
+  (`docs/entflechten-2026-12-04.md`, L1 bis L3).
 
 ## 2026-12-04: Budget für Shell-Freigaben im Signierdienst (Karte 068303EB, Kreuzreview)
 
