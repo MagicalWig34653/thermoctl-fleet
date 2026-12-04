@@ -141,6 +141,7 @@ class FaultDisplay:
 # accessibility rule.
 STATUS_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
+    "unreachable": "thermoctl nicht erreichbar",
     "fault": "Störung",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
@@ -149,6 +150,11 @@ STATUS_LABELS: dict[str, str] = {
 
 NEXT_STEP_TEXT: dict[str, str | None] = {
     "alarm": "Vor Ort prüfen: Strom und Netzwerk der Basisstation.",
+    "unreachable": (
+        "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
+        "Auf der Basisstation prüfen, ob thermoctl läuft und der Agent einen Zugang "
+        "dazu hat."
+    ),
     "fault": "Störung ansehen und, falls erledigt, quittieren.",
     "outdated": "Update der Protokollversion einplanen.",
     "never_reported": "Einrichtung der Basisstation prüfen.",
@@ -285,25 +291,34 @@ def _fault_display(fault: OpenFault) -> FaultDisplay:
 
 
 def _category(overview: ApartmentOverview) -> int:
-    """The five ordering categories from this module's own docstring, as an
-    integer sort key (lower sorts first) -- 0 is the worst trouble, 4 is
+    """The six ordering categories from this module's own docstring, as an
+    integer sort key (lower sorts first) -- 0 is the worst trouble, 5 is
     "fine"."""
 
     if overview.open_alarm is not None:
         return 0
     if overview.latest is None:
-        return 3
-    if overview.latest.heartbeat.open_faults:
+        return 4
+    if not overview.latest.heartbeat.thermoctl.reachable:
         return 1
-    if overview.latest.outdated:
+    if overview.latest.heartbeat.open_faults:
         return 2
-    return 4
+    if overview.latest.outdated:
+        return 3
+    return 5
 
 
 # `_category`'s integer sort key, named for use in `ApartmentTile.status`
 # and the two lookup dicts above -- one name per category, kept in the
-# same 0=worst..4=fine order.
-_CATEGORY_STATUS = {0: "alarm", 1: "fault", 2: "outdated", 3: "never_reported", 4: "ok"}
+# same 0=worst..5=fine order.
+_CATEGORY_STATUS = {
+    0: "alarm",
+    1: "unreachable",
+    2: "fault",
+    3: "outdated",
+    4: "never_reported",
+    5: "ok",
+}
 
 
 def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:

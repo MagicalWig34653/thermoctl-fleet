@@ -12,7 +12,7 @@
    with the sidebar badge. Wording of each item (stale hints included) is
    decided there, this template only prints. #}
 {% set counts = overview.kind_counts %}
-{% set connectivity = counts.get("alarm", 0) + counts.get("fault", 0) + counts.get("never_reported", 0) %}
+{% set connectivity = counts.get("alarm", 0) + counts.get("unreachable", 0) + counts.get("fault", 0) + counts.get("never_reported", 0) %}
 {% set batteries = counts.get("battery", 0) %}
 <div class="page-heading">
     <div>

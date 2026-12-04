@@ -2,6 +2,16 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: thermoctl nicht erreichbar ist ein Alarm mit hoher Dringlichkeit
+Entscheidung (Brain): Spezifikation Abschnitt 8 gilt. `thermoctl.reachable=false` löst den
+Alarm `thermoctl_unreachable` aus; Kachel und Chip zeigen "thermoctl nicht erreichbar",
+nie "In Ordnung". Grund: Die Heizungsregelung dieser Wohnung ist dann nicht beobachtbar.
+
+## 2026-12-04: `system.disk_free_percent` misst die Datenpartition
+Entscheidung: freier Anteil des Dateisystems mit `/var/lib/thermoctl`
+(`agent/thermoctl_reader.py`, `read_system_state`). Grund: Dort schreibt die Anlage; läuft
+es voll, steht die Regelung. Spezifikation Abschnitt 5 und 10.3 sind angeglichen.
+
 ## 2026-12-04: Protokoll 15, unbekannte Werte bleiben leer
 Entscheidung: Version, Modus, Regelung, Geräte und Systemwerte dürfen fehlen.
 Grund: Ist thermoctl nicht lesbar, wäre jeder Ersatzwert erfunden. Folge: erst Fleet,

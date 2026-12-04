@@ -107,6 +107,7 @@ from protocol.zigbee_topology import WEAK_BELOW
 # (`.inbox-item--{{ item.kind }}`), never printed as text itself (every row
 # already carries its own plain-language `title`).
 _KIND_ALARM = "alarm"
+_KIND_UNREACHABLE = "unreachable"
 _KIND_FAULT = "fault"
 _KIND_BATTERY = "battery"
 _KIND_UPDATE = "update"
@@ -171,9 +172,11 @@ def _apartment_href(apartment_id: str, *, ansicht: str | None = None) -> str:
 
 
 def _tile_item(tile: ApartmentTile) -> InboxItem:
-    assert tile.status in (_KIND_ALARM, _KIND_NEVER_REPORTED)
+    assert tile.status in (_KIND_ALARM, _KIND_UNREACHABLE, _KIND_NEVER_REPORTED)
     label = place_name(tile)
     since_text = tile.alarm_since_text if tile.status == _KIND_ALARM else tile.last_contact_text
+    if tile.status == _KIND_UNREACHABLE:
+        since_text = f"gemeldet {tile.last_contact_text}"
     return InboxItem(
         kind=tile.status,
         title=tile.status_label,
@@ -182,7 +185,7 @@ def _tile_item(tile: ApartmentTile) -> InboxItem:
         since_text=since_text,
         action_label="Ansehen",
         action_href=_apartment_href(tile.apartment_id, ansicht="ueberblick"),
-        icon="offline" if tile.status == _KIND_ALARM else "clock",
+        icon="clock" if tile.status == _KIND_NEVER_REPORTED else "offline",
         warn=tile.status == _KIND_NEVER_REPORTED,
     )
 
@@ -312,6 +315,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     names = {tile.apartment_id: place_name(tile) for tile in tiles}
     inbox: list[InboxItem] = []
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_ALARM)
+    inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_UNREACHABLE)
     inbox.extend(_fault_item(task, names) for task in task_overview.unconfirmed_faults)
     inbox.extend(_update_item(task, names) for task in task_overview.updates)
     inbox.extend(_battery_item(task, names) for task in task_overview.battery_rounds)

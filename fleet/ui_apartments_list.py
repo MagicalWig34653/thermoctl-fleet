@@ -28,6 +28,7 @@ _STORAGE_FINDING_TONES = ("warn", "error")
 
 _STATE_FILTER_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
+    "unreachable": "thermoctl nicht erreichbar",
     "fault": "Störung",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
