@@ -37,7 +37,8 @@ Overlay anbindet, nimmt `override.yaml` (siehe „Proxy-Overlay (optional)“).
 Wähle für `<IMAGE_REF>` einen veröffentlichten `sha-…`-Tag, eine
 vollständige Versionsnummer oder die vollständige GHCR-Adresse mit
 SHA-256-Digest. Der Start löst Tags in Digests auf und zeigt den
-laufenden Digest an. Setup erstellt `deploy/swarm/stack.env` mit Modus
+laufenden Digest an. Setup erstellt `./.env` im Projektordner (Wurzel des Checkouts, wie bei
+Todolino und Timetrack) aus dem Swarm-Block von `.env.example`, mit Modus
 0600, das Datenvolume, die initiale Datenbank und zwei Docker-Secrets.
 Die CLI fragt das Passwort interaktiv ab. Übernimm ihre TOTP-Daten in
 deine Authenticator-App und melde dich unter `/ui/login` per HTTPS an.
@@ -58,7 +59,7 @@ Docker-Configs auf. TLS-Schlüssel bleiben beim Proxy.
 
 ### Port und Firewall
 
-`PUBLISHED_PORT` in `stack.env` legt den Port fest (leer = `28000`). Er ist
+`PUBLISHED_PORT` in `./.env` legt den Port fest (leer = `28000`). Er ist
 auf **jedem** Swarm-Knoten offen und spricht unverschlüsseltes HTTP.
 
 **Pflicht:** Die Firewall lässt den Port nur vom Reverse Proxy zu, sonst
@@ -117,7 +118,7 @@ Override dazu, wie bei Timetrack:
 ```bash
 docker network create --driver overlay fleet-proxy   # nur falls noch nicht vorhanden
 cp deploy/swarm/override.example.yaml deploy/swarm/override.yaml
-# in deploy/swarm/stack.env: FLEET_PROXY_NETWORK=fleet-proxy
+# in ./.env: FLEET_PROXY_NETWORK=fleet-proxy
 ./deploy/swarm/settings.sh --check
 ./deploy/swarm/update.sh
 ```
@@ -131,7 +132,8 @@ die Firewall-Regel gilt also immer.
 
 ### Rückweg für bestehende Overlay-Installationen
 
-Installationen von vor dem veröffentlichten Port haben in `stack.env`
+Installationen von vor dem veröffentlichten Port haben in ihrer Konfiguration
+(`deploy/swarm/stack.env`, nach dem Umzug `./.env`, siehe unten)
 `FLEET_PROXY_NETWORK=fleet-proxy` und ein angeschlossenes Overlay.
 Notiere vor `git pull` den bisherigen Stand: `git rev-parse HEAD` (das ist
 `<ALTER_COMMIT>`) und den laufenden Digest (`<ALTER_DIGEST>`, Ausgabe von
@@ -158,11 +160,13 @@ bleiben neu): `./deploy/swarm/update.sh '<ALTER_DIGEST>'`. Das reicht, solange
 das alte Image kein anderes Datenbankschema braucht.
 
 Ganz zurück, also auch die alten Betriebsdateien ohne veröffentlichten Port:
+Zuerst `mv .env deploy/swarm/stack.env`, denn die alten Skripte kennen
+nur diesen Ort (siehe „Umzug nach ./.env“).
 Die alten Skripte verlangen `FLEET_PROXY_NETWORK` und brechen bei jeder
 `PUBLISHED_PORT`-Zeile mit „Unbekannter Konfigurationsschlüssel“ ab, auch
 wenn sie leer ist.
 
-- **Weg 2 (Overlay behalten):** in `stack.env` die Zeile `PUBLISHED_PORT=`
+- **Weg 2 (Overlay behalten):** in `deploy/swarm/stack.env` die Zeile `PUBLISHED_PORT=`
   löschen (falls vorhanden), dann
   `git checkout <ALTER_COMMIT> -- deploy/swarm` und
   `./deploy/swarm/update.sh '<ALTER_DIGEST>'`. `override.yaml` darf liegen
@@ -172,7 +176,7 @@ wenn sie leer ist.
      `docker network create --driver overlay fleet-proxy` (läuft der Proxy
      als einzelner Container, zusätzlich `--attachable`) und den Proxy wieder
      anhängen.
-  2. In `stack.env`: `FLEET_PROXY_NETWORK=fleet-proxy` setzen, die Zeile
+  2. In `deploy/swarm/stack.env`: `FLEET_PROXY_NETWORK=fleet-proxy` setzen, die Zeile
      `PUBLISHED_PORT=` ganz löschen und `FLEET_UI_TRUSTED_PROXIES` wieder auf
      das Overlay-Subnetz stellen
      (`docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' fleet-proxy`).
@@ -184,14 +188,37 @@ wenn sie leer ist.
      Port kann bleiben.
 
 Später wieder vorwärts: `git checkout HEAD -- deploy/swarm` (oder
-`git pull --ff-only`) und wie oben Weg 2 oder Weg 3.
+`git pull --ff-only`), `mv deploy/swarm/stack.env .env` und wie oben Weg 2
+oder Weg 3.
+
+### Umzug nach ./.env (bestehende Installationen)
+
+Ältere Stände legten die Einstellungen in `deploy/swarm/stack.env` ab. Die
+Skripte lesen sie noch eine Version lang und melden dann „bitte nach ./.env
+umziehen“. Nach `git pull --ff-only` im Projektordner:
+
+```bash
+mv deploy/swarm/stack.env .env
+./deploy/swarm/settings.sh --check
+```
+
+Der Umzug ändert keinen Wert und löst allein keinen Neustart aus. Das
+erste `update.sh` nach dem Pull rollt Fleet trotzdem normal neu aus, weil
+sich Kommentare in `stack.yaml` geändert haben (Rollout-Revision). Liegen beide
+Dateien, bricht jedes Skript ab, bis nur `./.env` übrig ist; `setup.sh`
+überschreibt keine der beiden.
+
+**Rückweg:** Vor dem Zurücksetzen der Betriebsdateien auf einen älteren
+Commit (`git checkout <ALTER_COMMIT> -- deploy/swarm`) die Datei
+zurückschieben: `mv .env deploy/swarm/stack.env`. Die alten Skripte suchen
+nur dort. Das laufende Fleet berührt keiner der beiden Schritte.
 
 ### Externe MariaDB (optional)
 
 Standard ist SQLite im Datenvolume. Für eine externe MariaDB (ab 10.6,
 getestet mit 11.4 LTS) die Datenbank wie in `docs/BETRIEB.md` beschrieben
 anlegen. Die vollständige URL kommt in ein Docker-Secret, nie in
-`stack.env` oder ins Repository:
+`./.env` oder ins Repository:
 
 ```bash
 umask 077
@@ -208,7 +235,7 @@ URL samt Passwort landet so weder in einer Datei noch in der Prozessliste.
 Solange der Migrationscontainer läuft, zeigt `docker inspect` sie allerdings
 an. Sonderzeichen im Passwort (`@`, `:`, `/`, `%`) prozentkodiert eintragen.
 
-Danach in `stack.env` `FLEET_DATABASE_SECRET=thermoctl-fleet_database_v1`
+Danach in `./.env` `FLEET_DATABASE_SECRET=thermoctl-fleet_database_v1`
 setzen und `update.sh` ausführen. `update.sh` ergänzt dann
 `stack.mariadb.yaml`, das die URL als Secret einbindet; `entrypoint.sh`
 ersetzt damit den SQLite-Standard. Das Datenvolume bleibt für
@@ -226,7 +253,7 @@ erreichen können (über die Knoten-Adresse oder ein Overlay per `override.yaml`
 
 Führe Update und Wartung nacheinander auf dem Daten-Manager aus.
 Sichere vor dem Update die Daten und den zugehörigen Schlüssel. Notiere
-den bisherigen Digest und behalte die bisherige `stack.env`. Hole den
+den bisherigen Digest und behalte die bisherige `./.env`. Hole den
 aktuellen Stand des Deploy-Branches mit `git pull --ff-only`.
 
 ```bash
@@ -284,7 +311,7 @@ docker run --rm --pull never --network none --user 10001:10001 \
 ./deploy/swarm/update.sh '<LAUFENDER_DIGEST>'
 ```
 
-Sichere auch die `stack.env` und den zum Datenstand passenden
+Sichere auch die `./.env` und den zum Datenstand passenden
 Image-Digest. Beim Wiederaufbau auf einem neuen Manager erstelle
 TOTP- und Alerts-Secret aus diesen Sicherungen vor `setup.sh`.
 Bei einem laufenden Stack stoppt der Restore Fleet vor dem

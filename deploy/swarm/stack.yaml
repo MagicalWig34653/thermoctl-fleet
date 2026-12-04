@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Fleet Swarm stack. Rendered and deployed by update.sh (docs/SWARM.md); every
-# value comes from stack.env. override.yaml (untracked, template
+# value comes from ./.env. override.yaml (untracked, template
 # override.example.yaml) is only for special cases such as attaching an
 # existing proxy overlay; update.sh adds it when it exists.
 version: "3.8"
