@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-04.
 
+## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
+
+- One template `.env.example` in the repository root (blocks `swarm` and `compose`); the old
+  `deploy/swarm/stack.env.example` and `deploy/compose/.env.example` are gone. Both `setup.sh` write
+  `./.env` (mode 0600) in the root of the deploy checkout, only with their own block.
+- `deploy/swarm/lib.sh` and `scripts/db-common.sh` read `./.env`; for one release they fall back to
+  the old file with "bitte nach ./.env umziehen" and stop when both exist. Compose follows the
+  rulebook command `docker compose --env-file .env -f deploy/compose/compose.yaml`.
+- Deploy export (`deploy-branch.yml`, `scripts/check-deploy.py`) carries `.env.example`.
+- Docs: `docs/SWARM.md` ("Umzug nach ./.env", way back with `mv .env deploy/swarm/stack.env`),
+  `docs/BETRIEB.md`, `deploy/branch/README.md`. Tests: `tests/test_env_location.py`.
+- `regelwerk_pruefen.py`: ENV-WURZEL and ENV-ORT green. Open from the rulebook (own cards):
+  UPDATE-DRYRUN, UPDATE-RUECKWEG, STATELESS (MariaDB in the Swarm), SECRETS, MIGRATION-JOB.
+
 ## Swarm follow-up after review f-fc0e53eb (2026-12-04, card 5F4E8E9A)
 
 - `docker.yml` tags `:latest` on every push to `main` (rulebook F1), test in `tests/test_workflows.py`.

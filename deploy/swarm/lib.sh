@@ -2,12 +2,24 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 swarm_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-env_file=${FLEET_SWARM_ENV:-"$swarm_dir/stack.env"}
+project_dir=$(cd "$swarm_dir/../.." && pwd)
+fail() { echo "$*" >&2; exit 1; }
+
+# Settings live in ./.env in the project folder, the root of the deploy
+# checkout (server rulebook ENV-WURZEL, docs/SWARM.md). Until the next
+# release an installation that still has the old deploy/swarm/stack.env keeps
+# working with a hint; both files at once is ambiguous and stops.
+env_file=${FLEET_SWARM_ENV:-"$project_dir/.env"}
+old_settings="$swarm_dir/stack.env"
+if [[ -z "${FLEET_SWARM_ENV:-}" && -e "$old_settings" ]]; then
+  [[ ! -e "$env_file" ]] ||
+    fail "Sowohl $env_file als auch $old_settings vorhanden. Gültig ist nur ./.env: die alte deploy/swarm/stack.env abgleichen und entfernen."
+  echo "Hinweis: Konfiguration aus $old_settings, bitte nach ./.env umziehen: cd $project_dir && mv deploy/swarm/stack.env .env (docs/SWARM.md)." >&2
+  env_file=$old_settings
+fi
 # Optional, untracked: attaches an existing proxy overlay (override.example.yaml).
 override_file=${FLEET_SWARM_OVERRIDE:-"$swarm_dir/override.yaml"}
 database_url=sqlite:////data/fleet.sqlite3
-
-fail() { echo "$*" >&2; exit 1; }
 
 valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; }
 

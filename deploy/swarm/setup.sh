@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 umask 077
 
-(( $# != 3 )) || fail 'Das Proxy-Overlay ist kein Setup-Argument mehr: nach setup.sh FLEET_PROXY_NETWORK in stack.env setzen und override.example.yaml nach override.yaml kopieren (docs/SWARM.md).'
+(( $# != 3 )) || fail 'Das Proxy-Overlay ist kein Setup-Argument mehr: nach setup.sh FLEET_PROXY_NETWORK in ./.env setzen und override.example.yaml nach override.yaml kopieren (docs/SWARM.md).'
 [[ $# == 2 ]] || fail 'Aufruf: setup.sh IMAGE_REF STACK'
 image_ref=$1
 stack=$2
@@ -18,7 +18,7 @@ totp="${stack}_totp_v1"
 alerts="${stack}_alerts_v1"
 
 if docker service inspect "${stack}_fleet" >/dev/null 2>&1; then
-  fail 'Der Stack läuft bereits. Die zugehörige stack.env wiederherstellen.'
+  fail 'Der Stack läuft bereits. Die zugehörige ./.env im Projektordner wiederherstellen.'
 fi
 
 if ! docker secret inspect "$totp" >/dev/null 2>&1; then
@@ -44,6 +44,9 @@ fi
 
 tmp=$(mktemp "$env_file.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
+# Only the swarm block of the root template (.env.example, "# --- swarm ---").
+template=$(awk '/^# --- swarm ---$/ { on = 1; next } /^# --- / { on = 0 } on' "$project_dir/.env.example")
+[[ -n "$template" ]] || fail "Swarm-Block fehlt in $project_dir/.env.example."
 while IFS= read -r line; do
   case "${line%%=*}" in
     FLEET_IMAGE_REF) printf 'FLEET_IMAGE_REF=%s\n' "$image_ref" ;;
@@ -53,6 +56,6 @@ while IFS= read -r line; do
     FLEET_ALERTS_SECRET) printf 'FLEET_ALERTS_SECRET=%s\n' "$alerts" ;;
     *) printf '%s\n' "$line" ;;
   esac
-done < "$swarm_dir/stack.env.example" > "$tmp"
+done <<< "$template" > "$tmp"
 ln "$tmp" "$env_file"
 echo "Konfiguration erstellt: $env_file. HTTPS/Proxy und Firewall für PUBLISHED_PORT einrichten, dann update.sh ausführen."

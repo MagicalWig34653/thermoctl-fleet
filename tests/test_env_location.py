@@ -146,7 +146,9 @@ SWARM_SETTINGS = (
 )
 
 
-def _swarm(root: Path, env: dict[str, str], script: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _swarm(
+    root: Path, env: dict[str, str], script: str, *args: str
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 -- fixed argument list
         [BASH, str(root / "deploy/swarm" / script), *args],
         cwd=root,
@@ -230,7 +232,7 @@ def compose_env(tmp_path: Path) -> dict[str, str]:
 
 def _compose_call(root: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 -- fixed argument list
-        [BASH, "-c", 'source scripts/db-common.sh && compose config'],
+        [BASH, "-c", "source scripts/db-common.sh && compose config"],
         cwd=root,
         env=env,
         capture_output=True,

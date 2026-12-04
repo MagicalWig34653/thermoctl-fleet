@@ -330,7 +330,7 @@ def test_mariadb_overlay_mounts_the_url_secret_the_entrypoint_reads() -> None:
     assert targets == base_targets | {"fleet_database_url"}
     assert overlay["secrets"]["database"] == {"external": True, "name": "${FLEET_DATABASE_SECRET}"}
     assert "/run/secrets/fleet_database_url" in (SWARM / "entrypoint.sh").read_text()
-    assert "FLEET_DATABASE_SECRET=" in (SWARM / "stack.env.example").read_text()
+    assert "FLEET_DATABASE_SECRET=" in (ROOT / ".env.example").read_text()
 
 
 # ---------------------------------------------------------------------------
