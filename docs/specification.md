@@ -140,6 +140,12 @@ open connection, within 60 s in fallback mode.
 }
 ```
 
+`system.disk_free_percent` is the free share (0-100, rounded) of the file system that
+holds thermoctl's data (`/var/lib/thermoctl`, mounted read-only into the agent
+container). It is the value the "Disk full" alarm of section 8 is about. Without a
+separate data partition this is the root file system, and it equals
+`storage.data_free_percent`; Fleet then shows only the latter.
+
 The fault kinds are the six thermoctl already knows today: `sensor_fault`,
 `bridge_fault`, `command_failure`, `stuck_sensor`, `window_alarm`, `tenant_report`.
 
@@ -384,8 +390,9 @@ Little, and nothing in control itself:
    values that already exist internally.
 2. **A `health.read` right** for a token that may read exactly that and nothing else --
    so the agent does not run with `zone.read` across every zone.
-3. Nothing further. Battery, signal quality, and the switching log are read by the agent via
-   the existing endpoints.
+3. Nothing further. Battery and signal quality are part of `/api/v1/health` as well, so
+   the agent reads that one endpoint with `health.read` and needs no other read right. The
+   switching log is not part of the heartbeat and is not read.
 
 The rest is the agent and the cloud service -- both separate repositories.
 

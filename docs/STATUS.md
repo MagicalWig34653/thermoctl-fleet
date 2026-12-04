@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-04.
 
+## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
+
+- Alarm `thermoctl_unreachable`, urgency high (specification section 8); all-clear with the
+  first heartbeat that reaches thermoctl again. A silent apartment keeps the alarm open.
+- House tile, apartment chip, overview inbox and apartment list say "thermoctl nicht
+  erreichbar", never "In Ordnung"; the status follows the latest heartbeat.
+- "unbekannt" values name the reason and the next step (`fleet/templates/ui/_unknown_hint.html`).
+- **Still open, needs a follow-up card:** the agent container has no network path to
+  thermoctl and nothing creates the token file. How thermoctl itself runs on the gateway is
+  not defined in this repository, so this cannot be built and tested without that decision.
+  Until then every real gateway raises this alarm.
+
 ## Entflechten L3: ein Testzertifikat-Erzeuger statt vier (2026-12-04, Karte 4912AE25)
 
 - `tools/test_tls.generate_ca_and_leaf(sans, not_before=, not_after=)` ersetzt die vier
@@ -68,9 +80,7 @@ Last updated: 2026-12-04.
   `tests/test_agent_thermoctl_reader.py` (real thermoctl; CI job `thermoctl-e2e`).
 - **Open:** (1) the agent container in `image/common/agent-compose.yml` has no defined
   network path to thermoctl, and nothing creates the token file on the gateway;
-  until then a real gateway reports `reachable=false`. (2) Fleet shows an apartment
-  with unreachable thermoctl as "In Ordnung" unless a fault or alarm is open
-  (product decision). (3) LED `fault`/`control` are still `unknown`.
+  until then a real gateway reports `reachable=false`. (2) LED `fault`/`control` are still `unknown`.
 
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 
@@ -403,8 +413,8 @@ title follows the worst finding ("eMMC verschleißt", "Datenbereich wird knapp",
 and links to `#speicher`. Staging shows its reference size ("1,9 GB von 2 GB").
 Wording: panel "Datenträger" with row "Speichermedium", list column "Datenträger",
 Basisstation panel "Arbeitsspeicher frei" (was "Freier Speicher"); the generic
-`system.disk_free_percent` ("Plattenplatz frei", source not defined by the
-specification) is only shown while the agent does not report the data area. The panel
+`system.disk_free_percent` ("Plattenplatz frei", free share of the file system with thermoctl's data,
+specification section 5) is only shown while the agent does not report the data area. The panel
 says from when its values are ("Stand <Empfangszeit>") and marks them "veraltet" while
 the absence alarm is open. Daily values are a folded, visible list ("Tageswerte
 anzeigen") instead of tooltip only; today's bar is an outline, missing days a stub in

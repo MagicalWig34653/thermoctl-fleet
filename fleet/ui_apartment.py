@@ -144,6 +144,7 @@ MAX_HISTORY_DAYS = 14
 # here (`KeyError`) instead of silently showing the raw enum value.
 ALARM_KIND_LABELS: dict[str, str] = {
     AlarmKind.NOT_REPORTING.value: "Meldet sich nicht",
+    AlarmKind.THERMOCTL_UNREACHABLE.value: "thermoctl nicht erreichbar",
 }
 
 # "Sonstige Meldung" (section 18.1/22.1: an unknown event-key prefix, or the
@@ -1138,9 +1139,10 @@ def _detail_status(
     has_open_alarm: bool,
     open_fault_count: int,
     outdated: bool,
+    thermoctl_unreachable: bool = False,
 ) -> tuple[str, str, str | None]:
     """Mirrors `fleet.ui_house._category`'s own ordering exactly (alarm >
-    fault > outdated > never-reported > ok) so the status chip here never
+    unreachable > fault > outdated > never-reported > ok) so the status chip here never
     disagrees with the tile that linked to this page -- returns the status
     key plus its already-rendered label/next-step text (both from
     `fleet.ui_house`'s own dicts, the single source of truth for this
@@ -1148,6 +1150,8 @@ def _detail_status(
 
     if has_open_alarm:
         status = "alarm"
+    elif thermoctl_unreachable:
+        status = "unreachable"
     elif open_fault_count:
         status = "fault"
     elif outdated:
@@ -1311,8 +1315,9 @@ def build_apartment_detail(
         )
     ]
     # The status chip must see an open alarm even when only an older page
-    # is on screen, so it asks the database instead of the visible page.
-    has_open_alarm = storage.has_open_alarm_for_apartment(apartment_id)
+    # is on screen, so it asks the database instead of the visible page. Only
+    # the absence alarm: "thermoctl nicht erreichbar" follows the heartbeat.
+    has_open_alarm = _absence_alarm_open(storage, apartment_id)
 
     if latest is None:
         status, status_label, next_step_text = _detail_status(
@@ -1374,6 +1379,7 @@ def build_apartment_detail(
         has_open_alarm=has_open_alarm,
         open_fault_count=len(open_faults),
         outdated=latest.outdated,
+        thermoctl_unreachable=not heartbeat.thermoctl.reachable,
     )
     return ApartmentDetail(
         apartment_id=apartment_id,
