@@ -30,9 +30,12 @@ since P5.3b** (`create_diagnostic_bundle`, `_handle_diagnostic_bundle`) --
 end-to-end encrypted with the exact same mechanism as the operational-data
 backup (`agent/encryption.py`, no second procedure), a snapshot over a
 bounded recent window, never a series (section 21.5's own "Decided
-afterward" paragraph). Every other function below this point
-(`collect_heartbeat`, `send_heartbeat`, `reconcile_desired_state`,
-`factory_reset`, `open_access`, the eSIM stubs) is still a placeholder
+afterward" paragraph). **`collect_heartbeat` and `send_heartbeat` are
+real since card 8FE03FDC** (the heartbeat including the storage wear
+values; the thermoctl values come in as a `ThermoctlSnapshot`, because
+thermoctl has no `/api/v1/health` yet, section 10). Every other function
+below this point (`reconcile_desired_state`, `factory_reset`,
+`open_access`, the eSIM stubs) is still a placeholder
 with `NotImplementedError` and a reference to the relevant section of the
 specification -- **none** of them contains an invented stopgap (such as a
 `print` instead of a real HTTP call), so that a test run immediately and
@@ -101,6 +104,7 @@ from agent.commands_channel import flush_outbox as _flush_outbox
 from agent.commands_channel import receive_commands as _receive_commands
 from agent.commands_channel import report_result as _report_result
 from agent.encryption import DEFAULT_RECIPIENTS_FILE, encrypt_stream, load_recipients
+from agent.heartbeat_sender import send_heartbeat as _send_heartbeat
 from agent.log_filter import filter_log_lines
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.restore import (
@@ -109,6 +113,7 @@ from agent.restore import (
     run_restore_poll_loop,
 )
 from agent.safe_io import UnsafeStateFileError, append_bytes_safe, read_text_safe
+from agent.storage_wear import read_storage_report
 from agent.zigbee_report import report_loop as report_zigbee_loop
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
 from protocol.backups import BackupKind, BackupUploadAccepted
@@ -119,6 +124,15 @@ from protocol.desired_state import (
     Z2mExternalConfig,
 )
 from protocol.diagnostics import DiagnosticBundleUploadAccepted
+from protocol.heartbeat import (
+    ControlState,
+    DeviceState,
+    FleetPathReport,
+    OpenFault,
+    SystemState,
+    ThermoctlState,
+)
+from protocol.version import PROTOCOL_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -1087,46 +1101,100 @@ class ExecutionOutcome:
     exit_after_report: bool = False
 
 
-def collect_heartbeat() -> Heartbeat:
-    """Builds the next heartbeat from thermoctl's REST interface (sections 5, 10).
+# Card 8FE03FDC: where thermoctl keeps its data, as the agent container sees
+# it. The compose file (`image/common/agent-compose.yml`) mounts the host's
+# `/var/lib/thermoctl` read-only at the same path; `statvfs` works on a
+# read-only mount, so the agent needs no extra mount for the fill level.
+# Today's image has no separate `data` partition yet, so this measures the
+# root file system (the same quantity as `system.disk_free_percent`); once
+# the A/B layout of thermoctl `docs/konzept-gateway-updates.md` mounts a
+# `data` partition there, the same path measures that partition.
+# There is no staging directory for update bundles yet (thermoctl
+# `docs/konzept-gateway-updates.md`, not built), so its default is "none"
+# and `staging_used_bytes` stays unknown instead of reporting a made-up 0.
+DEFAULT_STORAGE_DATA_PATH = Path("/var/lib/thermoctl")
 
-    Missing: the reading thermoctl client itself (a token with `zone.read`,
-    `device.read`, `audit.read`, eventually `health.read`), assembling the values
-    from `/api/v1/health` and the existing endpoints, and buffering unsent
-    heartbeats for catch-up after an outage (at most 240, section 5).
+
+@dataclass(frozen=True)
+class ThermoctlSnapshot:
+    """What the agent read from thermoctl for one heartbeat (sections 5, 10):
+    version/reachability/mode, the control summary, the Zigbee device
+    summary and the open faults -- exactly the heartbeat parts thermoctl is
+    the source of, nothing from section 6.
+
+    A value object, not a reader: thermoctl does not offer `/api/v1/health`
+    yet (section 10, item 1 -- today only `/healthz` with status and
+    version), so the reading thermoctl client is a follow-up. Whoever builds
+    it returns one of these; `collect_heartbeat` never invents the values."""
+
+    thermoctl: ThermoctlState
+    control: ControlState
+    devices: DeviceState
+    open_faults: list[OpenFault] = field(default_factory=list)
+
+
+def collect_heartbeat(
+    *,
+    apartment: str,
+    agent_version: str,
+    thermoctl: ThermoctlSnapshot,
+    system: SystemState,
+    now: datetime,
+    sys_root: Path = Path("/sys"),
+    data_path: Path | None = DEFAULT_STORAGE_DATA_PATH,
+    staging_path: Path | None = None,
+    fleet_path: FleetPathReport | None = None,
+) -> Heartbeat:
+    """Builds the next heartbeat (sections 5, 10; card 8FE03FDC).
+
+    The thermoctl parts come in as a `ThermoctlSnapshot`, the system values
+    as a `SystemState`, the active fleet path from
+    `agent.endpoints.FleetConnection.report()`. The agent itself reads the
+    base station's storage wear (`storage`, card 027AE586) from `sys_root`
+    and the fill level of `data_path`/`staging_path` -- best effort, a
+    missing value is `None`, never a failed heartbeat
+    (`agent.storage_wear.read_storage_report`). `protocol_version` is always
+    this agent's own `PROTOCOL_VERSION` (section 18.2).
+
+    `now` must carry a time zone: Fleet reads a naive `sent_at` as UTC, so a
+    local wall-clock time would silently shift the heartbeat (and the wear
+    history's day boundary) by an hour or two.
     """
 
-    raise NotImplementedError(
-        "Collecting a heartbeat via the thermoctl REST interface is missing -- see "
-        "docs/specification.md sections 5 and 10."
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("collect_heartbeat needs a time zone aware `now`.")
+    return Heartbeat(
+        apartment=apartment,
+        sent_at=now,
+        agent=agent_version,
+        protocol_version=PROTOCOL_VERSION,
+        thermoctl=thermoctl.thermoctl,
+        control=thermoctl.control,
+        devices=thermoctl.devices,
+        system=system,
+        open_faults=list(thermoctl.open_faults),
+        fleet_path=fleet_path,
+        storage=read_storage_report(sys_root, data_path=data_path, staging_path=staging_path),
     )
 
 
-def send_heartbeat(heartbeat: Heartbeat) -> None:
+def send_heartbeat(
+    client: httpx.Client,
+    heartbeat: Heartbeat,
+    *,
+    apartment: str,
+    buffer_path: Path,
+) -> None:
     """Sends `POST /v1/heartbeat` to the cloud (sections 3, 5).
 
-    **P5.0 has already built the transport half of this** -- the pinned,
-    always-verifying HTTPS client (`agent.transport.build_client`, section 4)
-    and the actual send-with-buffering logic, including re-delivering
-    buffered heartbeats after an outage via one `POST /v1/heartbeats` batch
-    call (`agent.heartbeat_sender.send_heartbeat`, section 5). This function
-    itself stays a placeholder, deliberately: wiring it into a real loop
-    needs a client, an apartment id, and a buffer path to hand to
-    `agent.heartbeat_sender.send_heartbeat` -- configuration that in turn
-    depends on `collect_heartbeat` above and the registration this module
-    does not yet perform, both still deferred (project owner, 2026-09-24;
-    `collect_heartbeat` waits on thermoctl's `/api/v1/health`). Once that
-    lands, this function's real body should be a thin call into
-    `agent.heartbeat_sender.send_heartbeat` with the loop's own client/
-    apartment/buffer-path, not a reimplementation.
+    A thin call into `agent.heartbeat_sender.send_heartbeat` (P5.0), as this
+    function's earlier placeholder said it should become: flush the
+    catch-up buffer first (at most 240, section 5), then send, buffer on
+    failure, never buffer a 401/403, and refuse locally a heartbeat for
+    another apartment than `apartment` (the token's).
     """
 
-    raise NotImplementedError(
-        "Sending the heartbeat to the cloud is missing from the main loop -- the "
-        "transport itself is implemented (agent/transport.py, "
-        "agent/heartbeat_sender.py, P5.0); see docs/specification.md sections 3, 4 "
-        "and 5."
-    )
+    _send_heartbeat(client, heartbeat, apartment=apartment, buffer_path=buffer_path)
 
 
 def receive_commands(
@@ -1163,10 +1231,11 @@ _HANDLER_MESSAGE_P23 = "Herzschlag-Erfassung noch nicht verfügbar (P2.3)."
 
 
 def _handle_report_now(command: Command, ctx: ExecutionContext) -> _HandlerResult:
-    """`report_now` (section 7: "send a heartbeat immediately") needs
-    `collect_heartbeat` (reading thermoctl's `/api/v1/health`), which stays
-    deferred until P2.3 -- see that function's own docstring. An **honest**
-    failed result, never a fake success."""
+    """`report_now` (section 7: "send a heartbeat immediately") needs a
+    `ThermoctlSnapshot` for `collect_heartbeat`, and nothing can fill one
+    until thermoctl offers `/api/v1/health` (section 10, item 1; see
+    `ThermoctlSnapshot`'s own docstring). An **honest** failed result, never
+    a fake success."""
 
     return _HandlerResult(successful=False, error_text=_HANDLER_MESSAGE_P23)
 
