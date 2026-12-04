@@ -1,6 +1,6 @@
 # Konzept: Wohnungs-Gateway (Hardware)
 
-Stand 4.12.2026 (Fassung 4), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
+Stand 4.12.2026 (Fassung 4.2: Antworten zu Netzteil, Kühler und Thread eingearbeitet), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
 keinen Bau, keine Bestellung, keine Messung. Die Zahlen zu Strom, Datenvolumen und Speicher sind Planwerte, bis die
 Pilotkarten sie am Muster messen.
 
@@ -34,7 +34,7 @@ die Lino am 2.12. für das Muster bestellt hat, nur das LTE-Modul fehlt noch.
 
 Rund **350 € je Wohnung** ohne Raumgeräte und SIM-Tarif (Abschnitt 4). Dazu je Raum ein
 W100 (39,99 €). Das Gerät sitzt auf der Hutschiene im Sicherungs- oder Heizungskasten
-und zieht geschätzt 3,5–5,5 W.
+und zieht geschätzt 3,5–5,7 W.
 
 **Platz im Kasten:** Gehäuse 145 × 90 × 40 mm, Netzteil 35 × 90 × 54,5 mm (2 TE). Auf der
 Hutschiene sind das zusammen **ca. 10 TE**, also knapp eine Reihe (12 TE) eines
@@ -134,7 +134,8 @@ experimentell.
 Den Netzschlüssel des Thread-Netzes erzeugt das Gateway je Wohnung; er bleibt im Gerät und
 geht nur verschlüsselt ins Backup, nie im Klartext in die Cloud.
 
-Ob der zweite Stick schon für das Muster gekauft wird, ist Frage 6 in Abschnitt 11.
+**Entschieden 4.12. (Frage 6):** Das Muster wird nur mit Zigbee aufgebaut. Der zweite Stick
+wird erst gekauft, wenn eine Wohnung Thread-Geräte bekommt.
 
 ## 4. Stückliste je Wohnung
 
@@ -145,12 +146,12 @@ Dongle Max steht nicht in der Liste, sein Preis ist der Listenpreis von Sonoff.
 | --- | --- | ---: | --- |
 | Raspberry Pi CM5102064 (2 GB, 64 GB eMMC, WLAN/BT) | Rechner | 118,60 € | bestellt |
 | Waveshare CM5-IO-WIRELESS-BASE (Board, Hutschienengehäuse) | Träger, M.2, SIM, USB | 69,99 € | bestellt (Amazon) |
-| CM5-FAN-3007-B-5V (aktiver Kühler) | Kühlung im Sommer | 14,99 € | bestellt, Modell bestätigen |
+| Waveshare CM5-FAN-3007-B-5V (aktiver Kühler, PWM) | Kühlung im Sommer | 14,99 € | bestellt, bestätigt 4.12. (Frage 4b) |
 | Sonoff Dongle Max (Dongle-M, EFR32MG24) | Zigbee-Koordinator (Thread siehe Abschnitt 3) | 42,91 € | bestellt |
 | Waveshare WS-18574 | LTE-Antenne, SMA | 4,90 € | bestellt |
 | Raspberry Pi Antennenkit RPICM4-A | WLAN-Antenne, SMA | 5,45 € | bestellt |
 | VARTA CR1220 | Uhr bei Stromausfall | 1,25 € | bestellt |
-| Mean Well HDR-30-12 (12 V, 2 A, 24 W) | Versorgung | 11,34 € | bestellt, Modell bestätigen |
+| Mean Well HDR-30-12 (12 V, 2 A, 24 W) | Versorgung | 11,34 € | bestellt, bestätigt 4.12. (Frage 4b) |
 | **Zwischensumme bestellt** | | **269,43 €** | |
 | SIMCom SIM7600G-H-M.2 | LTE Cat-4 | 63,90 € | zurückgestellt (Frage 1) |
 | USB-A auf USB-C, 1 m (goobay 61076) | Flashen, Dongle-Kabel | 2,80 € | fehlt (Frage 4) |
@@ -166,8 +167,8 @@ Nicht in der Summe, weil optional oder später:
   der Wand-Panels. Lino bestellt ihn nach, sobald sich die Hardware bewährt hat.
 - **wM-Bus** für Wasserzähler nur optional per USB-Stick. Der Test läuft mit dem
   Meshnology ESP32 LoRa V4 (Karte 6F73ACB1).
-- **Zweiter Dongle Max** (42,91 €) mit Thread-Firmware, erst wenn Thread-Geräte kommen
-  (Abschnitt 3, Frage 6).
+- **Zweiter Dongle Max** (42,91 €) mit Thread-Firmware, erst wenn eine Wohnung
+  Thread-Geräte bekommt (Abschnitt 3, entschieden 4.12.). Nicht für das Muster.
 - **eUICC-Karte** sysmoEUICC1-C2G (23,80 €) für eSIM. Vorgemerkt, erst wenn ein
   Profilwechsel aus der Ferne gebraucht wird (Spezifikation 24).
 
@@ -179,7 +180,7 @@ der Schiene liegt, entscheidet über die Breite.
 
 | Kandidat | Maße / Breite auf der Hutschiene | RAM / Speicher | LTE | Preis | Strom | Urteil |
 | --- | --- | --- | --- | ---: | ---: | --- |
-| **CM5 + IO-WIRELESS-BASE** (Empfehlung) | 145 × 90 × 40 mm, ca. 8 TE, mit Netzteil ca. 10 TE | 2 GB / 64 GB eMMC | M.2 im Board (Cat-4) | ca. 349 € | 3,5–5,5 W | Ein Gehäuse, Hutschiene, M.2 und SIM eingebaut. Antennenlöcher selbst bohren. |
+| **CM5 + IO-WIRELESS-BASE** (Empfehlung) | 145 × 90 × 40 mm, ca. 8 TE, mit Netzteil ca. 10 TE | 2 GB / 64 GB eMMC | M.2 im Board (Cat-4) | ca. 349 € | 3,5–5,7 W | Ein Gehäuse, Hutschiene, M.2 und SIM eingebaut. Antennenlöcher selbst bohren. |
 | CM5 + CM5-HMI-BOX-A | 132,5 × 92 × 34,5 mm, ca. 8 TE, mit Netzteil ca. 10 TE | 2 GB / 64 GB eMMC | M.2 im Gehäuse (Cat-4) | ca. 378 € | 3,5–5,5 W | Zwei fertige Antennendurchführungen, Clip dabei, Alu-Passivkühlung, laut Waveshare Superkondensator (Recherche 1.12., nicht geprüft). Rechnung: Box 113,99 € und RTC-Akku SC1163 5,90 € statt Board, Kühler, CR1220 und Clip. Nicht gewählt: Lino 4.12. bleibt beim IO-WIRELESS-BASE (Frage 3). |
 | CM4 + Carrier + Cat-1-HAT (Plan vom 30.11.) | Box und LTE-HAT getrennt, nicht erhoben | 2 GB / 16 GB eMMC | A7670E per USB | 232–247 € (ohne WLAN-Aufpreis) | 3–6 W | 16 GB zu knapp für A/B, CM4 mit WLAN teurer als CM5 mit WLAN, Modem als zweites Teil. Überholt. |
 | Pi Zero 2 W | Platine 65 × 30 mm, dazu HAT, Hub, Netzteil: kein Hutschienengehäuse | 512 MB / microSD | A7670E per USB, OTG-Hub | 133–158 € | 2–4 W | Kein eMMC, kein A/B. RAM: Bedarf ca. 530–1.000 MiB, der Zero hat 512 MB (Abschnitt 9). Nein. |
@@ -304,11 +305,17 @@ Die ausführliche Rechnung steht in `thermoctl/docs/konzept-fleet.md`, Abschnitt
 | CM5 mit Board (12-V-Wandler) | 2,5–3,5 W | bis 8 W |
 | SIM7600G-H, eingebucht / Senden | 0,1–0,3 W | 2–3 W, kurz bis 7 W |
 | Dongle Max (Zigbee, WLAN des Dongles aus) | 0,3–0,6 W | 1 W |
+| Kühler CM5-FAN-3007-B-5V (PWM, temperaturgeregelt) | 0–0,2 W | ca. 1 W |
 | Netzteil-Verluste (bei so kleiner Last ca. 80 %) | 0,6–1,1 W | 2–3 W |
-| **Summe** | **ca. 3,5–5,5 W** | **Spitze ca. 14–19 W** |
+| **Summe** | **ca. 3,5–5,7 W** | **Spitze ca. 15–20 W** |
 
-Die Spitze bleibt unter den 24 W des Netzteils. 3,5–5,5 W sind 31–48 kWh im Jahr, bei
-0,35 €/kWh rund **11–17 € im Jahr**.
+Netzteil und Kühler sind seit 4.12. bestätigt (Frage 4b), die Bilanz rechnet mit genau
+diesen Teilen. Für den Kühler nennt Waveshare keine Leistung; das Schwestermodell
+CM5-FAN-3007-5V hat 1 W (5 V, 0,2 A), die B-Ausführung dreht schneller, gemessen wird auf
+Karte 9AB7690F. Im Winter läuft er im Heizungskasten meist langsam oder steht.
+
+Die Spitze bleibt unter den 24 W des Netzteils. 3,5–5,7 W sind 31–50 kWh im Jahr, bei
+0,35 €/kWh rund **11–18 € im Jahr**.
 
 **RAM** (Planwerte, belegter Speicher je Dienst, heutiger Python-Stand, drei Räume):
 
@@ -365,8 +372,9 @@ Sollte die lokale Spezifikation nachgezogen werden, sind das die Stellen.
 ## 11. Offene Entscheidungen
 
 Als Fragen an Lino auf Karte 4366C90C, Empfehlung jeweils zuerst. Fragen 2, 3 und 5 hat
-Lino am 4.12. beantwortet, jeweils mit der Empfehlung. Frage 4 hatte zwei Anliegen; die
-Bitte, Netzteil und Kühler zu bestätigen, steht seit Fassung 4 als eigene Frage 4b.
+Lino am 4.12. beantwortet, ebenso die Fragen 4b und 6, jeweils mit der Empfehlung. Frage 4
+hatte zwei Anliegen; die Bitte, Netzteil und Kühler zu bestätigen, steht seit Fassung 4 als
+eigene Frage 4b.
 
 | Frage | Empfehlung | Andere Wege und ihr Nachteil |
 | --- | --- | --- |
@@ -374,9 +382,9 @@ Bitte, Netzteil und Kühler zu bestätigen, steht seit Fassung 4 als eigene Frag
 | **2. Variante „nur Cloud“** – entschieden 4.12. | **Gewählt:** nicht weiter verfolgen. Nicht ausfallsicher, ohne LTE, Regelung und Mieterdaten lägen in der Cloud. | Laborvergleich mit dem bestellten Dongle Max: kostet Zeit für eine Variante, die nicht eingesetzt wird. |
 | **3. Plattform für die weiteren Wohnungen** – entschieden 4.12. | **Gewählt:** IO-WIRELESS-BASE wie im Muster, Antennenlöcher bohren. Eine Plattform, schon bestellt, günstiger. | CM5-HMI-BOX-A ab der zweiten Wohnung: fertige Antennenlöcher und Clip, ca. 29 € mehr je Wohnung, zweite Gerätedatei im Image. |
 | **4. Fehlendes Zubehör für den ersten Aufbau** | Nachbestellen: USB-A-auf-USB-C-Kabel (Flashen), DIN-Clip, 12-V-Leitung mit Aderendhülsen, zusammen ca. 15 €. Ohne Kabel kann der erste Aufbau („CM5 flashen, RAUC A/B“, Karte BAC55EB3) nicht starten. | Vorhandenes nutzen: geht, wenn passende Teile da sind. |
-| **4b. Netzteil und Kühler bestätigen** | Wie in der Bestellliste: Mean Well HDR-30-12 und Waveshare CM5-FAN-3007-B-5V. Dann stimmen Stückliste und Strombilanz. | Anderes Netzteil oder anderer Kühler: Modell nennen, Strombilanz und Platz (Abschnitt 2) werden nachgerechnet. |
+| **4b. Netzteil und Kühler bestätigen** – entschieden 4.12. | **Gewählt:** wie in der Bestellliste, Mean Well HDR-30-12 und Waveshare CM5-FAN-3007-B-5V. Stückliste (Abschnitt 4) und Strombilanz (Abschnitt 9) rechnen damit. | Anderes Netzteil oder anderer Kühler: Modell nennen, Strombilanz und Platz (Abschnitt 2) werden nachgerechnet. |
 | **5. Matter im Mieter-WLAN** – entschieden 4.12. | **Gewählt:** Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umsetzung auf Karte 79C4B820 mit Rücklesen in der Hauptsitzung. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
-| **6. Thread im Muster** | Muster nur mit Zigbee aufbauen; den zweiten Dongle Max für Thread erst kaufen, wenn eine Wohnung Thread-Geräte bekommt. Der Pilot ist ohnehin Zigbee (Abschnitt 3). | Zweiten Stick gleich mitbestellen (42,91 €): Thread lässt sich früh am Muster prüfen, kostet aber Geld und Zeit für eine Option. MultiPAN auf dem einen Stick testen: spart den Stick, Firmware experimentell. |
+| **6. Thread im Muster** – entschieden 4.12. | **Gewählt:** Muster nur mit Zigbee aufbauen; den zweiten Dongle Max für Thread erst kaufen, wenn eine Wohnung Thread-Geräte bekommt. Der Pilot ist ohnehin Zigbee (Abschnitt 3). | Zweiten Stick gleich mitbestellen (42,91 €): Thread lässt sich früh am Muster prüfen, kostet aber Geld und Zeit für eine Option. MultiPAN auf dem einen Stick testen: spart den Stick, Firmware experimentell. |
 
 ## 12. Nächste Schritte (Pilotkarten)
 

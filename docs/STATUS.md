@@ -15,6 +15,9 @@ Last updated: 2026-12-04.
   je Dienst (ca. 530–1.000 MiB, Grund für den Ausschluss des Pi Zero), Produktfotos nur
   im PDF, neue Fragen 4b (Netzteil/Kühler) und 6 (Thread im Muster). Das alte
   CM4-Konzept im thermoctl-Repo trägt einen Hinweis „überholt“.
+- Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
+  bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
+  Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
 
 ## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
 
