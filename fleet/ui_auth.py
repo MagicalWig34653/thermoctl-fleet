@@ -123,6 +123,7 @@ from fleet.totp_crypto import (
     decrypt_totp_secret,
     load_totp_key,
 )
+from fleet.ui_format import naive_utc
 
 logger = logging.getLogger(__name__)
 
@@ -608,7 +609,7 @@ def authenticate(
     locked = (
         user is not None
         and user.locked_until is not None
-        and _naive_utc_now(now) < user.locked_until
+        and naive_utc(now) < user.locked_until
     )
 
     using_webauthn = webauthn_assertion is not None
@@ -724,12 +725,6 @@ def _record_failure_and_maybe_notify(
         notify_ui_account_locked(notifiers, user.username, now)
 
 
-def _naive_utc_now(now: datetime) -> datetime:
-    if now.tzinfo is not None:
-        return now.astimezone(UTC).replace(tzinfo=None)
-    return now
-
-
 # -- sessions ------------------------------------------------------------------
 
 
@@ -784,10 +779,10 @@ def get_valid_session(
     session = storage.get_ui_session_by_token_hash(hash_token(raw_token))
     if session is None:
         return None
-    naive_now = _naive_utc_now(now)
+    naive_now = naive_utc(now)
     if naive_now > session.expires_at:
         return None
-    # Both sides are naive UTC datetimes (see `_naive_utc` in
+    # Both sides are naive UTC datetimes (see `naive_utc` in
     # `fleet/storage.py`) -- compared directly, not via `.timestamp()`,
     # which would reinterpret a naive value in the *local* system timezone
     # and silently miscompute the idle deadline on any host not set to UTC.

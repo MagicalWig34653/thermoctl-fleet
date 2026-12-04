@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-04.
 
+## Entflechten L2: Zeit- und Dauertexte an einem Ort (2026-12-04, Karte 0CE6E3EB)
+
+- **Eine Quelle:** `fleet.storage` besitzt `naive_utc`, `BERLIN` und `wear_day` (vorher in
+  `storage_wear`, das `BERLIN` wegen des Imports durch `storage` nicht holen kann).
+  `fleet.ui_format` reicht `naive_utc` und `BERLIN` weiter und hält `duration_text`,
+  `relative_duration`, `format_activity_time` und `format_stand` (vorher `ui_portfolio`).
+- **Entfallen:** 8 naive-UTC-Kopien (`ui_apartment`, `ui_house`, `ui_tasks`, `ui_users`,
+  `ui_auth`, `alarms`, `rollout`, `maintenance`) und 3 Inline-Umrechnungen
+  (`maintenance_mcp`, `ui_external`), 3 Dauertexte, 2 weitere `ZoneInfo("Europe/Berlin")`.
+  Richtung: `ui_format` → `storage`, nie umgekehrt; Nicht-UI-Module importieren aus `storage`.
+- **Sichtbares Verhalten:** unverändert, alle UI-Tests unverändert grün.
+- **Tests:** `tests/test_ui_format.py` prüft, dass kein `fleet/*.py` außer `storage`/`ui_format`
+  eine eigene Kopie oder die Berlin-Zone enthält und `storage*.py` kein `fleet.ui_*` importiert.
+
 ## Restricted maintenance shell over thermoctl-fleet-mcp (2026-12-04, card 068303EB)
 
 - **Tool `shell`** (protocol 16): one command line per call, own grant class `shell`

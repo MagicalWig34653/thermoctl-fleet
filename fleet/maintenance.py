@@ -34,7 +34,7 @@ from sqlalchemy import DateTime, Integer, String, Text, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import Base, Storage
+from fleet.storage import Base, Storage, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_GRANT_DURATION,
@@ -58,10 +58,6 @@ _SIGNER_TOKEN_ENV = "FLEET_MAINTENANCE_SIGNER_TOKEN"  # noqa: S105 -- env var na
 _SHELL_OUTPUT_KEPT = timedelta(minutes=2)
 _shell_outputs: dict[str, tuple[datetime, str]] = {}
 _shell_outputs_lock = threading.Lock()
-
-
-def _naive(value: datetime) -> datetime:
-    return value.astimezone(UTC).replace(tzinfo=None)
 
 
 def _aware(value: datetime) -> datetime:
@@ -222,8 +218,8 @@ class MaintenanceStore:
                     username=username,
                     reason=grant.reason,
                     classes=",".join(grant.classes),
-                    created_at=_naive(start),
-                    expires_at=_naive(grant.expires_at),
+                    created_at=naive_utc(start),
+                    expires_at=naive_utc(grant.expires_at),
                     payload=signed.payload,
                     signature=signed.signature,
                 )
@@ -256,7 +252,7 @@ class MaintenanceStore:
         with self._storage.session() as session:
             query = select(MaintenanceGrantRecord).where(
                 MaintenanceGrantRecord.revoked_at.is_(None),
-                MaintenanceGrantRecord.expires_at > _naive(now),
+                MaintenanceGrantRecord.expires_at > naive_utc(now),
             )
             if user_id is not None:
                 query = query.where(MaintenanceGrantRecord.user_id == user_id)
@@ -279,7 +275,7 @@ class MaintenanceStore:
             record = session.get(MaintenanceGrantRecord, grant_id)
             if record is None or record.revoked_at is not None:
                 return False
-            record.revoked_at = _naive(now)
+            record.revoked_at = naive_utc(now)
             record.revoked_by = username
             apartment_id = record.apartment_id
         self._enqueue(
@@ -305,8 +301,8 @@ class MaintenanceStore:
                     request_id=request.request_id,
                     apartment_id=apartment_id,
                     body=request.model_dump_json(),
-                    created_at=_naive(now),
-                    expires_at=_naive(request.expires_at),
+                    created_at=naive_utc(now),
+                    expires_at=naive_utc(request.expires_at),
                 )
             )
 
@@ -337,13 +333,13 @@ class MaintenanceStore:
                 .where(
                     MaintenanceRequestRecord.apartment_id == apartment_id,
                     MaintenanceRequestRecord.result_at.is_(None),
-                    MaintenanceRequestRecord.expires_at > _naive(now),
+                    MaintenanceRequestRecord.expires_at > naive_utc(now),
                 )
                 .order_by(MaintenanceRequestRecord.created_at)
             ).all()
             for row in rows:
                 if row.delivered_at is None:
-                    row.delivered_at = _naive(now)
+                    row.delivered_at = naive_utc(now)
             return [MaintenanceRequest.model_validate_json(row.body) for row in rows]
 
     def store_result(self, apartment_id: str, result: MaintenanceResult, now: datetime) -> bool:
@@ -363,7 +359,7 @@ class MaintenanceStore:
                         update={"output": output.model_copy(update={"output": ""})}
                     )
                 record.result_json = result.model_dump_json()
-                record.result_at = _naive(now)
+                record.result_at = naive_utc(now)
             return True
 
     def give_up(self, request_id: str, now: datetime) -> None:
@@ -373,7 +369,7 @@ class MaintenanceStore:
         with self._storage.session() as session:
             record = session.get(MaintenanceRequestRecord, request_id)
             if record is not None and record.result_at is None:
-                record.result_at = _naive(now)
+                record.result_at = naive_utc(now)
         take_shell_output(request_id)
 
     def get_result(self, request_id: str) -> MaintenanceResult | None:
@@ -395,8 +391,8 @@ class MaintenanceStore:
             record = MaintenanceTokenRecord(
                 user_id=user_id,
                 token_hash=_hash(raw),
-                created_at=_naive(now),
-                expires_at=_naive(now + timedelta(days=days)),
+                created_at=naive_utc(now),
+                expires_at=naive_utc(now + timedelta(days=days)),
             )
             session.add(record)
             session.flush()
@@ -414,12 +410,12 @@ class MaintenanceStore:
             )
             if record is None or record.revoked_at is not None:
                 return None
-            if record.expires_at <= _naive(now):
+            if record.expires_at <= naive_utc(now):
                 return None
             return record.user_id
 
     def list_tokens(self, user_id: int, now: datetime | None = None) -> list[TokenInfo]:
-        moment = _naive(now or datetime.now(UTC))
+        moment = naive_utc(now or datetime.now(UTC))
         with self._storage.session() as session:
             rows = session.scalars(
                 select(MaintenanceTokenRecord)
@@ -437,7 +433,7 @@ class MaintenanceStore:
             record = session.get(MaintenanceTokenRecord, token_id)
             if record is None or record.user_id != user_id or record.revoked_at is not None:
                 return False
-            record.revoked_at = _naive(now)
+            record.revoked_at = naive_utc(now)
             return True
 
     # -- audit ---------------------------------------------------------------------
@@ -456,7 +452,7 @@ class MaintenanceStore:
         with self._storage.session() as session:
             session.add(
                 MaintenanceAuditRecord(
-                    at=_naive(now),
+                    at=naive_utc(now),
                     person=person[:255],
                     apartment_id=apartment_id[:128],
                     grant_id=grant_id,

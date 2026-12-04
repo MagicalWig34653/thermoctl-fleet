@@ -36,25 +36,10 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from enum import StrEnum
-from zoneinfo import ZoneInfo
 
 from protocol.heartbeat import StorageMedium, StorageReport
-
-_BERLIN = ZoneInfo("Europe/Berlin")
-
-
-def wear_day(moment: datetime) -> date:
-    """The calendar day in Berlin that `moment` (naive UTC, or aware) falls
-    on. The write history counts and labels days like the rest of the UI
-    reads time ("Stand" is Berlin time); a UTC day would call yesterday
-    "heute, bisher" between 0 and 1 o'clock, in summer until 2 (acceptance
-    check round 5, B1)."""
-
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    return aware.astimezone(_BERLIN).date()
-
 
 YELLOW_FROM_LEVEL = 8  # 70-80 % used
 RED_FROM_LEVEL = 10  # 90-100 % used

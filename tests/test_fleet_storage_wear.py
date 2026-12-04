@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from fleet.storage import wear_day
 from fleet.storage_wear import (
     DATA_FREE_RED_BELOW,
     DATA_FREE_YELLOW_BELOW,
@@ -20,7 +21,6 @@ from fleet.storage_wear import (
     average_daily_written,
     project_level_80,
     storage_findings,
-    wear_day,
     wear_light,
     written_delta,
 )
