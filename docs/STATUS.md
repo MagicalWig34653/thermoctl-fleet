@@ -2,15 +2,58 @@
 
 Last updated: 2026-12-04.
 
+## Zigbee-Netz, Kreuzreview Runde 7 (2026-12-04, Karte 1E9E3185)
+
+- **Schwache Zweige zuerst, ohne neue Linien durch fremde Symbole:** Die Reihenfolge
+  „schwach zuerst“ (oben, mittig im Fächer) gilt nur, wenn sie nicht mehr Linien durch ein
+  fremdes Symbol hat als die Reihenfolge der Meldung; sonst gilt diese (Gleichstand:
+  schwach zuerst). Gezählt wird an der fertigen Zeichnung (ganze Pixel, Kurven wie
+  gezeichnet) mit `foreign_crossings`, demselben Maß wie im Test, nach jeder Linie,
+  Baumkanten eingeschlossen. Dafür wird das Netz zuerst in der Reihenfolge der Meldung
+  ausgelegt, dann „schwach zuerst“, abgebrochen, sobald diese mehr Kreuzungen hat (Netz
+  am Protokolllimit: 1,16 s Rechenzeit, vorher 1,05 s). Geprüft an Zufallsnetzen 1 bis
+  200 und einem Baum mit 307 Geräten. Die zwischenzeitliche
+  Bahnführung (dae6ddb) ist zurückgenommen. Grenze: Linien, für die `_bend` keine freie
+  Kurve findet, laufen weiter gerade durch ein Symbol, wenn das schon in der Reihenfolge
+  der Meldung so ist -- wie auf `main` (z. B. neun Router, Endgerät an Router 4, Verbindung
+  von Router 9; in den Zufallstestnetzen 4 bis 11 Linien je Netz). Nicht Teil dieser Runde.
+- **Schmaler Rahmen:** Beim Laden und nach jeder Größenänderung steht der sichtbare
+  Ausschnitt mittig über allen schwachen Geräten zusammen (auch ohne Pfad), bis man selbst
+  verschoben hat, und wieder, sobald es zwischendurch ganz in den Rahmen gepasst hat;
+  ohne schwache Geräte über der Mitte. Grenze: Sind die schwachen Geräte
+  zusammen breiter als der Rahmen (auf 390 px ab etwa 320 px, z. B. sechs schwache
+  Endgeräte an einem von acht Routern), sind nur die mittleren ganz zu sehen; der
+  Verschiebe-Hinweis steht dann darüber.
+- **Einleitung `/ui/funk`** sagt die echte Reihenfolge („Sortiert ist nach der Zahl der
+  Geräte ohne Pfad, die meisten zuerst, dann nach dem schlechtesten LQI, der niedrigste
+  zuerst.“); „Keine Angabe“ umfasst „ihre Netzkarte zeigt außer ihr selbst nichts oder nur
+  verbundene Geräte ohne Empfangswert“ (auch eine Karte nur mit Koordinator samt LQI).
+- **Tests:** Zweigreihenfolge mit dem schwachen Gerät am dritten Router (scheitert ohne
+  `roots.sort`); Bildunterschrift muss die Gerätezahl der Seite genau nennen; die Seite
+  zeichnet jede Linie genau als `PlacedLink.path`, Kurven eingeschlossen.
+
+## Zigbee-Netz, Abnahme-Nits Runde 6 (2026-12-04, Karte 1E9E3185)
+
+- **Schwache Geräte zuerst sichtbar:** Ein Zweig mit schwachem Gerät steht zuerst um den
+  Koordinator (oben), schwache Kinder in der Mitte des Fächers ihres Routers. Im
+  30-Geräte-Netz (29 Geräte und Koordinator) stehen auf 390 px beim Laden beide schwachen
+  Geräte (LQI 40 oben, ohne Pfad im Band) samt Warnring, Warndreieck und Beschriftung im
+  sichtbaren Teil des Rahmens; natürliche Größe, kleinste Schrift 12 px (Test: mindestens
+  11). Grenze und Ausschnitt: siehe Runde 7.
+- **Keine Leerfläche im Ring:** Das Diagramm endet einen Rand unter dem tiefsten Gerät
+  statt unter dem äußeren Ring (`_bottom_edge`); ein Ring wird nur deutlich (mehr als ein
+  Ringabstand) über seinem Tiefpunkt gekürzt, sonst ganz gezeigt. Ringe enden an der
+  Bandlinie. 30-Geräte-Netz: Höhe 988 → 721 px, höchster leerer Streifen 245 → 32 px
+  (Test: höchstens 104 px, für alle Testnetze); kleine Netze unverändert.
+- **Einleitung `/ui/funk`** in vier Sätzen ohne doppelte Verneinung (Wortlaut siehe
+  Runde 7); „Gerät ohne Pfad“ wird als „ohne Verbindung zur Basisstation“ erklärt. Test
+  legt jeden Fall aus `fleet/ui_signal.py` an.
+- **Zählung:** Bildunterschriften und Diagrammname zählen wie die Seite („29 Geräte und
+  Koordinator“, `aria-label` „Netzdiagramm: Koordinator und 29 anonyme Geräte, davon 2
+  schwach; …“).
+
 ## Zigbee-Netz, Abnahme-Nits Runde 5 (2026-12-04, Karte 1E9E3185)
 
-- **Einleitung `/ui/funk`** trennt die beiden Gruppen ohne Einstufung mit den Wörtern der
-  Abschnitte: „Ohne Netzkarte“ (hat sich gemeldet, auch veraltet, aber noch keine Netzkarte
-  geschickt) und „Keine Angabe“ (hat sich noch nie gemeldet, oder die Netzkarte enthält
-  keine Empfangswerte und kein Gerät ohne Pfad; eine Karte ohne Werte, aber mit einem Gerät
-  ohne Pfad steht als „Schwach“ in der Tabelle). Test `tests/test_ui_signal.py` legt jeden
-  Fall aus `fleet/ui_signal.py` echt an und prüft, dass er im Teil landet, dessen Satz ihn
-  beschreibt.
 - **Bild `fleet-funkuebersicht-gut-und-ohne-karte-*`** reicht bis „Keine Angabe“. Einleitung,
   Kopfzeile, „Ohne Netzkarte“ und „Keine Angabe“ haben je einen Rahmen; die Tabelle ist
   ganz zu sehen, hat aber keinen eigenen (er lag über der Kopfzeile und strich sie durch).
@@ -25,7 +68,7 @@ Last updated: 2026-12-04.
 
 **Funkübersicht `/ui/funk`, eine Messart:** Eingestuft (schwach/mittel/gut) wird nur nach
 dem LQI der Netzkarte (schwach unter 60, gut ab 130). Jede eingestufte Wohnung steht in
-der Tabelle, auch die guten, schwächste zuerst (Geräte ohne Pfad vorn). Eine Wohnung, die
+der Tabelle, auch die guten (Reihenfolge siehe Runde 7). Eine Wohnung, die
 sich ohne Netzkarte meldet, wird nicht eingestuft: Sie steht nur unter „Ohne Netzkarte“,
 mit dem Rohwert der früheren Messart („Signal 80 von 100 (frühere Messart)“), ein „!“ nur
 unter 30 (Alarmgrenze aus Spezifikation Abschnitt 8; dieser Alarm bleibt im Posteingang

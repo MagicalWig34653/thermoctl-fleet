@@ -477,8 +477,47 @@ def test_intro_promises_only_what_the_table_holds(
 
     page = _text(client.get("/ui/funk").text)
 
-    assert "Wohnungen mit Netzkarte nach Funkempfang, die schwächste zuerst" in page
+    assert "Empfang je Wohnung nach der letzten Netzkarte ihrer Basisstation" in page
     assert "zeigen noch die frühere Messart" not in page
+
+
+def test_intro_says_how_the_table_is_really_sorted(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Kreuzreview Runde 7, Nit 3: „die schwächste zuerst“ klang nach reiner
+    LQI-Reihenfolge. Sortiert wird aber zuerst nach der Zahl der Geräte ohne Pfad (die
+    meisten vorn), erst dann nach dem schlechtesten LQI (der niedrigste vorn): Eine
+    Wohnung mit einem Gerät ohne Pfad und sonst LQI 200 steht vor einer mit LQI 40."""
+
+    _map(storage, "s-weak", 40)
+    _map(storage, "s-path", 200, no_path=True)
+    _map(storage, "s-good", 210)
+    # Zwei Geräte ohne Pfad, sonst LQI 220: vor der Wohnung mit nur einem.
+    storage.set_apartment_token("s-twopaths", secrets.token_urlsafe(32))
+    nodes: list[dict[str, object]] = [
+        {"role": "coordinator", "depth": 0, "lqi": None},
+        {"role": "end_device", "depth": 1, "lqi": 220},
+        {"role": "end_device", "depth": None, "lqi": None},
+        {"role": "end_device", "depth": None, "lqi": None},
+    ]
+    storage.save_zigbee_topology("s-twopaths", ZigbeeTopology.model_validate({
+        "taken_at": (NOW - timedelta(minutes=2)).isoformat(), "nodes": nodes,
+        "links": [{"source": 0, "target": 1, "lqi": 220}],
+    }))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    table = html[html.index("<tbody"):html.index("</tbody>")]
+    order = list(dict.fromkeys(re.findall(r"\bs-[a-z]+", table)))
+    assert order == ["s-twopaths", "s-path", "s-weak", "s-good"], order
+    heading = re.search(r'<div class="page-heading">.*?</p>', html, re.S)
+    assert heading is not None
+    intro = _text(heading.group(0))
+    assert "schwächste zuerst" not in intro
+    assert (
+        "Sortiert ist nach der Zahl der Geräte ohne Pfad, die meisten zuerst, dann nach dem "
+        "schlechtesten LQI, der niedrigste zuerst." in intro
+    )
 
 
 def test_intro_tells_the_two_ungraded_groups_apart_in_the_heading_words(
@@ -501,7 +540,7 @@ def test_intro_tells_the_two_ungraded_groups_apart_in_the_heading_words(
     )
     assert (
         "„Keine Angabe“: Die Basisstation hat sich noch nie gemeldet, oder ihre Netzkarte "
-        "enthält keine Empfangswerte und kein Gerät ohne Pfad." in intro
+        "zeigt außer ihr selbst nichts oder nur verbundene Geräte ohne Empfangswert." in intro
     )
     assert "Basisstationen ohne Netzkarte stehen darunter" not in intro
 
@@ -536,6 +575,13 @@ def test_intro_names_each_case_in_the_group_it_really_lands_in(
     storage.save_zigbee_topology("c-empty", ZigbeeTopology.model_validate(
         {"taken_at": datetime.now(UTC).isoformat(), "nodes": [], "links": []}
     ))
+    # Nur die Basisstation selbst, mit Empfangswert (Kreuzreview Runde 7, Nit 3): der
+    # Koordinator zählt nicht als Gerät, also keine Angabe.
+    storage.set_apartment_token("c-coordinator", secrets.token_urlsafe(32))
+    storage.save_zigbee_topology("c-coordinator", ZigbeeTopology.model_validate({
+        "taken_at": datetime.now(UTC).isoformat(),
+        "nodes": [{"role": "coordinator", "depth": 0, "lqi": 255}], "links": [],
+    }))
     # Netzkarte ohne Empfangswerte, alle Geräte verbunden.
     _map_without_values(storage, "c-novalues", unconnected=False)
     # Netzkarte ohne Empfangswerte, aber mit einem Gerät ohne Pfad: Tabelle, „Schwach“.
@@ -560,12 +606,11 @@ def test_intro_names_each_case_in_the_group_it_really_lands_in(
     }
     cases = {
         "c-never": ("signal-unknown", "Die Basisstation hat sich noch nie gemeldet"),
-        "c-empty": ("signal-unknown", "ihre Netzkarte enthält keine Empfangswerte und kein "
-                    "Gerät ohne Pfad"),
-        "c-novalues": ("signal-unknown", "ihre Netzkarte enthält keine Empfangswerte und "
-                       "kein Gerät ohne Pfad"),
-        "c-nopath": ("table", "Ein Gerät ohne Pfad zum Koordinator zählt wie in thermoctl "
-                     "als schwach"),
+        "c-empty": ("signal-unknown", "ihre Netzkarte zeigt außer ihr selbst nichts"),
+        "c-coordinator": ("signal-unknown", "ihre Netzkarte zeigt außer ihr selbst nichts"),
+        "c-novalues": ("signal-unknown", "oder nur verbundene Geräte ohne Empfangswert"),
+        "c-nopath": ("table", "ein Gerät ohne Pfad, also ohne Verbindung zur Basisstation, "
+                     "zählt als schwach"),
         "c-stale": ("signal-no-map", "Die Basisstation hat sich gemeldet, aber noch keine "
                     "Netzkarte geschickt"),
     }
@@ -575,6 +620,29 @@ def test_intro_names_each_case_in_the_group_it_really_lands_in(
         assert reason in sentence[group], (apartment, group, sentence[group])
     row = next(r for r in re.findall(r"<tr>.*?</tr>", table, re.S) if "c-nopath" in r)
     assert "Schwach · Kein Pfad" in _text(row)
+
+
+def test_intro_is_short_and_says_each_group_positively(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Abnahme Runde 6, Befund 5: Die Einleitung war auf sechs Sätze gewachsen, der
+    letzte („…keine Empfangswerte und kein Gerät ohne Pfad“) mit doppelter Verneinung
+    und Fachbegriff. Höchstens vier Sätze; „Pfad zum Koordinator“ heißt hier
+    „Verbindung zur Basisstation“, „LQI“ und „ohne Pfad“ bleiben, weil die Tabelle
+    darunter genau diese Wörter zeigt („LQI 40“, „Kein Pfad“)."""
+
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    heading = re.search(r'<div class="page-heading">.*?</p>', html, re.S)
+    assert heading is not None
+    intro = _text(heading.group(0)).split("Zigbee-Netz", 1)[1].strip()
+
+    sentences = re.findall(r"[^.]+\.(?:\s|$)", intro)
+    assert len(sentences) <= 4, sentences
+    assert "Koordinator" not in intro
+    assert "und kein" not in intro and "weder" not in intro
+    assert "LQI" in intro and "ohne Pfad" in intro
 
 
 def test_read_only_role_can_open_the_page_and_the_route_is_guarded(

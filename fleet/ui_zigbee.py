@@ -3,10 +3,15 @@
 The drawing puts the coordinator in the middle and every other device on the
 ring of its distance (`depth`) to it, as a radial tree like thermoctl's map: each
 device hangs below its strongest link one ring further in, and the children of a
-router fan out in at most 240 degrees seen from the router. The rings grow until no tree link
+router fan out in at most 240 degrees seen from the router. Weak devices (and the
+routers they hang from) go first round the middle and into the middle of their
+router's fan, so they sit near the top centre, where a narrow screen shows the
+drawing first. The rings grow until no tree link
 crosses the coordinator or another symbol; a link outside the tree whose straight
 line would, bows round them. Ring labels go where no line crosses them, beside their
-ring or, in a net too dense for that, above the rings. Devices
+ring or, in a net too dense for that, above the rings. The drawing ends a margin
+below its lowest device instead of below the outermost ring, so a ring whose lower
+part holds no device does not leave an empty strip (`_bottom_edge`). Devices
 without a path have no distance; they sit in a labelled band below the rings, placed
 before any line is routed, so links in and to the band avoid their symbols too.
 Like thermoctl, a device counts as weak when its LQI is below `WEAK_BELOW` **or**
@@ -192,6 +197,22 @@ def _ring_estimate(layers: dict[int, list[int]]) -> dict[int, int]:
     return radii
 
 
+def _bottom_edge(lowest: float, radii: Iterable[int]) -> float:
+    """Lower edge of the drawing below the middle: a margin below the lowest device and
+    its label, not below the outermost ring, when the rings' lower part holds no device
+    (all of them hang from a router on top, say). A ring is either cut well above its
+    bottom -- by more than a ring gap -- or shown whole with room for its label, never
+    clipped just short of it, which would look like a drawing error."""
+
+    edge = lowest + MARGIN
+    outer = 0
+    for radius in sorted(radii):
+        outer = max(outer, radius)
+        if radius and radius - RING_GAP < edge < radius + MARGIN:
+            edge = radius + MARGIN
+    return min(edge, outer + MARGIN)
+
+
 def _parents(report: ZigbeeTopology) -> tuple[dict[int, int | None], set[tuple[int, int]]]:
     """Each device hangs below its strongest linked device one ring further in, like
     thermoctl's map. Returns the parent per device and the tree links (as sorted pairs)."""
@@ -260,13 +281,28 @@ def _ring_radius(
     return float(ceil(needed))
 
 
+def _middle_first(ids: list[int], flagged: dict[int, bool]) -> list[int]:
+    """The flagged ones in the middle of the row, the others either side of them, each
+    group in its own order."""
+
+    rest = [i for i in ids if not flagged[i]]
+    half = len(rest) // 2
+    return rest[:half] + [i for i in ids if flagged[i]] + rest[half:]
+
+
 def _tree_layout(
-    members: dict[int, list[int]], centre: int | None, parent: dict[int, int | None],
+    members: dict[int, list[int]],
+    centre: int | None,
+    parent: dict[int, int | None],
+    weak: set[int],
 ) -> tuple[dict[int, float], dict[int, float]]:
     """Radial tree, ring by ring from the middle: every device gets an angular slot in
     proportion to the devices hanging below it, and its children share a wedge round
     the middle inside that slot, narrow enough to stay within 240 degrees seen from the
-    router (`_fan_wedge`, from the router ring's actual radius). Angles and radii."""
+    router (`_fan_wedge`, from the router ring's actual radius). A branch holding a weak
+    device goes first round the middle (the first sits on top) and into the middle of
+    its router's fan: the page shows the drawing's top centre first, also on a narrow
+    screen where the rest needs scrolling. Angles and radii."""
 
     estimate = _ring_estimate(members)
     depth_of = {i: depth for depth, ids in members.items() for i in ids}
@@ -282,8 +318,13 @@ def _tree_layout(
             else:
                 children[up].append(i)
     weight: dict[int, int] = {}
+    flagged: dict[int, bool] = {}
     for i in sorted(depth_of, key=lambda i: -depth_of[i]):
         weight[i] = max(1, sum(weight[c] for c in children[i]))
+        flagged[i] = i in weak or any(flagged[c] for c in children[i])
+    roots.sort(key=lambda i: not flagged[i])
+    for up, kids in children.items():
+        children[up] = _middle_first(kids, flagged)
     angle: dict[int, float] = {}
     slot: dict[int, float] = {}
 
@@ -572,13 +613,13 @@ def _label_spot(
     line_grid: _Grid,
     spots: dict[int, Point],
     spot_grid: _Grid,
-    limit: float,
+    area: Box,
     taken: list[Box],
 ) -> Point | None:
     """A place for the ring's label that no line crosses, no symbol covers and no other
     ring label overlaps: on the ring where it has a gap, otherwise as close beside it as
     possible (`LABEL_OFFSETS`); as far from the symbols as the ring allows, preferably at
-    the bottom. `limit` bounds the drawing. None if the ring has no such place at all."""
+    the bottom. The label stays inside `area`. None if the ring has no such place at all."""
 
     best: tuple[tuple[float, float, float], Point] | None = None
     for offset in LABEL_OFFSETS:
@@ -588,7 +629,7 @@ def _label_spot(
             turn = step * TAU / LABEL_STEPS
             x, y = (radius + offset) * cos(turn), (radius + offset) * sin(turn) + 4
             box = _label_box(text, x, y)
-            if max(-box[0], box[2], -box[1], box[3]) > limit:
+            if box[0] < area[0] or box[1] < area[1] or box[2] > area[2] or box[3] > area[3]:
                 continue
             room = min(
                 (
@@ -611,7 +652,124 @@ def _line_points(a: Point, b: Point, control: Point | None) -> list[Point]:
     return [a, b] if control is None else _curve(a, control, b)
 
 
-def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
+# How far a drawn line must stay from a symbol it does not end at, measured on the
+# drawing (integer positions, curves as drawn): the dashed weak ring (r=20) with its
+# stroke, and the coordinator's diamond (half diagonal 17) with a small rim.
+SYMBOL_REACH = 21
+COORDINATOR_REACH = 17 + 6
+DRAWN_CURVE_STEPS = 200
+DRAWN_CHUNK = 20  # curve pieces checked against a symbol together, by their box first
+
+IntPoint = tuple[int, int]
+
+
+def _drawn_line(a: IntPoint, b: IntPoint, control: IntPoint | None) -> list[Point]:
+    """The line as drawn from `a` to `b`, relative to `a` (integer differences only, so
+    the result does not depend on where the drawing is shifted to): straight, or the
+    quadratic curve through `control` in DRAWN_CURVE_STEPS pieces."""
+
+    bx, by = b[0] - a[0], b[1] - a[1]
+    if control is None:
+        return [(0.0, 0.0), (float(bx), float(by))]
+    cx, cy = control[0] - a[0], control[1] - a[1]
+    return [
+        (2 * (1 - t) * t * cx + t * t * bx, 2 * (1 - t) * t * cy + t * t * by)
+        for t in (k / DRAWN_CURVE_STEPS for k in range(DRAWN_CURVE_STEPS + 1))
+    ]
+
+
+def _line_crosses(
+    ends: tuple[int, int],
+    a: IntPoint,
+    b: IntPoint,
+    control: IntPoint | None,
+    position: dict[int, IntPoint],
+    grid: _Grid,
+    coordinators: set[int],
+) -> bool:
+    """Whether the drawn line from `a` to `b` passes through a symbol other than its
+    ends: closer than SYMBOL_REACH to a device, COORDINATOR_REACH to a coordinator.
+    `grid` indexes `position`. The one measure for the guard in `build_topology_view`
+    and for the layout tests."""
+
+    if control is None:
+        near = grid.near_segment(a, b, COORDINATOR_REACH)
+        hull = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+    else:
+        xs, ys = (a[0], b[0], control[0]), (a[1], b[1], control[1])
+        hull = (min(xs), min(ys), max(xs), max(ys))
+        near = grid.near_box(hull, COORDINATOR_REACH)
+    # The line lies inside `hull` (a curve inside the triangle of its three points):
+    # a symbol at least its reach away from that box cannot be crossed.
+    candidates = []
+    for j in near:
+        if j in ends:
+            continue
+        limit = COORDINATOR_REACH if j in coordinators else SYMBOL_REACH
+        x, y = position[j]
+        if hypot(max(hull[0] - x, 0, x - hull[2]), max(hull[1] - y, 0, y - hull[3])) < limit:
+            candidates.append((x - a[0], y - a[1], limit))
+    if not candidates:
+        return False
+    points = _drawn_line(a, b, control)
+    chunks = []
+    for k in range(0, len(points) - 1, DRAWN_CHUNK):
+        piece = points[k:k + DRAWN_CHUNK + 1]
+        px, py = [x for x, _ in piece], [y for _, y in piece]
+        chunks.append((min(px), min(py), max(px), max(py), piece))
+    for x, y, limit in candidates:
+        for left, top, right, bottom, piece in chunks:
+            if hypot(max(left - x, 0, x - right), max(top - y, 0, y - bottom)) >= limit:
+                continue  # the whole piece lies at least this far away
+            if any(
+                _segment_distance(p, q, (x, y)) < limit
+                for p, q in zip(piece, piece[1:], strict=False)
+            ):
+                return True
+    return False
+
+
+def foreign_crossings(view: "TopologyView") -> int:
+    """How many drawn links of `view` pass through a symbol that is not one of their
+    ends (see `_line_crosses`)."""
+
+    position = {node.index: (node.x, node.y) for node in view.nodes}
+    coordinators = {node.index for node in view.nodes if node.role == "coordinator"}
+    grid = _Grid.of_points({i: (float(x), float(y)) for i, (x, y) in position.items()})
+    return sum(
+        _line_crosses(
+            (link.source.index, link.target.index),
+            (link.source.x, link.source.y), (link.target.x, link.target.y),
+            link.control, position, grid, coordinators,
+        )
+        for link in view.links
+    )
+
+
+@dataclass(frozen=True)
+class _Arrangement:
+    """One placement of the devices and their lines, before the ring labels."""
+
+    radii: dict[int, int]
+    spot: dict[int, Point]
+    outer: int
+    width: int
+    center_x: int
+    center_y: int
+    bottom: int
+    height: int
+    band_y: int | None
+    controls: dict[tuple[int, int], Point | None]
+    lines: list[list[Point]]
+    cell: float
+    crossings: int  # lines drawn through a foreign symbol
+
+
+def build_topology_view(
+    report: ZigbeeTopology, now: datetime, *, weak_first: bool = True,
+) -> TopologyView:
+    """`weak_first=False` keeps the order of the report (for comparison in tests)."""
+
     layers: dict[int | None, list[int]] = defaultdict(list)
     for i, node in enumerate(report.nodes):
         layers[node.depth].append(i)
@@ -622,66 +780,137 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
     centre = members[0][0] if len(members.get(0, [])) == 1 else None
     depth_of = {i: depth for depth in ordered for i in members[depth]}
     parent, tree = _parents(report)
-    angles, base = _tree_layout(members, centre, parent)
-    tree_lines = [(a, b) for a, b in sorted(tree) if a in depth_of and b in depth_of]
-    # Grow every ring together until no link of the tree crosses a symbol: the angles
-    # stay, so the distance between a line and a foreign symbol grows with the radius.
-    # Each round jumps by as many `GROW` steps as the worst crossing needs.
-    steps = 0
-    while True:
-        radii = {depth: round(base[depth] * GROW**steps) for depth in ordered}
-        spot = {
-            i: (radii[depth_of[i]] * cos(angles[i]), radii[depth_of[i]] * sin(angles[i]))
-            for i in depth_of
-        }
-        worst = _worst_crossing(tree_lines, spot, centre)
-        if worst <= 1.0 or steps >= MAX_GROW_STEPS:
-            break
-        steps += min(MAX_GROW_STEPS - steps, max(1, ceil(log(worst) / log(GROW))))
-    outer = max(radii.values(), default=0)
-    diameter = 2 * (outer + MARGIN)
-    width = max(diameter, min(len(no_path_ids), 6) * NODE_SPACING + 2 * BAND_PADDING)
-    center_x, center_y = width // 2, outer + MARGIN
-    height = diameter if ordered else 0
-    # The band is placed before any link is routed, in the same frame as the rings
-    # (relative to the middle): its devices are symbols the lines must avoid as well.
-    band_y = None
-    band_caption: tuple[Box, ...] = ()
-    if no_path_ids:
-        band_y = height
-        top = band_y - center_y
-        per_row = max(1, (width - 2 * BAND_PADDING) // NODE_SPACING)
-        for k, i in enumerate(no_path_ids):
-            row, column = divmod(k, per_row)
-            in_row = min(per_row, len(no_path_ids) - row * per_row)
-            x = column * NODE_SPACING - (in_row - 1) * NODE_SPACING / 2
-            spot[i] = (x, top + 50 + row * BAND_ROW)
-        height = band_y + 50 + (len(no_path_ids) - 1) // per_row * BAND_ROW + 44
-        band_caption = (_label_box(BAND_CAPTION, 0, top + 18),)
-    bounds = (-center_x + 4.0, -center_y + 4.0, width - center_x - 4.0, height - center_y - 4.0)
-    ring_tree = {(a, b) for a, b in tree_lines}
-    grid = _Grid.of_points(spot)
-    controls: dict[tuple[int, int], Point | None] = {}
-    for link in report.links:
-        a, b = min(link.source, link.target), max(link.source, link.target)
-        if (a, b) in controls or (a, b) in ring_tree or a == b:
-            continue
-        straight = _clear([spot[a], spot[b]], (a, b), spot, grid, centre, band_caption)
-        controls[(a, b)] = (
-            None if straight else _bend(a, b, spot, grid, centre, outer, bounds, band_caption)
+    weak_on_rings = {i for i in depth_of if node_is_weak(report.nodes[i])}
+    coordinators = {i for i, node in enumerate(report.nodes) if node.role == "coordinator"}
+
+    def arrange(weak: set[int], give_up: int | None = None) -> _Arrangement | None:
+        """The placement with `weak` first; None once it has `give_up` crossings."""
+
+        angles, base = _tree_layout(members, centre, parent, weak)
+        tree_lines = [(a, b) for a, b in sorted(tree) if a in depth_of and b in depth_of]
+        # Grow every ring together until no link of the tree crosses a symbol: the angles
+        # stay, so the distance between a line and a foreign symbol grows with the radius.
+        # Each round jumps by as many `GROW` steps as the worst crossing needs.
+        steps = 0
+        while True:
+            radii = {depth: round(base[depth] * GROW**steps) for depth in ordered}
+            spot = {
+                i: (radii[depth_of[i]] * cos(angles[i]), radii[depth_of[i]] * sin(angles[i]))
+                for i in depth_of
+            }
+            worst = _worst_crossing(tree_lines, spot, centre)
+            if worst <= 1.0 or steps >= MAX_GROW_STEPS:
+                break
+            steps += min(MAX_GROW_STEPS - steps, max(1, ceil(log(worst) / log(GROW))))
+        outer = max(radii.values(), default=0)
+        diameter = 2 * (outer + MARGIN)
+        width = max(diameter, min(len(no_path_ids), 6) * NODE_SPACING + 2 * BAND_PADDING)
+        center_x, center_y = width // 2, outer + MARGIN
+        # A weak device below the middle carries its "LQI 40" 34 px below its centre.
+        lowest = max(
+            (y + (37 if y >= 0 and node_is_weak(report.nodes[i]) else NODE_CLEARANCE)
+             for i, (_, y) in spot.items()),
+            default=0.0,
         )
-    lines = [
-        _line_points(spot[a], spot[b], controls.get((a, b)))
-        for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
-    ]
+        bottom = ceil(_bottom_edge(lowest, radii.values()))
+        height = center_y + bottom if ordered else 0
+        # The band is placed before any link is routed, in the same frame as the rings
+        # (relative to the middle): its devices are symbols the lines must avoid as well.
+        band_y = None
+        band_caption: tuple[Box, ...] = ()
+        if no_path_ids:
+            band_y = height
+            top = band_y - center_y
+            per_row = max(1, (width - 2 * BAND_PADDING) // NODE_SPACING)
+            for k, i in enumerate(no_path_ids):
+                row, column = divmod(k, per_row)
+                in_row = min(per_row, len(no_path_ids) - row * per_row)
+                x = column * NODE_SPACING - (in_row - 1) * NODE_SPACING / 2
+                spot[i] = (x, top + 50 + row * BAND_ROW)
+            height = band_y + 50 + (len(no_path_ids) - 1) // per_row * BAND_ROW + 44
+            band_caption = (_label_box(BAND_CAPTION, 0, top + 18),)
+        bounds = (-center_x + 4.0, -center_y + 4.0, width - center_x - 4.0, height - center_y - 4.0)
+        ring_tree = {(a, b) for a, b in tree_lines}
+        grid = _Grid.of_points(spot)
+        controls: dict[tuple[int, int], Point | None] = {}
+        # Lines drawn through a foreign symbol, measured as drawn (`_line_crosses`) at
+        # the integer positions the page uses; the labels shift the drawing later only
+        # by whole rows (see `positions` below), which the measure does not depend on.
+        drawn = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
+        drawn_grid = _Grid.of_points({i: (float(x), float(y)) for i, (x, y) in drawn.items()})
+        crossings = 0
+        # A line `_clear` let through keeps NODE_CLEARANCE (24) from every symbol,
+        # COORDINATOR_CLEARANCE (30) from the coordinator in the middle. Drawn, it may
+        # come closer only by rounding to whole pixels (line and symbol 0.71 px each)
+        # and, for a curve, by the difference between the CURVE_STEPS pieces `_bend`
+        # checked and the DRAWN_CURVE_STEPS pieces drawn: a quadratic curve leaves the
+        # chord of a piece of parameter length h by at most |a - 2c + b| h^2 / 4. Within
+        # 24 - SYMBOL_REACH = 3 px in all it still keeps clear and need not be measured
+        # again -- unless a coordinator is not the middle one (then kept only 24 px).
+        trusted = coordinators <= {centre}
+        clear_straight: set[tuple[int, int]] = set()
+        for link in report.links:
+            a, b = min(link.source, link.target), max(link.source, link.target)
+            if (a, b) not in controls and (a, b) not in ring_tree and a != b:
+                straight = _clear([spot[a], spot[b]], (a, b), spot, grid, centre, band_caption)
+                controls[(a, b)] = None if straight else _bend(
+                    a, b, spot, grid, centre, outer, bounds, band_caption,
+                )
+                bend = controls[(a, b)]
+                if trusted and straight:
+                    clear_straight.add((a, b))
+                elif trusted and bend is not None:
+                    (ax, ay), (bx, by) = spot[a], spot[b]
+                    sag = hypot(ax - 2 * bend[0] + bx, ay - 2 * bend[1] + by) / 4 * (
+                        1 / CURVE_STEPS**2 + 1 / DRAWN_CURVE_STEPS**2
+                    )
+                    if sag + 2 * 0.71 <= NODE_CLEARANCE - SYMBOL_REACH:
+                        clear_straight.add((a, b))
+            if (a, b) in clear_straight:
+                continue
+            bend = controls.get((a, b))
+            crossings += _line_crosses(
+                (link.source, link.target), drawn[link.source], drawn[link.target],
+                None if bend is None else (round(center_x + bend[0]), round(center_y + bend[1])),
+                drawn, drawn_grid, coordinators,
+            )
+            # After every link, tree links included: a net of only tree links must not
+            # slip past the limit (Kreuzreview Runde 7, Wächter Befund 2).
+            if give_up is not None and crossings >= give_up:
+                return None
+        lines = [
+            _line_points(spot[a], spot[b], controls.get((a, b)))
+            for a, b in {(min(k.source, k.target), max(k.source, k.target)) for k in report.links}
+        ]
+        return _Arrangement(
+            radii, spot, outer, width, center_x, center_y, bottom, height, band_y,
+            controls, lines, grid.cell, crossings,
+        )
+
+    # Weak branches first (on top, weak children mid-fan) -- unless that order makes
+    # more lines cross a foreign symbol than the order of the report does: a line that
+    # `_bend` cannot route round a symbol is drawn straight through it, and putting the
+    # weak devices on top must never cost that (Kreuzreview Runde 7, Befund 1).
+    # The order of the report first: the weak-first order is given up as soon as it has
+    # more crossings, which in a dense net happens long before it is fully routed.
+    plain = arrange(set())
+    assert plain is not None
+    chosen = plain
+    if weak_first and weak_on_rings:
+        chosen = arrange(weak_on_rings, give_up=plain.crossings + 1) or plain
+    radii, spot, outer, width = chosen.radii, chosen.spot, chosen.outer, chosen.width
+    center_x, center_y, bottom, height = (
+        chosen.center_x, chosen.center_y, chosen.bottom, chosen.height,
+    )
+    band_y, controls, lines, cell = chosen.band_y, chosen.controls, chosen.lines, chosen.cell
     # Ring labels also keep clear of the "LQI 40"/"Kein Pfad" marks of weak devices.
     obstacles = dict(enumerate([*spot.values()] + [
         (x, y + (-35 if y < 0 else 30))
         for i, (x, y) in spot.items()
         if node_is_weak(report.nodes[i])
     ]))
-    line_grid = _Grid.of_lines(lines, grid.cell)
-    obstacle_grid = _Grid.of_points(obstacles, grid.cell)
+    line_grid = _Grid.of_lines(lines, cell)
+    obstacle_grid = _Grid.of_points(obstacles, cell)
     # A ring so dense that no place near it is free gets its label above the rings,
     # outside every line; the drawing grows upwards by `lift` for that.
     label_spots: dict[int, Point] = {}
@@ -693,7 +922,8 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
         text = f"Abstand {depth}"
         found = _label_spot(
             text, radii[depth], lines, line_grid, obstacles, obstacle_grid,
-            outer + MARGIN - 2, taken,
+            (-(outer + MARGIN) + 2, -(outer + MARGIN) + 2, outer + MARGIN - 2, bottom - 2),
+            taken,
         )
         if found is None:
             crowded.append(depth)
@@ -703,11 +933,14 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
     for k, depth in enumerate(crowded):
         label_spots[depth] = (0.0, -(outer + MARGIN) - LABEL_HALO - 3 - k * LABEL_ROW)
     lift = len(crowded) * LABEL_ROW
+    drawn_y = center_y  # the frame the guard measured in; shifted by whole rows below
     center_y += lift
     height += lift
     if band_y is not None:
         band_y += lift
-    positions = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
+    positions = {
+        i: (round(center_x + x), round(drawn_y + y) + lift) for i, (x, y) in spot.items()
+    }
     placed: dict[int, PlacedNode] = {}
     for i, node in enumerate(report.nodes):
         weak = node_is_weak(node)
@@ -741,7 +974,9 @@ def build_topology_view(report: ZigbeeTopology, now: datetime) -> TopologyView:
 
     def control(a: int, b: int) -> tuple[int, int] | None:
         point = controls.get((min(a, b), max(a, b)))
-        return None if point is None else (round(center_x + point[0]), round(center_y + point[1]))
+        if point is None:
+            return None
+        return round(center_x + point[0]), round(drawn_y + point[1]) + lift
 
     summary = weak_summary(report)
     return TopologyView(

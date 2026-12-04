@@ -12,10 +12,14 @@
     <p class="tiny muted zigbee-scroll-hint" hidden>Das Diagramm ist breiter als der Platz hier und lässt sich waagerecht verschieben.</p>
     <div class="zigbee-scroll" tabindex="0" aria-label="Netzdiagramm, waagerecht verschiebbar">
     <svg class="zigbee-topology" width="{{ topology.width }}" height="{{ topology.height }}" viewBox="0 0 {{ topology.width }} {{ topology.height }}" role="img"
-        aria-label="Netzdiagramm mit {{ topology.nodes | length }} anonymen Geräten und {{ topology.links | length }} Verbindungen, {{ topology.weak_count }} davon schwach">
+        aria-label="Netzdiagramm: {% if topology.nodes | length > topology.device_count %}Koordinator und {% endif %}{{ topology.device_count }} {{ "anonymes Gerät" if topology.device_count == 1 else "anonyme Geräte" }}, davon {{ topology.weak_count }} schwach; {{ topology.links | length }} {{ "Verbindung" if topology.links | length == 1 else "Verbindungen" }}">
+        {# A ring whose empty lower part is cut off ends at the band line, not inside the band. #}
+        <clipPath id="zigbee-ring-clip"><rect x="0" y="0" width="{{ topology.width }}" height="{{ topology.height if topology.no_path_band_y is none else topology.no_path_band_y }}" /></clipPath>
+        <g clip-path="url(#zigbee-ring-clip)">
         {% for ring in topology.rings if ring.radius %}
         <circle class="zigbee-ring" cx="{{ topology.center_x }}" cy="{{ topology.center_y }}" r="{{ ring.radius }}" />
         {% endfor %}
+        </g>
         {% if topology.no_path_band_y is not none %}
         <line class="zigbee-band-line" x1="12" x2="{{ topology.width - 12 }}" y1="{{ topology.no_path_band_y }}" y2="{{ topology.no_path_band_y }}" />
         {% endif %}

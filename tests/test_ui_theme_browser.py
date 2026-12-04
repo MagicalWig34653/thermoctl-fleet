@@ -566,6 +566,84 @@ def shoot_centre(page: Any, path: Path, caption: str) -> None:
     page.screenshot(path=str(path), clip=clip)
 
 
+# Warnring, Warndreieck and "LQI 40"/"Kein Pfad" of every weak device, each with
+# whether it lies wholly inside the visible part of the scroll frame.
+WEAK_PARTS_JS = """(frame) => {
+    const box = frame.getBoundingClientRect();
+    const left = box.left + frame.clientLeft;
+    const right = left + frame.clientWidth;
+    return [...frame.querySelectorAll('.zigbee-node[data-weak="true"]')].flatMap((node) =>
+        ['.zigbee-weak-ring', '.zigbee-weak-mark', '.zigbee-label'].map((part) => {
+            const r = node.querySelector(part).getBoundingClientRect();
+            return {
+                node: node.querySelector('title').textContent, part,
+                left: r.left - left, right: r.right - left,
+                inside: r.left >= left && r.right <= right
+                    && r.top >= box.top && r.bottom <= box.bottom,
+            };
+        }));
+}"""
+
+
+# Kreuzreview Runde 7, Befund 2: schwache Geräte an zwei Routern (der zweite Zweig liegt
+# rechts neben dem oberen), und sechs schwache Endgeräte an einem von acht Routern -- der
+# Fächer ist dann breiter als der Rahmen auf 390 px.
+WEAK_FANS = {
+    "gateway-acht": [[40] * 3, [40] * 3, [180] * 4, [180] * 4, [180] * 4],
+    "gateway-sieben": [[40] * 6] + [[]] * 7,
+}
+
+
+def weak_fan_report(branches: list[list[int]]) -> ZigbeeTopology:
+    """Coordinator, one router per branch, the branch's end devices with these LQIs."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    links: list[dict[str, Any]] = []
+    for kids in branches:
+        router = len(nodes)
+        nodes.append({"role": "router", "depth": 1, "lqi": 200})
+        links.append({"source": 0, "target": router, "lqi": 200})
+        for lqi in kids:
+            links.append({"source": router, "target": len(nodes), "lqi": lqi})
+            nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    return ZigbeeTopology.model_validate(
+        {"taken_at": datetime.now(UTC).isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+# Where the frame stands and where the weak devices are, in the frame's scroll coordinates.
+WEAK_SPAN_JS = """(frame) => {
+    const box = frame.getBoundingClientRect();
+    const offset = frame.scrollLeft - box.left - frame.clientLeft;
+    const nodes = [...frame.querySelectorAll('.zigbee-node[data-weak="true"]')]
+        .map((n) => n.getBoundingClientRect())
+        .map((r) => [r.left + offset, r.right + offset]);
+    return {
+        scrollLeft: frame.scrollLeft, clientWidth: frame.clientWidth,
+        scrollWidth: frame.scrollWidth, nodes,
+        left: Math.min(...nodes.map((n) => n[0])), right: Math.max(...nodes.map((n) => n[1])),
+    };
+}"""
+
+
+def assert_centred_on_weak(span: dict[str, Any]) -> None:
+    """The visible part of the frame is centred on all weak devices together (as far as
+    the frame can scroll), and shows every weak device whole that fits round that centre."""
+
+    most = span["scrollWidth"] - span["clientWidth"]
+    middle = (span["left"] + span["right"]) / 2
+    expected = max(0.0, min(most, middle - span["clientWidth"] / 2))
+    assert abs(span["scrollLeft"] - expected) <= 1, (span, expected)
+    seen = (span["scrollLeft"], span["scrollLeft"] + span["clientWidth"])
+    whole = [n for n in span["nodes"] if seen[0] - 0.5 <= n[0] and n[1] <= seen[1] + 0.5]
+    if span["right"] - span["left"] <= span["clientWidth"]:
+        assert len(whole) == len(span["nodes"]), (span, whole)
+    else:
+        window = (middle - span["clientWidth"] / 2, middle + span["clientWidth"] / 2)
+        fits = [n for n in span["nodes"] if window[0] <= n[0] and n[1] <= window[1]]
+        assert len(whole) >= len(fits) > 0, (span, whole)
+
+
 def smallest_chart_text_px(page: Any) -> float:
     """Smallest rendered font size inside the Zigbee diagram, in CSS px."""
 
@@ -704,10 +782,11 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda: page.locator(".signal-table tbody tr", has_text="gateway-fuenf"),
                 "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
                 "jede Zahl ist darunter abzuzählen, das Bild reicht bis „Keine Angabe“. Die "
-                "Einleitung trennt „Ohne Netzkarte“ (hat sich gemeldet, keine Netzkarte) und "
-                "„Keine Angabe“ (nie gemeldet, oder Karte ohne Empfangswerte und ohne Gerät "
-                "ohne Pfad). gateway-fuenf (gut, "
-                "mit Netzkarte) steht als letzte Tabellenzeile, schwächste zuerst; "
+                "Einleitung hat vier Sätze und trennt „Ohne Netzkarte“ (hat sich gemeldet, "
+                "keine Netzkarte) und „Keine Angabe“ (nie gemeldet, oder Karte zeigt außer "
+                "der Basisstation nichts oder nur verbundene Geräte ohne Empfangswert) und "
+                "sagt, wie sortiert ist (Geräte ohne Pfad, dann LQI). gateway-fuenf (gut, "
+                "mit Netzkarte) steht als letzte Tabellenzeile; "
                 "gateway-vier steht nur unter „Ohne Netzkarte“, ohne „gut“/„mittel“/"
                 "„schwach“, mit „Signal 80 von 100 (frühere Messart)“; gateway-drei unter "
                 "„Keine Angabe“.",
@@ -917,24 +996,45 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 rich["nodes"].append({"role": "end_device", "depth": 2, "lqi": 60 + i})
                 rich["links"].append({"source": 1, "target": i, "lqi": 60 + i})
             send_snapshot(gateway, ZigbeeTopology.model_validate(rich))
+            def many_caption(width: int) -> str:
+                # Counted like the page: devices without the coordinator (Runde 6, Befund 4).
+                if width >= 1024:
+                    return (
+                        "29 Geräte und Koordinator: die Endgeräte liegen im Fächer um ihren "
+                        "Router, das schwache Gerät 3 oben in der Mitte; keine Linie läuft "
+                        "durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
+                        "„Abstand 1“/„Abstand 2“. Das Diagramm endet unter dem tiefsten Gerät, "
+                        "ohne leeren Ringteil darunter; es passt in den Rahmen, deshalb steht "
+                        "kein Verschiebe-Hinweis darüber."
+                    )
+                return (
+                    "29 Geräte und Koordinator, beim Laden: Beide schwachen Geräte, 3 („LQI "
+                    "40“, oben) und 4 („Kein Pfad“, unten), sind mit Warnzeichen ohne "
+                    "Verschieben zu sehen; zwischen „Abstand 1“ und dem Band keine Leerfläche. "
+                    "Das Netz ist breiter als der Rahmen, deshalb steht der Verschiebe-Hinweis "
+                    "darüber."
+                )
+
             capture(
                 chart_url, "viele-knoten",
-                lambda: page.get_by_role("img", name=re.compile("Netzdiagramm mit 30")),
-                lambda width: (
-                    "30 Geräte: die Endgeräte liegen im Fächer um ihren Router; keine Linie "
-                    "läuft durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
-                    "„Abstand 1“/„Abstand 2“. Das Netz passt in den Rahmen, deshalb steht "
-                    "kein Verschiebe-Hinweis darüber."
-                    if width >= 1024
-                    else "Mitte des 30-Geräte-Netzes: Weil es breiter als der Rahmen ist, steht "
-                    "der Hinweis zum waagerechten Verschieben darüber; keine Linie läuft durch "
-                    "das Koordinator-Symbol oder über „Abstand 1“."
+                lambda: page.get_by_role(
+                    "img", name=re.compile("Netzdiagramm: Koordinator und 29 anonyme Geräte"),
                 ),
+                many_caption,
                 # Der Hinweis erscheint nur, wenn der Rahmen überläuft (Runde 5, Nit 6).
                 lambda width: (
                     [page.locator(".zigbee-scroll-hint")] if width < 1024 else []
                 ) + [page.locator(".zigbee-scroll")],
             )
+            counted = re.search(
+                r"(\d+) von (\d+) Geräten", page.locator("#zigbee-netz").inner_text(),
+            )
+            assert counted is not None
+            for width in SHOT_WIDTHS:
+                # Die ganze Zahl, nicht nur ihr Ende: „9 Geräte“ steckt auch in „29 Geräte“
+                # (Kreuzreview Runde 7, Nit 4).
+                named = re.findall(r"(?<!\d)(\d+) Geräte und Koordinator", many_caption(width))
+                assert named == [counted.group(2)], (named, counted.group(2))
             if shot_dir:
                 for width in SHOT_WIDTHS:
                     for mode in ("light", "dark"):
@@ -987,6 +1087,15 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             assert scroll.evaluate("(e) => e.scrollLeft") > 0  # starts centred on the middle
             assert page.evaluate("document.documentElement.scrollWidth") == 390
+            # Abnahme Runde 6, Befund 4: Beim Laden stehen beide schwachen Geräte (LQI 40
+            # und ohne Pfad) samt Warnzeichen und Beschriftung ganz im sichtbaren Teil des
+            # Rahmens, ohne zu verschieben -- in natürlicher Größe, die kleinste Schrift
+            # im Diagramm bleibt mindestens 11 px.
+            weak_parts = scroll.evaluate(WEAK_PARTS_JS)
+            assert len(weak_parts) == 2 * 3, weak_parts
+            cut = [part for part in weak_parts if not part["inside"]]
+            assert cut == [], cut
+            assert smallest_chart_text_px(page) >= 11
             # Ohne Neuladen, 30 Geräte: bei 1280 px passt das Netz (kein Hinweis); bei 1024 px
             # ist es schmaler als der Bildschirm, aber breiter als der Rahmen neben der
             # Seitenleiste -- deshalb sagt der Hinweis „Platz hier“, nicht „Bildschirm“.
@@ -997,6 +1106,54 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             assert drawing < 1024, drawing
             assert resize_without_reload(390, 844)
+
+            # Kreuzreview Runde 7, Befund 2: Beim Laden auf 390 px steht der sichtbare
+            # Ausschnitt mittig über allen schwachen Geräten zusammen, nicht über der Mitte
+            # des Diagramms; nach einer Größenänderung wieder, bis man selbst verschoben hat.
+            # Die Netze (WEAK_FANS) erst hier angelegt, damit die Übersicht oben ihre
+            # Zahlen behält.
+            later = create_storage(database)
+            for apartment, branches in WEAK_FANS.items():
+                later.set_apartment_token(apartment, secrets.token_urlsafe(32))
+                later.save_zigbee_topology(apartment, weak_fan_report(branches))
+            later.engine.dispose()
+            for apartment in WEAK_FANS:
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.goto(f"{base}/ui/apartments/{apartment}#zigbee-netz")
+                frame = page.locator(".zigbee-scroll")
+                assert frame.evaluate("(e) => e.scrollWidth > e.clientWidth"), apartment
+                expect(hint).to_be_visible()
+                span = frame.evaluate(WEAK_SPAN_JS)
+                assert len(span["nodes"]) == 6, span
+                assert_centred_on_weak(span)
+                if span["right"] - span["left"] <= span["clientWidth"]:
+                    cut = [p for p in frame.evaluate(WEAK_PARTS_JS) if not p["inside"]]
+                    assert cut == [], (apartment, cut)
+                assert not resize_without_reload(1280, 900)
+                assert resize_without_reload(390, 844)
+                assert_centred_on_weak(frame.evaluate(WEAK_SPAN_JS))
+                frame.evaluate("(e) => { e.scrollLeft = 0; }")
+                # Let the scroll event arrive (it fires with the next frame).
+                page.evaluate(
+                    "() => new Promise((r) => requestAnimationFrame(() => "
+                    "requestAnimationFrame(r)))"
+                )
+                assert resize_without_reload(360, 844)
+                assert resize_without_reload(390, 844)
+                assert frame.evaluate("(e) => e.scrollLeft") == 0, "eigenes Verschieben bleibt"
+                # Kreuzreview Runde 7, Nachprüfung B: Passt das Diagramm zwischendurch ganz
+                # in den Rahmen, setzt der Browser die Verschiebung auf 0; beim Schmalerwerden
+                # steht der Ausschnitt dann wieder über den schwachen Geräten, nicht bei 0.
+                frame.evaluate("(e) => { e.scrollLeft = 150; }")
+                page.evaluate(
+                    "() => new Promise((r) => requestAnimationFrame(() => "
+                    "requestAnimationFrame(r)))"
+                )
+                assert frame.evaluate("(e) => e.scrollLeft") > 0
+                assert not resize_without_reload(1280, 900)
+                assert frame.evaluate("(e) => e.scrollLeft") == 0
+                assert resize_without_reload(390, 844)
+                assert_centred_on_weak(frame.evaluate(WEAK_SPAN_JS))
 
             def open_menu(width: int) -> None:
                 if width < 1024:
