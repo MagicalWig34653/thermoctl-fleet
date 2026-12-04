@@ -1,0 +1,49 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# /usr/local/bin/thermoctl-shell-run -- one command of the restricted
+# maintenance shell (card 068303EB; specification section 21.4).
+#
+# Started by thermoctl-shell@.service, one instance per connection to
+# /run/thermoctl-shell/shell.sock, as the account thermoctl-wartung (no root,
+# no privileged group) inside the unit's sandbox. The connection is stdin and
+# stdout. The agent has already checked the signed shell grant; this script
+# only runs what it was given, within the limits below.
+#
+# Input:  line 1 the time limit in seconds (1..60), line 2 the command.
+# Output: the command's stdout and stderr, at most 32768 bytes, then a NUL
+#         and "thermoctl-shell-exit=<code>" as the very last bytes. The agent
+#         takes only a trailer at the very end of a stream that ended before
+#         its deadline, so a command printing a fake one changes nothing.
+# Nothing is written anywhere else: the output is not stored on the device.
+
+set -u
+
+IFS= read -r limit || exit 64
+IFS= read -r command || exit 64
+if ! [[ "$limit" =~ ^[0-9]{1,2}$ ]] || ((10#$limit < 1 || 10#$limit > 60)); then
+  exit 64
+fi
+[ -n "$command" ] || exit 64
+
+# `timeout` signals its process group at the limit. A child that left the
+# group (`setsid ... &`) may still hold the output open, so the runner waits
+# only for `timeout` itself, gives the copier (`head`) one more second to pass
+# on what it has, and then ends; the unit's cgroup kill takes whatever is
+# left. The output goes through a FIFO in the unit's private /tmp, so the
+# command never holds the connection itself.
+fifo_dir=$(mktemp -d) || exit 70
+trap 'rm -rf "$fifo_dir"' EXIT
+mkfifo "$fifo_dir/out" || exit 70
+head -c 32768 <"$fifo_dir/out" &
+copier=$!
+timeout --kill-after=2 "$((10#$limit))" /bin/bash --noprofile --norc -c "$command" \
+  </dev/null >"$fifo_dir/out" 2>&1
+status=$?
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  kill -0 "$copier" 2>/dev/null || break
+  sleep 0.1
+done
+kill -KILL "$copier" 2>/dev/null
+wait "$copier" 2>/dev/null
+printf '\0thermoctl-shell-exit=%d\n' "$status"

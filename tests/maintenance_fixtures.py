@@ -174,6 +174,7 @@ def call(
     *,
     now: datetime | None = None,
     lines: int | None = None,
+    command: str | None = None,
 ) -> MaintenanceRequest:
     return MaintenanceRequest(
         request_id=uuid.uuid4().hex,
@@ -181,6 +182,7 @@ def call(
         tool=tool,
         grant=grant,
         lines=lines,
+        command=command,
     )
 
 

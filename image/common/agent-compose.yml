@@ -126,6 +126,13 @@ services:
       # `group_add` above for why that additionally requires the host's
       # "docker" gid.
       - /var/run/docker.sock:/var/run/docker.sock
+      # The restricted maintenance shell (card 068303EB): the directory of
+      # thermoctl-shell.socket (image/common/shell/), group thermoctl-agent =
+      # this container's gid 10002. A local socket, no port; the agent
+      # connects only after checking a signed shell grant itself
+      # (agent/maintenance.py). Directory, not file: the socket is created
+      # by systemd after this container may already be running.
+      - /run/thermoctl-shell:/run/thermoctl-shell
       # P5.5a (sections 15.1, 15.2, 15.3): the age recipients file the
       # preparation tool writes onto the boot partition when the image is
       # prepared (section 19.5) -- **read-only**, so a compromised agent

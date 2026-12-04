@@ -910,6 +910,10 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 .maintenance-subheading{margin:20px 0 4px;font-size:15px}
 .mcp-token{overflow-wrap:anywhere;word-break:break-all}
+.grant-kind{display:grid;gap:8px}
+.grant-kind label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.grant-kind input{margin-top:3px;flex:none}
+.shell-command{overflow-wrap:anywhere;word-break:break-all;font-size:12px}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}

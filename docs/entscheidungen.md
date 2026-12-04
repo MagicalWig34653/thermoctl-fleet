@@ -27,6 +27,53 @@ die Alarmgrenze liegt bei 60 s.
 - **Folge:** Aufräumkarten zielen zuerst auf doppelte Lösungen
   (`docs/entflechten-2026-12-04.md`, L1 bis L3).
 
+## 2026-12-04: Budget für Shell-Freigaben im Signierdienst (Karte 068303EB, Kreuzreview)
+
+- **Entscheidung:** Der Signierdienst signiert höchstens 4 Shell-Freigaben je gleitender
+  Stunde für die ganze Flotte (`--max-shell-grants-per-hour`), gezählt aus seinem eigenen
+  Protokoll; ist das Protokoll unlesbar, signiert er keine (fail closed). Die Oberfläche
+  meldet die Ablehnung im Klartext.
+- **Grund:** Der Fleet-Webdienst hält das Token des Signierdienstes. Ein übernommener
+  Webdienst könnte sonst für jedes Gateway stündlich eine Shell-Freigabe holen. Ein zweiter
+  Faktor am Signierdienst wäre stärker, braucht aber eine eigene Anmeldung dort und bleibt
+  eine Frage an den Projektinhaber.
+
+## 2026-12-04: Eingeschränkte Shell als systemd-Einheit je Befehl, nicht im Agent-Container (Karte 068303EB)
+
+- **Entscheidung:** Der Agent startet jeden Shell-Befehl über einen lokalen Socket
+  (`thermoctl-shell.socket`, `Accept=yes`) als eigene Einheit `thermoctl-shell@.service`
+  unter dem Konto `thermoctl-wartung` (ohne Root, ohne Gruppen). Die Einheit sperrt
+  Mieterdaten, Geheimnisse, WLAN-Profile, Journal und Boot-Partition (`InaccessiblePaths`),
+  hängt das System nur lesend ein und verbietet jede IP-Verbindung. Sudo nur für zwei feste
+  Hilfsbefehle.
+- **Grund:** Der Agent-Container läuft in der Gruppe `docker` und hat den Docker-Socket; ein
+  Befehl darin wäre faktisch Root. Ein eigenes Konto auf dem Host mit systemd-Sandbox ist die
+  Grenze, die die Freigabe "ohne Root, ohne Leserecht auf Mieterdaten" verlangt. Keine
+  Abhängigkeit vom Watchdog (Grundsatz 6 bleibt). Eigener Netz-Namensraum (nur `lo`), weil
+  `IPAddressDeny` Netlink nicht sperrt: sonst wären Nachbartabelle (wer ist zu Hause) und
+  WLAN-Name lesbar. Deshalb gibt es keinen Firewall-Hilfsbefehl.
+- **Folge:** `install.sh` Schritt 4c, CI-Job `shell-e2e` prüft die Sperren auf einem echten
+  systemd-Host.
+
+## 2026-12-04: Shell ohne `pilot_mode`-Sperre, Grenze ist die signierte Freigabe (Karte 068303EB)
+
+- **Entscheidung:** Die Shell gilt für alle Gateways. Der Agent prüft die eigene Shell-Freigabe
+  (Klasse `shell` allein, höchstens 1 h) wie jede Wartungsanfrage. `open_access` und seine
+  `pilot_mode`-Prüfung bleiben unverändert als Platzhalter der Stufe 2.
+- **Grund:** Freigabe des Projektinhabers 2026-12-03, Frage 9a ("für alle Gateways"). Die
+  Sicherheit liegt weiter im Agenten (Grundsatz 5): Signatur mit einem Schlüssel außerhalb
+  des Fleet-Webdienstes, Ablauf am Gerät geprüft, Konto ohne Root.
+
+## 2026-12-04: Shell-Ausgabe nur im Speicher von Fleet, 15 s je Befehl (Karte 068303EB)
+
+- **Entscheidung:** Fleet schreibt Befehl und Rückgabewert ins Audit, die Ausgabe nie in die
+  Datenbank. Sie wartet höchstens 2 Minuten im Speicher auf den MCP-Aufruf und wird einmal
+  übergeben. Eine Antwort nach Ablauf der MCP-Wartezeit wird verworfen. Ein Befehl läuft
+  höchstens 15 s und nie über das Ende der Freigabe hinaus.
+- **Grund:** Die Ausgabe kann trotz Sperren Persönliches enthalten (z. B. Dateinamen). Fleet
+  läuft als ein Prozess (Swarm `replicas: 1`), die Übergabe im Speicher reicht. 15 s liegen
+  unter der MCP-Wartezeit von 20 s, damit die Antwort ankommt.
+
 ## 2026-12-04: CI läuft auf Feature-Branches nur über den PR (Karte D837E75D)
 
 - **Entscheidung:** `push` startet `ci.yml`, `go.yml`, `image.yml` und `docker.yml` nur auf
