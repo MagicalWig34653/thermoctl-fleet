@@ -94,6 +94,7 @@ mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Umsetzung danach als Karten 
 - Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
   bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
   Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
+  Beide Entscheidungen stehen auch in `docs/entscheidungen.md`.
 
 ## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
 
@@ -173,6 +174,16 @@ mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Umsetzung danach als Karten 
   Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
   "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
   `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
+- **Acceptance round 2 (nits):** after "Freigabe erteilen" the page says so above
+  "Aktive Freigaben" (gateway, kind, valid until) and marks the new row
+  (`?erteilt=<grant id>`, only for the person's own grant); an equal grant of theirs
+  still active for the same gateway is pointed out with the hint to revoke what is no
+  longer needed (a colleague's grant is never counted). Cross-review of PR #45 (no
+  high): own grants only, plural, row mark in the phone cards, one source for the
+  signer text. "Signierdienst
+  nicht eingerichtet" names who sets it up (whoever runs the fleet server) and the two
+  variables. Not done: a time for "Später erneut versuchen" -- only the signer knows its
+  window.
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.
