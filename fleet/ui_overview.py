@@ -171,6 +171,10 @@ def _apartment_href(apartment_id: str, *, ansicht: str | None = None) -> str:
     return f"{base}?ansicht={ansicht}" if ansicht else base
 
 
+# One symbol per disorder, the same one the apartment page's notice uses.
+_TILE_ICONS = {"alarm": "offline", "unreachable": "server", "never_reported": "clock"}
+
+
 def _tile_item(tile: ApartmentTile) -> InboxItem:
     assert tile.status in (_KIND_ALARM, _KIND_UNREACHABLE, _KIND_NEVER_REPORTED)
     label = place_name(tile)
@@ -185,7 +189,7 @@ def _tile_item(tile: ApartmentTile) -> InboxItem:
         since_text=since_text,
         action_label="Ansehen",
         action_href=_apartment_href(tile.apartment_id, ansicht="ueberblick"),
-        icon="clock" if tile.status == _KIND_NEVER_REPORTED else "offline",
+        icon=_TILE_ICONS[tile.status],
         warn=tile.status == _KIND_NEVER_REPORTED,
     )
 

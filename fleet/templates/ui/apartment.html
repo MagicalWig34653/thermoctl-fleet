@@ -82,18 +82,18 @@
 </nav>
 
 {% if active_tab == "ueberblick" %}
-{% include "_zigbee_topology.html" %}
 {% if topology and detail.never_reported %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% elif detail.status != "ok" and detail.next_step_text %}
 <div class="notice{% if tone == 'error' %} error{% endif %}">
-    {{ icons.icon("alert") }}
+    {{ icons.icon({"unreachable": "server", "alarm": "offline"}.get(detail.status, "alert")) }}
     <div>
         <b>{{ detail.status_label }}</b>
         <p>{{ detail.next_step_text }}</p>
     </div>
 </div>
 {% endif %}
+{% include "_zigbee_topology.html" %}
 
 <div class="split align-start">
 
@@ -162,7 +162,11 @@
     </div>
     {% endfor %}
     {% else %}
+    {% if detail.status in ("alarm", "unreachable") %}
+    <p class="subtitle">Die Anlage hat keine Störung gemeldet, aber: <a href="#alarms-heading"><b>{{ detail.status_label }}</b></a>.</p>
+    {% else %}
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine offenen Störungen.</p></div>
+    {% endif %}
     {% endif %}
 
     <h3 class="sub-head" id="past-faults-heading">Vergangen</h3>
