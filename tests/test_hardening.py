@@ -70,9 +70,9 @@ def test_poisoned_stored_row_does_not_break_the_read_side(storage: Storage) -> N
     storage.save_heartbeat(
         APARTMENT, Heartbeat.model_validate(newer), datetime(2026, 9, 22, 14, 2, tzinfo=UTC)
     )
-    # What an older version stored for NaN: `clock_drift_s: null`.
+    # A stored row the current models refuse.
     poisoned = copy.deepcopy(newer)
-    poisoned["system"]["clock_drift_s"] = None  # type: ignore[index]
+    poisoned["system"]["clock_drift_s"] = "NaN"  # type: ignore[index]
     with storage.session() as session:
         session.execute(
             update(HeartbeatRecord)

@@ -1,7 +1,7 @@
 # Entflechten-Analyse und Ponytail-Audit, 2026-12-04
 
 Pflege-Runde (Auftrag f-31747077, Karte 3ACB6732). Nur gelesen, kein Code geändert.
-Stand: `main@72a664b`. Methode: Skill `entflechten-analyse` (Schritte 1 bis 3) und
+Stand: `main@72a664b`, nachgezogen auf `main@202b4c4` (PR #28: Herzschlag aus `run`, echtes `report_now`). Methode: Skill `entflechten-analyse` (Schritte 1 bis 3) und
 `/ponytail-audit`. Höchstens 3 Aufräumkarten, der Rest steht unten unter „Später“.
 
 ## Rahmen
@@ -13,8 +13,7 @@ Stand: `main@72a664b`. Methode: Skill `entflechten-analyse` (Schritte 1 bis 3) u
     `esim_*`, `NotImplementedError` mit Spezifikationsabschnitt) sind von der Spezifikation
     so vorgesehen. `open_access` ist der Prüfanker für Sicherheitsgrundsatz 5
     (`tools/sim/pentest/checks_agent.py:477`).
-  - `report_now` meldet ehrlich einen Fehler (`agent/loop.py:1230`). Der Grund steht in
-    STATUS: thermoctl hat noch kein `/api/v1/health`.
+  - `report_now` ist seit PR #28 (Karte 0DC50CB8) echt und deshalb kein Thema mehr.
   - `_TOKEN_DOMAIN_PREFIX` ist absichtlich doppelt (`agent/registration.py:81`). Das
     Agent-Image darf `fleet/` nicht importieren, ein Test sichert die Gleichheit.
   - Die breiten `except Exception` im Agenten (14 Stellen) sind einzeln begründet: Sie
@@ -29,7 +28,7 @@ Stand: `main@72a664b`. Methode: Skill `entflechten-analyse` (Schritte 1 bis 3) u
   Pakete.
 - **Schwerpunkte:** `fleet/storage.py` hat 8794 Zeilen und 33 Importeure (Fan-in 1). Es
   ändert sich in 39 % seiner Commits mit `fleet/ui_routes.py` (3422 Zeilen, Fan-out 32).
-  `agent/loop.py` hat 5014 Zeilen und Fan-out 17.
+  `agent/loop.py` hat 5060 Zeilen und Fan-out 17.
 - **Mitänderungen** (212 Commits seit 1.10.): CSS mit `apartment.html` 44 %, Template mit
   zugehörigem `ui_*.py` 73 bis 88 % (erwartet), `tools/docs_screenshots.py` mit CSS 42 %.
   Die Screenshot-Werkzeuge hängen also an Layoutdetails.
@@ -43,20 +42,20 @@ Fehlerarten: **V** = versteckte Kopplung, **U** = unnötige Kopplung, **Ü** = �
 
 | # | Stelle | Art | Befund |
 |---|---|---|---|
-| B1 | `agent/safe_io.py:143` gegen `agent/loop.py:323, 2022, 2078, 2180, 3206, 3971, 4002`, `agent/commands_channel.py:401, 650`, `agent/heartbeat_sender.py:86`, `agent/reauth_backoff.py:85`, `agent/registration.py:246` | V (doppelte Lösung) | Zwölf Stellen schreiben atomar „von Hand“: feste `.tmp`-Datei, `write_text`, `replace`. `safe_io.write_bytes_safe` macht dasselbe gehärtet (`lstat`-Vorprüfung, `O_EXCL | O_NOFOLLOW`, `fsync`, Aufräumen bei Fehler). Die Handkopien folgen einem untergeschobenen Symlink auf `<name>.tmp` und rufen kein `fsync` auf, auch beim privaten Geräteschlüssel (`registration.py:246`). |
+| B1 | `agent/safe_io.py:143` gegen `agent/loop.py:330, 2055, 2111, 2213, 3252, 4017, 4048`, `agent/commands_channel.py:401, 650`, `agent/heartbeat_sender.py:90`, `agent/reauth_backoff.py:85`, `agent/registration.py:246` | V (doppelte Lösung) | Zwölf Stellen schreiben atomar „von Hand“: feste `.tmp`-Datei, `write_text`, `replace`. `safe_io.write_bytes_safe` macht dasselbe gehärtet (`lstat`-Vorprüfung, `O_EXCL | O_NOFOLLOW`, `fsync`, Aufräumen bei Fehler). Die Handkopien folgen einem untergeschobenen Symlink auf `<name>.tmp` und rufen kein `fsync` auf, auch beim privaten Geräteschlüssel (`registration.py:246`). |
 | B2 | `agent/safe_io.py:11-13` | V | Laut Docstring schützt `safe_io` `commands_last_event_id` und `commands_outbox.json`. Das stimmt nur fürs Lesen, das Schreiben (B1) läuft daran vorbei. |
 | B3 | `_naive_utc` in `fleet/storage.py:1566`, `ui_apartment.py:609`, `ui_house.py:231`, `ui_tasks.py:124`, `ui_users.py:111`, `_ensure_naive_utc` in `alarms.py:156`, `rollout.py:101`, `_naive_utc_now` in `ui_auth.py:727` | V (doppelte Lösung) | Dieselbe Umrechnung steht achtmal da. Die Kopien begründen sich selbst mit „private duplicate rather than importing a leading-underscore helper“, das Problem ist also nur der fehlende öffentliche Name. |
 | B4 | `_relative_duration`/`_duration_text` in `fleet/ui_house.py:243`, `ui_tasks.py:134`, `ui_apartment.py:621/641` | V (doppelte Lösung) | Der Dauertext („< 1 Min.“, „2 Std.“, „5 Tagen“) steht dreimal da. Ändert jemand den Wortlaut nur an einer Stelle, zeigen Hausansicht, Aufgaben und Wohnung verschiedene Texte. `fleet/ui_format.py` ist laut eigenem Docstring der eine Ort für Zeitformate, nimmt Dauern aber ausdrücklich aus. |
 | B5 | `_BERLIN` in `fleet/ui_format.py:37`, `ui_portfolio.py:28`, `storage_wear.py:45`. `ui_portfolio.py:247-262` formatiert Ortszeit selbst. | V | Eine zweite Stelle für absolute Zeitformate neben `ui_format` („heute, HH:MM“). |
-| B6 | `fleet/ui_apartment.py:1135` `_detail_status` gegen `fleet/ui_house.py:287` `_category` | V | Zwei Reihenfolgen „Alarm > Störung > veraltet > nie gemeldet > ok“ müssen übereinstimmen. Das steht nur im Docstring. |
-| B7 | `fleet/ui_apartment.py:174-176` gegen `protocol/commands.py:78`, `agent/loop.py:229` | V | Die Grenzen 1 und 500 für `fetch_logs` und der Standardwert 200 stehen als Zahlen in UI und Agent. Der Kommentar sagt „not re-deriving“, es sind aber Kopien. |
+| B6 | `fleet/ui_apartment.py:1136` `_detail_status` gegen `fleet/ui_house.py:287` `_category` | V | Zwei Reihenfolgen „Alarm > Störung > veraltet > nie gemeldet > ok“ müssen übereinstimmen. Das steht nur im Docstring. |
+| B7 | `fleet/ui_apartment.py:174-176` gegen `protocol/commands.py:78`, `agent/loop.py:236` | V | Die Grenzen 1 und 500 für `fetch_logs` und der Standardwert 200 stehen als Zahlen in UI und Agent. Der Kommentar sagt „not re-deriving“, es sind aber Kopien. |
 | B8 | `_CONTENT_HASH_PATTERN` in `fleet/app.py:1164` und `fleet/external_api.py:51`. `_MAX_ID` in `fleet/ui_external.py:57` und `fleet/ui_users_routes.py:52`. | V | Kleine Wertkopien. |
 | B9 | `tests/tls_support.py:43`, `tools/e2e/gen_test_ca.py:40`, `tools/mac_test_vm/fleet_local.py:63`, `tools/sim/env/tls.py` | V (doppelte Lösung) | Viermal derselbe Wegwerf-CA- und Leaf-Erzeuger (je 12 bis 18 `x509`-Aufrufe). Laut ihren Docstrings unterscheiden sie sich nur in SAN-Liste und `not_before`. |
 | B10 | `tools/flash_image.py:15-66, 192-204` | S, U | Das CLI exportiert macOS-Interna (`_diskutil`, `_stable_id`, `flash_image`, `verify_disk`) wieder und verzweigt mit `if backend is macos`. Grund: Tests patchen diese Namen (58 Stellen in `tests/test_flash_image.py`). macOS läuft damit über einen anderen Aufrufweg als Linux und Windows. |
-| B11 | `agent/loop.py:1181, 1200, 1926` | Ü | `send_heartbeat`, `receive_commands` und `report_result` reichen nur an `heartbeat_sender` und `commands_channel` durch. `send_heartbeat` hat keinen Aufrufer im Produktcode, die anderen beiden nur `run` in derselben Datei. Sie dienen als Test-Einstiegspunkte (`tests/test_agent_loop_run.py:660`, `test_agent_backup_e2e.py:123`). |
+| B11 | `agent/loop.py:1189, 1208, 1959` | Ü | `send_heartbeat`, `receive_commands` und `report_result` reichen nur an `heartbeat_sender` und `commands_channel` durch. `send_heartbeat` ruft seit PR #28 `agent/heartbeat_reporter.py:18` über `agent.loop` auf, die anderen beiden nur `run` in derselben Datei. Sie dienen als Test-Einstiegspunkte (`tests/test_agent_loop_run.py:660`, `test_agent_backup_e2e.py:123`). |
 | B12 | `fleet/storage.py` (8794 Zeilen) | U | Eine Klasse für alle Tabellen (Wohnungen, Befehle, Backups, Benutzer, WebAuthn, Verschleiß …). Viele UI-Änderungen berühren sie mit (siehe Graph-Zusammenfassung). |
 | B13 | `tools/e2e/` | S | Seit 2026-09-28 inhaltlich unverändert (danach nur Lint), läuft nicht in der CI. Es deckt als Einziges den echten Watchdog-Tausch ab (`mac-test-vm` kann das laut Kopf ausdrücklich nicht). Ob es gegen den heutigen Agenten noch läuft, ist unbelegt. |
-| B14 | `tests/test_agent_desired_state_reconciler.py:1094, 1182, 1404, 1415`, `tests/test_agent_loop_desired_state.py:212, 336, 400, 543` | S | 18 `time.sleep` in Tests, vor allem Thread-Rennen („give the second thread a chance“). Die Tests sind damit zeitabhängig, aber zurzeit nicht rot. |
+| B14 | `tests/test_agent_desired_state_reconciler.py:1094, 1182, 1404, 1415`, `tests/test_agent_loop_desired_state.py:212, 336, 400, 543` | S | 19 `time.sleep` in Tests, vor allem Thread-Rennen („give the second thread a chance“). Die Tests sind damit zeitabhängig, aber zurzeit nicht rot. |
 
 ## Lösungen (Neuentwurf)
 
@@ -123,8 +122,8 @@ importieren, `tools` aber nicht `tests`.
   nutzen. Die `fetch_logs`-Grenzen als Konstanten in `protocol.commands`. Die kleinen
   Wertkopien zusammenlegen.
 - **L7 (B11):** Durchreicher in `agent/loop.py` streichen, sobald die Tests
-  `commands_channel` direkt patchen. `send_heartbeat` bleibt bis P2.3 (periodischer
-  Herzschlag).
+  `commands_channel` direkt patchen. `heartbeat_reporter` importiert `send_heartbeat`
+  dann direkt aus `heartbeat_sender`.
 - **L8 (B13):** Einmal von Hand prüfen, ob `tools/e2e/run_all.sh` noch läuft. Wenn nein:
   reparieren oder die Watchdog-Szenarien nach `tools/sim` holen und `tools/e2e` löschen.
 - **L9 (B14):** Sleeps in Thread-Tests durch Ereignisse (`threading.Event`) ersetzen.

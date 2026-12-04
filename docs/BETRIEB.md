@@ -170,6 +170,14 @@ Matter/MQTT settings; **not** transferable is the Zigbee pairing when the coordi
 differs (devices must be re-paired, the guide lists the steps). The fleet never sees the
 key, so the import runs on the gateway/owner side, not in the cloud.
 
+## Heartbeat: access to thermoctl
+
+The agent reads thermoctl with `GET /api/v1/health` (thermoctl newer than 0.29.0).
+Issue a thermoctl API token with the right `health.read` and nothing else, put it into
+`<data-dir>/thermoctl-token` (mode 0600), or set `--thermoctl-token-file`; the address is
+`--thermoctl-url` / `THERMOCTL_URL`. Without it the heartbeat still arrives and says
+"thermoctl erreichbar: Nein". The container recipe does not provide this yet (STATUS.md).
+
 ## TLS reverse proxy
 
 Forward HTTPS traffic from a host-side reverse proxy to

@@ -14,6 +14,25 @@ Last updated: 2026-12-04.
 - Rest als „Später“ im Bericht, darunter die Aufteilung von `fleet/storage.py` (8794
   Zeilen) und die Prüfung, ob `tools/e2e` noch läuft.
 
+## Heartbeat from `run`, reading thermoctl (2026-12-04, card 0DC50CB8)
+
+- **`run` sends a heartbeat every 120 s** (first one at once), buffer of 240;
+  `report_now` sends one at once and fails if it was not delivered.
+- **Reader** `agent/thermoctl_reader.py`: `GET /api/v1/health` (thermoctl, token with
+  `health.read`). Flags `--thermoctl-url` (default `$THERMOCTL_URL`, else
+  `http://127.0.0.1:8000`) and `--thermoctl-token-file` (default
+  `<data-dir>/thermoctl-token`). Not readable: `thermoctl.reachable=false`, `control`
+  and `devices` absent.
+- **Protocol 15:** version, mode, control, devices and the system values may be
+  unknown (`null`); Fleet shows "unbekannt". Upgrade Fleet before the agents.
+- **Tests:** `tests/test_agent_heartbeat_run_e2e.py`,
+  `tests/test_agent_thermoctl_reader.py` (real thermoctl; CI job `thermoctl-e2e`).
+- **Open:** (1) the agent container in `image/common/agent-compose.yml` has no defined
+  network path to thermoctl, and nothing creates the token file on the gateway;
+  until then a real gateway reports `reachable=false`. (2) Fleet shows an apartment
+  with unreachable thermoctl as "In Ordnung" unless a fault or alarm is open
+  (product decision). (3) LED `fault`/`control` are still `unknown`.
+
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 
 - **Trigger:** `ci.yml`, `go.yml` und `image.yml` liefen bei `push` auf jedem Branch und
@@ -299,13 +318,6 @@ separate `data` partition yet, so today it measures the root file system),
 `staging_used_bytes` stays unknown instead of a made-up 0. E2E
 (`tests/test_agent_collect_heartbeat.py`): collected on a fake eMMC sysfs, sent over
 real TLS to the real fleet app, `storage` and the wear-history row arrive.
-**Still open:** thermoctl has no `/api/v1/health` yet (section 10, item 1; only
-`/healthz` with status and version), so the thermoctl part comes in as a
-`ThermoctlSnapshot` value and no reader fills it; `run` therefore does not send
-periodic heartbeats yet, and `report_now` stays an honest failure. The system values
-(`SystemState`, incl. what `disk_free_percent` measures) come in as a value as well;
-the Fleet UI already hides `disk_free_percent` once `storage.data_free_percent` is
-reported (B1).
 **Fleet:** migration 0024 `storage_wear_days`, one row per gateway and UTC day (last
 levels of the day, `written_bytes` summed from counter differences; reboot = counter
 restarts; a repeated or older heartbeat is skipped, so nothing counts twice; a
