@@ -69,10 +69,12 @@ jobs:
             type=sha,prefix=sha-,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            # latest only ever comes from a v* tag, never from a push to
-            # main or from a pull request -- as reasoned in thermoctl/docker.yml:
-            # the image is the fallback point when an update goes wrong.
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            # latest on every push to main, like sha-<short> (Regelwerk F1,
+            # Lino 4.12., C724B1F9), never from a pull request. This job only
+            # runs after the Swarm smoke of both architectures (needs: swarm).
+            # The fallback point is the recorded sha-/digest, not latest:
+            # deploy/swarm/update.sh accepts neither latest nor a bare tag.
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
           flavor: latest=false
       - uses: docker/build-push-action@v6
         with:
