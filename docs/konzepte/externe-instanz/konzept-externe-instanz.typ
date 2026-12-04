@@ -2,7 +2,7 @@
 // PDF bauen: typst compile konzept-externe-instanz.typ (im selben Ordner).
 #set document(title: "Kurzkonzept: externe thermoctl-Instanz, Backups und Umzug aufs Gateway")
 #set page(paper: "a4", margin: (x: 1.8cm, y: 1.7cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 3 · Stand 4.12.2026, 21:00 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 4 · Stand 4.12.2026, 23:30 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 9.5pt, font: ("Helvetica Neue", "Helvetica", "Arial"))
 #set par(justify: false, leading: 0.55em)
 #show heading.where(level: 1): set text(17pt)
@@ -34,7 +34,7 @@
 
 *Kurzantwort:* Registrierung und verschlüsselte Backups sind auf der Fleet-Seite schon gebaut. Es fehlen vier Teile: die *Kopplung per Link* im Add-on mit dem Herunterladen des Backup-Schlüssels, die *Freigaben* im Add-on, eine *Prüfung des Backups* ohne Umzug und der *Umzug selbst*. Der Umzug baut keinen neuen Weg, sondern nutzt den vorhandenen Gerätetausch aus Spezifikation 15.3 mit einer zweiten Datenquelle. Übertragbar sind Räume, Zeitpläne, Gerätezuordnung, Konten, Matter-Bridge und MQTT-Themen, aus SQLite und aus MariaDB. Zigbee2MQTT kommt nur mit, wenn es im selben System läuft. Läuft es getrennt (wie beim HA-Add-on), sagt das Add-on das deutlich, und die Geräte werden am Gateway neu gekoppelt, mit einer Checkliste je Raum.
 
-*Fassung 3 (21:00):* Alle sechs Fragen sind entschieden. Neu eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Danach folgt die Umsetzung als eigene Karten U1 bis U6.
+*Fassung 4 (23:30):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu gegenüber Fassung 3: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
 ]
 
 #skizze("bilder/ueberblick.svg", [*Überblick:* Wer sieht was. Hier prüfen: Ist klar, dass Fleet nur Chiffrat und Zahlen bekommt und der Schlüssel beim Besitzer bleibt?])
@@ -84,18 +84,28 @@ Lino: „Vielleicht kann man das so machen, dass der Mieter einfach einen Link b
 #grid(columns: (1fr, 1fr, 1fr), gutter: 10pt,
   bild("bilder/m6-koppeln-390-light.png", [*Mockup, Add-on am Handy, hell, noch nicht verbunden (Variante A, Empfehlung):* Kopplungslink einfügen, Prüfung von Adresse und Gültigkeit, Knopf „Mit Fleet verbinden“. Hier prüfen: Weiß man beim ersten Öffnen, woher der Link kommt und was nach dem Verbinden folgt?]),
   bild("bilder/m7-gesichert-390-dark.png", [*Mockup, Add-on am Handy, dunkel, direkt nach dem Verbinden:* Schlüsseldatei und Notfallblatt herunterladen, Häkchen „außerhalb gespeichert“, „Backups senden“ bleibt bis dahin gesperrt. Hier prüfen: Ist klar, warum der Schlüssel vor dem ersten Backup gesichert sein muss?]),
-  bild("bilder/m6b-koppeln-code-390-light.png", [*Variante B, Add-on am Handy, hell:* Adresse der Flotte und Kopplungscode abtippen. Hier prüfen: Wäre das als Hauptweg zumutbar, oder reicht es als Rückfall?]),
+  bild("bilder/m6b-koppeln-code-390-light.png", [*Variante B, Add-on am Handy, hell:* Adresse von Fleet und Kopplungscode abtippen. Hier prüfen: Wäre das als Hauptweg zumutbar, oder reicht es als Rückfall?]),
+)
+
+#bild("bilder/m10-fleet-link-1280-light-ausschnitt.png", [*Mockup, Fleet am Desktop, hell, direkt nach „Instanz registrieren“ (Ausschnitt):* Kopplungslink mit Gültigkeit, „Link kopieren“, „Per E-Mail senden“, „Als PDF drucken“, Code nur zum Abtippen; in der Liste „Wartet auf Kopplung“ mit „Link anzeigen“ und „Link abgelaufen“ mit „Neuen Link erzeugen“. Hier prüfen: Weiß der Vermieter, was er dem Besitzer geben muss und was bei einem abgelaufenen Link zu tun ist?])
+
+*Wenn die Kopplung scheitert:* Das Add-on sendet und ändert dann nichts und zeigt, wie es weitergeht. Ein abgelaufener oder schon benutzter Link führt zum Vermieter, der in Fleet mit einem Klick einen neuen erzeugt. Ist Fleet nicht erreichbar, bleibt der Link gültig, und „Erneut versuchen“ genügt. Fehlt der Code im Link, sagt das Feld genau das und bietet das Abtippen an.
+
+#grid(columns: (1fr, 1fr, 1fr), gutter: 10pt,
+  bild("bilder/m9-koppeln-fehler-390-light.png", [*Mockup, Add-on am Handy, hell, Kopplung gescheitert:* Link abgelaufen oder benutzt, Fleet nicht erreichbar, Link unvollständig, jeweils mit Knopf. Hier prüfen: Weiß man in jedem Fall, ob etwas passiert ist und was jetzt zu tun ist?]),
+  bild("bilder/m9-koppeln-fehler-390-dark.png", [*Mockup, Add-on am Handy, dunkel, dieselben drei Fehlerfälle:* rotes und gelbes Feld mit Rahmen, Knöpfe mit hellem Rand. Hier prüfen: Bleiben Meldung und Knopf im Dunkeln klar zu erkennen?]),
+  bild("bilder/m10-fleet-link-390-light.png", [*Mockup, Fleet am Handy, hell, Kopplungslink:* dieselbe Ansicht wie oben in 390 px, „Link kopieren“ als erster Knopf. Hier prüfen: Lässt sich der Link am Handy ohne Umweg weitergeben?]),
 )
 
 == Add-on: Fleet-Verbindung und Freigaben (Mockup)
 
 Eine neue Seite in den Einstellungen des thermoctl-Add-ons. Sie ist die einzige Stelle, an der der Besitzer Fleet etwas erlaubt. Jeder Schalter zeigt „An“ oder „Aus“ auch als Text.
 
-#bildf("bilder/m1-addon-1280-light-ausschnitt.png", [*Mockup, Add-on am Desktop, hell, verbunden (Variante A, Empfehlung, Ausschnitt):* drei Freigaben einzeln, „Das sieht die Flotte“ und „Das sieht sie nie“, Backup-Schlüssel zum erneuten Herunterladen, Hinweis „Zigbee2MQTT läuft getrennt“. Hier prüfen: Sind die drei Schalter verständlich, und ist „Backups senden“ zu Recht aus, bis man ihn einschaltet?])
+#bildf("bilder/m1-addon-1280-light-ausschnitt.png", [*Mockup, Add-on am Desktop, hell, verbunden (Variante A, Empfehlung, Ausschnitt):* drei Freigaben einzeln, „Das sieht Fleet“ und „Das sieht Fleet nie“, Backup-Schlüssel zum erneuten Herunterladen, Hinweis „Zigbee2MQTT läuft getrennt“. Hier prüfen: Sind die drei Schalter verständlich, und ist „Backups senden“ zu Recht aus, bis man ihn einschaltet?])
 
 #grid(columns: (1fr, 1fr, 1fr), gutter: 10pt,
   bild("bilder/m1-addon-390-dark-ausschnitt.png", [*Mockup, Add-on am Handy, dunkel, verbunden (oberer Ausschnitt):* Verbindungsstatus und die drei Freigaben mit „An“/„Aus“. Hier prüfen: Ist der Schalter im Zustand „Aus“ im Dunkeln klar zu erkennen?]),
-  bild("bilder/m1b-addon-ein-schalter-390-light.png", [*Variante B, Add-on am Handy, hell:* ein einziger Schalter „Die Flotte darf überwachen und sichern“. Hier prüfen: Wäre ein Schalter einfacher genug, um auf die Wahl je Freigabe zu verzichten?]),
+  bild("bilder/m1b-addon-ein-schalter-390-light.png", [*Variante B, Add-on am Handy, hell:* ein einziger Schalter „Fleet darf überwachen und sichern“. Hier prüfen: Wäre ein Schalter einfacher genug, um auf die Wahl je Freigabe zu verzichten?]),
 )
 
 == Backups: Inhalt, Takt, Aufbewahrung, Prüfung
@@ -155,7 +165,7 @@ Fall D ist beim HA-Add-on der Normalfall, weil Zigbee2MQTT dort getrennt läuft 
 
 Der Bericht steht am Gateway und in Fleet an der Wohnung. Raumnamen zeigt nur die thermoctl-Oberfläche des Gateways, in Fleet stehen nur Zahlen („9 von 14 Geräten wieder da“).
 
-#bild("bilder/m4-bericht-1280-light-ausschnitt.png", [*Mockup, thermoctl am Gateway, Desktop, hell (Variante A, Empfehlung, Ausschnitt):* Umzugsbericht für Fall D, Checkliste nach Räumen mit Handgriff je Gerät, „Kopplung öffnen (60 s)“, darunter „Bitte anpassen“ und „Nicht übertragbar“. Hier prüfen: Weiß man ohne Vorwissen, was als Nächstes zu tun ist?])
+#bild("bilder/m4-bericht-1280-light-ausschnitt.png", [*Mockup, thermoctl am Gateway, Desktop, hell (Variante A, Empfehlung, Ausschnitt):* Kopf mit „8 Punkte offen“, Fortschritt der Neukopplung für Fall D, „Kopplung öffnen (60 s)“ und die Checkliste nach Räumen mit Handgriff je Gerät. „Bitte anpassen“ und „Nicht übertragbar“ folgen darunter und stehen auch in Variante B darunter. Hier prüfen: Weiß man ohne Vorwissen, was als Nächstes zu tun ist?])
 
 #grid(columns: (1fr, 1fr, 1fr), gutter: 10pt,
   bild("bilder/m4-bericht-390-light-ausschnitt.png", [*Mockup, Bericht am Handy, hell (oberer Ausschnitt):* Checkliste beim Gang durch die Wohnung. Hier prüfen: Reicht der Handgriff je Gerät („Obere Taste 5 Sekunden halten“), um ohne Anleitung neu zu koppeln?]),

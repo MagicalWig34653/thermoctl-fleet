@@ -15,7 +15,9 @@ Kopplung per Link, Backup-Schlüssel entsteht in der Instanz und wird als Datei 
 Notfallblatt heruntergeladen (Frage 1), neue Mockups für „noch nicht verbunden“, „Schlüssel
 sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Abwägung eigener
 Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
-`render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Umsetzung danach als Karten U1–U6.
+`render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Fassung 4 (Abnahme Runde 2): Fleet-Ansicht
+mit Kopplungslink, Fehlerfälle der Kopplung im Add-on, Häkchenfelder und Auswahlkreise mit
+mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Umsetzung danach als Karten U1–U6.
 
 ## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
 

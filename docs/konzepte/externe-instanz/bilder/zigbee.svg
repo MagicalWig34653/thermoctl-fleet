@@ -6,7 +6,7 @@
     </marker>
   </defs>
   <text x="20" y="28" font-size="17" font-weight="bold" fill="#222">Zigbee beim Umzug: Was passiert mit den gekoppelten Geräten?</text>
-  <rect x="300" y="45" width="300" height="46" rx="8" fill="#f4f6f8" stroke="#6b7680" stroke-width="2"/>
+  <rect x="250" y="45" width="400" height="46" rx="8" fill="#f4f6f8" stroke="#6b7680" stroke-width="2"/>
   <text x="450" y="65" text-anchor="middle" font-weight="bold">Zigbee2MQTT im Backup? Welcher Stick am Gateway?</text>
   <text x="450" y="82" text-anchor="middle" fill="#555">Umzugsbericht erkennt den Fall aus dem Backup</text>
 

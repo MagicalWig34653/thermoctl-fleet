@@ -20,6 +20,10 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
     HA-Installation gespeichert hat. Fleet bekommt ihn nie (Grundsatz 3).
   - „Backup prüfen“ und der Schritt „Schlüssel“ im Umzug nehmen die Schlüsseldatei
     (Notfallblatt scannen oder abtippen als Rückfall).
+  - Scheitert die Kopplung (Link abgelaufen oder benutzt, Fleet nicht erreichbar, Link
+    unvollständig), sendet und ändert das Add-on nichts und nennt den Weg weiter. Fleet zeigt
+    abgelaufene Links in der Liste mit „Neuen Link erzeugen“ (Fassung 4).
+  - Im Add-on heißt der Dienst überall „Fleet“, nicht „Flotte“ (ein Ding, ein Wort).
 - **Grund:** Linos Antwort. Dass die Instanz den Schlüssel behält statt ihn nur einmal zu
   zeigen, folgt aus „kann dann runterladen“ und schadet nicht: Er liegt nur auf dem System des
   Besitzers.

@@ -36,11 +36,14 @@
 .mk-choice{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:14px;margin-top:10px}
 .mk-choice.sel{border:2px solid var(--primary)}
 .mk-choice.dis{opacity:.55}
-.mk-radio{flex:0 0 auto;width:18px;height:18px;border-radius:50%;border:2px solid var(--border);margin-top:2px}
+/* Auswahlkreis und Häkchenfeld: Rand in --muted-foreground (hell 4,8, dunkel 7,6 : 1), in farbigen Kästen
+   in --foreground, dort reicht --muted-foreground auf Gelb nicht sicher (B2 Runde 2). */
+.mk-radio{flex:0 0 auto;width:18px;height:18px;border-radius:50%;border:2px solid var(--muted-foreground);margin-top:2px;box-sizing:border-box}
 .mk-choice.sel .mk-radio{border:5px solid var(--primary)}
 .mk-choice p{font-size:13px}
 .mk-check{display:flex;gap:10px;align-items:flex-start;font-size:13px;margin-top:10px}
-.mk-check span.box{width:18px;height:18px;border:2px solid var(--border);border-radius:4px;flex:0 0 auto}
+.mk-check span.box{width:18px;height:18px;border:2px solid var(--muted-foreground);border-radius:4px;flex:0 0 auto;box-sizing:border-box}
+.mk-box .mk-check span.box,.mk-box .mk-radio{border-color:var(--foreground)}
 .mk-steps{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;margin:4px 0 16px;color:var(--fleet-muted-text,var(--muted-foreground))}
 .mk-steps b{color:var(--foreground)}
 .mk-progress{height:8px;border-radius:4px;background:var(--muted);overflow:hidden;margin-top:10px}
