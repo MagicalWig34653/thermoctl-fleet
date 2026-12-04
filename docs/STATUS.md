@@ -62,6 +62,9 @@ Last updated: 2026-12-04.
   its meaning ("2 · Befehl meldet Fehler"), and a command stopped at its 15 s limit as
   `command_timeout` instead of `ok`. On phones every value of the three tables carries
   its column name (`labeled-cards`). Covers card 960F86E4.
+  Cross-review of PR #36 (no high/medium): the signer check comes before the form
+  checks, a gateway gone since loading is not silently replaced by the first one, the
+  limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.
