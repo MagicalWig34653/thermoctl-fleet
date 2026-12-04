@@ -42,6 +42,10 @@ default bridge network via the bridge gateway IP (`172.17.0.1`).
 
 ## Running it
 
+`02_setup_fleet.sh` generates the certificate with the host's `python3`, so run the
+scripts with the repository's dev environment active (`pip install -e ".[dev,fleet,agent]"`,
+then `source .venv/bin/activate`): `tools.test_tls` needs `cryptography` and `agent`.
+
 ```
 tools/e2e/00_create_vm.sh      # creates + starts the Lima VM (Debian 13 arm64)
 tools/e2e/01_provision.sh      # packages, docker, local registry, v1 agent image,
