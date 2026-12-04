@@ -532,7 +532,7 @@ def test_event_can_be_written_and_read_back_with_derived_fault_kind(storage: Sto
     assert read_back[0].schluessel == "fenster:bathroom"
     assert read_back[0].schwere == "warnung"
     assert read_back[0].fault_kind == FaultKind.WINDOW_ALARM
-    # Stored as naive UTC (see `fleet.storage._naive_utc`) -- SQLite has no
+    # Stored as naive UTC (see `fleet.storage.naive_utc`) -- SQLite has no
     # timezone-aware column type, so the timezone is stripped on write.
     assert read_back[0].received_at == received_at.replace(tzinfo=None)
 
@@ -693,7 +693,7 @@ def test_no_raw_token_is_stored_in_the_apartments_table(storage: Storage) -> Non
 
 
 def test_naive_received_at_is_stored_and_read_back_unchanged(storage: Storage) -> None:
-    """`_naive_utc` passes a value through unchanged when it is already
+    """`naive_utc` passes a value through unchanged when it is already
     naive -- an aware value is the common case (from an HTTP request's
     receipt time), but not the only one a caller could pass."""
 
@@ -3792,7 +3792,7 @@ def test_get_epoch_recovers_when_a_concurrent_session_wins_the_insert_race(
                     storage_module.FleetEpochRecord(
                         id=storage_module._FLEET_EPOCH_ROW_ID,
                         epoch=winner_epoch,
-                        created_at=storage_module._naive_utc(datetime.now(UTC)),
+                        created_at=storage_module.naive_utc(datetime.now(UTC)),
                     )
                 )
         return real_generate_epoch()

@@ -34,7 +34,7 @@ from starlette.concurrency import run_in_threadpool
 from fleet.auth import require_apartment_token_by_hash
 from fleet.maintenance import ActiveGrant, MaintenanceStore, take_shell_output
 from fleet.permissions import Permission
-from fleet.storage import MANUAL_LOCK_UNTIL, Storage, UiUserRecord, get_storage
+from fleet.storage import MANUAL_LOCK_UNTIL, Storage, UiUserRecord, get_storage, naive_utc
 from protocol.maintenance import (
     MAX_LOG_LINES,
     MAX_SHELL_COMMAND_LENGTH,
@@ -57,7 +57,7 @@ def is_account_locked(user: UiUserRecord, now: datetime) -> bool:
 
     if user.locked_until is None:
         return False
-    naive_now = now.astimezone(UTC).replace(tzinfo=None)
+    naive_now = naive_utc(now)
     return user.locked_until >= MANUAL_LOCK_UNTIL or naive_now < user.locked_until
 
 

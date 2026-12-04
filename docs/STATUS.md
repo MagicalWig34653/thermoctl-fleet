@@ -2,6 +2,56 @@
 
 Last updated: 2026-12-04.
 
+## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
+
+- `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
+  (`${PUBLISHED_PORT:-28000}`, `mode: ingress`), security comment as in Timetrack (firewall
+  only for the proxy, `FLEET_UI_TRUSTED_PROXIES` = ingress subnet).
+- No mandatory overlay: `setup.sh IMAGE_REF STACK`; an existing proxy overlay only via
+  untracked `deploy/swarm/override.yaml` (`override.example.yaml`, exported to `deploy`).
+  `update.sh` stops when `FLEET_PROXY_NETWORK` is set without `override.yaml`.
+- `docs/SWARM.md`: "Port und Firewall", "Proxy-Overlay (optional)", "Rückweg für bestehende
+  Overlay-Installationen". `tools/swarm-e2e.sh` checks the published port end to end and the
+  way back over the overlay.
+- `opentelemetry-api<1.46` in the `fleet` extra: with 1.46.0 (released 2026-12-04) fastapi
+  0.165.1 answered every request with 500 (`get_logger()` signature). Without the cap every
+  freshly built image and the N-1/browser CI jobs break. Lift it once fastapi is fixed.
+
+## Entflechten L2: Zeit- und Dauertexte an einem Ort (2026-12-04, Karte 0CE6E3EB)
+
+- **Eine Quelle:** `fleet.storage` besitzt `naive_utc`, `BERLIN` und `wear_day` (vorher in
+  `storage_wear`, das `BERLIN` wegen des Imports durch `storage` nicht holen kann).
+  `fleet.ui_format` reicht `naive_utc` und `BERLIN` weiter und hält `duration_text`,
+  `relative_duration`, `format_activity_time` und `format_stand` (vorher `ui_portfolio`).
+- **Entfallen:** 8 naive-UTC-Kopien (`ui_apartment`, `ui_house`, `ui_tasks`, `ui_users`,
+  `ui_auth`, `alarms`, `rollout`, `maintenance`) und 3 Inline-Umrechnungen
+  (`maintenance_mcp`, `ui_external`), 3 Dauertexte, 2 weitere `ZoneInfo("Europe/Berlin")`.
+  Richtung: `ui_format` → `storage`, nie umgekehrt; Nicht-UI-Module importieren aus `storage`.
+- **Sichtbares Verhalten:** unverändert, alle UI-Tests unverändert grün.
+- **Tests:** `tests/test_ui_format.py` prüft, dass kein `fleet/*.py` außer `storage`/`ui_format`
+  eine eigene Kopie oder die Berlin-Zone enthält und `storage*.py` kein `fleet.ui_*` importiert.
+
+## Konzept Wohnungs-Gateway, Hardware (2026-12-04, Karte 4366C90C)
+
+- `docs/konzept-wohnungs-gateway.md`: Stand nach der Bestellung vom 2.12. Empfehlung CM5
+  (2 GB, 64 GB eMMC, WLAN) auf CM5-IO-WIRELESS-BASE, Dongle Max, SIM7600G-H-M.2,
+  ca. 349 € je Wohnung ohne Raumgeräte. Vergleich der Kandidaten, Variante „nur Cloud“,
+  LTE-Klassen, Datenvolumen (SSE-Ping und Heartbeat-Verbindung nachgerechnet), Strom.
+- Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
+  folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
+
+## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
+
+- All 12 hand-rolled `.tmp` + `write_text` + `replace` writers (`loop.py` 7, `commands_channel.py` 2,
+  `heartbeat_sender.py`, `reauth_backoff.py`, `registration.py` status file) now use
+  `write_bytes_safe`; the `_atomic_write_text` helpers are gone. Test:
+  `tests/test_agent_state_files_symlink.py` (symlink on `<name>.tmp` never hits the victim).
+- Modes: 0644 for what the watchdog (own user) reads (`state.env`, `health.env`, LED status) and the
+  registration status file, 0600 for the rest. `write_bytes_safe` now `fchmod`s, so the mode no
+  longer depends on the umask. `watchdog/check_contract.sh` green.
+- The analysis named the device private key at `registration.py:246`; that line was only the
+  status file (the key already goes through `_write_private_file`).
+
 ## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
 
 - Alarm `thermoctl_unreachable`, urgency high (specification section 8); all-clear with the
@@ -65,11 +115,6 @@ Last updated: 2026-12-04.
   Cross-review of PR #36 (no high/medium): the signer check comes before the form
   checks, a gateway gone since loading is not silently replaced by the first one, the
   limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
-- **CI dependency fix (same PR):** `opentelemetry-api<1.46` in the `fleet` extra --
-  1.46.0 changed `_logs.get_logger`, fastapi's built-in telemetry still calls the old
-  signature, so every request answered 500 (jobs `browser`, `Fleet Swarm`; the same bound
-  for the thermoctl venv of `thermoctl-e2e` in `ci.yml`). Lift the
-  bound once fastapi follows.
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.

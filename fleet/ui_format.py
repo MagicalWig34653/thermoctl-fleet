@@ -17,10 +17,18 @@ attaches UTC to a naive value (an already-aware value is trusted and
 converted directly) before converting to Europe/Berlin, DST included, so
 a landlord reading "19:46 Uhr" never has to mentally add an hour.
 
-**Relative** text ("vor 5 Min.", `fleet.ui_house._relative_duration` and
-`fleet.ui_apartment`'s reachability timeline) is unaffected by this module
--- an age is not a point in time and stays exactly as it already was,
-unchanged by this stage's text-hygiene pass.
+`format_activity_time` and `format_stand` are the two short variants the
+portfolio activity feed and the sidebar footer show ("gestern, 14:28 Uhr",
+"heute, 14:32"); they read the same Berlin wall clock.
+
+**Durations** ("< 1 Min.", "2 Std.", "5 Tagen") come from `duration_text`
+and `relative_duration` here too, so house view, tasks and apartment page
+cannot drift apart in wording (docs/entflechten-2026-12-04.md, L2). Callers
+attach their own "vor"/"seit"/"von ... bis".
+
+`naive_utc` and `BERLIN` are re-exported from `fleet.storage`, which owns
+the stored-time convention: storage must not depend on a `ui_*` module,
+so the direction is UI -> storage, never the other way round.
 
 `format_local_date` is the calendar-date counterpart (no time-of-day, no
 timezone conversion -- a `date` has no timezone to convert from) for the
@@ -32,9 +40,16 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime
-from zoneinfo import ZoneInfo
 
-_BERLIN = ZoneInfo("Europe/Berlin")
+from fleet.storage import BERLIN, naive_utc
+
+
+def _berlin(moment: datetime) -> datetime:
+    """`moment` (naive UTC, or already timezone-aware) on the Berlin wall
+    clock, DST included. An aware value is trusted and converted directly."""
+
+    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return aware.astimezone(BERLIN)
 
 
 def format_local_datetime(moment: datetime) -> str:
@@ -42,9 +57,58 @@ def format_local_datetime(moment: datetime) -> str:
     date/time, e.g. `"04.10.2026, 19:46 Uhr"`. See this module's own
     docstring for the naive-UTC assumption and why Europe/Berlin."""
 
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    local = aware.astimezone(_BERLIN)
-    return local.strftime("%d.%m.%Y, %H:%M") + " Uhr"
+    return _berlin(moment).strftime("%d.%m.%Y, %H:%M") + " Uhr"
+
+
+def format_activity_time(moment: datetime, now: datetime) -> str:
+    """`"14:28 Uhr"` for today, `"gestern, 14:28 Uhr"`, else `"04.10., 14:28 Uhr"`
+    (Europe/Berlin, like every absolute time in this UI)."""
+
+    local = _berlin(moment)
+    clock = local.strftime("%H:%M") + " Uhr"
+    days = (_berlin(now).date() - local.date()).days
+    if days == 0:
+        return clock
+    if days == 1:
+        return f"gestern, {clock}"
+    return local.strftime("%d.%m.") + f", {clock}"
+
+
+def format_stand(now: datetime) -> str:
+    """`"heute, 14:32"` -- the "Letzter Stand" line of the sidebar footer."""
+
+    return "heute, " + _berlin(now).strftime("%H:%M")
+
+
+def duration_text(seconds: float) -> str:
+    """The bare duration text (`"< 1 Min."`, `"14 Min."`, `"2 Std."`,
+    `"1 Tag"`, `"5 Tagen"`) for a number of seconds -- no `"vor"`/`"seit"`
+    prefix, callers attach their own. Negative input (a clock that moved
+    backwards, the class of issue `fleet/alarms.py`'s "clock going
+    backwards" guard addresses) is clamped to zero rather than shown as a
+    negative age."""
+
+    seconds = max(seconds, 0.0)
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return "< 1 Min."
+    if minutes < 60:
+        return f"{minutes} Min."
+    hours = int(seconds // 3600)
+    if hours < 24:
+        return f"{hours} Std."
+    days = int(seconds // 86400)
+    return f"{days} Tag{'en' if days != 1 else ''}"
+
+
+def relative_duration(now: datetime, moment: datetime) -> str:
+    """`duration_text` of `now - moment` -- the age of `moment` as seen from
+    `now`. Either side may be naive UTC (as stored) or aware. Also used for
+    a plain duration between two given moments (a gap's end and start in
+    the apartment's reachability timeline): "how long ago was X" and "how
+    long did X to Y last" are the same subtraction."""
+
+    return duration_text((naive_utc(now) - naive_utc(moment)).total_seconds())
 
 
 def format_local_date(value: date) -> str:
@@ -105,7 +169,13 @@ def format_technical_reason(raw: str) -> str:
 
 
 __all__ = [
+    "BERLIN",
+    "duration_text",
+    "format_activity_time",
     "format_local_date",
     "format_local_datetime",
+    "format_stand",
     "format_technical_reason",
+    "naive_utc",
+    "relative_duration",
 ]

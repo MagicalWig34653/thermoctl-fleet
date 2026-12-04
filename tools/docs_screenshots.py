@@ -159,8 +159,7 @@ def seed(database_url: str) -> None:
     every apartment, a recovered outage for the activity feed and one
     running rollout at partial progress."""
 
-    from fleet.storage import create_storage, upgrade
-    from fleet.storage_wear import wear_day
+    from fleet.storage import create_storage, upgrade, wear_day
     from protocol.events import Event
     from protocol.heartbeat import (
         ControlState,

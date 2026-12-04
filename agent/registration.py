@@ -64,6 +64,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.age_identity import load_or_create_identity, recipient_for
 from agent.endpoints import FleetConnection
+from agent.safe_io import write_bytes_safe
 from agent.transport import build_client
 from protocol.registration import (
     AgentRegistrationFile,
@@ -238,17 +239,6 @@ def _read_private_file(path: Path) -> bytes:
         os.close(fd)
 
 
-def _atomic_write_text(path: Path, text: str, mode: int) -> None:
-    """Same atomic-write pattern as `agent.loop.report_watchdog_state`
-    (temporary file plus `Path.replace`) -- a reader must never see a
-    half-written file."""
-
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    os.chmod(temp, mode)
-    temp.replace(path)
-
-
 def load_or_create_private_key(data_dir: Path) -> Ed25519PrivateKey:
     """Loads the device's Ed25519 private key from `data_dir`, generating
     and storing a fresh one (mode 0600, PKCS8 PEM, unencrypted -- the file
@@ -344,7 +334,8 @@ def _write_status(data_dir: Path, status: str, verification_code: str | None = N
     lines = [f"status={status}"]
     if verification_code is not None:
         lines.append(f"verification_code={verification_code}")
-    _atomic_write_text(data_dir / _STATUS_FILENAME, "\n".join(lines) + "\n", mode=0o644)
+    text = "\n".join(lines) + "\n"
+    write_bytes_safe(data_dir / _STATUS_FILENAME, text.encode("utf-8"), mode=0o644)
 
 
 def register(

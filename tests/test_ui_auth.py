@@ -390,7 +390,7 @@ def test_get_valid_session_rejects_after_idle_timeout(
 
 def test_get_valid_session_accepts_a_naive_utc_now(storage: Storage, user_id: int) -> None:
     """`now` need not be timezone-aware here either (mirrors
-    `test_authenticate_accepts_a_naive_utc_now`) -- `_naive_utc_now` must
+    `test_authenticate_accepts_a_naive_utc_now`) -- `naive_utc` must
     pass a naive value through unchanged rather than raise trying to call
     `.astimezone()` on it."""
 
@@ -440,7 +440,7 @@ def test_verify_totp_rejects_an_empty_code(totp_secret: str) -> None:
 def test_authenticate_accepts_a_naive_utc_now(
     storage: Storage, user_id: int, password: str, totp_secret: str
 ) -> None:
-    """`now` is not required to be timezone-aware -- `_naive_utc_now` must
+    """`now` is not required to be timezone-aware -- `naive_utc` must
     pass a naive value through unchanged, not raise."""
 
     naive_now = datetime.now(UTC).replace(tzinfo=None)
@@ -725,7 +725,7 @@ def test_a_new_failure_after_the_lock_lapses_relocks_the_account(
     # ...but succeed, and fully clear the counter and lock, once presented
     # after the renewed lock has itself lapsed.
     well_after_relock = relocked_user.locked_until + timedelta(minutes=1, seconds=1)
-    # `locked_until` is stored naive UTC (see `fleet/storage.py::_naive_utc`);
+    # `locked_until` is stored naive UTC (see `fleet/storage.py::naive_utc`);
     # compare/derive the TOTP code against an equivalent aware instant.
     well_after_relock_aware = well_after_relock.replace(tzinfo=UTC)
     final_result = authenticate(

@@ -2,6 +2,49 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Swarm veröffentlicht Port 28000, Proxy-Overlay nur per override.yaml (Karte 5F4E8E9A)
+Entscheidung (Lino, „so wie bei Todolino oder Timetrack“): `deploy/swarm/stack.yaml`
+veröffentlicht Container-Port 8000 über das Routing-Mesh (`PUBLISHED_PORT`, Standard 28000,
+`mode: ingress`). Das Overlay ist optional: `FLEET_PROXY_NETWORK` plus untracktes
+`deploy/swarm/override.yaml` (Vorlage `override.example.yaml`), das `update.sh` anhängt,
+sobald es existiert. `setup.sh` nimmt kein Netz-Argument mehr. Ist `FLEET_PROXY_NETWORK`
+gesetzt und fehlt `override.yaml`, bricht `update.sh` ab. Grund: gleicher Betriebsweg wie die
+anderen Stacks; 28000 kollidiert nicht mit Timetrack (18080) und Todolino (38080); der Abbruch
+verhindert, dass bestehende Overlay-Installationen nach dem Update still unerreichbar werden.
+Folge: Port per Firewall nur für den Proxy; `FLEET_UI_TRUSTED_PROXIES` = `ingress`-Subnetz.
+
+## 2026-12-04: Zeitkonvention gehört `storage`, `ui_format` reicht weiter (Karte 0CE6E3EB, L2)
+
+- **Entscheidung:** `naive_utc`, `BERLIN` und `wear_day` stehen in `fleet/storage.py`.
+  `fleet/ui_format.py` importiert `naive_utc` und `BERLIN` von dort und ist der eine Ort für
+  Zeit- und Dauertexte der UI. Nicht-UI-Module (`alarms`, `rollout`, `maintenance`) holen
+  `naive_utc` aus `storage`.
+- **Grund:** `storage` darf nicht von `ui_*` abhängen, und `storage_wear` wird von `storage`
+  importiert, kann `BERLIN` also nicht von dort holen. Der Test
+  `test_no_fleet_module_keeps_its_own_time_helper_copy` hält das fest.
+
+## 2026-12-04: Matter im Mieter-WLAN über eine enge Firewall-Ausnahme (Lino, Karte 4366C90C)
+Entscheidung: Die Gateway-Firewall bekommt eine Ausnahme nur für Matter und mDNS, nur auf
+dem WLAN-Anschluss, nur aus dem lokalen Netz (Frage 7DECB3D1). Ethernet und LTE bleiben
+dicht. Umsetzung auf Karte 79C4B820, sicherheitsrelevant, Rücklesen in der Hauptsitzung.
+Grund: Ohne Ausnahme sehen Apple Home und andere Matter-Steuerungen der Mieter das Gateway
+nicht; `image/common/technician/nftables.conf` verwirft heute alles außer USB-C.
+
+## 2026-12-04: Gateway-Plattform und Variante „nur Cloud“ (Lino, Karte 4366C90C)
+Entscheidung: Alle Wohnungen bekommen das CM5-IO-WIRELESS-BASE wie das Muster, mit je
+zwei gebohrten Antennenlöchern (ca. 349 € je Wohnung; Frage 62159481). Die Variante
+„nur Cloud“ (nur Dongle Max im Mieter-WLAN) wird nicht weiter verfolgt, auch nicht als
+Laborvergleich (Frage FF3177B8). Grund: eine Plattform, ein Image; „nur Cloud“ ist nicht
+ausfallsicher und widerspricht Spezifikation 1 und 6.
+
+## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
+Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB
+mit WLAN, CM5-IO-WIRELESS-BASE, Dongle Max, LTE als M.2-Modul, 12 V Hutschiene).
+`thermoctl/docs/konzept-hardware.md` (30.11., CM4 mit Cat-1-HAT) ist damit überholt.
+Grund: Die Bestellung vom 2.12. hat die Plattform festgelegt; ein zweites, älteres
+Hardware-Konzept daneben wäre ein toter Pfad. Abweichungen von der Spezifikation
+(19.6 kein System-A/B, 23.4 WLAN aus) stehen dort in Abschnitt 10.
+
 ## 2026-12-04: thermoctl nicht erreichbar ist ein Alarm mit hoher Dringlichkeit
 Entscheidung (Brain): Spezifikation Abschnitt 8 gilt. `thermoctl.reachable=false` löst den
 Alarm `thermoctl_unreachable` aus; Kachel und Chip zeigen "thermoctl nicht erreichbar",
@@ -115,3 +158,7 @@ die Alarmgrenze liegt bei 60 s.
   23:59:30 UTC (time-machine). Diesen Lauf vergleicht man mit einem um 12:00. Er gehört
   nicht in die CI, weil die TLS- und Packaging-Tests unter einer verstellten Uhr auch
   mittags scheitern.
+
+## 2026-12-04: Zustandsdateien nur über `safe_io.write_bytes_safe` (Karte 596DFD77)
+- Entscheidung: eine gehärtete Schreibfunktion, keine Handkopien; Modus je Datei explizit (0644 für vom Watchdog gelesene Dateien und Registrierungsstatus, sonst 0600), per `fchmod` unabhängig von der umask.
+- Grund: Handkopien folgten einem Symlink auf `<name>.tmp` und riefen kein `fsync` auf.

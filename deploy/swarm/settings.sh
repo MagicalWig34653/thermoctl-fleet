@@ -11,7 +11,7 @@ elif [[ $# != 1 || "$1" != --check ]]; then
   fail 'Aufruf: settings.sh [--check]'
 fi
 load_settings
-check_proxy "$FLEET_PROXY_NETWORK"
+check_override
 docker secret inspect "$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET" >/dev/null
 docker volume inspect "$volume" >/dev/null
 [[ "${FLEET_PUBLIC_URL:-}" == https://* && -n "${FLEET_UI_TRUSTED_PROXIES:-}" ]] ||

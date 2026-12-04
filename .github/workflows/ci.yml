@@ -67,8 +67,8 @@ jobs:
           python-version: "3.14"
           cache: pip
       - run: pip install -e ".[dev,fleet,agent,flash]"
-      # opentelemetry-api 1.46.0 breaks fastapi's built-in telemetry (every request
-      # 500); same bound as the fleet extra in pyproject.toml until fastapi follows.
+      # Same cap as pyproject.toml: thermoctl's fastapi breaks with
+      # opentelemetry-api 1.46.0 (every request 500). Drop together.
       - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl "opentelemetry-api<1.46"
       - run: pytest --no-cov -v tests/test_agent_thermoctl_reader.py tests/test_agent_heartbeat_run_e2e.py
 

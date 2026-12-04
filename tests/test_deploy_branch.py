@@ -138,6 +138,8 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
     } <= sections
     swarm = Path("deploy/swarm")
     assert str(swarm / "stack.yaml") in names
+    # docs/SWARM.md tells operators to copy it (card 5F4E8E9A).
+    assert str(swarm / "override.example.yaml") in names
     swarm_scripts = ("setup", "settings", "update", "admin", "healthcheck")
     for path in (
         COMPOSE / "setup.sh",

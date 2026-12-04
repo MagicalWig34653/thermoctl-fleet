@@ -26,8 +26,8 @@ from fastapi import Request
 
 from fleet.permissions import Permission
 from fleet.storage import Storage, get_storage
+from fleet.ui_format import format_stand
 from fleet.ui_overview import OverviewData, build_overview
-from fleet.ui_portfolio import format_stand
 
 logger = logging.getLogger(__name__)
 
