@@ -71,7 +71,7 @@ from typing import Literal, Protocol
 
 import httpx
 
-from fleet.storage import AlarmRecord, Storage
+from fleet.storage import AlarmRecord, Storage, naive_utc
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +84,9 @@ ABSENCE_THRESHOLD = timedelta(minutes=6)
 
 
 class AlarmKind(StrEnum):
-    """Closed enum, section 8's alarm-rule table -- only the first rule
-    ("apartment not reporting") is built by this package. The other eight
-    (thermoctl not responding, control stalled, fault open, battery low,
+    """Closed enum, section 8's alarm-rule table -- built so far: "apartment
+    not reporting" and "thermoctl not responding". The other seven
+    (control stalled, fault open, battery low,
     signal quality dropping, version gap, disk full, clock drift) are
     separate future work -- adding a value here without also building its
     check function would be exactly the kind of silent gap this project's
@@ -105,6 +105,7 @@ class AlarmKind(StrEnum):
     """
 
     NOT_REPORTING = "not_reporting"
+    THERMOCTL_UNREACHABLE = "thermoctl_unreachable"
     UI_ACCOUNT_LOCKED = "ui_account_locked"
 
 
@@ -151,12 +152,6 @@ class Notifier(Protocol):
 
 def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-def _ensure_naive_utc(value: datetime) -> datetime:
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
 
 
 def _payload_dict(notification: AlarmNotification) -> dict[str, str | None]:
@@ -590,7 +585,7 @@ def check_absence_alarms(
     the same stale heartbeat that caused the alarm in the first place.
     """
 
-    now_naive = _ensure_naive_utc(now)
+    now_naive = naive_utc(now)
 
     for apartment_id in storage.list_apartment_ids():
         # Raw receipt time of the newest row: absence must not depend on
@@ -600,29 +595,59 @@ def check_absence_alarms(
         if newest_received_at is None:
             continue
 
-        received_at = _ensure_naive_utc(newest_received_at)
+        received_at = naive_utc(newest_received_at)
         is_absent = (now_naive - received_at) > ABSENCE_THRESHOLD
 
         latest_alarm = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING.value)
         is_open = latest_alarm is not None and latest_alarm.cleared_at is None
 
         if is_absent:
-            _handle_absent(storage, notifiers, apartment_id, latest_alarm, is_open, now_naive)
+            _handle_absent(
+                storage, notifiers, apartment_id, AlarmKind.NOT_REPORTING,
+                latest_alarm, is_open, now_naive,
+            )
         else:
             _handle_present(storage, notifiers, latest_alarm, is_open, received_at, now_naive)
+            _check_thermoctl(storage, notifiers, apartment_id, received_at, now_naive)
+
+
+def _check_thermoctl(
+    storage: Storage,
+    notifiers: Sequence[Notifier],
+    apartment_id: str,
+    received_at: datetime,
+    now_naive: datetime,
+) -> None:
+    """Section 8, "thermoctl not responding": the agent says in its heartbeat
+    that it cannot reach thermoctl. Only judged while the apartment reports --
+    a silent one says nothing new about thermoctl, so an open alarm stays."""
+
+    latest = storage.get_latest_heartbeat(apartment_id)
+    if latest is None:  # newest row no longer validates: nothing to judge
+        return
+    alarm = storage.get_latest_alarm(apartment_id, AlarmKind.THERMOCTL_UNREACHABLE.value)
+    is_open = alarm is not None and alarm.cleared_at is None
+    if not latest.heartbeat.thermoctl.reachable:
+        _handle_absent(
+            storage, notifiers, apartment_id, AlarmKind.THERMOCTL_UNREACHABLE,
+            alarm, is_open, now_naive,
+        )
+    else:
+        _handle_present(storage, notifiers, alarm, is_open, received_at, now_naive)
 
 
 def _handle_absent(
     storage: Storage,
     notifiers: Sequence[Notifier],
     apartment_id: str,
+    kind: AlarmKind,
     latest_alarm: AlarmRecord | None,
     is_open: bool,
     now_naive: datetime,
 ) -> None:
     if not is_open:
         alarm = storage.raise_alarm(
-            apartment_id, AlarmKind.NOT_REPORTING.value, Urgency.HIGH.value, now_naive
+            apartment_id, kind.value, Urgency.HIGH.value, now_naive
         )
         if alarm is None:
             # Lost a concurrent race to `Storage.raise_alarm`'s partial

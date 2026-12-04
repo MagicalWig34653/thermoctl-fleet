@@ -12,6 +12,140 @@ Inhalt: Ist-Stand von Schritt 1 und 2, Freigaben im Add-on, Backup = thermoctl-D
 Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
 Fragen 2 bis 6 hat Lino am 4.12. entschieden, Frage 1 (Schlüssel) ist offen. Umsetzung danach als Karten U1–U6.
 
+## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
+
+- `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
+  (`${PUBLISHED_PORT:-28000}`, `mode: ingress`), security comment as in Timetrack (firewall
+  only for the proxy, `FLEET_UI_TRUSTED_PROXIES` = ingress subnet).
+- No mandatory overlay: `setup.sh IMAGE_REF STACK`; an existing proxy overlay only via
+  untracked `deploy/swarm/override.yaml` (`override.example.yaml`, exported to `deploy`).
+  `update.sh` stops when `FLEET_PROXY_NETWORK` is set without `override.yaml`.
+- `docs/SWARM.md`: "Port und Firewall", "Proxy-Overlay (optional)", "Rückweg für bestehende
+  Overlay-Installationen". `tools/swarm-e2e.sh` checks the published port end to end and the
+  way back over the overlay.
+- `opentelemetry-api<1.46` in the `fleet` extra: with 1.46.0 (released 2026-12-04) fastapi
+  0.165.1 answered every request with 500 (`get_logger()` signature). Without the cap every
+  freshly built image and the N-1/browser CI jobs break. Lift it once fastapi is fixed.
+
+## Entflechten L2: Zeit- und Dauertexte an einem Ort (2026-12-04, Karte 0CE6E3EB)
+
+- **Eine Quelle:** `fleet.storage` besitzt `naive_utc`, `BERLIN` und `wear_day` (vorher in
+  `storage_wear`, das `BERLIN` wegen des Imports durch `storage` nicht holen kann).
+  `fleet.ui_format` reicht `naive_utc` und `BERLIN` weiter und hält `duration_text`,
+  `relative_duration`, `format_activity_time` und `format_stand` (vorher `ui_portfolio`).
+- **Entfallen:** 8 naive-UTC-Kopien (`ui_apartment`, `ui_house`, `ui_tasks`, `ui_users`,
+  `ui_auth`, `alarms`, `rollout`, `maintenance`) und 3 Inline-Umrechnungen
+  (`maintenance_mcp`, `ui_external`), 3 Dauertexte, 2 weitere `ZoneInfo("Europe/Berlin")`.
+  Richtung: `ui_format` → `storage`, nie umgekehrt; Nicht-UI-Module importieren aus `storage`.
+- **Sichtbares Verhalten:** unverändert, alle UI-Tests unverändert grün.
+- **Tests:** `tests/test_ui_format.py` prüft, dass kein `fleet/*.py` außer `storage`/`ui_format`
+  eine eigene Kopie oder die Berlin-Zone enthält und `storage*.py` kein `fleet.ui_*` importiert.
+
+## Konzept Wohnungs-Gateway, Hardware (2026-12-04, Karte 4366C90C)
+
+- `docs/konzept-wohnungs-gateway.md`: Stand nach der Bestellung vom 2.12. Empfehlung CM5
+  (2 GB, 64 GB eMMC, WLAN) auf CM5-IO-WIRELESS-BASE, Dongle Max, SIM7600G-H-M.2,
+  ca. 349 € je Wohnung ohne Raumgeräte. Vergleich der Kandidaten, Variante „nur Cloud“,
+  LTE-Klassen, Datenvolumen (SSE-Ping und Heartbeat-Verbindung nachgerechnet), Strom.
+- Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
+  folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
+
+## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
+
+- All 12 hand-rolled `.tmp` + `write_text` + `replace` writers (`loop.py` 7, `commands_channel.py` 2,
+  `heartbeat_sender.py`, `reauth_backoff.py`, `registration.py` status file) now use
+  `write_bytes_safe`; the `_atomic_write_text` helpers are gone. Test:
+  `tests/test_agent_state_files_symlink.py` (symlink on `<name>.tmp` never hits the victim).
+- Modes: 0644 for what the watchdog (own user) reads (`state.env`, `health.env`, LED status) and the
+  registration status file, 0600 for the rest. `write_bytes_safe` now `fchmod`s, so the mode no
+  longer depends on the umask. `watchdog/check_contract.sh` green.
+- The analysis named the device private key at `registration.py:246`; that line was only the
+  status file (the key already goes through `_write_private_file`).
+
+## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
+
+- Alarm `thermoctl_unreachable`, urgency high (specification section 8); all-clear with the
+  first heartbeat that reaches thermoctl again. A silent apartment keeps the alarm open.
+- House tile, apartment chip, overview inbox and apartment list say "thermoctl nicht
+  erreichbar", never "In Ordnung"; the status follows the latest heartbeat.
+- "unbekannt" values name the reason and the next step (`fleet/templates/ui/_unknown_hint.html`).
+- **Still open, needs a follow-up card:** the agent container has no network path to
+  thermoctl and nothing creates the token file. How thermoctl itself runs on the gateway is
+  not defined in this repository, so this cannot be built and tested without that decision.
+  Until then every real gateway raises this alarm.
+
+## Entflechten L3: ein Testzertifikat-Erzeuger statt vier (2026-12-04, Karte 4912AE25)
+
+- `tools/test_tls.generate_ca_and_leaf(sans, not_before=, not_after=)` ersetzt die vier
+  Kopien in `tests/tls_support.py`, `tools/e2e/gen_test_ca.py`,
+  `tools/mac_test_vm/fleet_local.py` und `tools/sim/env/tls.py` (Befund B9). `tests`
+  importiert `tools`, nie umgekehrt. Kein Produktcode berührt.
+- `tools/e2e/02_setup_fleet.sh` ruft `python -m tools.e2e.gen_test_ca` aus der
+  Repo-Wurzel auf.
+- `tools/mac-test-vm`: `127.0.0.1` steht jetzt als IP-Eintrag im Zertifikat (vorher ein
+  DNS-Name, der bei Verbindungen auf die IP nie passte).
+- Tests: `tests/test_tools_test_tls.py` (SAN-Liste, `not_before` in der Vergangenheit,
+  Kette, CLI mit echtem Handshake).
+
+## Restricted maintenance shell over thermoctl-fleet-mcp (2026-12-04, card 068303EB)
+
+- **Tool `shell`** (protocol 16): one command line per call, own grant class `shell`
+  (alone, at most 1 h; fleet UI, signer and agent each enforce it), for every gateway,
+  no `pilot_mode` gate. The agent checks the signed grant like every maintenance
+  request and cuts each command to min(15 s, seconds left of the grant minus a 3 s stop margin).
+- **On the gateway** (`image/common/shell/`, `install.sh` step 4c): account
+  `thermoctl-wartung` without root or groups, one systemd unit per command via
+  `/run/thermoctl-shell/shell.sock` (mounted into the agent container), tenant data,
+  secrets, container configs, Wi-Fi profiles, journal, boot partition, system D-Bus
+  inaccessible, own network namespace, sudo only for `thermoctl-shell-hilfe dienste`.
+- **Signer:** fleet-wide budget of 4 shell grants per rolling hour
+  (`--max-shell-grants-per-hour`), because the web service holds the signer token.
+- **Audit:** command and exit code in the agent's local log and in fleet's
+  `maintenance_audit` (migration 0026, adds two nullable columns); the output is never
+  logged or stored -- fleet hands it to the MCP call from memory, a late answer is dropped.
+- **Docs:** specification section 7 ("Restricted shell") and 21.4 ("Decided afterward"),
+  `image/common/technician/README.md`, privacy draft
+  `docs/datenschutz-fernwartung-entwurf.md`, three entries in `docs/entscheidungen.md`.
+- **Tests:** `tests/test_agent_maintenance_shell.py`, `tests/test_fleet_maintenance.py`,
+  `tests/test_image_shell.py`; `tests/test_shell_e2e.py` on a real systemd host (CI job
+  `shell-e2e`, root on the runner).
+- **Maintenance page after review of the screenshots (light/dark, 390 px/1440 px):** the
+  command wraps in its column instead of pushing "Rückgabe" out of the card; on phones the
+  exit code carries its own label; "Widerrufen" in the grants table is the outlined danger
+  button (was dark red on red, from card 727E6FCC).
+- **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
+  (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
+  it. (3) The privacy draft needs the owner's names, retention period and legal basis.
+
+## Pflege-Runde: Entflechten-Analyse und Ponytail-Audit (2026-12-04, Karte 3ACB6732)
+
+- Nur Analyse, kein Code geändert. Bericht: `docs/entflechten-2026-12-04.md`
+  (14 Befunde, Lösungen L1 bis L9).
+- Drei Aufräumkarten im Backlog, alle gegen doppelte Lösungen:
+  - L1: Zustandsdateien im Agenten nur über `agent.safe_io.write_bytes_safe` (12
+    Handkopien).
+  - L2: Zeit- und Dauertexte der Fleet-UI an einem Ort (`fleet/ui_format.py`).
+  - L3: ein Testzertifikat-Erzeuger statt vier.
+- Rest als „Später“ im Bericht, darunter die Aufteilung von `fleet/storage.py` (8794
+  Zeilen) und die Prüfung, ob `tools/e2e` noch läuft.
+
+## Heartbeat from `run`, reading thermoctl (2026-12-04, card 0DC50CB8)
+
+- **`run` sends a heartbeat every 120 s** (first one at once), buffer of 240;
+  `report_now` sends one at once and fails if it was not delivered.
+- **Reader** `agent/thermoctl_reader.py`: `GET /api/v1/health` (thermoctl, token with
+  `health.read`). Flags `--thermoctl-url` (default `$THERMOCTL_URL`, else
+  `http://127.0.0.1:8000`) and `--thermoctl-token-file` (default
+  `<data-dir>/thermoctl-token`). Not readable: `thermoctl.reachable=false`, `control`
+  and `devices` absent.
+- **Protocol 15:** version, mode, control, devices and the system values may be
+  unknown (`null`); Fleet shows "unbekannt". Upgrade Fleet before the agents.
+- **Tests:** `tests/test_agent_heartbeat_run_e2e.py`,
+  `tests/test_agent_thermoctl_reader.py` (real thermoctl; CI job `thermoctl-e2e`).
+- **Open:** (1) the agent container in `image/common/agent-compose.yml` has no defined
+  network path to thermoctl, and nothing creates the token file on the gateway;
+  until then a real gateway reports `reachable=false`. (2) LED `fault`/`control` are still `unknown`.
+
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 
 - **Trigger:** `ci.yml`, `go.yml` und `image.yml` liefen bei `push` auf jedem Branch und
@@ -297,13 +431,6 @@ separate `data` partition yet, so today it measures the root file system),
 `staging_used_bytes` stays unknown instead of a made-up 0. E2E
 (`tests/test_agent_collect_heartbeat.py`): collected on a fake eMMC sysfs, sent over
 real TLS to the real fleet app, `storage` and the wear-history row arrive.
-**Still open:** thermoctl has no `/api/v1/health` yet (section 10, item 1; only
-`/healthz` with status and version), so the thermoctl part comes in as a
-`ThermoctlSnapshot` value and no reader fills it; `run` therefore does not send
-periodic heartbeats yet, and `report_now` stays an honest failure. The system values
-(`SystemState`, incl. what `disk_free_percent` measures) come in as a value as well;
-the Fleet UI already hides `disk_free_percent` once `storage.data_free_percent` is
-reported (B1).
 **Fleet:** migration 0024 `storage_wear_days`, one row per gateway and UTC day (last
 levels of the day, `written_bytes` summed from counter differences; reboot = counter
 restarts; a repeated or older heartbeat is skipped, so nothing counts twice; a
@@ -350,8 +477,8 @@ title follows the worst finding ("eMMC verschleißt", "Datenbereich wird knapp",
 and links to `#speicher`. Staging shows its reference size ("1,9 GB von 2 GB").
 Wording: panel "Datenträger" with row "Speichermedium", list column "Datenträger",
 Basisstation panel "Arbeitsspeicher frei" (was "Freier Speicher"); the generic
-`system.disk_free_percent` ("Plattenplatz frei", source not defined by the
-specification) is only shown while the agent does not report the data area. The panel
+`system.disk_free_percent` ("Plattenplatz frei", free share of the file system with thermoctl's data,
+specification section 5) is only shown while the agent does not report the data area. The panel
 says from when its values are ("Stand <Empfangszeit>") and marks them "veraltet" while
 the absence alarm is open. Daily values are a folded, visible list ("Tageswerte
 anzeigen") instead of tooltip only; today's bar is an outline, missing days a stub in

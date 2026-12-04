@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# /usr/local/bin/thermoctl-shell-hilfe -- the fixed helper commands the
+# restricted maintenance shell may run as root (card 068303EB). The sudo rule
+# (/etc/sudoers.d/thermoctl-shell) names each subcommand with its exact
+# argument, so nothing else can be passed through. Each one reads technical
+# state only, the same kind the maintenance tools report: no tenant data, no
+# secrets, nothing that changes the gateway.
+#
+#   dienste   state of every container (name, state, status, image)
+#
+# Only this one: the shell runs in a network namespace of its own, so a
+# firewall or interface helper would show that empty namespace, not the host.
+
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# The docker CLI must not read a client config (none exists for root anyway).
+export DOCKER_CONFIG=/nonexistent
+
+case "${1-}" in
+  dienste)
+    exec docker ps --all --no-trunc --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}'
+    ;;
+  *)
+    echo "usage: sudo thermoctl-shell-hilfe dienste" >&2
+    exit 64
+    ;;
+esac

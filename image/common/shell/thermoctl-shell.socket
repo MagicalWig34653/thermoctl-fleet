@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# /etc/systemd/system/thermoctl-shell.socket
+#
+# The restricted maintenance shell (card 068303EB; specification section
+# 21.4). A local Unix socket, never a port: the gateway still accepts nothing
+# inbound on any network. Only the agent container can connect (group
+# thermoctl-agent = the agent's gid 10002, bind-mounted directory
+# /run/thermoctl-shell); the agent connects only after it has checked a signed
+# shell grant itself (agent/maintenance.py). The channel to the technician is
+# the agent's own outbound connection to fleet.
+[Unit]
+Description=thermoctl restricted maintenance shell (local socket for the agent)
+
+[Socket]
+ListenStream=/run/thermoctl-shell/shell.sock
+SocketUser=root
+SocketGroup=thermoctl-agent
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+# One command at a time per caller is the normal case; a few in parallel at most.
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

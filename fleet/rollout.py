@@ -77,10 +77,10 @@ place.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fleet.desired_state_sources import DISPLAY_SOURCES
-from fleet.storage import Storage
+from fleet.storage import Storage, naive_utc
 from protocol.desired_state import DesiredState, Services, ServiceState
 
 logger = logging.getLogger(__name__)
@@ -98,32 +98,26 @@ DEFAULT_STAGGER_HOURS = 48.0
 DEFAULT_TIMEOUT_HOURS = 2.0
 
 
-def _ensure_naive_utc(value: datetime) -> datetime:
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
-
-
 def _heartbeat_is_healthy(storage: Storage, apartment_id: str, not_before: datetime) -> bool:
     """See this module's own docstring, "Comes back healthy"."""
 
     latest = storage.get_latest_heartbeat(apartment_id)
     if latest is None:
         return False
-    received_at = _ensure_naive_utc(latest.received_at)
+    received_at = naive_utc(latest.received_at)
     if received_at <= not_before:
         return False
     heartbeat = latest.heartbeat
     if not heartbeat.thermoctl.reachable:
         return False
-    return heartbeat.control.last_decision is not None
+    return heartbeat.control is not None and heartbeat.control.last_decision is not None
 
 
 def advance_rollout(storage: Storage, rollout_id: str, now: datetime) -> None:
     """One worker step for one rollout -- see the module docstring for the
     idempotency/one-at-a-time/concurrency reasoning."""
 
-    now_naive = _ensure_naive_utc(now)
+    now_naive = naive_utc(now)
 
     rollout = storage.get_rollout(rollout_id)
     if rollout is None or rollout.state != "running":
@@ -171,7 +165,7 @@ def advance_rollout(storage: Storage, rollout_id: str, now: datetime) -> None:
                 )
                 return
 
-            reported_at = _ensure_naive_utc(outcome.reported_at)
+            reported_at = naive_utc(outcome.reported_at)
             if _heartbeat_is_healthy(storage, in_progress.apartment_id, reported_at):
                 storage.mark_rollout_apartment_converged(
                     rollout_id, in_progress.apartment_id, now=now_naive

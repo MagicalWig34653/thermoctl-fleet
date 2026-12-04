@@ -6,9 +6,10 @@
 {% block crumb %}Wartungszugang{% endblock %}
 
 {% block content %}
-{# Specification section 7, "Maintenance access". Shows grant metadata, token
-   dates and the audit trail -- never tool answers, never tenant data. #}
-<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Befristeter Zugriff für den Wartungs-MCP (thermoctl-fleet-mcp) auf ein einzelnes Gateway: nur Ansehen und Prüfen, keine Shell, keine Regelung. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen das Gateway nicht. Das Gateway prüft jede Freigabe selbst.</p></div></div>
+{# Specification section 7, "Maintenance access", and 21.4 (restricted shell).
+   Shows grant metadata, token dates and the audit trail (for the shell: command
+   and exit code) -- never tool answers or shell output, never tenant data. #}
+<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Befristeter Zugriff für den Wartungs-MCP (thermoctl-fleet-mcp) auf ein einzelnes Gateway: Ansehen und Prüfen, oder mit eigener Freigabe eine eingeschränkte Shell ohne Root für höchstens 1 Stunde. Keine Regelung. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen das Gateway nicht. Das Gateway prüft jede Freigabe selbst.</p></div></div>
 
 {% if error %}
 <div class="notice error" role="alert">{{ icons.icon("alert") }}<div><b>{{ error }}</b></div></div>
@@ -29,11 +30,12 @@
     <h2 id="grants-heading">Aktive Freigaben</h2>
     {% if grants %}
     <div class="table-wrap"><table>
-        <thead><tr><th>Gateway</th><th>Grund</th><th>Erteilt von</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
+        <thead><tr><th>Gateway</th><th>Art</th><th>Grund</th><th>Erteilt von</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
         <tbody>
         {% for grant in grants %}
         <tr id="grant-{{ grant.grant_id }}">
             <td><strong>{{ grant.apartment_id }}</strong>{% if grant.label %}<div class="tiny muted">{{ grant.label }}</div>{% endif %}</td>
+            <td data-label="Art">{% if grant.shell %}Eingeschränkte Shell{% else %}Ansehen und Prüfen{% endif %}</td>
             <td data-label="Grund">{{ grant.reason }}</td>
             <td data-label="Erteilt von">{{ grant.username }}</td>
             <td data-label="Gültig bis">{{ grant.expires }}</td>
@@ -66,10 +68,15 @@
                 {% endfor %}
             </select>
         </label>
+        <fieldset class="grant-kind">
+            <legend class="field-label-text">Art</legend>
+            <label><input type="radio" name="kind" value="maintenance" checked> Ansehen und Prüfen (höchstens {{ max_hours }} Stunden)</label>
+            <label><input type="radio" name="kind" value="shell"> Eingeschränkte Shell (höchstens {{ max_shell_hours }} Stunde, ohne Root, Ausgabe wird nicht gespeichert)</label>
+        </fieldset>
         <label for="grant-reason"><span class="field-label-text">Grund</span>
             <input type="text" id="grant-reason" name="reason" maxlength="500" required autocomplete="off" placeholder="z. B. Gateway meldet sich unregelmäßig">
         </label>
-        <label for="grant-hours"><span class="field-label-text">Dauer in Stunden (höchstens {{ max_hours }})</span>
+        <label for="grant-hours"><span class="field-label-text">Dauer in Stunden (höchstens {{ max_hours }}, Shell höchstens {{ max_shell_hours }})</span>
             <input type="text" id="grant-hours" name="hours" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" value="{{ default_hours }}" required autocomplete="off">
         </label>
         <button class="button primary" type="submit"{% if not signer_ready %} disabled{% endif %}>Freigabe erteilen</button>
@@ -114,10 +121,10 @@
     <h2 id="audit-heading">Protokoll</h2>
     {% if audit %}
     <div class="table-wrap"><table>
-        <thead><tr><th>Zeit</th><th>Person</th><th>Gateway</th><th>Werkzeug</th><th>Ergebnis</th></tr></thead>
+        <thead><tr><th>Zeit</th><th>Person</th><th>Gateway</th><th>Werkzeug</th><th>Befehl</th><th>Ergebnis</th><th>Rückgabe</th></tr></thead>
         <tbody>
         {% for entry in audit %}
-        <tr><td>{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Gateway">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Ergebnis">{{ entry.status }}</td></tr>
+        <tr><td>{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Gateway">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td class="exit-cell" data-label="Rückgabe">{% if entry.exit_code is not none %}<span class="cell-label">Rückgabe</span> {{ entry.exit_code }}{% endif %}</td></tr>
         {% endfor %}
         </tbody>
     </table></div>

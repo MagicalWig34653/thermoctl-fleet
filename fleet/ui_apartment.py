@@ -96,7 +96,7 @@ history list (`CommandDisplay`, `build_command_history`).
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fleet.alarms import ABSENCE_THRESHOLD, AlarmKind
 from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
@@ -109,9 +109,15 @@ from fleet.storage import (
     FaultAcknowledgementRecord,
     HeartbeatHistoryEntry,
     Storage,
+    wear_day,
 )
-from fleet.storage_wear import wear_day
-from fleet.ui_format import format_local_datetime, format_technical_reason
+from fleet.ui_format import (
+    duration_text,
+    format_local_datetime,
+    format_technical_reason,
+    naive_utc,
+    relative_duration,
+)
 from fleet.ui_house import FAULT_KIND_LABELS, FAULT_NEXT_STEP_TEXT, NEXT_STEP_TEXT, STATUS_LABELS
 from fleet.ui_storage_wear import StorageWearDisplay, build_storage_wear_display
 from protocol import FaultKind
@@ -144,6 +150,7 @@ MAX_HISTORY_DAYS = 14
 # here (`KeyError`) instead of silently showing the raw enum value.
 ALARM_KIND_LABELS: dict[str, str] = {
     AlarmKind.NOT_REPORTING.value: "Meldet sich nicht",
+    AlarmKind.THERMOCTL_UNREACHABLE.value: "thermoctl nicht erreichbar",
 }
 
 # "Sonstige Meldung" (section 18.1/22.1: an unknown event-key prefix, or the
@@ -367,7 +374,7 @@ def _command_status_label(record: CommandRecord, now: datetime) -> str:
 
     if record.result_received_at is not None:
         return _STATUS_ERFOLGREICH if record.successful else _STATUS_FEHLGESCHLAGEN
-    if record.expires_at <= _naive_utc(now):
+    if record.expires_at <= naive_utc(now):
         return _STATUS_ABGELAUFEN
     if record.delivered_at is not None:
         return _STATUS_ZUGESTELLT
@@ -522,7 +529,7 @@ def _format_size_bytes(size_bytes: int) -> str:
     "how big is this file" (unlike RAM/disk *capacity*, which this
     codebase already reports in binary percentages elsewhere) -- a comma,
     not a period, as the decimal separator, matching every other
-    German-rendered number in this module (`_duration_text` et al. use
+    German-rendered number in this module (`fleet.ui_format.duration_text` et al. use
     whole numbers only, so this is the first fractional one)."""
 
     if size_bytes < 1000:
@@ -604,49 +611,6 @@ def clamp_history_days(days: int | str | None) -> int:
     if days < 1:
         return DEFAULT_HISTORY_DAYS
     return min(days, MAX_HISTORY_DAYS)
-
-
-def _naive_utc(value: datetime) -> datetime:
-    """Mirrors `fleet.storage._naive_utc`/`fleet.ui_house._naive_utc` -- a
-    small, private duplicate rather than importing a leading-underscore
-    helper across module boundaries; see either original for why (SQLite
-    stores naive UTC, a tz-aware `now` must be normalized the same way
-    before arithmetic against a stored timestamp)."""
-
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
-
-
-def _duration_text(seconds: float) -> str:
-    """The bare duration text (`"< 1 Min."`, `"14 Min."`, `"2 Std."`,
-    `"5 Tagen"`) for a non-negative number of seconds -- no `"vor"`/`"seit"`
-    prefix, callers attach their own. Negative input (a clock that moved
-    backwards) is clamped to zero, mirroring `fleet.ui_house
-    ._relative_duration`'s own guard."""
-
-    seconds = max(seconds, 0.0)
-    minutes = int(seconds // 60)
-    if minutes < 1:
-        return "< 1 Min."
-    if minutes < 60:
-        return f"{minutes} Min."
-    hours = int(seconds // 3600)
-    if hours < 24:
-        return f"{hours} Std."
-    days = int(seconds // 86400)
-    return f"{days} Tag{'en' if days != 1 else ''}"
-
-
-def _relative_duration(now: datetime, moment: datetime) -> str:
-    """`_duration_text` of `now - moment` -- the age of `moment` as seen
-    from `now`. Also reused, deliberately, for a plain duration between two
-    *given* moments (not "now"): `_build_timeline` below calls this with a
-    gap's end and start instead of `now`/a past moment, since "how long ago
-    was X" and "how long did the interval from X to Y last" are the exact
-    same subtraction."""
-
-    return _duration_text((_naive_utc(now) - _naive_utc(moment)).total_seconds())
 
 
 @dataclass(frozen=True)
@@ -991,9 +955,9 @@ def _close_run(run_rows: list[HeartbeatHistoryEntry], now: datetime) -> tuple[Ti
         1 for row in run_rows if (row.received_at - row.sent_at) > ABSENCE_THRESHOLD
     )
     when_text = (
-        f"vor {_relative_duration(now, start)}"
+        f"vor {relative_duration(now, start)}"
         if len(run_rows) == 1
-        else f"von {_relative_duration(now, start)} bis {_relative_duration(now, end)}"
+        else f"von {relative_duration(now, start)} bis {relative_duration(now, end)}"
     )
     entry = TimelineEntry(
         is_gap=False,
@@ -1052,10 +1016,10 @@ def _build_timeline(rows: list[HeartbeatHistoryEntry], now: datetime) -> list[Ti
                     is_gap=True,
                     label="Lücke",
                     when_text=(
-                        f"{_relative_duration(now, previous_sent_at)} bis "
-                        f"{_relative_duration(now, row.sent_at)}"
+                        f"{relative_duration(now, previous_sent_at)} bis "
+                        f"{relative_duration(now, row.sent_at)}"
                     ),
-                    duration_text=_relative_duration(row.sent_at, previous_sent_at),
+                    duration_text=relative_duration(row.sent_at, previous_sent_at),
                     heartbeat_count=None,
                     caught_up_count=None,
                 )
@@ -1124,9 +1088,9 @@ def _build_alarm_display(alarm: AlarmRecord, now: datetime) -> AlarmDisplay:
     return AlarmDisplay(
         kind_label=_alarm_kind_label(alarm.kind),
         open=alarm.cleared_at is None,
-        raised_text=f"vor {_relative_duration(now, alarm.raised_at)}",
+        raised_text=f"vor {relative_duration(now, alarm.raised_at)}",
         cleared_text=(
-            f"vor {_relative_duration(now, alarm.cleared_at)}"
+            f"vor {relative_duration(now, alarm.cleared_at)}"
             if alarm.cleared_at is not None
             else None
         ),
@@ -1138,9 +1102,10 @@ def _detail_status(
     has_open_alarm: bool,
     open_fault_count: int,
     outdated: bool,
+    thermoctl_unreachable: bool = False,
 ) -> tuple[str, str, str | None]:
     """Mirrors `fleet.ui_house._category`'s own ordering exactly (alarm >
-    fault > outdated > never-reported > ok) so the status chip here never
+    unreachable > fault > outdated > never-reported > ok) so the status chip here never
     disagrees with the tile that linked to this page -- returns the status
     key plus its already-rendered label/next-step text (both from
     `fleet.ui_house`'s own dicts, the single source of truth for this
@@ -1148,6 +1113,8 @@ def _detail_status(
 
     if has_open_alarm:
         status = "alarm"
+    elif thermoctl_unreachable:
+        status = "unreachable"
     elif open_fault_count:
         status = "fault"
     elif outdated:
@@ -1242,16 +1209,16 @@ def build_apartment_detail(
     # `FaultAcknowledgementRecord`'s docstring defines (`fault_kind`,
     # `zone`, `since`, all already `apartment_id`-scoped by the query).
     acknowledgements: dict[tuple[str, str, datetime], FaultAcknowledgementRecord] = {
-        (ack.fault_kind, ack.zone, _naive_utc(ack.since)): ack
+        (ack.fault_kind, ack.zone, naive_utc(ack.since)): ack
         for ack in storage.list_fault_acknowledgements_for_apartment(apartment_id)
     }
 
     def _open_fault_display(fault: OpenFault) -> OpenFaultDisplay:
-        ack = acknowledgements.get((str(fault.kind), fault.zone, _naive_utc(fault.since)))
+        ack = acknowledgements.get((str(fault.kind), fault.zone, naive_utc(fault.since)))
         return OpenFaultDisplay(
             kind_label=FAULT_KIND_LABELS[fault.kind],
             zone=fault.zone,
-            since_text=f"seit {_relative_duration(now, fault.since)}",
+            since_text=f"seit {relative_duration(now, fault.since)}",
             fault_kind=str(fault.kind),
             since=fault.since,
             acknowledged_by=ack.acknowledged_by if ack is not None else None,
@@ -1278,7 +1245,7 @@ def build_apartment_detail(
             )
             for entry in latest.heartbeat.devices.per_device
         ]
-        if latest is not None
+        if latest is not None and latest.heartbeat.devices is not None
         else []
     )
 
@@ -1289,7 +1256,7 @@ def build_apartment_detail(
             kind_label=_fault_kind_label(event.fault_kind),
             key=event.schluessel,
             severity=event.schwere,
-            received_text=f"vor {_relative_duration(now, event.received_at)}",
+            received_text=f"vor {relative_duration(now, event.received_at)}",
             severity_label=SEVERITY_LABELS.get(event.schwere, event.schwere),
         )
         for event in storage.list_events_for_apartment(
@@ -1311,8 +1278,9 @@ def build_apartment_detail(
         )
     ]
     # The status chip must see an open alarm even when only an older page
-    # is on screen, so it asks the database instead of the visible page.
-    has_open_alarm = storage.has_open_alarm_for_apartment(apartment_id)
+    # is on screen, so it asks the database instead of the visible page. Only
+    # the absence alarm: "thermoctl nicht erreichbar" follows the heartbeat.
+    has_open_alarm = _absence_alarm_open(storage, apartment_id)
 
     if latest is None:
         status, status_label, next_step_text = _detail_status(
@@ -1368,11 +1336,13 @@ def build_apartment_detail(
         )
 
     heartbeat = latest.heartbeat
+    devices, control = heartbeat.devices, heartbeat.control
     status, status_label, next_step_text = _detail_status(
         never_reported=False,
         has_open_alarm=has_open_alarm,
         open_fault_count=len(open_faults),
         outdated=latest.outdated,
+        thermoctl_unreachable=not heartbeat.thermoctl.reachable,
     )
     return ApartmentDetail(
         apartment_id=apartment_id,
@@ -1385,16 +1355,24 @@ def build_apartment_detail(
         next_step_text=next_step_text,
         open_faults=open_faults,
         past_faults=past_faults,
-        weakest_battery_percent=heartbeat.devices.weakest_battery_percent,
-        worst_signal_quality=heartbeat.devices.worst_signal_quality,
-        silent_devices=heartbeat.devices.silent_devices,
-        zigbee_bridge=_format_zigbee_bridge(heartbeat.devices.zigbee_bridge),
+        weakest_battery_percent=devices.weakest_battery_percent if devices else None,
+        worst_signal_quality=devices.worst_signal_quality if devices else None,
+        silent_devices=devices.silent_devices if devices else None,
+        zigbee_bridge=(
+            _format_zigbee_bridge(devices.zigbee_bridge)
+            if devices and devices.zigbee_bridge != "unknown"
+            else None
+        ),
         per_device=per_device,
         agent_version=heartbeat.agent,
         thermoctl_version=heartbeat.thermoctl.version,
         protocol_version=heartbeat.protocol_version,
         outdated=latest.outdated,
-        uptime_text=_duration_text(heartbeat.system.uptime_s),
+        uptime_text=(
+            None
+            if heartbeat.system.uptime_s is None
+            else duration_text(heartbeat.system.uptime_s)
+        ),
         memory_free_percent=heartbeat.system.memory_free_percent,
         disk_free_percent=heartbeat.system.disk_free_percent,
         # Acceptance check B1: once the agent reports the data area, the
@@ -1404,10 +1382,14 @@ def build_apartment_detail(
         clock_drift_s=heartbeat.system.clock_drift_s,
         mode=heartbeat.thermoctl.mode,
         thermoctl_reachable=heartbeat.thermoctl.reachable,
-        last_decision_text=f"vor {_relative_duration(now, heartbeat.control.last_decision)}",
-        zones=heartbeat.control.zones,
-        zones_without_reading=heartbeat.control.zones_without_reading,
-        zones_with_heat_demand=heartbeat.control.zones_with_heat_demand,
+        last_decision_text=(
+            f"vor {relative_duration(now, control.last_decision)}"
+            if control and control.last_decision
+            else None
+        ),
+        zones=control.zones if control else None,
+        zones_without_reading=control.zones_without_reading if control else None,
+        zones_with_heat_demand=control.zones_with_heat_demand if control else None,
         alarms=alarms,
         alarms_paging=alarms_paging,
         past_faults_paging=faults_paging,
@@ -1424,7 +1406,7 @@ def build_apartment_detail(
         desired_state_history=desired_state_history_displays,
         desired_state_outcome=desired_state_outcome_display,
         desired_state_active=False,
-        last_contact_text=f"vor {_relative_duration(now, latest.received_at)}",
+        last_contact_text=f"vor {relative_duration(now, latest.received_at)}",
         fleet_path=_fleet_path_display(heartbeat.fleet_path),
         storage_wear=build_storage_wear_display(
             heartbeat.storage,

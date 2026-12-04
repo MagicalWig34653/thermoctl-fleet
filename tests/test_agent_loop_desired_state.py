@@ -547,7 +547,7 @@ def test_run_executes_an_unrelated_command_while_reconcile_blocks(
                     "reconcile was still blocking -- the immediate trigger "
                     "blocked the command thread."
                 )
-                assert row.successful is False  # `_handle_report_now`'s own honest failure
+                assert row.successful is False  # `_handle_report_now`: no reporter configured here
                 # Genuinely still inside the command's own real expiry --
                 # not merely reported "eventually", after it had already
                 # expired.

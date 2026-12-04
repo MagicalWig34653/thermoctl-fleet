@@ -3157,7 +3157,8 @@ def tenant_change_confirm_submit(
 def fault_acknowledge_submit(
     apartment_id: str,
     fault_kind: str = Form(...),
-    zone: str = Form(...),
+    # Empty for a fault of the whole installation (the Zigbee bridge).
+    zone: str = Form(""),
     since: str = Form(...),
     note: str = Form(""),
     csrf_token: str = Form(...),

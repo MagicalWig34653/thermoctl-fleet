@@ -451,8 +451,8 @@ dialog::backdrop{background:color-mix(in oklch, var(--foreground) 33%, transpare
 .dialog-content label{display:block;font-size:12px;margin-top:16px}
 .dialog-content input,.dialog-content select{display:block;width:100%;margin-top:6px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
-.ui-form .button--danger,.account-passkeys .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
-.ui-form .button--danger:hover,.account-passkeys .button--danger:hover{background:var(--redbg)}
+.ui-form .button--danger,.account-passkeys .button--danger,.table-wrap .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
+.ui-form .button--danger:hover,.account-passkeys .button--danger:hover,.table-wrap .button--danger:hover{background:var(--redbg)}
 .toast{position:fixed;bottom:25px;left:calc(50% + 100px);transform:translateX(-50%);background:var(--primary);color:var(--primary-foreground);padding:13px 20px;border-radius:9px;font-size:12px;box-shadow:0 5px 25px color-mix(in oklch, var(--foreground) 13%, transparent);z-index:100;max-width:90vw}
 .skip{position:fixed;top:-80px;left:20px;z-index:100;background:var(--background);padding:10px}
 .skip:focus{top:10px}
@@ -743,7 +743,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .chevron-cell a{display:flex;justify-content:flex-end}
 .table-wrap tbody tr:hover{background:var(--secondary)}
 .table-wrap td.status-cell,.table-wrap td.storage-cell{white-space:nowrap}
-.table-wrap td.storage-cell .cell-label{display:none}
+.table-wrap td.storage-cell .cell-label,.table-wrap td.exit-cell .cell-label{display:none}
 .unit-title small{display:block}
 .unit-title>span:last-child{min-width:0}
 
@@ -802,7 +802,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .table-wrap td.empty{grid-column:1/-1;grid-row:auto;padding:30px 0}
 .signal-table td.devices-cell{grid-column:1/-1;grid-row:4;font-size:11px}
 .table-wrap td.storage-cell{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:8px}
-.table-wrap td.storage-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
+.table-wrap td.storage-cell .cell-label,.table-wrap td.exit-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
 .table-wrap{position:static}
 .rollout-form-pair{grid-template-columns:1fr}
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
@@ -910,6 +910,11 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 .maintenance-subheading{margin:20px 0 4px;font-size:15px}
 .mcp-token{overflow-wrap:anywhere;word-break:break-all}
+.grant-kind{display:grid;gap:8px}
+.grant-kind label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.grant-kind input{margin-top:3px;flex:none}
+/* Wraps inside its column instead of widening the table past its card. */
+.shell-command{display:inline-block;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}

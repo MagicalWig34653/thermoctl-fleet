@@ -10,6 +10,11 @@ What fleet does here is convenience and audit, **not** the security boundary:
 the agent checks signature, gateway, expiry and revocation itself
 (`agent/maintenance.py`). Fleet refuses early for a clear error message and so a
 revoked grant does not even reach the device.
+
+The restricted shell (card 068303EB): a grant of its own (class `shell` alone, at
+most one hour). Fleet audits command and exit code; the command's **output** is
+never written to the database -- it waits in this process's memory for the MCP
+call that asked for it, at most `_SHELL_OUTPUT_KEPT`, and is handed over once.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import hashlib
 import math
 import os
 import secrets
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -28,15 +34,17 @@ from sqlalchemy import DateTime, Integer, String, Text, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import Base, Storage
+from fleet.storage import Base, Storage, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_GRANT_DURATION,
+    MAX_SHELL_GRANT_DURATION,
     MCP_TOKEN_PREFIX,
     MaintenanceGrant,
     MaintenanceRequest,
     MaintenanceResult,
     MaintenanceTool,
+    ShellOutput,
     SignedGrant,
     ToolClass,
 )
@@ -46,10 +54,10 @@ MAX_TOKEN_DAYS = 90
 
 _SIGNER_URL_ENV = "FLEET_MAINTENANCE_SIGNER_URL"
 _SIGNER_TOKEN_ENV = "FLEET_MAINTENANCE_SIGNER_TOKEN"  # noqa: S105 -- env var name
-
-
-def _naive(value: datetime) -> datetime:
-    return value.astimezone(UTC).replace(tzinfo=None)
+# How long a shell output waits in memory for its MCP call (which waits ~20 s).
+_SHELL_OUTPUT_KEPT = timedelta(minutes=2)
+_shell_outputs: dict[str, tuple[datetime, str]] = {}
+_shell_outputs_lock = threading.Lock()
 
 
 def _aware(value: datetime) -> datetime:
@@ -107,6 +115,9 @@ class MaintenanceAuditRecord(Base):
     grant_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     tool: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
+    # The restricted shell only: what was run and how it ended -- never its output.
+    command: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 @dataclass(frozen=True)
@@ -118,6 +129,7 @@ class ActiveGrant:
     reason: str
     expires_at: datetime
     signed: SignedGrant
+    classes: tuple[ToolClass, ...]
 
 
 @dataclass(frozen=True)
@@ -128,6 +140,8 @@ class AuditEntry:
     grant_id: str | None
     tool: str
     status: str
+    command: str | None = None
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -161,15 +175,24 @@ class MaintenanceStore:
         reason: str,
         hours: float,
         now: datetime,
+        shell: bool = False,
     ) -> ActiveGrant:
+        """`shell=True`: the restricted shell's own grant, at most one hour. The
+        signer and the agent enforce the same limit again on their own."""
+
         reason = reason.strip()
         if not reason:
             raise GrantError("Bitte einen Grund angeben.")
+        limit, message = (
+            (MAX_SHELL_GRANT_DURATION, "Eine Shell-Freigabe dauert höchstens 1 Stunde.")
+            if shell
+            else (MAX_GRANT_DURATION, "Eine Freigabe dauert höchstens 24 Stunden.")
+        )
         if not math.isfinite(hours):
-            raise GrantError("Eine Freigabe dauert höchstens 24 Stunden.")
+            raise GrantError(message)
         duration = timedelta(hours=hours)
-        if duration <= timedelta(0) or duration > MAX_GRANT_DURATION:
-            raise GrantError("Eine Freigabe dauert höchstens 24 Stunden.")
+        if duration <= timedelta(0) or duration > limit:
+            raise GrantError(message)
         apartment = self._storage.get_apartment(apartment_id)
         if apartment is None or apartment.state == "retired":
             raise GrantError("Unbekanntes oder stillgelegtes Gateway.")
@@ -177,7 +200,7 @@ class MaintenanceStore:
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,
             apartment_id=apartment_id,
-            classes=[ToolClass.SEE, ToolClass.CHECK],
+            classes=[ToolClass.SHELL] if shell else [ToolClass.SEE, ToolClass.CHECK],
             person=username,
             reason=reason[:500],
             not_before=start,
@@ -195,15 +218,22 @@ class MaintenanceStore:
                     username=username,
                     reason=grant.reason,
                     classes=",".join(grant.classes),
-                    created_at=_naive(start),
-                    expires_at=_naive(grant.expires_at),
+                    created_at=naive_utc(start),
+                    expires_at=naive_utc(grant.expires_at),
                     payload=signed.payload,
                     signature=signed.signature,
                 )
             )
         self.audit(username, apartment_id, grant.grant_id, "grant", "created", now)
         return ActiveGrant(
-            grant.grant_id, apartment_id, user_id, username, grant.reason, grant.expires_at, signed
+            grant.grant_id,
+            apartment_id,
+            user_id,
+            username,
+            grant.reason,
+            grant.expires_at,
+            signed,
+            tuple(grant.classes),
         )
 
     def _active(self, record: MaintenanceGrantRecord) -> ActiveGrant:
@@ -215,22 +245,28 @@ class MaintenanceStore:
             reason=record.reason,
             expires_at=_aware(record.expires_at),
             signed=SignedGrant(payload=record.payload, signature=record.signature),
+            classes=tuple(ToolClass(value) for value in record.classes.split(",")),
         )
 
     def list_active_grants(self, now: datetime, user_id: int | None = None) -> list[ActiveGrant]:
         with self._storage.session() as session:
             query = select(MaintenanceGrantRecord).where(
                 MaintenanceGrantRecord.revoked_at.is_(None),
-                MaintenanceGrantRecord.expires_at > _naive(now),
+                MaintenanceGrantRecord.expires_at > naive_utc(now),
             )
             if user_id is not None:
                 query = query.where(MaintenanceGrantRecord.user_id == user_id)
             rows = session.scalars(query.order_by(MaintenanceGrantRecord.created_at)).all()
             return [self._active(row) for row in rows]
 
-    def active_grant(self, apartment_id: str, user_id: int, now: datetime) -> ActiveGrant | None:
+    def active_grant(
+        self, apartment_id: str, user_id: int, now: datetime, tool_class: ToolClass
+    ) -> ActiveGrant | None:
+        """The caller's own active grant for this gateway that covers the class --
+        a maintenance grant never opens the shell, a shell grant nothing else."""
+
         for grant in self.list_active_grants(now, user_id):
-            if grant.apartment_id == apartment_id:
+            if grant.apartment_id == apartment_id and tool_class in grant.classes:
                 return grant
         return None
 
@@ -239,7 +275,7 @@ class MaintenanceStore:
             record = session.get(MaintenanceGrantRecord, grant_id)
             if record is None or record.revoked_at is not None:
                 return False
-            record.revoked_at = _naive(now)
+            record.revoked_at = naive_utc(now)
             record.revoked_by = username
             apartment_id = record.apartment_id
         self._enqueue(
@@ -265,8 +301,8 @@ class MaintenanceStore:
                     request_id=request.request_id,
                     apartment_id=apartment_id,
                     body=request.model_dump_json(),
-                    created_at=_naive(now),
-                    expires_at=_naive(request.expires_at),
+                    created_at=naive_utc(now),
+                    expires_at=naive_utc(request.expires_at),
                 )
             )
 
@@ -277,6 +313,7 @@ class MaintenanceStore:
         lines: int | None,
         person: str,
         now: datetime,
+        command: str | None = None,
     ) -> MaintenanceRequest:
         request = MaintenanceRequest(
             request_id=uuid.uuid4().hex,
@@ -284,6 +321,7 @@ class MaintenanceStore:
             tool=tool,
             grant=grant.signed,
             lines=lines,
+            command=command,
         )
         self._enqueue(request, grant.apartment_id, now)
         return request
@@ -295,24 +333,44 @@ class MaintenanceStore:
                 .where(
                     MaintenanceRequestRecord.apartment_id == apartment_id,
                     MaintenanceRequestRecord.result_at.is_(None),
-                    MaintenanceRequestRecord.expires_at > _naive(now),
+                    MaintenanceRequestRecord.expires_at > naive_utc(now),
                 )
                 .order_by(MaintenanceRequestRecord.created_at)
             ).all()
             for row in rows:
                 if row.delivered_at is None:
-                    row.delivered_at = _naive(now)
+                    row.delivered_at = naive_utc(now)
             return [MaintenanceRequest.model_validate_json(row.body) for row in rows]
 
     def store_result(self, apartment_id: str, result: MaintenanceResult, now: datetime) -> bool:
+        """A shell output goes to memory for the waiting MCP call; the database
+        gets the result without it. An answer to a request the caller already
+        gave up on (`give_up`) is accepted and dropped."""
+
+        output = result.output
         with self._storage.session() as session:
             record = session.get(MaintenanceRequestRecord, result.request_id)
             if record is None or record.apartment_id != apartment_id:
                 return False
             if record.result_at is None:
+                if isinstance(output, ShellOutput):
+                    _keep_shell_output(result.request_id, output.output, now)
+                    result = result.model_copy(
+                        update={"output": output.model_copy(update={"output": ""})}
+                    )
                 record.result_json = result.model_dump_json()
-                record.result_at = _naive(now)
+                record.result_at = naive_utc(now)
             return True
+
+    def give_up(self, request_id: str, now: datetime) -> None:
+        """The MCP call stopped waiting: the request is not delivered any more, and
+        a late answer is not kept."""
+
+        with self._storage.session() as session:
+            record = session.get(MaintenanceRequestRecord, request_id)
+            if record is not None and record.result_at is None:
+                record.result_at = naive_utc(now)
+        take_shell_output(request_id)
 
     def get_result(self, request_id: str) -> MaintenanceResult | None:
         with self._storage.session() as session:
@@ -333,8 +391,8 @@ class MaintenanceStore:
             record = MaintenanceTokenRecord(
                 user_id=user_id,
                 token_hash=_hash(raw),
-                created_at=_naive(now),
-                expires_at=_naive(now + timedelta(days=days)),
+                created_at=naive_utc(now),
+                expires_at=naive_utc(now + timedelta(days=days)),
             )
             session.add(record)
             session.flush()
@@ -352,12 +410,12 @@ class MaintenanceStore:
             )
             if record is None or record.revoked_at is not None:
                 return None
-            if record.expires_at <= _naive(now):
+            if record.expires_at <= naive_utc(now):
                 return None
             return record.user_id
 
     def list_tokens(self, user_id: int, now: datetime | None = None) -> list[TokenInfo]:
-        moment = _naive(now or datetime.now(UTC))
+        moment = naive_utc(now or datetime.now(UTC))
         with self._storage.session() as session:
             rows = session.scalars(
                 select(MaintenanceTokenRecord)
@@ -375,7 +433,7 @@ class MaintenanceStore:
             record = session.get(MaintenanceTokenRecord, token_id)
             if record is None or record.user_id != user_id or record.revoked_at is not None:
                 return False
-            record.revoked_at = _naive(now)
+            record.revoked_at = naive_utc(now)
             return True
 
     # -- audit ---------------------------------------------------------------------
@@ -388,16 +446,20 @@ class MaintenanceStore:
         tool: str,
         status: str,
         now: datetime,
+        command: str | None = None,
+        exit_code: int | None = None,
     ) -> None:
         with self._storage.session() as session:
             session.add(
                 MaintenanceAuditRecord(
-                    at=_naive(now),
+                    at=naive_utc(now),
                     person=person[:255],
                     apartment_id=apartment_id[:128],
                     grant_id=grant_id,
                     tool=tool[:32],
                     status=status[:32],
+                    command=command,
+                    exit_code=exit_code,
                 )
             )
 
@@ -410,9 +472,33 @@ class MaintenanceStore:
                 query.order_by(MaintenanceAuditRecord.id.desc()).limit(limit)
             ).all()
             return [
-                AuditEntry(_aware(r.at), r.person, r.apartment_id, r.grant_id, r.tool, r.status)
+                AuditEntry(
+                    _aware(r.at),
+                    r.person,
+                    r.apartment_id,
+                    r.grant_id,
+                    r.tool,
+                    r.status,
+                    r.command,
+                    r.exit_code,
+                )
                 for r in rows
             ]
+
+
+def _keep_shell_output(request_id: str, text: str, now: datetime) -> None:
+    with _shell_outputs_lock:
+        for stale in [k for k, (at, _) in _shell_outputs.items() if now - at > _SHELL_OUTPUT_KEPT]:
+            del _shell_outputs[stale]
+        _shell_outputs[request_id] = (now, text)
+
+
+def take_shell_output(request_id: str) -> str | None:
+    """Hands a shell output over once and forgets it."""
+
+    with _shell_outputs_lock:
+        entry = _shell_outputs.pop(request_id, None)
+    return entry[1] if entry is not None else None
 
 
 def get_grant_signer() -> GrantSigner | None:
@@ -440,4 +526,5 @@ __all__ = [
     "SignerUnavailable",
     "TokenInfo",
     "get_grant_signer",
+    "take_shell_output",
 ]

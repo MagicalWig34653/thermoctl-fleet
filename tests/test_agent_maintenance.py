@@ -68,7 +68,8 @@ def _assert_rejected(result: MaintenanceResult, reason: RejectionReason) -> None
 # -- every tool, against seeded tenant data -------------------------------------
 
 
-@pytest.mark.parametrize("tool", list(MaintenanceTool))
+# The shell has its own grant and its own tests (tests/test_agent_maintenance_shell.py).
+@pytest.mark.parametrize("tool", [t for t in MaintenanceTool if t != MaintenanceTool.SHELL])
 def test_every_tool_answers_without_any_seeded_name_value_or_secret(
     tmp_path: Path, key: Ed25519PrivateKey, tool: MaintenanceTool
 ) -> None:

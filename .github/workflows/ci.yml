@@ -48,6 +48,47 @@ jobs:
       # contract, section 18.3) and tests/test_image_config.py (section 19).
       - run: pytest -v
 
+  # Card 0DC50CB8: the agent reads a real thermoctl (`GET /api/v1/health`) and
+  # `run` delivers heartbeats. thermoctl gets its own environment.
+  thermoctl-e2e:
+    runs-on: ubuntu-latest
+    env:
+      THERMOCTL_E2E_SOURCE: ${{ github.workspace }}/.thermoctl
+      THERMOCTL_E2E_PYTHON: ${{ github.workspace }}/.thermoctl-venv/bin/python
+      THERMOCTL_E2E_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MagicalWig34653/thermoctl
+          path: .thermoctl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      # Same cap as pyproject.toml: thermoctl's fastapi breaks with
+      # opentelemetry-api 1.46.0 (every request 500). Drop together.
+      - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl "opentelemetry-api<1.46"
+      - run: pytest --no-cov -v tests/test_agent_thermoctl_reader.py tests/test_agent_heartbeat_run_e2e.py
+
+  # The restricted maintenance shell (card 068303EB) on a real systemd host: installs
+  # account, units and sudo rule as root on the throwaway runner and proves that
+  # database, keys, Wi-Fi profile and journal are not readable and every command ends.
+  shell-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: sudo -E env "PATH=$PATH" THERMOCTL_SHELL_E2E=1 "$(which python)" -m pytest --no-cov -v -rs tests/test_shell_e2e.py
+      - name: Shell unit log on failure
+        if: failure()
+        run: sudo journalctl --no-pager -u 'thermoctl-shell*' -n 200 || true
+
   check-mariadb:
     runs-on: ubuntu-latest
     services:

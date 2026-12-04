@@ -83,7 +83,7 @@ def test_heartbeat_with_unknown_fault_kind_is_rejected() -> None:
         Heartbeat.model_validate(malformed)
 
 
-def test_protocol_version_is_exactly_14() -> None:
+def test_protocol_version_is_exactly_16() -> None:
     """A tripwire for a forgotten bump (cross-review, 2026-10-02):
     `protocol/version.py`'s own docstring says any change to a model in
     `protocol/` -- including a purely additive one -- bumps
@@ -102,7 +102,7 @@ def test_protocol_version_is_exactly_14() -> None:
     one tripwire allowed to pin the *current* value exactly, and it is
     expected to be edited on every single future bump, not relaxed."""
 
-    assert PROTOCOL_VERSION == 14
+    assert PROTOCOL_VERSION == 16
 
 
 # -- per-device battery/signal (P6.3, section 12's "Decided afterward",

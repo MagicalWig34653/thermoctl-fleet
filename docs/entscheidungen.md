@@ -33,6 +33,137 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
 - **Folge:** Neu sind nur Add-on-Seite, „Backup prüfen“ im Browser, die Quelle „externe
   Instanz“ mit Vorprüfungen und der Umzugsbericht. Fragen 1 bis 6 stehen auf der Karte.
 
+## 2026-12-04: Swarm veröffentlicht Port 28000, Proxy-Overlay nur per override.yaml (Karte 5F4E8E9A)
+Entscheidung (Lino, „so wie bei Todolino oder Timetrack“): `deploy/swarm/stack.yaml`
+veröffentlicht Container-Port 8000 über das Routing-Mesh (`PUBLISHED_PORT`, Standard 28000,
+`mode: ingress`). Das Overlay ist optional: `FLEET_PROXY_NETWORK` plus untracktes
+`deploy/swarm/override.yaml` (Vorlage `override.example.yaml`), das `update.sh` anhängt,
+sobald es existiert. `setup.sh` nimmt kein Netz-Argument mehr. Ist `FLEET_PROXY_NETWORK`
+gesetzt und fehlt `override.yaml`, bricht `update.sh` ab. Grund: gleicher Betriebsweg wie die
+anderen Stacks; 28000 kollidiert nicht mit Timetrack (18080) und Todolino (38080); der Abbruch
+verhindert, dass bestehende Overlay-Installationen nach dem Update still unerreichbar werden.
+Folge: Port per Firewall nur für den Proxy; `FLEET_UI_TRUSTED_PROXIES` = `ingress`-Subnetz.
+
+## 2026-12-04: Zeitkonvention gehört `storage`, `ui_format` reicht weiter (Karte 0CE6E3EB, L2)
+
+- **Entscheidung:** `naive_utc`, `BERLIN` und `wear_day` stehen in `fleet/storage.py`.
+  `fleet/ui_format.py` importiert `naive_utc` und `BERLIN` von dort und ist der eine Ort für
+  Zeit- und Dauertexte der UI. Nicht-UI-Module (`alarms`, `rollout`, `maintenance`) holen
+  `naive_utc` aus `storage`.
+- **Grund:** `storage` darf nicht von `ui_*` abhängen, und `storage_wear` wird von `storage`
+  importiert, kann `BERLIN` also nicht von dort holen. Der Test
+  `test_no_fleet_module_keeps_its_own_time_helper_copy` hält das fest.
+
+## 2026-12-04: Matter im Mieter-WLAN über eine enge Firewall-Ausnahme (Lino, Karte 4366C90C)
+Entscheidung: Die Gateway-Firewall bekommt eine Ausnahme nur für Matter und mDNS, nur auf
+dem WLAN-Anschluss, nur aus dem lokalen Netz (Frage 7DECB3D1). Ethernet und LTE bleiben
+dicht. Umsetzung auf Karte 79C4B820, sicherheitsrelevant, Rücklesen in der Hauptsitzung.
+Grund: Ohne Ausnahme sehen Apple Home und andere Matter-Steuerungen der Mieter das Gateway
+nicht; `image/common/technician/nftables.conf` verwirft heute alles außer USB-C.
+
+## 2026-12-04: Gateway-Plattform und Variante „nur Cloud“ (Lino, Karte 4366C90C)
+Entscheidung: Alle Wohnungen bekommen das CM5-IO-WIRELESS-BASE wie das Muster, mit je
+zwei gebohrten Antennenlöchern (ca. 349 € je Wohnung; Frage 62159481). Die Variante
+„nur Cloud“ (nur Dongle Max im Mieter-WLAN) wird nicht weiter verfolgt, auch nicht als
+Laborvergleich (Frage FF3177B8). Grund: eine Plattform, ein Image; „nur Cloud“ ist nicht
+ausfallsicher und widerspricht Spezifikation 1 und 6.
+
+## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
+Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB
+mit WLAN, CM5-IO-WIRELESS-BASE, Dongle Max, LTE als M.2-Modul, 12 V Hutschiene).
+`thermoctl/docs/konzept-hardware.md` (30.11., CM4 mit Cat-1-HAT) ist damit überholt.
+Grund: Die Bestellung vom 2.12. hat die Plattform festgelegt; ein zweites, älteres
+Hardware-Konzept daneben wäre ein toter Pfad. Abweichungen von der Spezifikation
+(19.6 kein System-A/B, 23.4 WLAN aus) stehen dort in Abschnitt 10.
+
+## 2026-12-04: thermoctl nicht erreichbar ist ein Alarm mit hoher Dringlichkeit
+Entscheidung (Brain): Spezifikation Abschnitt 8 gilt. `thermoctl.reachable=false` löst den
+Alarm `thermoctl_unreachable` aus; Kachel und Chip zeigen "thermoctl nicht erreichbar",
+nie "In Ordnung". Grund: Die Heizungsregelung dieser Wohnung ist dann nicht beobachtbar.
+
+## 2026-12-04: `system.disk_free_percent` misst die Datenpartition
+Entscheidung: freier Anteil des Dateisystems mit `/var/lib/thermoctl`
+(`agent/thermoctl_reader.py`, `read_system_state`). Grund: Dort schreibt die Anlage; läuft
+es voll, steht die Regelung. Spezifikation Abschnitt 5 und 10.3 sind angeglichen.
+
+## 2026-12-04: Ein Testzertifikat-Erzeuger für Tests und Werkzeuge (Karte 4912AE25)
+Entscheidung: Wegwerf-CA und Leaf entstehen nur in `tools/test_tls.generate_ca_and_leaf`.
+Unterschiede (SAN-Liste, Gültigkeit) sind Parameter, keine Kopie. `tests` darf `tools`
+importieren, `tools` nie `tests`; `fleet/`, `agent/`, `protocol/` importieren es nicht.
+Grund: vier Kopien drifteten schon (DNS-Eintrag `127.0.0.1` in `mac-test-vm`).
+
+## 2026-12-04: Protokoll 15, unbekannte Werte bleiben leer
+Entscheidung: Version, Modus, Regelung, Geräte und Systemwerte dürfen fehlen.
+Grund: Ist thermoctl nicht lesbar, wäre jeder Ersatzwert erfunden. Folge: erst Fleet,
+dann Agents aktualisieren.
+
+## 2026-12-04: Der Agent liest nur `GET /api/v1/health`
+Entscheidung: ein Endpunkt, ein Token mit `health.read` (statt der vorhandenen Endpunkte,
+Abschnitt 10 der Spezifikation). Grund: Der Agent braucht keine weiteren Rechte und sieht
+keine Mieterdaten. Adresse und Tokendatei sind nur lokal einstellbar.
+
+## 2026-12-04: Uhrabweichung aus dem `Date`-Header von Fleet
+Entscheidung: `GET /healthz`, Genauigkeit rund 1 s. Grund: keine zweite Zeitquelle nötig,
+die Alarmgrenze liegt bei 60 s.
+
+## 2026-12-04: Spezifikationsplatzhalter gelten in Pflege-Runden nicht als tote Pfade (Karte 3ACB6732)
+
+- **Entscheidung:** Die Stufe-2-Platzhalter in `agent/loop.py` (`factory_reset`,
+  `open_access`, `esim_*` mit `NotImplementedError` und Abschnittsverweis) sind keine
+  Aufräumbefunde. Eine Pflege-Runde schlägt sie nicht zum Löschen vor.
+- **Grund:** Die Spezifikation verlangt sie so. `open_access` ist zudem der Prüfanker für
+  Sicherheitsgrundsatz 5 (Pentest-Check). Sie zu löschen hieße, eine schon getroffene
+  Entscheidung neu aufzurollen.
+- **Folge:** Aufräumkarten zielen zuerst auf doppelte Lösungen
+  (`docs/entflechten-2026-12-04.md`, L1 bis L3).
+
+## 2026-12-04: Budget für Shell-Freigaben im Signierdienst (Karte 068303EB, Kreuzreview)
+
+- **Entscheidung:** Der Signierdienst signiert höchstens 4 Shell-Freigaben je gleitender
+  Stunde für die ganze Flotte (`--max-shell-grants-per-hour`), gezählt aus seinem eigenen
+  Protokoll; ist das Protokoll unlesbar, signiert er keine (fail closed). Die Oberfläche
+  meldet die Ablehnung im Klartext.
+- **Grund:** Der Fleet-Webdienst hält das Token des Signierdienstes. Ein übernommener
+  Webdienst könnte sonst für jedes Gateway stündlich eine Shell-Freigabe holen. Ein zweiter
+  Faktor am Signierdienst wäre stärker, braucht aber eine eigene Anmeldung dort und bleibt
+  eine Frage an den Projektinhaber.
+
+## 2026-12-04: Eingeschränkte Shell als systemd-Einheit je Befehl, nicht im Agent-Container (Karte 068303EB)
+
+- **Entscheidung:** Der Agent startet jeden Shell-Befehl über einen lokalen Socket
+  (`thermoctl-shell.socket`, `Accept=yes`) als eigene Einheit `thermoctl-shell@.service`
+  unter dem Konto `thermoctl-wartung` (ohne Root, ohne Gruppen). Die Einheit sperrt
+  Mieterdaten, Geheimnisse, WLAN-Profile, Journal und Boot-Partition (`InaccessiblePaths`),
+  hängt das System nur lesend ein und verbietet jede IP-Verbindung. Sudo nur für zwei feste
+  Hilfsbefehle.
+- **Grund:** Der Agent-Container läuft in der Gruppe `docker` und hat den Docker-Socket; ein
+  Befehl darin wäre faktisch Root. Ein eigenes Konto auf dem Host mit systemd-Sandbox ist die
+  Grenze, die die Freigabe "ohne Root, ohne Leserecht auf Mieterdaten" verlangt. Keine
+  Abhängigkeit vom Watchdog (Grundsatz 6 bleibt). Eigener Netz-Namensraum (nur `lo`), weil
+  `IPAddressDeny` Netlink nicht sperrt: sonst wären Nachbartabelle (wer ist zu Hause) und
+  WLAN-Name lesbar. Deshalb gibt es keinen Firewall-Hilfsbefehl.
+- **Folge:** `install.sh` Schritt 4c, CI-Job `shell-e2e` prüft die Sperren auf einem echten
+  systemd-Host.
+
+## 2026-12-04: Shell ohne `pilot_mode`-Sperre, Grenze ist die signierte Freigabe (Karte 068303EB)
+
+- **Entscheidung:** Die Shell gilt für alle Gateways. Der Agent prüft die eigene Shell-Freigabe
+  (Klasse `shell` allein, höchstens 1 h) wie jede Wartungsanfrage. `open_access` und seine
+  `pilot_mode`-Prüfung bleiben unverändert als Platzhalter der Stufe 2.
+- **Grund:** Freigabe des Projektinhabers 2026-12-03, Frage 9a ("für alle Gateways"). Die
+  Sicherheit liegt weiter im Agenten (Grundsatz 5): Signatur mit einem Schlüssel außerhalb
+  des Fleet-Webdienstes, Ablauf am Gerät geprüft, Konto ohne Root.
+
+## 2026-12-04: Shell-Ausgabe nur im Speicher von Fleet, 15 s je Befehl (Karte 068303EB)
+
+- **Entscheidung:** Fleet schreibt Befehl und Rückgabewert ins Audit, die Ausgabe nie in die
+  Datenbank. Sie wartet höchstens 2 Minuten im Speicher auf den MCP-Aufruf und wird einmal
+  übergeben. Eine Antwort nach Ablauf der MCP-Wartezeit wird verworfen. Ein Befehl läuft
+  höchstens 15 s und nie über das Ende der Freigabe hinaus.
+- **Grund:** Die Ausgabe kann trotz Sperren Persönliches enthalten (z. B. Dateinamen). Fleet
+  läuft als ein Prozess (Swarm `replicas: 1`), die Übergabe im Speicher reicht. 15 s liegen
+  unter der MCP-Wartezeit von 20 s, damit die Antwort ankommt.
+
 ## 2026-12-04: CI läuft auf Feature-Branches nur über den PR (Karte D837E75D)
 
 - **Entscheidung:** `push` startet `ci.yml`, `go.yml`, `image.yml` und `docker.yml` nur auf
@@ -58,3 +189,7 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
   23:59:30 UTC (time-machine). Diesen Lauf vergleicht man mit einem um 12:00. Er gehört
   nicht in die CI, weil die TLS- und Packaging-Tests unter einer verstellten Uhr auch
   mittags scheitern.
+
+## 2026-12-04: Zustandsdateien nur über `safe_io.write_bytes_safe` (Karte 596DFD77)
+- Entscheidung: eine gehärtete Schreibfunktion, keine Handkopien; Modus je Datei explizit (0644 für vom Watchdog gelesene Dateien und Registrierungsstatus, sonst 0600), per `fchmod` unabhängig von der umask.
+- Grund: Handkopien folgten einem Symlink auf `<name>.tmp` und riefen kein `fsync` auf.

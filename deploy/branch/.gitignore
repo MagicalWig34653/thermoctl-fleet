@@ -20,3 +20,4 @@ secrets/
 *.pem
 *.p12
 *.pfx
+deploy/swarm/override.yaml

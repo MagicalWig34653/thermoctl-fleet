@@ -14,10 +14,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from fleet.storage import ApartmentOverview
+from fleet.ui_format import relative_duration
 from fleet.ui_tasks import (
     SIGNAL_WEAK_BELOW,
     _apartment_href,
-    _relative_duration,
     _stale_hint,
 )
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
@@ -112,7 +112,7 @@ def _row(overview: ApartmentOverview, now: datetime) -> SignalRow | None:
         floor=overview.floor,
         level=level,
         level_label=_LEVEL_LABELS[level],
-        last_contact_text=f"vor {_relative_duration(now, report.taken_at)}",
+        last_contact_text=f"vor {relative_duration(now, report.taken_at)}",
         stale_hint="Netzkarte ist veraltet" if now - report.taken_at > STALE_AFTER else None,
         devices_below=summary.weak,
         devices_measured=summary.devices,
@@ -138,9 +138,11 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
             never_reported=overview.latest is None and overview.zigbee_topology is None,
         )
         if overview.zigbee_topology is None and overview.latest is not None:
-            worst = overview.latest.heartbeat.devices.worst_signal_quality
+            devices = overview.latest.heartbeat.devices
+            worst = devices.worst_signal_quality if devices else None
             without_map.append(replace(
-                entry, signal_quality=worst, signal_alarm=worst < SIGNAL_WEAK_BELOW,
+                entry, signal_quality=worst,
+                signal_alarm=worst is not None and worst < SIGNAL_WEAK_BELOW,
                 stale_hint=_stale_hint(now, overview),
             ))
             continue

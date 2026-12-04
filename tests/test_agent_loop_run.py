@@ -22,14 +22,13 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from sqlalchemy import select
 
 from agent.commands_channel import CommandStreamAuthError
 from agent.loop import load_agent_state, run
 from agent.restore import RestoreTargets
-from agent.transport import build_client, fingerprint_for_certificate
+from agent.transport import build_client
 from fleet.app import app
 from fleet.storage import CommandRecord, Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.commands import CommandResult, CommandType
@@ -39,9 +38,8 @@ from tests.tls_support import (
     _free_port,
     _UvicornThread,
     _wait_until_reachable,
-    generate_ca,
-    generate_leaf,
     run_tls_fleet_app,
+    write_tls_files,
 )
 
 APARTMENT = "house9-run-loop"
@@ -474,17 +472,9 @@ def test_run_marks_cloud_contact_lost_while_the_stream_is_down_then_ok_again(
 ) -> None:
     token = _issue_token(app_storage)
 
-    ca_cert, ca_key = generate_ca()
-    cert_pem, key_pem, cert_der = generate_leaf(ca_cert, ca_key, "127.0.0.1")
-    tls_dir = tmp_path / "tls"
-    tls_dir.mkdir()
-    ca_file = tls_dir / "ca.pem"
-    ca_file.write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
-    cert_file = tls_dir / "cert.pem"
-    cert_file.write_bytes(cert_pem)
-    key_file = tls_dir / "key.pem"
-    key_file.write_bytes(key_pem)
-    fingerprint = fingerprint_for_certificate(cert_der)
+    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+        tmp_path / "tls", "", "127.0.0.1"
+    )
     port = _free_port()
     base_url = f"https://127.0.0.1:{port}"
 

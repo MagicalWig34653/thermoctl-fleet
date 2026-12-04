@@ -5,12 +5,23 @@ It runs as **its own process** (`python -m fleet.maintenance_signer serve`), wit
 its own private key file and its own append-only audit file, reachable only from
 the fleet web service (bind it to a private address). The web service asks it to
 sign one grant at a time and holds only the result. The signer enforces the rules
-again on its own -- one gateway, at most 24 hours, starting now, only the "see"
-and "check" classes -- so a web service that has been taken over still cannot get
-a week-long grant signed, and every signature it did get is in the signer's own
-log. A web service and signer taken over together could sign anything the closed
-tool list allows, and nothing beyond it: the list contains no setpoints, plans,
-overrides, arming or factory reset.
+again on its own -- one gateway, at most 24 hours, starting now, only the classes
+of the closed list; the restricted shell (class `shell`) only alone and for at
+most one hour -- so a web service that has been taken over still cannot get a
+week-long grant signed, and every signature it did get is in the signer's own
+log.
+
+**What the signer does not stop:** the web service holds the signer's bearer
+token, so a web service that has been taken over can ask for any grant within
+these rules -- including shell grants. The signer therefore also keeps a
+fleet-wide **budget for shell grants** (`--max-shell-grants-per-hour`, default
+4, counted from its own audit log): such a web service can open the shell on a
+handful of gateways per hour, each one in the signer's log, not on all of them
+at once. What a shell can do on a gateway is bounded by the account and the
+sandbox there (`image/common/shell/`), not by the signer. A web service and
+signer taken over together could sign anything the closed tool list allows, and
+nothing beyond it: the list contains no setpoints, plans, overrides, arming or
+factory reset.
 
 This is the only module under `fleet/` that touches an Ed25519 *private* key
 (checked by `tests/test_fleet_maintenance.py`).
@@ -23,6 +34,7 @@ import hmac
 import json
 import os
 import sys
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Protocol
@@ -35,12 +47,15 @@ from fastapi import FastAPI, Header, HTTPException
 from protocol.maintenance import (
     MaintenanceGrant,
     SignedGrant,
+    ToolClass,
     encode_signature,
     grant_signing_message,
 )
 
 # How far `not_before` may lie from the signer's own clock.
 _START_TOLERANCE = timedelta(minutes=5)
+DEFAULT_MAX_SHELL_GRANTS_PER_HOUR = 4
+_SHELL_BUDGET_WINDOW = timedelta(hours=1)
 
 
 def sign_grant(private_key: Ed25519PrivateKey, grant: MaintenanceGrant) -> SignedGrant:
@@ -58,8 +73,31 @@ def public_key_text(private_key: Ed25519PrivateKey) -> str:
     return encode_signature(raw)
 
 
-def create_signer_app(private_key: Ed25519PrivateKey, token: str, audit_log: Path) -> FastAPI:
+def _shell_grants_signed_since(audit_log: Path, since: datetime) -> int:
+    """Counts shell grants in the signer's own log. A line that cannot be read
+    raises -- the caller then refuses (fail closed) instead of guessing."""
+
+    if not audit_log.exists():
+        return 0
+    count = 0
+    for line in audit_log.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        if "shell" in entry["classes"] and datetime.fromisoformat(entry["signed_at"]) > since:
+            count += 1
+    return count
+
+
+def create_signer_app(
+    private_key: Ed25519PrivateKey,
+    token: str,
+    audit_log: Path,
+    max_shell_grants_per_hour: int = DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
+) -> FastAPI:
     app = FastAPI(title="thermoctl-fleet maintenance signer", docs_url=None, redoc_url=None)
+    # Count, sign and append as one step, so parallel requests cannot overrun the budget.
+    lock = threading.Lock()
 
     @app.post("/v1/sign")
     def sign(
@@ -71,6 +109,23 @@ def create_signer_app(private_key: Ed25519PrivateKey, token: str, audit_log: Pat
         now = datetime.now(UTC)
         if abs(grant.not_before - now) > _START_TOLERANCE:
             raise HTTPException(status_code=422, detail="A grant starts now.")
+        with lock:
+            if ToolClass.SHELL in grant.classes:
+                try:
+                    signed_recently = _shell_grants_signed_since(
+                        audit_log, now - _SHELL_BUDGET_WINDOW
+                    )
+                except (OSError, ValueError, KeyError, TypeError) as error:
+                    raise HTTPException(
+                        status_code=503, detail="Signer audit log unreadable."
+                    ) from error
+                if signed_recently >= max_shell_grants_per_hour:
+                    raise HTTPException(
+                        status_code=429, detail="Shell grant budget for this hour used up."
+                    )
+            return _sign_and_log(grant, now)
+
+    def _sign_and_log(grant: MaintenanceGrant, now: datetime) -> SignedGrant:
         signed = sign_grant(private_key, grant)
         entry = {
             "signed_at": now.isoformat(),
@@ -95,6 +150,10 @@ class GrantSigner(Protocol):
     def sign(self, grant: MaintenanceGrant) -> SignedGrant: ...
 
 
+class SignerRefused(Exception):
+    """The signer answered and said no (shell grant budget used up)."""
+
+
 class SignerUnavailable(Exception):
     pass
 
@@ -117,6 +176,8 @@ class HttpGrantSigner:
                 },
                 timeout=10.0,
             )
+            if response.status_code == 429:
+                raise SignerRefused(response.text)
             response.raise_for_status()
             return SignedGrant.model_validate_json(response.content)
         except (httpx.HTTPError, ValueError) as error:
@@ -140,6 +201,12 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--audit-log", type=Path, required=True)
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8790)
+    serve.add_argument(
+        "--max-shell-grants-per-hour",
+        type=int,
+        default=DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
+        help="Fleet-wide budget of restricted-shell grants per rolling hour.",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "keygen":
@@ -164,7 +231,12 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn  # pragma: no cover - process entry point
 
     uvicorn.run(  # pragma: no cover
-        create_signer_app(_load_private_key(args.key), token, args.audit_log),
+        create_signer_app(
+            _load_private_key(args.key),
+            token,
+            args.audit_log,
+            max_shell_grants_per_hour=args.max_shell_grants_per_hour,
+        ),
         host=args.host,
         port=args.port,
     )
