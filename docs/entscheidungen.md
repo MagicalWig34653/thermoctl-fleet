@@ -2,6 +2,23 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Image-Tag `:latest` bei jedem Push auf main (Regelwerk F1, Abnahme f-fc0e53eb)
+Entscheidung (Lino, Regelwerk 3A242B13 F1, endgültig C724B1F9; Regel „Image-Push nach grünen
+Smokes“ 17.11.): `docker.yml` setzt `:sha-<kurz>` und `:latest` bei jedem Push auf `main`, erst
+nach dem Swarm-Smoke beider Architekturen (`needs: swarm`). Ersetzt die alte Projektregel
+„`latest` nur bei `v*`-Tags“. Grund: Linos Tag-Schema gilt für alle Server-Projekte. Rückfallpunkt
+bleibt der notierte `sha-…`-Tag bzw. Digest; `deploy/swarm/update.sh` nimmt `latest` gar nicht an.
+
+## 2026-12-04: Env-Ort (`.env` im Projektordner) noch nicht umgestellt, eigene Karte (Regelwerk F5)
+Entscheidung: `deploy/swarm/stack.env` und `deploy/compose/.env.example` bleiben vorerst. Die
+Umstellung auf `.env` in der Wurzel (Regelwerk ENV-WURZEL/ENV-ORT, muss) läuft als eigene Karte
+zusammen mit den übrigen Regelwerk-Abweichungen dieses Projekts (`regelwerk_pruefen.py`: 9 Muss,
+4 Soll, u. a. UPDATE-DRYRUN, UPDATE-RUECKWEG, STATELESS). Grund: Regelwerk F5 sieht das Angleichen
+je Projekt mit eigener Karte vor; auch das Vorbild Timetrack weicht bei ENV-ORT noch ab
+(`deploy/swarm/.env.example`); Lino deployt die Port-Umstellung jetzt, ein Umzug der Env-Datei
+im selben Schritt würde bestehende Installationen zusätzlich migrieren. Folge: Karte
+42E0A609 „thermoctl-fleet ans Server-Regelwerk angleichen“ mit Migrationspfad `stack.env` → `.env`.
+
 ## 2026-12-04: Swarm veröffentlicht Port 28000, Proxy-Overlay nur per override.yaml (Karte 5F4E8E9A)
 Entscheidung (Lino, „so wie bei Todolino oder Timetrack“): `deploy/swarm/stack.yaml`
 veröffentlicht Container-Port 8000 über das Routing-Mesh (`PUBLISHED_PORT`, Standard 28000,
