@@ -37,6 +37,28 @@ jobs:
       # contract, section 18.3) and tests/test_image_config.py (section 19).
       - run: pytest -v
 
+  # Card 0DC50CB8: the agent reads a real thermoctl (`GET /api/v1/health`) and
+  # `run` delivers heartbeats. thermoctl gets its own environment.
+  thermoctl-e2e:
+    runs-on: ubuntu-latest
+    env:
+      THERMOCTL_E2E_SOURCE: ${{ github.workspace }}/.thermoctl
+      THERMOCTL_E2E_PYTHON: ${{ github.workspace }}/.thermoctl-venv/bin/python
+      THERMOCTL_E2E_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MagicalWig34653/thermoctl
+          path: .thermoctl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl
+      - run: pytest --no-cov -v tests/test_agent_thermoctl_reader.py tests/test_agent_heartbeat_run_e2e.py
+
   check-mariadb:
     runs-on: ubuntu-latest
     services:

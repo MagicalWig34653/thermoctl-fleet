@@ -1,6 +1,5 @@
 """Heartbeat sending and catch-up buffering (P5.0, docs/specification.md
-section 5; the transport half of P2.3, which itself stays deferred --
-`collect_heartbeat`, reading thermoctl, is not this module's job).
+section 5; transport only -- collecting is `agent.heartbeat_reporter`).
 
 `send_heartbeat(client, heartbeat, apartment=..., buffer_path=...)`:
 

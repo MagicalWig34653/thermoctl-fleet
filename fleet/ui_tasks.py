@@ -179,7 +179,7 @@ class UpdateTask:
     apartment_id: str
     apartment_href: str
     agent_version: str
-    thermoctl_version: str
+    thermoctl_version: str | None
     stale: bool
     stale_hint: str | None
 
@@ -260,8 +260,9 @@ def _stale_hint(now: datetime, overview: ApartmentOverview) -> str | None:
 
 def _battery_task(overview: ApartmentOverview, now: datetime) -> BatteryTask | None:
     assert overview.latest is not None  # _eligible already checked this
-    battery_percent = overview.latest.heartbeat.devices.weakest_battery_percent
-    if battery_percent >= BATTERY_LOW_PERCENT:
+    devices = overview.latest.heartbeat.devices
+    battery_percent = devices.weakest_battery_percent if devices else None
+    if battery_percent is None or battery_percent >= BATTERY_LOW_PERCENT:
         return None
     return BatteryTask(
         apartment_id=overview.apartment_id,
@@ -295,8 +296,9 @@ def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalT
         )
     if not _eligible(overview) or overview.latest is None:
         return None
-    worst = overview.latest.heartbeat.devices.worst_signal_quality
-    if classify_signal(worst) != "weak":
+    devices = overview.latest.heartbeat.devices
+    worst = devices.worst_signal_quality if devices else None
+    if worst is None or classify_signal(worst) != "weak":
         return None
     return WeakSignalTask(
         apartment_id=overview.apartment_id,

@@ -16,9 +16,9 @@ additive, optional parameter for this package (`on_contact`, cross-review
 finding -- see that module's own docstring): every other P5.1 behaviour
 and test is unaffected.
 
-Only `report_now`'s actual *effect* stays an honest failure for now
-(names the follow-up package that will replace it -- P2.3) -- **never** a
-fake success. `agent_restart` is the one stage-1 command genuinely
+`report_now` sends one heartbeat at once (card 0DC50CB8) through
+`agent.heartbeat_reporter.HeartbeatReporter`, the same object
+`run_heartbeat_loop` uses every 120 s, and fails if it was not delivered. `agent_restart` is the one stage-1 command genuinely
 executed since P5.2; **`backup_now` is genuinely executed since P5.5a**
 (`create_backup`, `agent/encryption.py`, `_handle_backup_now`) -- both
 kinds of backup (device configuration, plain JSON; operational data, real

@@ -191,7 +191,9 @@ def _fault_item(task: FaultTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_FAULT,
         title=task.kind_label,
-        subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.zone}",
+        subtitle=" – ".join(
+            filter(None, (names.get(task.apartment_id, task.apartment_id), task.zone))
+        ),
         apartment_id=task.apartment_id,
         since_text=task.since_text,
         action_label="Ansehen und quittieren",
@@ -246,7 +248,7 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
         title="Veraltete Protokollversion",
         subtitle=(
             f"{names.get(task.apartment_id, task.apartment_id)} – "
-            f"Agent {task.agent_version}, thermoctl {task.thermoctl_version}"
+            f"Agent {task.agent_version}, thermoctl {task.thermoctl_version or 'unbekannt'}"
         ),
         apartment_id=task.apartment_id,
         since_text=None,

@@ -27,13 +27,13 @@ from decimal import Decimal
 from sqlalchemy import select
 from thermoctl.auth.tokens import issue_token
 from thermoctl.config import Settings
-from thermoctl.db.engine import create_engine_from_url, create_session_factory, session_scope
+from thermoctl.db.engine import create_engine_from_settings, session_factory, session_scope
 from thermoctl.db.models.lookup import OperatingMode
 from thermoctl.db.models.state import ShadowDecision
 from thermoctl.db.models.zone import Zone
 from thermoctl.setup import create_setup_token, run_setup
 
-factory = create_session_factory(create_engine_from_url(Settings().database_url))
+factory = session_factory(create_engine_from_settings(Settings()))
 with session_scope(factory) as session:
     user = run_setup(
         session, username="admin", display_name="Admin", password="e2e-" + "x" * 20,

@@ -116,7 +116,7 @@ def _heartbeat_is_healthy(storage: Storage, apartment_id: str, not_before: datet
     heartbeat = latest.heartbeat
     if not heartbeat.thermoctl.reachable:
         return False
-    return heartbeat.control.last_decision is not None
+    return heartbeat.control is not None and heartbeat.control.last_decision is not None
 
 
 def advance_rollout(storage: Storage, rollout_id: str, now: datetime) -> None:

@@ -2,6 +2,7 @@
 "unbekannt", never as "None", 0 or a finding; a fault without a zone (the
 Zigbee bridge) is shown and can be acknowledged."""
 
+# ruff: noqa: F811 -- pytest fixtures imported from test_ui_faults
 from __future__ import annotations
 
 import re
@@ -55,7 +56,10 @@ def test_apartment_page_says_unbekannt_instead_of_none(
     _store(storage, _unknown_heartbeat())
     _login(client, password, totp_secret)
 
-    text = _visible(client.get(f"/ui/apartments/{APARTMENT}").text)
+    text = " ".join(
+        _visible(client.get(f"/ui/apartments/{APARTMENT}?ansicht={tab}").text)
+        for tab in ("ueberblick", "technik")
+    )
 
     assert "None" not in text
     for label in (
