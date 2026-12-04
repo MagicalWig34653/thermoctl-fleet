@@ -14,6 +14,7 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 PR_WORKFLOWS = ["ci.yml", "docker.yml", "go.yml", "image.yml"]
+RELEASE_WORKFLOWS = {"docker.yml", "image.yml"}
 # Outside a PR every run has its own group (run_id): a shared group on main would let
 # GitHub drop a waiting main run in favour of a newer one even without cancel-in-progress.
 GROUP = "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
@@ -40,7 +41,8 @@ def test_branch_pushes_run_only_on_main_so_a_pr_commit_runs_once(name: str) -> N
     assert isinstance(push, dict)
     assert push.get("branches") == ["main"], push
     assert "branches-ignore" not in push
-    assert push.get("tags", ["v*"]) == ["v*"], push
+    # The release path (image publish, `:latest`) starts on a `v*` tag; the others never.
+    assert push.get("tags") == (["v*"] if name in RELEASE_WORKFLOWS else None), push
 
 
 @pytest.mark.parametrize("name", PR_WORKFLOWS)

@@ -10,7 +10,8 @@ Last updated: 2026-12-04.
   ohne PR per `workflow_dispatch` von Hand (`ci.yml`). `docker.yml` filterte schon.
 - **concurrency** in allen vier: eine Gruppe je PR, ein neuer Commit bricht den alten Lauf
   ab. Außerhalb eines PR hat jeder Lauf über `run_id` eine eigene Gruppe, so verdrängt auf
-  `main` kein Lauf einen anderen. Test: `tests/test_workflows.py`.
+  `main` kein Lauf einen anderen. Test: `tests/test_workflows.py` (verlangt auch die
+  `v*`-Tags in `image.yml` und `docker.yml`, Kreuzreview).
 - **Uhrzeit:** Die Suite lief einmal mit der Uhr auf 23:59:30 UTC und einmal auf 12:00
   (time-machine, nur lokal). Allein um 23:59:30 rot waren der Pentest-Check
   `agent_rejects_bad_desired_state` (Positivkontrolle im geschlossenen Update-Fenster) und
