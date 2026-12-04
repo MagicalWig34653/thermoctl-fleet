@@ -23,6 +23,7 @@ import pyotp
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
@@ -37,6 +38,8 @@ from protocol.maintenance import (
     MaintenanceResult,
     MaintenanceTool,
     RejectionReason,
+    ShellOutput,
+    ToolClass,
 )
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 from tests.maintenance_fixtures import SEEDED, seeded_sources
@@ -156,17 +159,18 @@ def _csrf(client: TestClient) -> str:
     return _hidden(page.text, "csrf_token")
 
 
-def _grant(client: TestClient, apartment_id: str = APARTMENT, hours: str = "8") -> httpx.Response:
-    return client.post(
-        "/ui/maintenance/grants",
-        data={
-            "apartment_id": apartment_id,
-            "reason": "Zigbee-Netz instabil",
-            "hours": hours,
-            "csrf_token": _csrf(client),
-        },
-        follow_redirects=False,
-    )
+def _grant(
+    client: TestClient, apartment_id: str = APARTMENT, hours: str = "8", kind: str | None = None
+) -> httpx.Response:
+    data = {
+        "apartment_id": apartment_id,
+        "reason": "Zigbee-Netz instabil",
+        "hours": hours,
+        "csrf_token": _csrf(client),
+    }
+    if kind is not None:
+        data["kind"] = kind
+    return client.post("/ui/maintenance/grants", data=data, follow_redirects=False)
 
 
 def _mcp_token(client: TestClient, totp_secret: str) -> str:
@@ -256,14 +260,14 @@ class _FakeAgent:
 
 
 def _executor(
-    tmp_path: Path, key: Ed25519PrivateKey, apartment: str = APARTMENT
+    tmp_path: Path, key: Ed25519PrivateKey, apartment: str = APARTMENT, **overrides: object
 ) -> MaintenanceExecutor:
     return MaintenanceExecutor(
         apartment_id=apartment,
         public_key=key.public_key(),
         state_path=tmp_path / f"{apartment}-maintenance-state.json",
         local_log_path=tmp_path / f"{apartment}-local.log",
-        sources=seeded_sources(tmp_path / apartment),
+        sources=seeded_sources(tmp_path / apartment, **overrides),
     )
 
 
@@ -324,6 +328,8 @@ def test_every_tool_through_mcp_keeps_seeded_data_out(
     device = _device_token(storage, APARTMENT)
     with _FakeAgent(client, device, _executor(tmp_path, signer_key)):
         for tool in MaintenanceTool:
+            if tool == MaintenanceTool.SHELL:  # own grant, own tests below
+                continue
             arguments: dict[str, Any] = {"gateway": APARTMENT}
             if tool == MaintenanceTool.LOGS:
                 arguments["lines"] = 50
@@ -334,7 +340,9 @@ def test_every_tool_through_mcp_keeps_seeded_data_out(
                 assert seeded not in text, f"{seeded!r} leaked through {tool}"
 
     audit = MaintenanceStore(storage).list_audit(APARTMENT)
-    assert {entry.tool for entry in audit} >= {tool.value for tool in MaintenanceTool}
+    assert {entry.tool for entry in audit} >= {
+        tool.value for tool in MaintenanceTool if tool != MaintenanceTool.SHELL
+    }
     assert all(entry.person == USERNAME for entry in audit)
 
 
@@ -670,3 +678,147 @@ def test_temporarily_locked_user_cannot_use_the_mcp(
     assert _rpc(client, ready, "tools/list").status_code == 200
     storage.record_ui_login_failure(user_id, datetime.now(UTC), 1, 3600, 3600)
     assert _rpc(client, ready, "tools/list").status_code == 401
+
+
+# -- the restricted shell (owner decision 2026-12-03, question 9; card 068303EB) ----
+
+
+def _shell_ready(client: TestClient) -> None:
+    assert _grant(client, hours="1", kind="shell").status_code == 303
+
+
+def test_shell_grant_is_its_own_and_lasts_at_most_one_hour(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    too_long = _grant(client, hours="2", kind="shell")
+    assert too_long.status_code == 400
+    assert "1 Stunde" in too_long.text
+    _shell_ready(client)
+    grants = MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+    assert sorted(tuple(g.classes) for g in grants) == [
+        (ToolClass.SEE, ToolClass.CHECK),
+        (ToolClass.SHELL,),
+    ]
+    shell = next(g for g in grants if g.classes == (ToolClass.SHELL,))
+    assert shell.expires_at - datetime.now(UTC) <= timedelta(hours=1)
+    page = client.get("/ui/maintenance").text
+    assert "Eingeschränkte Shell" in page
+
+
+def test_shell_through_mcp_needs_the_shell_grant(client: TestClient, ready: str) -> None:
+    result = _tool(client, ready, "shell", gateway=APARTMENT, command="id")
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"] == "no_grant"
+    missing = _tool(client, ready, "shell", gateway=APARTMENT)
+    assert missing["isError"] is True
+    assert missing["structuredContent"]["error"] == "bad_arguments"
+
+
+def test_shell_output_reaches_the_caller_but_fleet_keeps_only_command_and_exit_code(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _shell_ready(client)
+    marker = "ausgabe-" + secrets.token_hex(8)
+
+    def runner(command: str, timeout_s: int) -> ShellOutput:
+        return ShellOutput(
+            exit_code=2, timed_out=False, truncated=False, duration_ms=5, output=marker
+        )
+
+    device = _device_token(storage, APARTMENT)
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, shell_runner=runner)):
+        result = _tool(client, ready, "shell", gateway=APARTMENT, command="cat /etc/os-release")
+
+    assert result["isError"] is False, result
+    assert result["structuredContent"]["output"]["output"] == marker
+    assert result["structuredContent"]["output"]["exit_code"] == 2
+
+    # Not stored anywhere in fleet: neither the request queue nor the audit.
+    with storage.session() as session:
+        rows = session.execute(text("SELECT result_json FROM maintenance_requests")).all()
+        audit_rows = session.execute(text("SELECT * FROM maintenance_audit")).all()
+    assert rows and all(marker not in (row[0] or "") for row in rows)
+    assert all(marker not in repr(row) for row in audit_rows)
+    shell_audit = [e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "shell"]
+    assert [(e.command, e.exit_code, e.status) for e in shell_audit] == [
+        ("cat /etc/os-release", 2, "ok")
+    ]
+    page = client.get("/ui/maintenance").text
+    assert "cat /etc/os-release" in page and marker not in page
+
+
+def test_shell_rejection_is_audited_with_the_command(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path
+) -> None:
+    _shell_ready(client)
+    device = _device_token(storage, APARTMENT)
+    wrong_key = Ed25519PrivateKey.generate()
+    with _FakeAgent(client, device, _executor(tmp_path, wrong_key)):
+        result = _tool(client, ready, "shell", gateway=APARTMENT, command="uptime")
+    assert result["structuredContent"]["rejection"] == RejectionReason.BAD_SIGNATURE
+    shell_audit = [e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "shell"]
+    assert [(e.command, e.exit_code) for e in shell_audit] == [("uptime", None)]
+
+
+def test_shell_answer_that_comes_too_late_is_not_kept(
+    client: TestClient, storage: Storage, ready: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller gave up before the gateway answered: the late answer is
+    accepted from the device, but its output is dropped, never stored."""
+
+    _shell_ready(client)
+    monkeypatch.setenv("FLEET_MAINTENANCE_MCP_WAIT_S", "0.2")
+    result = _tool(client, ready, "shell", gateway=APARTMENT, command="uptime")
+    assert result["structuredContent"]["error"] == "timeout"
+    store = MaintenanceStore(storage)
+    pending = store.pending_requests(APARTMENT, datetime.now(UTC))
+    assert pending == []  # given up: not delivered any more
+    marker = "spaet-" + secrets.token_hex(8)
+    with storage.session() as session:
+        request_id = session.execute(
+            text("SELECT request_id FROM maintenance_requests")
+        ).scalar_one()
+    late = MaintenanceResult(
+        request_id=request_id,
+        ok=True,
+        tool=MaintenanceTool.SHELL,
+        output=ShellOutput(
+            exit_code=0, timed_out=False, truncated=False, duration_ms=1, output=marker
+        ),
+    )
+    assert store.store_result(APARTMENT, late, datetime.now(UTC)) is True
+    with storage.session() as session:
+        stored = session.execute(text("SELECT result_json FROM maintenance_requests")).all()
+    assert all(marker not in (row[0] or "") for row in stored)
+
+
+def test_tools_list_describes_the_shell_honestly(client: TestClient, ready: str) -> None:
+    tools = _rpc(client, ready, "tools/list").json()["result"]["tools"]
+    shell = next(tool for tool in tools if tool["name"] == "shell")
+    assert shell["inputSchema"]["required"] == ["gateway", "command"]
+    assert "ohne Root" in shell["description"]
+    assert "15 s" in shell["description"]
+
+
+def test_signer_refuses_a_shell_grant_over_one_hour_or_mixed(
+    signer_app: Any, signer_token: str, tmp_path: Path
+) -> None:
+    signer = TestClient(signer_app, base_url="http://signer")
+    now = datetime.now(UTC)
+    body = {
+        "grant_id": secrets.token_hex(16),
+        "apartment_id": APARTMENT,
+        "classes": ["shell"],
+        "person": USERNAME,
+        "reason": "x",
+        "not_before": now.isoformat(),
+        "expires_at": (now + timedelta(minutes=61)).isoformat(),
+    }
+    headers = {"Authorization": f"Bearer {signer_token}"}
+    assert signer.post("/v1/sign", json=body, headers=headers).status_code == 422
+    mixed = dict(body, classes=["see", "shell"], expires_at=(now + timedelta(hours=1)).isoformat())
+    assert signer.post("/v1/sign", json=mixed, headers=headers).status_code == 422
+    ok = dict(body, expires_at=(now + timedelta(hours=1)).isoformat())
+    assert signer.post("/v1/sign", json=ok, headers=headers).status_code == 200
+    audit = (tmp_path / "signer-audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["classes"] for line in audit] == [["shell"]]

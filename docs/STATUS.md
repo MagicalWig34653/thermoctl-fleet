@@ -2,6 +2,30 @@
 
 Last updated: 2026-12-04.
 
+## Restricted maintenance shell over thermoctl-fleet-mcp (2026-12-04, card 068303EB)
+
+- **Tool `shell`** (protocol 16): one command line per call, own grant class `shell`
+  (alone, at most 1 h; fleet UI, signer and agent each enforce it), for every gateway,
+  no `pilot_mode` gate. The agent checks the signed grant like every maintenance
+  request and cuts each command to min(15 s, seconds left of the grant).
+- **On the gateway** (`image/common/shell/`, `install.sh` step 4c): account
+  `thermoctl-wartung` without root or groups, one systemd unit per command via
+  `/run/thermoctl-shell/shell.sock` (mounted into the agent container), tenant data,
+  secrets, Wi-Fi profiles, journal, boot partition inaccessible, no IP, sudo only for
+  `thermoctl-shell-hilfe dienste|firewall`.
+- **Audit:** command and exit code in the agent's local log and in fleet's
+  `maintenance_audit` (migration 0026, adds two nullable columns); the output is never
+  logged or stored -- fleet hands it to the MCP call from memory, a late answer is dropped.
+- **Docs:** specification section 7 ("Restricted shell") and 21.4 ("Decided afterward"),
+  `image/common/technician/README.md`, privacy draft
+  `docs/datenschutz-fernwartung-entwurf.md`, three entries in `docs/entscheidungen.md`.
+- **Tests:** `tests/test_agent_maintenance_shell.py`, `tests/test_fleet_maintenance.py`,
+  `tests/test_image_shell.py`; `tests/test_shell_e2e.py` on a real systemd host (CI job
+  `shell-e2e`, root on the runner).
+- **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
+  (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
+  it. (3) The privacy draft needs the owner's names, retention period and legal basis.
+
 ## Heartbeat from `run`, reading thermoctl (2026-12-04, card 0DC50CB8)
 
 - **`run` sends a heartbeat every 120 s** (first one at once), buffer of 240;

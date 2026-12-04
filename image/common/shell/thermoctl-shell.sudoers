@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# /etc/sudoers.d/thermoctl-shell (mode 0440)
+# The restricted maintenance shell (card 068303EB) may run exactly these
+# helper commands as root, each with its one fixed argument -- no other
+# argument, no other program, no root shell.
+Defaults:thermoctl-wartung !lecture
+thermoctl-wartung ALL=(root) NOPASSWD: /usr/local/bin/thermoctl-shell-hilfe dienste, /usr/local/bin/thermoctl-shell-hilfe firewall

@@ -84,4 +84,9 @@ between the two packages of this repository and future compatibility checks.
 # optional (card 0DC50CB8: the agent really sends heartbeats; an unreachable
 # thermoctl must not be filled with invented numbers). Fleet is upgraded
 # before the agents -- an older fleet rejects a `null` with 422.
-PROTOCOL_VERSION = 15
+# 16: adds the restricted shell to `protocol.maintenance` (card 068303EB, owner
+# decision 2026-12-03, question 9): `ToolClass.SHELL`, `MaintenanceTool.SHELL`,
+# `MaintenanceRequest.command` and `ShellOutput`. Additive; an older agent drops
+# a shell request it cannot parse (the MCP call times out), nothing runs. Fleet
+# is upgraded before the agents, as for every bump.
+PROTOCOL_VERSION = 16

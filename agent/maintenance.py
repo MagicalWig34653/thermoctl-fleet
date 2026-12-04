@@ -15,9 +15,21 @@ fleet sends, a tool runs only if, checked here, locally and in this order:
 6. the grant was not revoked (revocations are remembered across restarts);
 7. the tool's class (see/check) is part of the grant, and the tool is in the closed
    list (`protocol.maintenance.MaintenanceTool`, enforced by the model);
-8. for "check" tools: the local log can be written (no audit, no action).
+8. for "check" tools and the shell: the local log can be written (no audit, no
+   action);
+9. for the shell: at least one second of the grant is left, and the command is
+   stopped when the grant ends (`SHELL_COMMAND_TIMEOUT_S` at most).
 
-Tool outputs are built field by field from fixed sources into the closed output
+The restricted shell (owner decision 2026-12-03, question 9; card 068303EB) has
+no `pilot_mode` gate -- the owner opened it for every gateway. What protects the
+apartment is the grant (its own, at most one hour, signed outside the fleet web
+service, checked here) and the account the command runs as: no root, none of the
+groups docker/adm/systemd-journal, in a sandbox where tenant data, keys, Wi-Fi
+profiles, the journal and the network do not exist (`image/common/shell/`). The
+command reaches that account through a local socket, never a port. The local log
+keeps command and exit code, never the output.
+
+The other tools' outputs are built field by field from fixed sources into the closed output
 models; nothing is passed through as raw text except log lines that already went
 through `agent.log_filter`'s allowlist. No room or device names, no readings,
 setpoints, schedules, accounts or secrets -- and no raw exception text either: a
@@ -51,7 +63,9 @@ from protocol.maintenance import (
     MAX_GRANT_DURATION,
     MAX_LOG_LINE_LENGTH,
     MAX_LOG_LINES,
+    MAX_SHELL_OUTPUT_BYTES,
     SERVICE_NAMES,
+    SHELL_COMMAND_TIMEOUT_S,
     TOOL_CLASSES,
     CheckItem,
     CheckOutput,
@@ -66,6 +80,7 @@ from protocol.maintenance import (
     RejectionReason,
     ServicesOutput,
     ServiceState,
+    ShellOutput,
     SystemStatusOutput,
     ToolClass,
     ZigbeeNode,
@@ -103,6 +118,62 @@ _DOCKER_STATUSES = frozenset(
 _DOCKER_HEALTH = frozenset({"starting", "healthy", "unhealthy", "none"})
 
 
+# thermoctl-shell.socket on the host, bind-mounted into the agent container.
+DEFAULT_SHELL_SOCKET = Path("/run/thermoctl-shell/shell.sock")
+_SHELL_TRAILER = b"\0thermoctl-shell-exit="
+# Grace for connect and for the runner's own `timeout --kill-after`.
+_SHELL_GRACE_S = 5.0
+
+
+def run_shell_via_socket(
+    command: str, timeout_s: int, socket_path: Path = DEFAULT_SHELL_SOCKET
+) -> ShellOutput:
+    """Hands one command to `thermoctl-shell-run` on the host (as the account
+    thermoctl-wartung) and reads its answer: output, then a NUL and the exit code.
+    The last trailer counts, so a command cannot fake its own exit code. No
+    trailer -- the runner was stopped -- means `timed_out`."""
+
+    started = time.monotonic()
+    deadline = started + timeout_s + _SHELL_GRACE_S
+    received = bytearray()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(_SHELL_GRACE_S)
+        connection.connect(str(socket_path))
+        connection.sendall(f"{timeout_s}\n{command}\n".encode())
+        connection.shutdown(socket.SHUT_WR)
+        while len(received) <= MAX_SHELL_OUTPUT_BYTES + len(_SHELL_TRAILER) + 8:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            connection.settimeout(remaining)
+            try:
+                chunk = connection.recv(65536)
+            except TimeoutError:
+                break
+            if not chunk:
+                break
+            received += chunk
+    duration_ms = _ms(started)
+    body, found, trailer = bytes(received).rpartition(_SHELL_TRAILER)
+    exit_code: int | None = None
+    if found:
+        code = trailer.partition(b"\n")[0]
+        if code.isdigit() and int(code) <= 255:
+            exit_code = int(code)
+    else:
+        body = bytes(received)
+    body = body[:MAX_SHELL_OUTPUT_BYTES]
+    # 124/137: `timeout` stopped the command (TERM, then KILL).
+    timed_out = exit_code is None or (exit_code in (124, 137) and duration_ms >= timeout_s * 1000)
+    return ShellOutput(
+        exit_code=exit_code,
+        timed_out=timed_out,
+        truncated=len(body) >= MAX_SHELL_OUTPUT_BYTES,
+        duration_ms=duration_ms,
+        output=body.decode("utf-8", errors="replace").replace("\x00", ""),
+    )
+
+
 def _default_log_reader(container: str, lines: int) -> list[str]:  # pragma: no cover - real Docker
     from agent.loop import read_container_log_lines
 
@@ -125,6 +196,7 @@ class MaintenanceSources:
     log_reader: Callable[[str, int], list[str]] = _default_log_reader
     container_state_reader: Callable[[str], dict[str, object]] = _default_container_state
     container_names: dict[str, str] = field(default_factory=dict)
+    shell_runner: Callable[[str, int], ShellOutput] = run_shell_via_socket
     sys_class_net: Path = Path("/sys/class/net")
     resolv_conf: Path = Path("/etc/resolv.conf")
     proc_route: Path = Path("/proc/net/route")
@@ -315,15 +387,27 @@ class MaintenanceExecutor:
             return self._reject(request, reason, grant.grant_id)
 
         tool_class = TOOL_CLASSES[request.tool]
+        shell_seconds = int((grant.expires_at - now).total_seconds())
+        if tool_class == ToolClass.SHELL and shell_seconds < 1:
+            # Not even one second left: a command would outlive the grant.
+            return self._reject(request, RejectionReason.EXPIRED, grant.grant_id)
+        command = (
+            f" befehl={json.dumps(request.command, ensure_ascii=False)}"
+            if request.command is not None
+            else ""
+        )
         logged = self._log(
             f"werkzeug={request.tool} id={request.request_id} freigabe={grant.grant_id} "
-            f"person={grant.person}"
+            f"person={grant.person}{command}"
         )
         if tool_class != ToolClass.SEE and not logged:
             return self._reject(request, RejectionReason.NO_LOCAL_LOG, grant.grant_id)
 
         try:
-            output = self._run(request)
+            if request.command is not None:
+                output: MaintenanceOutput = self._shell(request, shell_seconds)
+            else:
+                output = self._run(request)
         except Exception as error:  # every reader failure, reported by code only
             logger.warning("Maintenance tool %s failed: %r", request.tool, error)
             return self._reject(request, RejectionReason.TOOL_FAILED, grant.grant_id)
@@ -353,6 +437,18 @@ class MaintenanceExecutor:
         return None
 
     # -- the tools ----------------------------------------------------------------
+
+    def _shell(self, request: MaintenanceRequest, seconds_left: int) -> ShellOutput:
+        assert request.command is not None  # model invariant: the shell has a command
+        output = self._sources.shell_runner(
+            request.command, min(SHELL_COMMAND_TIMEOUT_S, seconds_left)
+        )
+        code = "zeitueberschreitung" if output.exit_code is None else str(output.exit_code)
+        # Command and exit code are the audit; the output is never written down.
+        self._log(
+            f"shell-ende id={request.request_id} rueckgabe={code} dauer_ms={output.duration_ms}"
+        )
+        return output
 
     def _run(self, request: MaintenanceRequest) -> MaintenanceOutput:
         tool = request.tool

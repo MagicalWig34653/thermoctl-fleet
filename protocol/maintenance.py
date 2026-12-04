@@ -16,9 +16,12 @@ Three things travel between fleet and agent here, and nothing else:
   secrets (section 6). There is no free-text field except the already allowlist-
   filtered log lines (`agent.log_filter`).
 
-`MaintenanceTool` is the closed tool list, stage "see" and "check" only. The "fix"
-tools from the concept wait for the project owner's answer to question 11; a free
-shell over MCP (question 9) and a control probe (question 10) are not here at all.
+`MaintenanceTool` is the closed tool list: stage "see" and "check", plus the
+restricted shell (owner decision 2026-12-03, question 9; card 068303EB). The shell
+has a grant of its own -- class `shell` alone, at most one hour -- runs one command
+line at a time as an account without root (`image/common/shell/`), and its output
+is never stored in fleet, only command and exit code. The "fix" tools (question 11)
+and the control probe (question 10) are not here yet.
 """
 
 from __future__ import annotations
@@ -44,6 +47,12 @@ GRANT_SIGNATURE_CONTEXT = b"thermoctl-fleet-maintenance-grant-v1\n"
 
 DEFAULT_GRANT_DURATION = timedelta(hours=8)
 MAX_GRANT_DURATION = timedelta(hours=24)
+# The restricted shell: a grant of its own, at most one hour (question 9).
+MAX_SHELL_GRANT_DURATION = timedelta(hours=1)
+# One command runs at most this long -- below the MCP call's wait in fleet.
+SHELL_COMMAND_TIMEOUT_S = 15
+MAX_SHELL_COMMAND_LENGTH = 2000
+MAX_SHELL_OUTPUT_BYTES = 32 * 1024
 # Clock skew the agent tolerates before `not_before`.
 GRANT_CLOCK_SKEW = timedelta(minutes=5)
 # One tool call is short-lived on the wire; an old call is never executed late.
@@ -58,11 +67,20 @@ MCP_TOKEN_PREFIX = "fmcp_"  # noqa: S105 -- a prefix, not a secret
 
 _Hex32 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 _ApartmentId = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+# One line of printable text (tab allowed): no newline that could smuggle a second
+# line past the runner's protocol, no NUL, no terminal control sequences.
+ShellCommand = Annotated[
+    str,
+    StringConstraints(
+        min_length=1, max_length=MAX_SHELL_COMMAND_LENGTH, pattern=r"^[^\x00-\x08\x0a-\x1f\x7f]+$"
+    ),
+]
 
 
 class ToolClass(StrEnum):
     SEE = "see"
     CHECK = "check"
+    SHELL = "shell"
 
 
 class MaintenanceTool(StrEnum):
@@ -75,6 +93,7 @@ class MaintenanceTool(StrEnum):
     LOGS = "logs"
     CONNECTIVITY_CHECK = "connectivity_check"
     SELF_TEST = "self_test"
+    SHELL = "shell"
 
 
 TOOL_CLASSES: dict[MaintenanceTool, ToolClass] = {
@@ -85,6 +104,7 @@ TOOL_CLASSES: dict[MaintenanceTool, ToolClass] = {
     MaintenanceTool.LOGS: ToolClass.SEE,
     MaintenanceTool.CONNECTIVITY_CHECK: ToolClass.CHECK,
     MaintenanceTool.SELF_TEST: ToolClass.CHECK,
+    MaintenanceTool.SHELL: ToolClass.SHELL,
 }
 
 
@@ -107,6 +127,11 @@ class MaintenanceGrant(BaseModel):
             raise ValueError("expires_at must be after not_before")
         if self.expires_at - self.not_before > MAX_GRANT_DURATION:
             raise ValueError("a grant lasts at most 24 hours")
+        if ToolClass.SHELL in self.classes:
+            if self.classes != [ToolClass.SHELL]:
+                raise ValueError("the shell is granted alone, never with other classes")
+            if self.expires_at - self.not_before > MAX_SHELL_GRANT_DURATION:
+                raise ValueError("a shell grant lasts at most one hour")
         return self
 
 
@@ -141,7 +166,7 @@ class SignedGrant(BaseModel):
 class MaintenanceRequest(BaseModel):
     """Either one tool call (`tool` with `grant`) or one revocation
     (`revoke_grant_id`). A revocation needs no signature: it can only take a
-    right away, never give one."""
+    right away, never give one. `command` belongs to the shell and only to it."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -151,6 +176,7 @@ class MaintenanceRequest(BaseModel):
     grant: SignedGrant | None = None
     lines: int | None = Field(default=None, ge=1, le=MAX_LOG_LINES)
     revoke_grant_id: _Hex32 | None = None
+    command: ShellCommand | None = None
 
     @model_validator(mode="after")
     def _check(self) -> MaintenanceRequest:
@@ -160,6 +186,8 @@ class MaintenanceRequest(BaseModel):
             raise ValueError("either a tool call with a grant or a revocation")
         if self.lines is not None and self.tool != MaintenanceTool.LOGS:
             raise ValueError("lines only for the logs tool")
+        if (self.command is not None) != (self.tool == MaintenanceTool.SHELL):
+            raise ValueError("a command for the shell, and the shell only with a command")
         return self
 
 
@@ -273,8 +301,26 @@ class CheckOutput(_Output):
     checks: list[CheckItem] = Field(max_length=16)
 
 
+class ShellOutput(_Output):
+    """One command of the restricted shell. `output` goes to the caller only:
+    fleet keeps command and exit code, never this text."""
+
+    kind: Literal["shell"] = "shell"
+    exit_code: int | None = Field(ge=0, le=255)
+    timed_out: bool
+    truncated: bool
+    duration_ms: int = Field(ge=0)
+    output: str = Field(max_length=MAX_SHELL_OUTPUT_BYTES)
+
+
 MaintenanceOutput = Annotated[
-    ServicesOutput | SystemStatusOutput | NetworkOutput | ZigbeeOutput | LogsOutput | CheckOutput,
+    ServicesOutput
+    | SystemStatusOutput
+    | NetworkOutput
+    | ZigbeeOutput
+    | LogsOutput
+    | CheckOutput
+    | ShellOutput,
     Field(discriminator="kind"),
 ]
 
@@ -319,9 +365,13 @@ __all__ = [
     "MAINTENANCE_REQUEST_EXPIRY",
     "MAX_GRANT_DURATION",
     "MAX_LOG_LINES",
+    "MAX_SHELL_COMMAND_LENGTH",
+    "MAX_SHELL_GRANT_DURATION",
+    "MAX_SHELL_OUTPUT_BYTES",
     "MCP_SERVER_NAME",
     "MCP_TOKEN_PREFIX",
     "SERVICE_NAMES",
+    "SHELL_COMMAND_TIMEOUT_S",
     "TOOL_CLASSES",
     "CheckItem",
     "CheckOutput",
@@ -336,6 +386,8 @@ __all__ = [
     "RejectionReason",
     "ServiceState",
     "ServicesOutput",
+    "ShellCommand",
+    "ShellOutput",
     "SignedGrant",
     "SystemStatusOutput",
     "ToolClass",

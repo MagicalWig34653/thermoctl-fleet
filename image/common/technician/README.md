@@ -64,6 +64,32 @@ Without the key (a device written before this change, or the sheet is lost)
 the console shows a login prompt that accepts no password; the device is
 then reachable only with a technician certificate.
 
+## Remote: the restricted maintenance shell
+
+Project owner, 2026-12-03, question 9a (card 068303EB). Not a login and not
+part of the on-site access above, which stays exactly as it is: no inbound
+port, no SSH from afar, nothing here opens Ethernet.
+
+Remotely, a technician gets a **restricted shell** through thermoctl-fleet-mcp
+(specification section 7, "Maintenance access", "Restricted shell"; section
+21.4): a shell grant of its own in Fleet, at most one hour, signed outside the
+fleet web service and checked by the agent; one command per call, at most 15
+seconds, over the agent's outbound channel. On the device
+(`image/common/shell/`, installed by `install.sh` step 4c):
+
+| File | On the device | Purpose |
+|---|---|---|
+| `sysusers-thermoctl-shell.conf` | `/etc/sysusers.d/thermoctl-shell.conf` | Account `thermoctl-wartung`: no password, no login shell, no group (not `docker`, `adm`, `systemd-journal`); group `thermoctl-agent` (gid 10002) for the socket. |
+| `thermoctl-shell.socket` + `thermoctl-shell@.service` | `/etc/systemd/system/` | One unit per command, started by the agent through `/run/thermoctl-shell/shell.sock` (group `thermoctl-agent` only). Tenant data, secrets, Wi-Fi profiles, journal, boot partition, WireGuard and SSH keys inaccessible; system read-only; no IP; whole process group killed at the end. |
+| `thermoctl-shell-run` | `/usr/local/bin/` | Runs the one command with `timeout`, caps the output at 32 KiB, appends the exit code. |
+| `thermoctl-shell-hilfe` + `thermoctl-shell.sudoers` | `/usr/local/bin/`, `/etc/sudoers.d/thermoctl-shell` | The only sudo rights: `thermoctl-shell-hilfe dienste` (container states) and `thermoctl-shell-hilfe firewall` (the `thermoctl_access` table). |
+| `tmpfiles-thermoctl-shell.conf` | `/etc/tmpfiles.d/` | Creates `/run/thermoctl-shell` before the agent container mounts it. |
+
+`tests/test_image_shell.py` checks the files, `tests/test_shell_e2e.py` (CI
+job `shell-e2e`, root on a systemd host) checks on a real system that the
+account cannot read database, keys, Wi-Fi profile or journal and that every
+command ends.
+
 ## Open
 
 - Waveshare CM5-IO-WIRELESS-BASE: the documentation states USB OTG/slave

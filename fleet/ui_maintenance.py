@@ -43,7 +43,12 @@ from fleet.ui_auth import (
 )
 from fleet.ui_format import format_local_datetime
 from fleet.ui_routes import router, templates
-from protocol.maintenance import DEFAULT_GRANT_DURATION, MAX_GRANT_DURATION
+from protocol.maintenance import (
+    DEFAULT_GRANT_DURATION,
+    MAX_GRANT_DURATION,
+    MAX_SHELL_GRANT_DURATION,
+    ToolClass,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,7 @@ def _render(
             "username": g.username,
             "reason": g.reason,
             "expires": format_local_datetime(g.expires_at),
+            "shell": ToolClass.SHELL in g.classes,
         }
         for g in store.list_active_grants(now)
     ]
@@ -96,6 +102,8 @@ def _render(
             "apartment_id": e.apartment_id,
             "tool": e.tool,
             "status": e.status,
+            "command": e.command,
+            "exit_code": e.exit_code,
         }
         for e in store.list_audit(limit=_AUDIT_ROWS)
     ]
@@ -117,6 +125,7 @@ def _render(
             "mcp_url": str(request.base_url).rstrip("/") + "/mcp/maintenance",
             "default_hours": int(DEFAULT_GRANT_DURATION.total_seconds() // 3600),
             "max_hours": int(MAX_GRANT_DURATION.total_seconds() // 3600),
+            "max_shell_hours": int(MAX_SHELL_GRANT_DURATION.total_seconds() // 3600),
             "signer_ready": signer_ready,
         },
         status_code=status_code,
@@ -146,6 +155,7 @@ def maintenance_grant_create(
     apartment_id: str = Form(...),
     reason: str = Form(""),
     hours: str = Form(...),
+    kind: str = Form("maintenance"),
     csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
@@ -163,6 +173,8 @@ def maintenance_grant_create(
             signer_ready=signer is not None,
         )
 
+    if kind not in ("maintenance", "shell"):
+        return _error("Unbekannte Art der Freigabe.")
     try:
         duration_hours = float(hours.replace(",", "."))
     except ValueError:
@@ -181,6 +193,7 @@ def maintenance_grant_create(
             reason=reason,
             hours=duration_hours,
             now=datetime.now(UTC),
+            shell=kind == "shell",
         )
     except GrantError as error:
         return _error(str(error))

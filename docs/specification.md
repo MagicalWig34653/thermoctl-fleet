@@ -237,12 +237,12 @@ schedules, absence, tenant names or contact data, Wi-Fi names or passwords, keys
 accounts, MAC or IEEE addresses, IP addresses. A tool that cannot read its source answers
 `tool_failed`, never with the error text.
 
-**Not yet:** this stage implements "see" and "check" only. The owner decided on 2026-12-03
-(concept `docs/konzept-gateway-updates.md`, review 53967C93): question 9a -- a restricted
-shell without root, at most 1 hour, **for all gateways**, not only pilot devices; question 10a
--- a remote control probe as the single exception; question 11a -- repair tools already in
-the pilot. None of them is built yet; each follows as its own step after the concept is
-updated, with its own grant class and its own check in the agent. Setpoints,
+**Not yet:** the owner decided on 2026-12-03 (concept `docs/konzept-gateway-updates.md`,
+review 53967C93): question 9a -- a restricted shell without root, at most 1 hour, **for all
+gateways**, not only pilot devices; question 10a -- a remote control probe as the single
+exception; question 11a -- repair tools already in the pilot. Question 9a is built (card
+068303EB, "Restricted shell" below); 10a and 11a are not yet -- each follows as its own step
+after the concept is updated, with its own grant class and its own check in the agent. Setpoints,
 schedules, frost protection, overrides, arming, accounts and factory reset are never part of
 it, at any stage (see "Never, at any stage" above).
 
@@ -280,6 +280,45 @@ token does not open the MCP endpoint.
 **Audit:** every grant, revocation and tool call (person, gateway, grant, tool, outcome --
 never the answer itself) in the fleet's maintenance audit; every signature in the signer's
 own log; every request on the gateway in its local log.
+
+#### Restricted shell (tool `shell`, class `shell`)
+
+*Added 2026-12-04 (card 068303EB), owner decision 2026-12-03, question 9a.*
+
+- **Its own grant.** Class `shell` alone -- never together with "see" or "check" -- and at
+  most **1 hour**. The fleet UI, the signer and the agent each enforce both rules on their
+  own (`protocol.maintenance.MaintenanceGrant`). A maintenance grant never opens the shell,
+  a shell grant opens nothing else.
+- **For every gateway, no `pilot_mode` gate.** The boundary is the signed grant, checked by
+  the agent like every other maintenance request (signature, gateway, expiry, revocation,
+  class), plus the account below. A command never runs past the grant's expiry: the agent
+  cuts each command's time limit to the seconds left.
+- **One command per call.** `shell` takes one command line (at most 2000 characters, no line
+  break or control character), runs it with `/bin/bash -c` and returns exit code, output
+  (stdout and stderr together, cut at 32 KiB), duration and whether it timed out. At most
+  15 seconds per command; then the whole process group is killed. No interactive session, no
+  TTY, nothing that outlives the command.
+- **Account without root.** The command runs as `thermoctl-wartung`, a system account with
+  no password, no login shell and no supplementary group -- not `docker`, `adm` or
+  `systemd-journal` -- in a per-command systemd unit (`thermoctl-shell@.service`) started
+  through a local socket (`/run/thermoctl-shell/shell.sock`, socket activation, group of the
+  agent container only). The unit makes the tenant data and the secrets inaccessible
+  (thermoctl and Zigbee2MQTT state, the agent's and the watchdog's state, Docker's and
+  Mosquitto's data, Wi-Fi profiles, the journal, the boot partition, WireGuard and SSH
+  keys), mounts the rest of the system read-only, hides other users' processes, and denies
+  every IP connection. Fixed helpers through `sudo`, exactly two:
+  `thermoctl-shell-hilfe dienste` (container states) and `thermoctl-shell-hilfe firewall`
+  (the access firewall table). Nothing else is allowed through sudo.
+- **No incoming port.** The request travels the same outbound channel as every maintenance
+  request; the channel ends with the command, there is no session to keep open.
+- **Audit, output not stored.** Command and exit code go into the gateway's local log and
+  into the fleet's maintenance audit (the UI shows both). The output is never logged on the
+  gateway and never written to fleet's database: fleet hands it to the waiting MCP call
+  from memory and forgets it. An answer that arrives after the MCP call gave up is dropped.
+- **On-site access unchanged.** The technician's USB-C and console access
+  (`image/common/technician/README.md`, card 763F0B77) is a separate path and stays as it is.
+- **Occupied apartments:** a draft privacy notice is in
+  `docs/datenschutz-fernwartung-entwurf.md`; it is a draft for the owner, not legal advice.
 
 ---
 
@@ -1235,6 +1274,19 @@ backdoor. Built with barbs on it, therefore:
 - **In occupied apartments, this belongs in the privacy notice.** In the pilot apartment --
   your own or a vacant one -- it is unproblematic. After that, every session is access to a
   device in someone else's home.
+
+**Decided afterward (project owner, 2026-12-03, question 9a; built in card 068303EB):**
+remote access is not built as the SSH back-channel above, but as the **restricted shell** of
+thermoctl-fleet-mcp (section 7, "Maintenance access", "Restricted shell"). What changes
+against the list above: no SSH certificate and no session -- one command per signed request,
+each at most 15 seconds, the whole grant at most 1 hour; an account without root that cannot
+read tenant data, secrets or the journal; and **for all gateways, without the `pilot_mode`
+gate** -- the boundary is the grant signed outside the fleet web service and checked by the
+agent, plus that account. What stays: outbound only, no open port; it ends on its own;
+every command and exit code in the gateway's local log and in the fleet audit; the privacy
+notice for occupied apartments (draft: `docs/datenschutz-fernwartung-entwurf.md`). The
+`open_access` command stays what it was -- a stage-2 placeholder outside `CommandType` that
+the agent rejects without `pilot_mode`; nothing in the shell uses it.
 
 ### 21.5 What SSH mostly replaces
 
