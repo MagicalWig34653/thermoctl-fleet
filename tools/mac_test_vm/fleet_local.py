@@ -25,14 +25,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-from cryptography.x509.oid import NameOID
-
-from agent.transport import fingerprint_for_certificate
 from protocol.registration import AgentRegistrationFile
+from tools.test_tls import generate_ca_and_leaf
 
 # Fixed test fixtures -- deliberately NOT configurable via CLI flags: this
 # tool exists to make the *same* enrollment reproducible every time it is
@@ -56,105 +50,22 @@ class LocalFleetTls:
     fingerprint: str
 
 
-def _make_key() -> RSAPrivateKey:
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-
 def generate_self_signed_cert(common_name: str = "host.lima.internal") -> LocalFleetTls:
-    """A throwaway CA + leaf certificate pair, valid for a year. Mirrors
-    `tests/tls_support.py`'s own `generate_ca`/`generate_leaf` (same
-    library, same two-certificate shape) without importing from `tests/`
-    -- this module ships in `tools/`, which production and dev tooling
-    alike may import, unlike the test suite.
+    """A throwaway CA + leaf pair (`tools.test_tls`), valid for a year. A real CA, not a
+    bare self-signed leaf: `tools/mac-test-vm` installs the CA into the VM's trust store
+    (`update-ca-certificates`) before registering, because `agent.transport` never relaxes
+    ordinary certificate verification -- the fingerprint pin is a second check on top."""
 
-    **A real CA, not a bare self-signed leaf, matters here specifically:**
-    `agent/transport.py::build_client` never relaxes ordinary certificate
-    verification (`ssl.create_default_context`, `CERT_REQUIRED`,
-    `check_hostname=True`, section 4's "never disabled, not even for
-    tests") -- fingerprint pinning is a *second*, independent check on top
-    of that, not a replacement for it. A bare self-signed leaf fails
-    ordinary verification outright (`CERTIFICATE_VERIFY_FAILED`) unless
-    something installs it as a trusted root first -- discovered by
-    actually registering a real agent against this exact server inside
-    the Lima VM (`tools/mac-test-vm enroll`), not by inspection. The CA
-    certificate this returns is what `tools/mac-test-vm` installs into
-    the VM's trust store (`update-ca-certificates`) before registering,
-    exactly the "the fleet UI shows the fingerprint, the device checks
-    it" relationship a real deployment has with a real CA (Let's Encrypt
-    or similar) instead.
-
-    Both the CA's own `SubjectKeyIdentifier` and the leaf's
-    `AuthorityKeyIdentifier` (linking the two) are set explicitly below --
-    found missing, again, by actually registering a real agent end to
-    end: modern OpenSSL (3.x, as shipped in `python:3.13-slim`) refuses an
-    otherwise-valid chain with "Missing Authority Key Identifier" without
-    them, even though both extensions are formally optional in the X.509
-    spec itself.
-    """
-
-    ca_key = _make_key()
-    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "thermoctl-fleet test VM CA")])
-    now = datetime.now(UTC)
-    ca_cert = (
-        x509.CertificateBuilder()
-        .subject_name(ca_name)
-        .issuer_name(ca_name)
-        .public_key(ca_key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(minutes=5))
-        .not_valid_after(now + timedelta(days=365))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .add_extension(
-            x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False
-        )
-        .add_extension(
-            x509.KeyUsage(
-                digital_signature=False,
-                content_commitment=False,
-                key_encipherment=False,
-                data_encipherment=False,
-                key_agreement=False,
-                key_cert_sign=True,
-                crl_sign=True,
-                encipher_only=False,
-                decipher_only=False,
-            ),
-            critical=True,
-        )
-        .sign(ca_key, hashes.SHA256())
+    bundle = generate_ca_and_leaf(
+        [common_name, "127.0.0.1", "localhost"],
+        not_after=datetime.now(UTC) + timedelta(days=365),
     )
-
-    leaf_key = _make_key()
-    leaf_subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
-    leaf_cert = (
-        x509.CertificateBuilder()
-        .subject_name(leaf_subject)
-        .issuer_name(ca_cert.subject)
-        .public_key(leaf_key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - timedelta(minutes=5))
-        .not_valid_after(now + timedelta(days=365))
-        .add_extension(
-            x509.SubjectAlternativeName(
-                [x509.DNSName(common_name), x509.DNSName("127.0.0.1"), x509.DNSName("localhost")]
-            ),
-            critical=False,
-        )
-        .add_extension(
-            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
-            critical=False,
-        )
-        .sign(ca_key, hashes.SHA256())
+    return LocalFleetTls(
+        cert_pem=bundle.cert_pem,
+        key_pem=bundle.key_pem,
+        ca_pem=bundle.ca_pem,
+        fingerprint=bundle.fingerprint,
     )
-    cert_pem = leaf_cert.public_bytes(serialization.Encoding.PEM)
-    key_pem = leaf_key.private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.TraditionalOpenSSL,
-        serialization.NoEncryption(),
-    )
-    ca_pem = ca_cert.public_bytes(serialization.Encoding.PEM)
-    fingerprint = fingerprint_for_certificate(leaf_cert.public_bytes(serialization.Encoding.DER))
-    return LocalFleetTls(cert_pem=cert_pem, key_pem=key_pem, ca_pem=ca_pem, fingerprint=fingerprint)
 
 
 def ensure_tls_materials(state_dir: Path) -> LocalFleetTls:

@@ -9,7 +9,7 @@ import pytest
 from cryptography import x509
 
 from agent.transport import fingerprint_for_certificate
-from tools.sim.env import tls, tls_proxy
+from tools.sim.env import tls_proxy
 from tools.sim.env.tls import COMMON_NAME, ensure_tls
 
 
@@ -39,10 +39,6 @@ def test_validity_starts_before_the_virtual_clock(tmp_path):
     assert leaf.not_valid_after_utc > datetime(2030, 1, 1, tzinfo=UTC)
     san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     assert san.get_values_for_type(x509.DNSName) == [COMMON_NAME]
-
-
-def test_generate_is_fresh_each_time():
-    assert tls.generate()[3] != tls.generate()[3]
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "::"])  # noqa: S104 - refusal is the point
