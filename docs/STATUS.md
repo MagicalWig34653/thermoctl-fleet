@@ -253,6 +253,9 @@ No-break spaces keep "(0 von 14 Tagen)" in the projection text together (B3: on 
 wrapped after "(0").
 On a phone the two list filters share a row and "Filtern" gets its own, so a chosen filter
 reads in full ("Datenträger prüfen", "Alle Liegenschaften"; B2, browser test at 390 px).
+CI on this round caught an older flake: `test_reconcile_rolls_back_when_no_health_within_deadline`
+read the wall clock and failed when CI ran between 23:59 and midnight UTC (outside the
+00:00-23:59 update window). Its clock now starts at noon and advances in real time.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 

@@ -690,6 +690,13 @@ def test_reconcile_rolls_back_when_no_health_within_deadline(tmp_path: Path) -> 
         "RepoDigests": [f"{REPO_THERMOCTL}@{NEW_THERMOCTL}"]
     }
     inspect = _baseline_inspect()
+    # A clock that runs in real time but starts at noon: the wall clock made
+    # this test fail whenever CI ran between 23:59 and midnight UTC, outside
+    # the 00:00-23:59 update window.
+    started = time_module.monotonic()
+
+    def now() -> datetime:
+        return NOW + timedelta(seconds=time_module.monotonic() - started)
 
     with run_fake_docker_api_with_app(inspect=inspect, images=images) as (socket_path, app):
         # The newly (re)created container never reports healthy -- forces
@@ -704,7 +711,7 @@ def test_reconcile_rolls_back_when_no_health_within_deadline(tmp_path: Path) -> 
             watchdog_state_path=paths["watchdog"],
             pending_swap_path=paths["pending"],
             local_log_path=paths["log"],
-            now=lambda: datetime.now(UTC),
+            now=now,
             health_reader=lambda: "ok",
             outdoor_temp_reader=lambda: 10.0,
             disk_usage_reader=lambda: {"total_bytes": 100, "free_bytes": 50},
