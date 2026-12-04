@@ -39,6 +39,14 @@ Last updated: 2026-12-04.
   LTE-Klassen, Datenvolumen (SSE-Ping und Heartbeat-Verbindung nachgerechnet), Strom.
 - Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
   folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
+- Fassung 4 (Nachforderung aus der Abnahme): Thread mit zweitem Stick als spätere Option
+  (Pilot nur Zigbee), Maße und Hutschienenbreite (ca. 10 TE samt Netzteil), RAM-Bedarf
+  je Dienst (ca. 530–1.000 MiB, Grund für den Ausschluss des Pi Zero), Produktfotos nur
+  im PDF, neue Fragen 4b (Netzteil/Kühler) und 6 (Thread im Muster). Das alte
+  CM4-Konzept im thermoctl-Repo trägt einen Hinweis „überholt“.
+- Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
+  bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
+  Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
 
 ## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
 
