@@ -98,7 +98,13 @@ if ! [[ "$token" =~ ^tctl_[A-Za-z0-9_-]+$ ]]; then
   exit 1
 fi
 
-tmp="$(mktemp "$(dirname "$TOKEN_FILE")/.thermoctl-token.XXXXXX")"
+# The temp file lies in root's /var/lib, not in the agent's own directory:
+# there the agent (uid 10002 owns it) could swap the temp file for a symlink
+# between write and chown, and chown/chmod would follow it to any root file.
+# The rename into the agent's directory replaces a name, it never follows one.
+# Same file system (/var/lib), so `mv` is a plain rename.
+tmp="$(mktemp /var/lib/.thermoctl-agent-token.XXXXXX)"
+trap 'rm -f "$tmp"' EXIT
 printf '%s\n' "$token" >"$tmp"
 chown "$AGENT_UID:$AGENT_UID" "$tmp"
 chmod 0600 "$tmp"

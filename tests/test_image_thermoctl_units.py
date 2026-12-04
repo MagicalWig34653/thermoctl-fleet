@@ -62,3 +62,11 @@ def test_token_script_never_puts_the_token_on_a_command_line() -> None:
     assert "docker exec -i -u thermoctl thermoctl python -c" in script
     assert '"$token"' not in script.split("docker exec", 1)[0]
     assert '[("health.read", None)]' in script  # nothing but health.read
+
+
+def test_token_script_never_chowns_inside_the_agents_directory() -> None:
+    # The agent owns /var/lib/thermoctl-agent: a temp file there could be
+    # swapped for a symlink before chown/chmod, which follow it as root.
+    script = (UNITS / "thermoctl-agent-token.sh").read_text(encoding="utf-8")
+    assert 'tmp="$(mktemp /var/lib/.thermoctl-agent-token.XXXXXX)"' in script
+    assert "mktemp \"$(dirname" not in script
