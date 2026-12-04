@@ -52,8 +52,10 @@
             });
         });
 
-        // A Zigbee diagram wider than the screen starts centred on the coordinator, and
-        // only then is the hint above it shown (it is rendered hidden).
+        // A Zigbee diagram wider than its frame starts centred on the coordinator, and
+        // only then is the hint above it shown (it is rendered hidden). The frame, not
+        // the screen, is the measure: at 1024 px the sidebar leaves the frame narrower
+        // than the screen.
         var zigbeeFrames = document.querySelectorAll(".zigbee-scroll");
         function showZigbeeScrollHints() {
             zigbeeFrames.forEach(function (frame) {

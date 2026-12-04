@@ -481,6 +481,31 @@ def test_intro_promises_only_what_the_table_holds(
     assert "zeigen noch die frühere Messart" not in page
 
 
+def test_intro_tells_the_two_ungraded_groups_apart_in_the_heading_words(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
+) -> None:
+    """Abnahme Runde 5, Nit 1: Der Einleitungssatz sprach nur von „Basisstationen ohne
+    Netzkarte“ und warf damit beide Abschnitte darunter zusammen. Er nennt jetzt beide
+    mit den Wörtern ihrer Überschriften und sagt, worin sie sich unterscheiden."""
+
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/funk").text
+    heading = re.search(r'<div class="page-heading">.*?</p>', html, re.S)
+    assert heading is not None
+    intro = _text(heading.group(0))
+
+    assert (
+        "„Ohne Netzkarte“: Die Basisstation meldet sich, hat aber noch keine Netzkarte "
+        "geschickt." in intro
+    )
+    assert (
+        "„Keine Angabe“: Die Basisstation hat sich noch nie gemeldet, oder ihre Netzkarte "
+        "enthält keine Empfangswerte." in intro
+    )
+    assert "Basisstationen ohne Netzkarte stehen darunter" not in intro
+
+
 def test_read_only_role_can_open_the_page_and_the_route_is_guarded(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord]
 ) -> None:
