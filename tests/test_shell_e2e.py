@@ -84,6 +84,8 @@ def installed() -> Iterator[None]:
         ("sysusers-thermoctl-shell.conf", "/etc/sysusers.d/thermoctl-shell.conf", 0o644),
         ("tmpfiles-thermoctl-shell.conf", "/etc/tmpfiles.d/thermoctl-shell.conf", 0o644),
     ):
+        # A stock Ubuntu runner has no /etc/sysusers.d; install.sh creates it too.
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SHELL_DIR / name, target)
         os.chmod(target, mode)
     _root("visudo", "-cf", "/etc/sudoers.d/thermoctl-shell")

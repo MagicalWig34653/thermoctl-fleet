@@ -85,7 +85,7 @@ jobs:
       - run: sudo -E env "PATH=$PATH" THERMOCTL_SHELL_E2E=1 "$(which python)" -m pytest --no-cov -v -rs tests/test_shell_e2e.py
       - name: Shell unit log on failure
         if: failure()
-        run: sudo journalctl --no-pager -u 'thermoctl-shell*' -n 200
+        run: sudo journalctl --no-pager -u 'thermoctl-shell*' -n 200 || true
 
   check-mariadb:
     runs-on: ubuntu-latest
