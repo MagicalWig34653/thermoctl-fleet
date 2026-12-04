@@ -142,7 +142,8 @@ Installationen von vor dem veröffentlichten Port haben in `stack.env`
    dann `./deploy/swarm/update.sh`.
 3. Oder auf den Port umstellen: Proxy auf `http://<KNOTEN>:28000` zeigen,
    `FLEET_UI_TRUSTED_PROXIES` auf das `ingress`-Subnetz,
-   `FLEET_PROXY_NETWORK=` leeren, `./deploy/swarm/update.sh`. Danach den
+   `FLEET_PROXY_NETWORK=` leeren, `rm deploy/swarm/override.yaml` (sonst
+   verlangt die Vorlage weiter das Netz), `./deploy/swarm/update.sh`. Danach den
    Proxy vom Overlay lösen und `docker network rm fleet-proxy`.
 
 Zurück zum alten Stand: `override.yaml` behalten und mit dem bisherigen
