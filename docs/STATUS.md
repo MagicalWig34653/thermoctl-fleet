@@ -21,6 +21,26 @@ Last updated: 2026-12-04.
   with unreachable thermoctl as "In Ordnung" unless a fault or alarm is open
   (product decision). (3) LED `fault`/`control` are still `unknown`.
 
+## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
+
+- **Trigger:** `ci.yml`, `go.yml` und `image.yml` liefen bei `push` auf jedem Branch und
+  zusätzlich bei `pull_request`, also lief jeder PR-Commit doppelt. Pushes starten sie jetzt
+  nur auf `main` (`image.yml` dazu Tags `v*`). Ein Feature-Branch läuft über seinen PR,
+  ohne PR per `workflow_dispatch` von Hand (`ci.yml`). `docker.yml` filterte schon.
+- **concurrency** in allen vier: eine Gruppe je PR, ein neuer Commit bricht den alten Lauf
+  ab. Außerhalb eines PR hat jeder Lauf über `run_id` eine eigene Gruppe, so verdrängt auf
+  `main` kein Lauf einen anderen. Test: `tests/test_workflows.py` (verlangt auch die
+  `v*`-Tags in `image.yml` und `docker.yml`, Kreuzreview).
+- **Uhrzeit:** Die Suite lief einmal mit der Uhr auf 23:59:30 UTC und einmal auf 12:00
+  (time-machine, nur lokal). Allein um 23:59:30 rot waren der Pentest-Check
+  `agent_rejects_bad_desired_state` (Positivkontrolle im geschlossenen Update-Fenster) und
+  `test_reconciler_attempt_real_docker_no_health_...` (Wanduhr). Der Check rechnet jetzt
+  mit fester Mittagszeit. Die Deadline-Tests nutzen `running_clock_from` (`tests/conftest.py`),
+  eine Uhr ab Mittag, die in Echtzeit läuft. Die Kartenfälle `test_agent_reconcile:717` und
+  `test_ui_zigbee_layout:404` waren schon behoben (ed2e770, a47882f).
+- **Offen:** thermoctl hat dieselben Doppel-Trigger, das ist eine eigene Karte im
+  thermoctl-Projekt.
+
 ## Zigbee-Netz, Abnahme-Nit Runde 8 (2026-12-04, Karte 1E9E3185)
 
 - **Einleitung `/ui/funk`** in kurzen Sätzen ohne Semikolon: „Empfang je Wohnung nach der
