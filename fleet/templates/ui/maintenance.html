@@ -124,7 +124,7 @@
         <thead><tr><th>Zeit</th><th>Person</th><th>Gateway</th><th>Werkzeug</th><th>Befehl</th><th>Ergebnis</th><th>Rückgabe</th></tr></thead>
         <tbody>
         {% for entry in audit %}
-        <tr><td>{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Gateway">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td data-label="Rückgabe">{% if entry.exit_code is not none %}{{ entry.exit_code }}{% endif %}</td></tr>
+        <tr><td>{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Gateway">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td class="exit-cell" data-label="Rückgabe">{% if entry.exit_code is not none %}<span class="cell-label">Rückgabe</span> {{ entry.exit_code }}{% endif %}</td></tr>
         {% endfor %}
         </tbody>
     </table></div>

@@ -199,6 +199,7 @@
         <div><span class="muted">Stille Geräte</span><b>{{ detail.silent_devices if detail.silent_devices is not none else "unbekannt" }}</b></div>
         <div><span class="muted">Zigbee-Bridge</span><b>{{ detail.zigbee_bridge if detail.zigbee_bridge is not none else "unbekannt" }}</b></div>
     </div>
+    {% include "_unknown_hint.html" %}
     {% if detail.per_device %}
     {% for device in detail.per_device %}
     <div class="list-row">
@@ -419,6 +420,7 @@
     {% if detail.never_reported %}
     <div class="empty-state">{{ icons.icon("server") }}<p>Noch keine Daten.</p></div>
     {% else %}
+    {% include "_unknown_hint.html" %}
     <div class="list-row"><span class="muted">Modus</span><span>{{ detail.mode if detail.mode is not none else "unbekannt" }}</span></div>
     <div class="list-row"><span class="muted">thermoctl erreichbar</span><span>{{ "Ja" if detail.thermoctl_reachable else "Nein" }}</span></div>
     <div class="list-row"><span class="muted">Laufzeit</span><span>{{ detail.uptime_text if detail.uptime_text is not none else "unbekannt" }}</span></div>

@@ -141,6 +141,7 @@ def build_building_cards(groups: list[PropertyGroup]) -> list[BuildingCard]:
 
 _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
     "alarm": ("nicht erreichbar", "nicht erreichbar"),
+    "unreachable": ("ohne thermoctl", "ohne thermoctl"),
     "fault": ("Störung", "Störungen"),
     "battery": ("Batterie", "Batterien"),
     "weak_signal": ("schwacher Empfang", "schwacher Empfang"),

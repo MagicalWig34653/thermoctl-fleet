@@ -1,0 +1,6 @@
+{# Why a value says "unbekannt" and what to do about it (acceptance check f-4b82e4b7, point 5). #}
+{% if not detail.thermoctl_reachable %}
+<p class="subtitle"><b>Warum „unbekannt“?</b> Der Agent erreicht thermoctl nicht, deshalb fehlen die Werte zu Regelung und Geräten. <b>Nächster Schritt:</b> Auf der Basisstation prüfen, ob thermoctl läuft und der Agent einen Zugang (Token mit dem Recht „Betriebszustand für die Fernüberwachung lesen“) hat.</p>
+{% elif none in [detail.mode, detail.last_decision_text, detail.zones, detail.zones_without_reading, detail.zones_with_heat_demand, detail.weakest_battery_percent, detail.silent_devices, detail.zigbee_bridge, detail.uptime_text, detail.memory_free_percent, detail.clock_drift_s] %}
+<p class="subtitle"><b>Warum „unbekannt“?</b> Die Basisstation hat diese Werte nicht mitgeschickt. <b>Nächster Schritt:</b> Agent und thermoctl auf den aktuellen Stand bringen; bleibt ein Wert danach unbekannt, liegt er auf diesem Gerät nicht vor.</p>
+{% endif %}

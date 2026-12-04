@@ -105,6 +105,9 @@ def read_system_state(
     memory_free = None
     if memory.get("MemTotal") and "MemAvailable" in memory:
         memory_free = round(100 * memory["MemAvailable"] / memory["MemTotal"])
+    # `system.disk_free_percent` (specification section 5): free share of the
+    # file system that holds thermoctl's data (`data_path`), not of the
+    # container's own root.
     disk = _read_disk_usage(data_path) or {}
     disk_free = None
     if disk.get("total_bytes"):
