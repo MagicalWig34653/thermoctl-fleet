@@ -54,11 +54,7 @@ def read_package_list(path: Path) -> list[str]:
     """Reads a package list, without comment and blank lines."""
 
     lines = path.read_text(encoding="utf-8").splitlines()
-    return [
-        line.strip()
-        for line in lines
-        if line.strip() and not line.strip().startswith("#")
-    ]
+    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
 
 
 def check_package_list(path: Path) -> list[str]:
@@ -177,7 +173,7 @@ def check_docker_apt_preferences(path: Path) -> None:
         raise ImageError(f"{path}: Docker apt preferences file is missing.")
     content = path.read_text(encoding="utf-8")
     if 'origin "download.docker.com"' not in content:
-        raise ImageError(f"{path}: does not pin origin \"download.docker.com\".")
+        raise ImageError(f'{path}: does not pin origin "download.docker.com".')
 
     priorities = [
         line.split(":", 1)[1].strip()
@@ -233,9 +229,7 @@ def check_docker_key_fetch(path: Path) -> None:
         raise ImageError(f"{path}: Docker apt key fetch script is missing.")
     content = path.read_text(encoding="utf-8")
     if _DOCKER_KEY_FINGERPRINT not in content:
-        raise ImageError(
-            f"{path}: pinned fingerprint {_DOCKER_KEY_FINGERPRINT!r} not found."
-        )
+        raise ImageError(f"{path}: pinned fingerprint {_DOCKER_KEY_FINGERPRINT!r} not found.")
     if "download.docker.com/linux/debian/gpg" not in content:
         raise ImageError(f"{path}: does not fetch Docker's published key.")
     if "exit 1" not in content:
@@ -352,8 +346,7 @@ def check_restore_mover_units(service_path: Path, path_unit_path: Path) -> None:
     path_unit_content = path_unit_path.read_text(encoding="utf-8")
     if "Unit=thermoctl-restore-mover.service" not in path_unit_content:
         raise ImageError(
-            f"{path_unit_path}: does not name thermoctl-restore-mover.service as its "
-            f"Unit= target."
+            f"{path_unit_path}: does not name thermoctl-restore-mover.service as its Unit= target."
         )
     if "PathExists=/var/lib/thermoctl-agent/pending-restore/manifest.json" not in path_unit_content:
         raise ImageError(
@@ -564,9 +557,7 @@ def check_restore_mover_tmpfiles_entry(path: Path) -> None:
         for line in path.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
-    entries = [
-        line for line in lines if line.split()[1:2] == ["/var/lib/thermoctl-restore-mover"]
-    ]
+    entries = [line for line in lines if line.split()[1:2] == ["/var/lib/thermoctl-restore-mover"]]
     if not entries:
         raise ImageError(f"{path}: does not define /var/lib/thermoctl-restore-mover.")
     fields = entries[0].split()
@@ -597,8 +588,7 @@ def check_restore_staging_tmpfiles_entry(path: Path) -> None:
 
     if not path.is_file():
         raise ImageError(
-            f"{path}: tmpfiles.d entry for /var/lib/thermoctl-agent/pending-restore is "
-            f"missing."
+            f"{path}: tmpfiles.d entry for /var/lib/thermoctl-agent/pending-restore is missing."
         )
     lines = [
         line.strip()
@@ -606,14 +596,10 @@ def check_restore_staging_tmpfiles_entry(path: Path) -> None:
         if line.strip() and not line.strip().startswith("#")
     ]
     entries = [
-        line
-        for line in lines
-        if line.split()[1:2] == ["/var/lib/thermoctl-agent/pending-restore"]
+        line for line in lines if line.split()[1:2] == ["/var/lib/thermoctl-agent/pending-restore"]
     ]
     if not entries:
-        raise ImageError(
-            f"{path}: does not define /var/lib/thermoctl-agent/pending-restore."
-        )
+        raise ImageError(f"{path}: does not define /var/lib/thermoctl-agent/pending-restore.")
     fields = entries[0].split()
     if len(fields) < 5:
         raise ImageError(

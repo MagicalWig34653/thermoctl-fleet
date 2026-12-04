@@ -107,6 +107,10 @@ case of doubt:
   cover` with a reason is the more honest answer.
 - **Nothing hard-coded except the security principles above.** No apartment
   ids, addresses, or credentials in the source code.
+- **Migrations only add (N-1).** The previous release must run on the
+  migrated database (`tools/n_minus_1_check.py`, CI job `n-minus-1`).
+  Removing/renaming/narrowing goes one release later or carries
+  `n_minus_1_ausnahme = "reason"`.
 - **No secrets in the repo**, not even as a real-looking example value (see
   the reasoning in `protocol/registration.py`).
 

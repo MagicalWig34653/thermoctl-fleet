@@ -2,6 +2,27 @@
 
 Last updated: 2026-12-04.
 
+## N-1 check for fleet/migrations (2026-12-04, card 8A8DB16F)
+
+Transferred from thermoctl (cards 59CE18DD, PR #15/#16). Rule: a migration
+only adds; removing, renaming, narrowing follow one release later, or the
+migration carries `n_minus_1_ausnahme = "reason"`.
+
+- `tools/n_minus_1_check.py`: exports the last release before HEAD (`git
+  archive`), migrates a fresh database with this state, fills it, then runs
+  the predecessor's own code against it: reads every model, writes (property,
+  apartment) and starts a real `uvicorn` whose `/healthz` must answer.
+  Unlike thermoctl no registry image and no Docker is needed; unlike thermoctl
+  the fleet service does not check the Alembic revision at start, so no
+  revision stamp is required.
+- `tests/test_n_minus_1_migrations.py`: real migrations pass (v0.1.0 vs 0025);
+  red proof: a renamed column and a NOT NULL column without default fail the
+  check; an excepted rename is reported with exit 0.
+- CI job `n-minus-1` (SQLite and MariaDB, skip = failure).
+- Disclosed limit ("exception window"): until the next release one marked
+  migration excuses every further unmarked one; all unknown revisions are named.
+- Open: PostgreSQL is supported by the tool (`--server-url`) but not in CI.
+
 ## Zigbee-Netz, Kreuzreview Runde 7 (2026-12-04, Karte 1E9E3185)
 
 - **Schwache Zweige zuerst, ohne neue Linien durch fremde Symbole:** Die Reihenfolge
