@@ -936,3 +936,11 @@ def test_audit_log_page_speaks_german_not_internal_words(
     assert ("Dienste", "vom Gateway abgelehnt: Signatur ungültig") in rows
     raw = {"grant", "created", "revoked", "no_grant", "services", "shell", "bad_signature"}
     assert not raw & {cell for row in rows for cell in row}
+
+
+def test_short_shell_command_keeps_a_minimum_width_in_the_log() -> None:
+    """Card 960F86E4: with the long German result texts "uptime" broke into "uptim/e"."""
+
+    css = (Path(__file__).parent.parent / "fleet/static/ui/fleet-ui.css").read_text("utf-8")
+    rule = re.search(r"\.shell-command\{([^}]*)\}", css)
+    assert rule is not None and "min-width:10ch" in rule.group(1)

@@ -913,8 +913,10 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .grant-kind{display:grid;gap:8px}
 .grant-kind label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
 .grant-kind input{margin-top:3px;flex:none}
-/* Wraps inside its column instead of widening the table past its card. */
-.shell-command{display:inline-block;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+/* Wraps inside its column instead of widening the table past its card; the
+   min-width keeps a short command ("uptime") whole when the long German result
+   texts squeeze the column (card 960F86E4). */
+.shell-command{display:inline-block;min-width:10ch;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}
