@@ -54,6 +54,7 @@ from pathlib import Path
 import httpx
 from pydantic import TypeAdapter
 
+from agent.safe_io import write_bytes_safe
 from protocol.heartbeat import MAX_CATCH_UP_HEARTBEATS, Heartbeat
 
 logger = logging.getLogger(__name__)
@@ -87,9 +88,7 @@ def _load_buffer(path: Path) -> list[Heartbeat]:
 
 
 def _save_buffer(path: Path, heartbeats: list[Heartbeat]) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_bytes(_HEARTBEAT_LIST_ADAPTER.dump_json(heartbeats))
-    temp.replace(path)
+    write_bytes_safe(path, _HEARTBEAT_LIST_ADAPTER.dump_json(heartbeats))
 
 
 def _append_to_buffer(path: Path, heartbeat: Heartbeat) -> None:

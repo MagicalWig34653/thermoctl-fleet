@@ -137,3 +137,7 @@ die Alarmgrenze liegt bei 60 s.
   23:59:30 UTC (time-machine). Diesen Lauf vergleicht man mit einem um 12:00. Er gehört
   nicht in die CI, weil die TLS- und Packaging-Tests unter einer verstellten Uhr auch
   mittags scheitern.
+
+## 2026-12-04: Zustandsdateien nur über `safe_io.write_bytes_safe` (Karte 596DFD77)
+- Entscheidung: eine gehärtete Schreibfunktion, keine Handkopien; Modus je Datei explizit (0644 für vom Watchdog gelesene Dateien und Registrierungsstatus, sonst 0600), per `fchmod` unabhängig von der umask.
+- Grund: Handkopien folgten einem Symlink auf `<name>.tmp` und riefen kein `fsync` auf.

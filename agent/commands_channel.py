@@ -93,7 +93,7 @@ from httpx_sse import SSEError, connect_sse
 from pydantic import TypeAdapter
 
 from agent.registration import _parse_and_clamp_retry_after
-from agent.safe_io import UnsafeStateFileError, read_text_safe
+from agent.safe_io import UnsafeStateFileError, read_text_safe, write_bytes_safe
 from protocol.commands import COMMANDS_SSE_PING_INTERVAL_S, Command, CommandResult
 from protocol.desired_state import DesiredStateEvent
 from protocol.maintenance import MaintenanceRequest
@@ -398,9 +398,7 @@ def _read_last_event_id(path: Path) -> str | None:
 
 
 def _write_last_event_id(path: Path, value: str) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(value, encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, value.encode("utf-8"))
 
 
 def _raise_for_non_200(response: httpx.Response, description: str) -> None:
@@ -647,9 +645,7 @@ def _load_outbox(path: Path) -> list[CommandResult]:
 
 
 def _save_outbox(path: Path, results: list[CommandResult]) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_bytes(_RESULT_LIST_ADAPTER.dump_json(results))
-    temp.replace(path)
+    write_bytes_safe(path, _RESULT_LIST_ADAPTER.dump_json(results))
 
 
 def _append_to_outbox(path: Path, result: CommandResult) -> None:

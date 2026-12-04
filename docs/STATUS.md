@@ -11,6 +11,18 @@ Last updated: 2026-12-04.
 - Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
   folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
 
+## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
+
+- All 12 hand-rolled `.tmp` + `write_text` + `replace` writers (`loop.py` 7, `commands_channel.py` 2,
+  `heartbeat_sender.py`, `reauth_backoff.py`, `registration.py` status file) now use
+  `write_bytes_safe`; the `_atomic_write_text` helpers are gone. Test:
+  `tests/test_agent_state_files_symlink.py` (symlink on `<name>.tmp` never hits the victim).
+- Modes: 0644 for what the watchdog (own user) reads (`state.env`, `health.env`, LED status) and the
+  registration status file, 0600 for the rest. `write_bytes_safe` now `fchmod`s, so the mode no
+  longer depends on the umask. `watchdog/check_contract.sh` green.
+- The analysis named the device private key at `registration.py:246`; that line was only the
+  status file (the key already goes through `_write_private_file`).
+
 ## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
 
 - Alarm `thermoctl_unreachable`, urgency high (specification section 8); all-clear with the

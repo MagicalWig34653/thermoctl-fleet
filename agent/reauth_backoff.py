@@ -56,7 +56,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from agent.safe_io import UnsafeStateFileError, read_text_safe
+from agent.safe_io import UnsafeStateFileError, read_text_safe, write_bytes_safe
 
 MIN_BACKOFF_S = 60.0
 MAX_BACKOFF_S = 3600.0
@@ -75,16 +75,6 @@ _MAX_BACKOFF_FALLBACK_STATE_DELTA = timedelta(seconds=MAX_BACKOFF_S)
 class BackoffState:
     next_attempt_at: datetime
     interval_s: float
-
-
-def _atomic_write_text(path: Path, text: str) -> None:
-    """Same atomic-write pattern as `agent.loop.report_watchdog_state`
-    (temporary file plus `Path.replace`) -- a reader must never see a
-    half-written file."""
-
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    temp.replace(path)
 
 
 def load_backoff_state(path: Path, now: datetime) -> BackoffState | None:
@@ -139,10 +129,8 @@ def record_failure(path: Path, now: datetime) -> BackoffState:
         MIN_BACKOFF_S if previous is None else min(previous.interval_s * 2, MAX_BACKOFF_S)
     )
     state = BackoffState(next_attempt_at=now + timedelta(seconds=interval_s), interval_s=interval_s)
-    _atomic_write_text(
-        path,
-        f"next_attempt_at={state.next_attempt_at.isoformat()}\ninterval_s={state.interval_s}\n",
-    )
+    text = f"next_attempt_at={state.next_attempt_at.isoformat()}\ninterval_s={state.interval_s}\n"
+    write_bytes_safe(path, text.encode("utf-8"))
     return state
 
 
