@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
 import sys
 import threading
 from collections.abc import Callable, Iterator
@@ -19,6 +20,7 @@ from agent import loop, reauth_backoff
 from agent.commands_channel import CommandStreamAuthError, CommandStreamReauthRequired
 from agent.encryption import DEFAULT_RECIPIENTS_FILE
 from agent.endpoints import FleetConnection
+from agent.heartbeat_reporter import HEARTBEAT_BUFFER_FILENAME, HeartbeatReporter
 from agent.maintenance import (
     DEFAULT_MAINTENANCE_PUBLIC_KEY,
     DEFAULT_MAINTENANCE_STATE_FILE,
@@ -36,6 +38,7 @@ from agent.registration import (
 )
 from agent.restore import DEFAULT_RESTORE_POLL_INTERVAL_S, RestoreTargets
 from agent.safe_io import UnsafeStateFileError
+from agent.thermoctl_reader import DEFAULT_THERMOCTL_URL, THERMOCTL_TOKEN_FILENAME
 from agent.token_rotation import TokenRotationError, reauthenticate
 from agent.transport import build_client
 from agent.zigbee_report import DEFAULT_SNAPSHOT_PATH
@@ -265,11 +268,36 @@ def _run_agent(args: argparse.Namespace) -> int:
 
             maintenance = _maintenance_executor(args, config, data_dir, token)
 
+            def _heartbeat_reporter(heartbeat_client: httpx.Client) -> HeartbeatReporter | None:
+                apartment = args.apartment_id or apartment_id_from_token(token or "")
+                if not apartment:
+                    logging.getLogger(__name__).warning(
+                        "No apartment id: heartbeats are not sent."
+                    )
+                    return None
+                return HeartbeatReporter(
+                    client=heartbeat_client,
+                    apartment=apartment,
+                    agent_version=AGENT_VERSION,
+                    thermoctl_url=args.thermoctl_url,
+                    thermoctl_token_file=Path(
+                        args.thermoctl_token_file or data_dir / THERMOCTL_TOKEN_FILENAME
+                    ),
+                    buffer_path=data_dir / HEARTBEAT_BUFFER_FILENAME,
+                    fleet_path=(
+                        fleet_connection.report
+                        if fleet_connection is not None
+                        else lambda: None
+                    ),
+                )
+
             reauthenticated = False
             while True:
+                heartbeat_client = _client_factory()
                 try:
                     loop.run(
                         client,
+                        heartbeat=_heartbeat_reporter(heartbeat_client),
                         last_event_id_path=data_dir / loop.DEFAULT_LAST_EVENT_ID_FILE,
                         outbox_path=data_dir / loop.DEFAULT_COMMAND_OUTBOX_FILE,
                         executed_ids_path=data_dir / loop.DEFAULT_EXECUTED_IDS_FILE,
@@ -433,6 +461,22 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=DEFAULT_SNAPSHOT_PATH,
         help="Path to the anonymous snapshot written by thermoctl.",
+    )
+    run_parser.add_argument(
+        "--thermoctl-url",
+        default=os.environ.get("THERMOCTL_URL", DEFAULT_THERMOCTL_URL),
+        help=(
+            "Local address of thermoctl for the heartbeat (GET /api/v1/health), "
+            f"default: $THERMOCTL_URL or {DEFAULT_THERMOCTL_URL}."
+        ),
+    )
+    run_parser.add_argument(
+        "--thermoctl-token-file",
+        default=None,
+        help=(
+            "File holding a thermoctl API token with the right health.read, default: "
+            f"{THERMOCTL_TOKEN_FILENAME} in --data-dir."
+        ),
     )
     run_parser.add_argument(
         "--thermoctl-db-file",

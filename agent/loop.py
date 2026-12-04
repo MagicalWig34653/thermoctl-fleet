@@ -86,7 +86,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from datetime import time as time_of_day
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import httpx
 import pydantic
@@ -134,7 +134,13 @@ from protocol.heartbeat import (
 )
 from protocol.version import PROTOCOL_VERSION
 
+if TYPE_CHECKING:  # the reporter imports this module (collect/send)
+    from agent.heartbeat_reporter import HeartbeatReporter
+
 logger = logging.getLogger(__name__)
+
+# Section 3: "heartbeat every 120 s".
+HEARTBEAT_INTERVAL_S = 120.0
 
 
 # Section 7: "the agent remembers the last 200 ids" -- this is P5.2's own
@@ -902,7 +908,7 @@ def _rollback_to_previous(
     return True
 
 
-def _read_memory_usage() -> dict[str, int] | None:
+def _read_memory_usage(path: Path = Path("/proc/meminfo")) -> dict[str, int] | None:
     """A best-effort read of `/proc/meminfo` (Linux only -- the base
     station's own OS, section 19.3/19.7) -- `None` if unreadable (a
     non-Linux development machine, a sandboxed test environment, or a
@@ -911,7 +917,7 @@ def _read_memory_usage() -> dict[str, int] | None:
     from a well-known, stable kernel interface."""
 
     try:
-        raw = Path("/proc/meminfo").read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8")
     except OSError:
         return None
     values: dict[str, int] = {}
@@ -1069,6 +1075,8 @@ class ExecutionContext:
         lambda container: read_container_state(container)
     )
     agent_lock: threading.Lock = field(default_factory=threading.Lock)
+    # `report_now`'s sender; `None` where no heartbeat is configured.
+    heartbeat: HeartbeatReporter | None = None
 
 
 @dataclass(frozen=True)
@@ -1122,14 +1130,13 @@ class ThermoctlSnapshot:
     summary and the open faults -- exactly the heartbeat parts thermoctl is
     the source of, nothing from section 6.
 
-    A value object, not a reader: thermoctl does not offer `/api/v1/health`
-    yet (section 10, item 1 -- today only `/healthz` with status and
-    version), so the reading thermoctl client is a follow-up. Whoever builds
-    it returns one of these; `collect_heartbeat` never invents the values."""
+    Built by `agent.thermoctl_reader.read_thermoctl`; with thermoctl unreadable
+    `reachable` is `False` and `control`/`devices` are `None` --
+    `collect_heartbeat` never invents the values."""
 
     thermoctl: ThermoctlState
-    control: ControlState
-    devices: DeviceState
+    control: ControlState | None = None
+    devices: DeviceState | None = None
     open_faults: list[OpenFault] = field(default_factory=list)
 
 
@@ -1184,7 +1191,7 @@ def send_heartbeat(
     *,
     apartment: str,
     buffer_path: Path,
-) -> None:
+) -> bool:
     """Sends `POST /v1/heartbeat` to the cloud (sections 3, 5).
 
     A thin call into `agent.heartbeat_sender.send_heartbeat` (P5.0), as this
@@ -1194,7 +1201,7 @@ def send_heartbeat(
     another apartment than `apartment` (the token's).
     """
 
-    _send_heartbeat(client, heartbeat, apartment=apartment, buffer_path=buffer_path)
+    return _send_heartbeat(client, heartbeat, apartment=apartment, buffer_path=buffer_path)
 
 
 def receive_commands(
@@ -1227,17 +1234,42 @@ def receive_commands(
     )
 
 
-_HANDLER_MESSAGE_P23 = "Herzschlag-Erfassung noch nicht verfügbar (P2.3)."
+_REPORT_NOW_NOT_CONFIGURED = "Herzschlag-Versand ist auf diesem Gerät nicht eingerichtet."
+_REPORT_NOW_NOT_DELIVERED = "Herzschlag nicht zugestellt; er wird nachgeliefert."
 
 
 def _handle_report_now(command: Command, ctx: ExecutionContext) -> _HandlerResult:
-    """`report_now` (section 7: "send a heartbeat immediately") needs a
-    `ThermoctlSnapshot` for `collect_heartbeat`, and nothing can fill one
-    until thermoctl offers `/api/v1/health` (section 10, item 1; see
-    `ThermoctlSnapshot`'s own docstring). An **honest** failed result, never
-    a fake success."""
+    """`report_now` (section 7: "send a heartbeat immediately"): reads
+    thermoctl and sends now, through the same `HeartbeatReporter` as the
+    periodic loop. Successful only if the fleet accepted it."""
 
-    return _HandlerResult(successful=False, error_text=_HANDLER_MESSAGE_P23)
+    if ctx.heartbeat is None:
+        return _HandlerResult(successful=False, error_text=_REPORT_NOW_NOT_CONFIGURED)
+    try:
+        delivered = ctx.heartbeat.report()
+    except Exception:  # an honest failed result, never a crashed command loop
+        logger.exception("report_now: building or sending the heartbeat failed.")
+        delivered = False
+    if not delivered:
+        return _HandlerResult(successful=False, error_text=_REPORT_NOW_NOT_DELIVERED)
+    return _HandlerResult(successful=True)
+
+
+def run_heartbeat_loop(
+    reporter: HeartbeatReporter,
+    stop_event: threading.Event,
+    *,
+    interval_s: float = HEARTBEAT_INTERVAL_S,
+) -> None:
+    """Section 3: one heartbeat every 120 s, starting immediately. A failure is
+    logged and the next round tries again; unsent heartbeats are buffered."""
+
+    while not stop_event.is_set():
+        try:
+            reporter.report()
+        except Exception:
+            logger.exception("Heartbeat failed; trying again in %.0f s.", interval_s)
+        stop_event.wait(timeout=interval_s)
 
 
 def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResult:
@@ -2682,6 +2714,7 @@ def run(
     health_report_interval_s: float = DEFAULT_HEALTH_REPORT_INTERVAL_S,
     zigbee_snapshot_path: Path | None = None,
     maintenance: MaintenanceExecutor | None = None,
+    heartbeat: HeartbeatReporter | None = None,
     exit_fn: Callable[[int], None] = lambda code: sys.exit(code),
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -2808,6 +2841,7 @@ def run(
         local_log_path=local_log_path,
         backup_config=backup_config,
         client=client,
+        heartbeat=heartbeat,
     )
 
     def _on_contact(ok: bool) -> None:
@@ -2957,6 +2991,16 @@ def run(
         desired_state_thread_client,
     )
 
+    # Section 3/5: the periodic heartbeat (card 0DC50CB8). The reporter owns its
+    # client (never the command loop's) and serializes itself with `report_now`.
+    heartbeat_stop_event = threading.Event()
+    if heartbeat is not None:
+        _start_background_thread(
+            "thermoctl-agent-heartbeat",
+            lambda: run_heartbeat_loop(heartbeat, heartbeat_stop_event),
+            None,
+        )
+
     zigbee_stop_event = threading.Event()
     if zigbee_snapshot_path is not None:
         zigbee_client = client_factory() if client_factory is not None else client
@@ -3010,6 +3054,7 @@ def run(
         restore_stop_event.set()
         health_report_stop_event.set()
         zigbee_stop_event.set()
+        heartbeat_stop_event.set()
         desired_state_stop_event.set()
 
 

@@ -79,7 +79,12 @@ def _load_buffer(path: Path) -> list[Heartbeat]:
     raw = path.read_text(encoding="utf-8").strip()
     if not raw:
         return []
-    return _HEARTBEAT_LIST_ADAPTER.validate_json(raw)
+    try:
+        return _HEARTBEAT_LIST_ADAPTER.validate_json(raw)
+    except ValueError:
+        # A damaged buffer must not stop every later heartbeat.
+        logger.warning("Heartbeat buffer %s is unreadable; discarding it.", path)
+        return []
 
 
 def _save_buffer(path: Path, heartbeats: list[Heartbeat]) -> None:
@@ -138,9 +143,10 @@ def send_heartbeat(
     *,
     apartment: str,
     buffer_path: Path,
-) -> None:
+) -> bool:
     """Sends `heartbeat` to the fleet service (section 5), buffering it
-    locally on failure. See the module docstring for the full contract."""
+    locally on failure; `True` only if the fleet accepted it. See the module
+    docstring for the full contract."""
 
     if heartbeat.apartment != apartment:
         raise HeartbeatApartmentMismatch(
@@ -155,7 +161,7 @@ def send_heartbeat(
     except httpx.TransportError as error:
         logger.warning("Sending heartbeat failed (%s); buffering.", error)
         _append_to_buffer(buffer_path, heartbeat)
-        return
+        return False
 
     if _is_auth_failure(response.status_code):
         raise HeartbeatAuthError(
@@ -164,6 +170,7 @@ def send_heartbeat(
     if response.status_code != 204:
         logger.warning("Sending heartbeat failed (%s); buffering.", response.status_code)
         _append_to_buffer(buffer_path, heartbeat)
-        return
+        return False
 
     logger.debug("Heartbeat sent.")
+    return True

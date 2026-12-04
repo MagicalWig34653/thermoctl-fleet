@@ -69,18 +69,21 @@ class OpenFault(BaseModel):
 
 
 class ThermoctlState(BaseModel):
-    version: str = Field(max_length=MAX_TEXT_LENGTH)
+    # PROTOCOL_VERSION 15 (card 0DC50CB8): whatever the agent could not read is
+    # `None`, never a made-up value. With `reachable=False` that is everything.
+    version: str | None = Field(default=None, max_length=MAX_TEXT_LENGTH)
     reachable: bool
     # The three operating levels from thermoctl's README ("dry run", "armed
     # without restart", "armed and restarted") are not modeled there as a closed
     # enumeration -- hence deliberately free text here instead of an invented
     # enum. Whoever needs a fixed list defines it together with the thermoctl
     # counterpart (section 10).
-    mode: str = Field(max_length=MAX_TEXT_LENGTH)
+    mode: str | None = Field(default=None, max_length=MAX_TEXT_LENGTH)
 
 
 class ControlState(BaseModel):
-    last_decision: datetime
+    # `None`: no control decision yet (PROTOCOL_VERSION 15).
+    last_decision: datetime | None = None
     zones: int = Field(ge=0)
     zones_with_heat_demand: int = Field(ge=0)
     zones_without_reading: int = Field(ge=0)
@@ -111,8 +114,9 @@ class DeviceState(BaseModel):
     # Deliberately free text, no enum: the specification names "connected" only as
     # an example, not a closed list, for lack of a section 10 in thermoctl.
     zigbee_bridge: str = Field(max_length=MAX_TEXT_LENGTH)
-    weakest_battery_percent: int = Field(ge=0, le=100)
-    worst_signal_quality: int = Field(ge=0, le=100)
+    # `None`: no device reports it (PROTOCOL_VERSION 15).
+    weakest_battery_percent: int | None = Field(default=None, ge=0, le=100)
+    worst_signal_quality: int | None = Field(default=None, ge=0, le=100)
     silent_devices: int = Field(ge=0)
     # Optional (P2.3, the agent-side collector, is deferred -- an agent that
     # cannot yet fill this list simply omits it, same as any other
@@ -127,12 +131,13 @@ class DeviceState(BaseModel):
 
 
 class SystemState(BaseModel):
-    uptime_s: int = Field(ge=0)
-    memory_free_percent: int = Field(ge=0, le=100)
-    disk_free_percent: int = Field(ge=0, le=100)
+    # `None`: not readable on this device (PROTOCOL_VERSION 15).
+    uptime_s: int | None = Field(default=None, ge=0)
+    memory_free_percent: int | None = Field(default=None, ge=0, le=100)
+    disk_free_percent: int | None = Field(default=None, ge=0, le=100)
     # Finite only (sim finding 24): NaN/inf would be stored as JSON `null` and
     # make the stored row unreadable.
-    clock_drift_s: float = Field(allow_inf_nan=False)
+    clock_drift_s: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class FleetPath(StrEnum):
@@ -226,8 +231,9 @@ class Heartbeat(BaseModel):
     agent: str = Field(max_length=MAX_TEXT_LENGTH)
     protocol_version: int = Field(ge=1)
     thermoctl: ThermoctlState
-    control: ControlState
-    devices: DeviceState
+    # `None` when thermoctl could not be read (PROTOCOL_VERSION 15).
+    control: ControlState | None = None
+    devices: DeviceState | None = None
     system: SystemState
     open_faults: list[OpenFault] = Field(default_factory=list)
     # PROTOCOL_VERSION 10 (card B307C101): additive, absent from older agents.
