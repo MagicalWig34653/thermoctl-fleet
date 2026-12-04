@@ -384,8 +384,8 @@ def test_activity_feed_merges_sources_newest_first_with_real_wording(storage: St
     assert [entry.title for entry in feed] == [
         "Sicherung erfolgreich",
         "Fensteralarm gemeldet",
-        "Basisstation nicht erreichbar",
-        "Basisstation wieder erreichbar",
+        "Meldet sich nicht",
+        "Meldet sich wieder",
     ]
     assert [entry.tone for entry in feed] == ["", "warn", "error", ""]
     assert [entry.icon for entry in feed] == ["check", "alert", "offline", "wifi"]
