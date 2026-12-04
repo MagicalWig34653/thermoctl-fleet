@@ -2,6 +2,15 @@
 
 Last updated: 2026-12-04.
 
+## Konzept Wohnungs-Gateway, Hardware (2026-12-04, Karte 4366C90C)
+
+- `docs/konzept-wohnungs-gateway.md`: Stand nach der Bestellung vom 2.12. Empfehlung CM5
+  (2 GB, 64 GB eMMC, WLAN) auf CM5-IO-WIRELESS-BASE, Dongle Max, SIM7600G-H-M.2,
+  ca. 349 € je Wohnung ohne Raumgeräte. Vergleich der Kandidaten, Variante „nur Cloud“,
+  LTE-Klassen, Datenvolumen (SSE-Ping und Heartbeat-Verbindung nachgerechnet), Strom.
+- Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
+  folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
+
 ## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
 
 - Alarm `thermoctl_unreachable`, urgency high (specification section 8); all-clear with the

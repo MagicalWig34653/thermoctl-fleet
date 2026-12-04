@@ -2,6 +2,14 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
+Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB
+mit WLAN, CM5-IO-WIRELESS-BASE, Dongle Max, LTE als M.2-Modul, 12 V Hutschiene).
+`thermoctl/docs/konzept-hardware.md` (30.11., CM4 mit Cat-1-HAT) ist damit überholt.
+Grund: Die Bestellung vom 2.12. hat die Plattform festgelegt; ein zweites, älteres
+Hardware-Konzept daneben wäre ein toter Pfad. Abweichungen von der Spezifikation
+(19.6 kein System-A/B, 23.4 WLAN aus) stehen dort in Abschnitt 10.
+
 ## 2026-12-04: thermoctl nicht erreichbar ist ein Alarm mit hoher Dringlichkeit
 Entscheidung (Brain): Spezifikation Abschnitt 8 gilt. `thermoctl.reachable=false` löst den
 Alarm `thermoctl_unreachable` aus; Kachel und Chip zeigen "thermoctl nicht erreichbar",
