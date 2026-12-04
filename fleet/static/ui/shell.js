@@ -52,13 +52,38 @@
             });
         });
 
-        // A Zigbee diagram wider than its frame starts centred on the coordinator, and
-        // only then is the hint above it shown (it is rendered hidden). The frame, not
-        // the screen, is the measure: at 1024 px the sidebar leaves the frame narrower
-        // than the screen.
+        // A Zigbee diagram wider than its frame starts centred on its weak devices (all
+        // of them together, those without a path included), or on its middle if none is
+        // weak; if the weak ones are wider than the frame they stay centred and the hint
+        // says the rest is a scroll away. Only then is the hint above it shown (it is
+        // rendered hidden). The frame, not the screen, is the measure: at 1024 px the
+        // sidebar leaves the frame narrower than the screen. A resize centres again
+        // until the user has scrolled the frame himself.
         var zigbeeFrames = document.querySelectorAll(".zigbee-scroll");
+        function centreZigbeeFrame(frame) {
+            var target = frame.scrollWidth / 2;
+            var weak = frame.querySelectorAll('.zigbee-node[data-weak="true"]');
+            if (weak.length) {
+                var box = frame.getBoundingClientRect();
+                var offset = frame.scrollLeft - box.left - frame.clientLeft;
+                var left = Infinity;
+                var right = -Infinity;
+                weak.forEach(function (node) {
+                    var r = node.getBoundingClientRect();
+                    left = Math.min(left, r.left + offset);
+                    right = Math.max(right, r.right + offset);
+                });
+                target = (left + right) / 2;
+            }
+            var most = frame.scrollWidth - frame.clientWidth;
+            frame.scrollLeft = Math.max(0, Math.min(most, target - frame.clientWidth / 2));
+            frame.dataset.centredAt = String(frame.scrollLeft);
+        }
         function showZigbeeScrollHints() {
             zigbeeFrames.forEach(function (frame) {
+                if (frame.dataset.userScrolled !== "true") {
+                    centreZigbeeFrame(frame);
+                }
                 var hint = frame.previousElementSibling;
                 if (hint && hint.classList.contains("zigbee-scroll-hint")) {
                     hint.hidden = frame.scrollWidth <= frame.clientWidth;
@@ -66,7 +91,12 @@
             });
         }
         zigbeeFrames.forEach(function (frame) {
-            frame.scrollLeft = (frame.scrollWidth - frame.clientWidth) / 2;
+            frame.addEventListener("scroll", function () {
+                // Our own centring fires this event too; only a different spot is the user.
+                if (Math.abs(frame.scrollLeft - Number(frame.dataset.centredAt)) > 1) {
+                    frame.dataset.userScrolled = "true";
+                }
+            });
         });
         if (zigbeeFrames.length) {
             showZigbeeScrollHints();

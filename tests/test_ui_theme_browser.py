@@ -585,6 +585,65 @@ WEAK_PARTS_JS = """(frame) => {
 }"""
 
 
+# Kreuzreview Runde 7, Befund 2: schwache Geräte an zwei Routern (der zweite Zweig liegt
+# rechts neben dem oberen), und sechs schwache Endgeräte an einem von acht Routern -- der
+# Fächer ist dann breiter als der Rahmen auf 390 px.
+WEAK_FANS = {
+    "gateway-acht": [[40] * 3, [40] * 3, [180] * 4, [180] * 4, [180] * 4],
+    "gateway-sieben": [[40] * 6] + [[]] * 7,
+}
+
+
+def weak_fan_report(branches: list[list[int]]) -> ZigbeeTopology:
+    """Coordinator, one router per branch, the branch's end devices with these LQIs."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    links: list[dict[str, Any]] = []
+    for kids in branches:
+        router = len(nodes)
+        nodes.append({"role": "router", "depth": 1, "lqi": 200})
+        links.append({"source": 0, "target": router, "lqi": 200})
+        for lqi in kids:
+            links.append({"source": router, "target": len(nodes), "lqi": lqi})
+            nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    return ZigbeeTopology.model_validate(
+        {"taken_at": datetime.now(UTC).isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+# Where the frame stands and where the weak devices are, in the frame's scroll coordinates.
+WEAK_SPAN_JS = """(frame) => {
+    const box = frame.getBoundingClientRect();
+    const offset = frame.scrollLeft - box.left - frame.clientLeft;
+    const nodes = [...frame.querySelectorAll('.zigbee-node[data-weak="true"]')]
+        .map((n) => n.getBoundingClientRect())
+        .map((r) => [r.left + offset, r.right + offset]);
+    return {
+        scrollLeft: frame.scrollLeft, clientWidth: frame.clientWidth,
+        scrollWidth: frame.scrollWidth, nodes,
+        left: Math.min(...nodes.map((n) => n[0])), right: Math.max(...nodes.map((n) => n[1])),
+    };
+}"""
+
+
+def assert_centred_on_weak(span: dict[str, Any]) -> None:
+    """The visible part of the frame is centred on all weak devices together (as far as
+    the frame can scroll), and shows every weak device whole that fits round that centre."""
+
+    most = span["scrollWidth"] - span["clientWidth"]
+    middle = (span["left"] + span["right"]) / 2
+    expected = max(0.0, min(most, middle - span["clientWidth"] / 2))
+    assert abs(span["scrollLeft"] - expected) <= 1, (span, expected)
+    seen = (span["scrollLeft"], span["scrollLeft"] + span["clientWidth"])
+    whole = [n for n in span["nodes"] if seen[0] - 0.5 <= n[0] and n[1] <= seen[1] + 0.5]
+    if span["right"] - span["left"] <= span["clientWidth"]:
+        assert len(whole) == len(span["nodes"]), (span, whole)
+    else:
+        window = (middle - span["clientWidth"] / 2, middle + span["clientWidth"] / 2)
+        fits = [n for n in span["nodes"] if window[0] <= n[0] and n[1] <= window[1]]
+        assert len(whole) >= len(fits) > 0, (span, whole)
+
+
 def smallest_chart_text_px(page: Any) -> float:
     """Smallest rendered font size inside the Zigbee diagram, in CSS px."""
 
@@ -1043,6 +1102,41 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             assert drawing < 1024, drawing
             assert resize_without_reload(390, 844)
+
+            # Kreuzreview Runde 7, Befund 2: Beim Laden auf 390 px steht der sichtbare
+            # Ausschnitt mittig über allen schwachen Geräten zusammen, nicht über der Mitte
+            # des Diagramms; nach einer Größenänderung wieder, bis man selbst verschoben hat.
+            # Die Netze (WEAK_FANS) erst hier angelegt, damit die Übersicht oben ihre
+            # Zahlen behält.
+            later = create_storage(database)
+            for apartment, branches in WEAK_FANS.items():
+                later.set_apartment_token(apartment, secrets.token_urlsafe(32))
+                later.save_zigbee_topology(apartment, weak_fan_report(branches))
+            later.engine.dispose()
+            for apartment in WEAK_FANS:
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.goto(f"{base}/ui/apartments/{apartment}#zigbee-netz")
+                frame = page.locator(".zigbee-scroll")
+                assert frame.evaluate("(e) => e.scrollWidth > e.clientWidth"), apartment
+                expect(hint).to_be_visible()
+                span = frame.evaluate(WEAK_SPAN_JS)
+                assert len(span["nodes"]) == 6, span
+                assert_centred_on_weak(span)
+                if span["right"] - span["left"] <= span["clientWidth"]:
+                    cut = [p for p in frame.evaluate(WEAK_PARTS_JS) if not p["inside"]]
+                    assert cut == [], (apartment, cut)
+                assert not resize_without_reload(1280, 900)
+                assert resize_without_reload(390, 844)
+                assert_centred_on_weak(frame.evaluate(WEAK_SPAN_JS))
+                frame.evaluate("(e) => { e.scrollLeft = 0; }")
+                # Let the scroll event arrive (it fires with the next frame).
+                page.evaluate(
+                    "() => new Promise((r) => requestAnimationFrame(() => "
+                    "requestAnimationFrame(r)))"
+                )
+                assert resize_without_reload(360, 844)
+                assert resize_without_reload(390, 844)
+                assert frame.evaluate("(e) => e.scrollLeft") == 0, "eigenes Verschieben bleibt"
 
             def open_menu(width: int) -> None:
                 if width < 1024:
