@@ -9,13 +9,17 @@ Last updated: 2026-12-04.
   `/var/lib/thermoctl`, port only `127.0.0.1:8000`). The agent gets
   `THERMOCTL_URL=http://thermoctl:8000` and reaches it over the shared project network.
 - **Start:** `thermoctl.service` → `thermoctl-start`: secret key once per device
-  (`/etc/thermoctl-agent/thermoctl.env`, 0600 root), then `docker compose up -d --pull never
+  (`/etc/thermoctl-agent/thermoctl.env`, root:docker 0640: the watchdog, group docker, runs
+  `compose up agent` from the same file and compose reads every service's env file), then `docker compose up -d --pull never
   --no-recreate thermoctl` (a digest the agent swapped survives the next boot).
 - **Token:** `thermoctl-agent-token.timer` (every 10 min) → `thermoctl-agent-token`: after
   thermoctl's first setup it issues a token with only `health.read` for the first active user
   holding that right (audit source `system`) and writes
   `/var/lib/thermoctl-agent/thermoctl-token` (0600, uid 10002). A revoked or invalid token is
-  replaced on the next run; before the setup it does nothing.
+  replaced on the next run; before the setup it does nothing. The old token is read with the
+  agent's uid (`setpriv`), the new one written via a temp file in root's `/var/lib` (no
+  symlink in the agent's directory can redirect root). Known limits: any working token with
+  `health.read` is kept; old tokens are revoked by name `thermoctl-fleet-agent`.
 - **Tests:** `tests/test_gateway_thermoctl_e2e.py` (real thermoctl and agent images, the shipped
   compose file and scripts, heartbeat from inside the agent service reports `reachable=true`,
   also after the token was revoked; CI job `gateway-e2e`, root on the runner),

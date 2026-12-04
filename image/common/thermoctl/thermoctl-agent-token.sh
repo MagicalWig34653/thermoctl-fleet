@@ -24,10 +24,10 @@ umask 077
 TOKEN_FILE=/var/lib/thermoctl-agent/thermoctl-token
 AGENT_UID=10002
 
-current=""
-if [ -f "$TOKEN_FILE" ] && [ ! -L "$TOKEN_FILE" ]; then
-  current="$(head -c 512 "$TOKEN_FILE" | tr -d '[:space:]')"
-fi
+# Read with the agent's rights, not root's: the agent owns the directory and
+# could put a symlink to any root file there. Missing or unreadable: empty.
+current="$(setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups \
+  head -c 512 -- "$TOKEN_FILE" 2>/dev/null | tr -d '[:space:]' || true)"
 
 answer="$(printf '%s\n' "$current" | docker exec -i -u thermoctl thermoctl python -c '
 import sys

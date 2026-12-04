@@ -119,6 +119,18 @@ def _container_id(name: str) -> str:
     return _run("docker", "inspect", "-f", "{{.Id}}", name).stdout.strip()
 
 
+def _docker_gid() -> int:
+    return os.stat("/var/run/docker.sock").st_gid
+
+
+def _as_watchdog(*args: str) -> None:
+    # Like thermoctl-watchdog.service: not root, group docker only.
+    _run(
+        "setpriv", "--reuid=65534", f"--regid={_docker_gid()}", "--clear-groups",
+        "env", "HOME=/tmp", *args,
+    )
+
+
 def _wait_for_thermoctl() -> None:
     probe = "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
     deadline = time.monotonic() + 240
@@ -151,8 +163,7 @@ def gateway_host() -> Iterator[None]:
         REGISTRATION.write_text("{}\n", encoding="utf-8")
     ETC.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(COMMON / "agent-compose.yml", COMPOSE)
-    docker_gid = os.stat("/var/run/docker.sock").st_gid
-    (ETC / ".env").write_text(f"DOCKER_GID={docker_gid}\n", encoding="utf-8")
+    (ETC / ".env").write_text(f"DOCKER_GID={_docker_gid()}\n", encoding="utf-8")
     try:
         yield
     finally:
@@ -168,9 +179,13 @@ def gateway_host() -> Iterator[None]:
 @pytest.mark.usefixtures("gateway_host")
 def test_agent_reads_thermoctl_on_the_gateway_image() -> None:
     _run("bash", str(START))
-    mode = stat.S_IMODE(THERMOCTL_ENV.stat().st_mode)
-    assert mode == 0o600, oct(mode)
+    info = THERMOCTL_ENV.stat()
+    assert stat.S_IMODE(info.st_mode) == 0o640, oct(info.st_mode)
+    assert (info.st_uid, info.st_gid) == (0, _docker_gid())
     secret = THERMOCTL_ENV.read_text(encoding="ascii")
+    # The watchdog (own uid, group docker) runs `compose ... up agent` from the
+    # same file; compose reads thermoctl's env file for that too.
+    _as_watchdog("docker", "compose", "-f", str(COMPOSE), "config", "--quiet")
     assert "THERMOCTL_SECRET_KEY=" in secret
     _wait_for_thermoctl()
     first = _container_id("thermoctl")
@@ -187,8 +202,9 @@ def test_agent_reads_thermoctl_on_the_gateway_image() -> None:
     token = TOKEN_FILE.read_text(encoding="ascii").strip()
     assert token.startswith("tctl_")
 
-    # Repeating both units changes nothing: same token, same container (an image
-    # the agent swapped by digest must survive the next boot).
+    # Repeating both units changes nothing: same token, same container
+    # (--no-recreate: a thermoctl the agent swapped to a digest is a different
+    # container the next boot must keep, see thermoctl-start.sh).
     _run("bash", str(TOKEN))
     assert TOKEN_FILE.read_text(encoding="ascii").strip() == token
     _run("bash", str(START))

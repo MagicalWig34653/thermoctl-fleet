@@ -502,7 +502,7 @@ def _check_thermoctl_service(path: Path, content: str) -> None:
         raise ImageError(f"{path}: thermoctl service incomplete, missing {missing!r}.")
     if len(re.findall(r"^    pull_policy: never$", content, re.MULTILINE)) != 2:
         raise ImageError(f"{path}: agent and thermoctl both need pull_policy: never.")
-    if "required: false" not in content:
+    if not re.search(r"- path: thermoctl\.env\n +required: false\n", content):
         raise ImageError(f"{path}: thermoctl.env must be optional (required: false).")
 
 

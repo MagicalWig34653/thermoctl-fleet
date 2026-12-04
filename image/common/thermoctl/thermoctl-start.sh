@@ -6,8 +6,12 @@
 # 1. Creates thermoctl's secret key once per device (THERMOCTL_SECRET_KEY,
 #    session and CSRF signing). Generated here on the device, never shipped in
 #    the image and never sent anywhere: every gateway gets its own. The file is
-#    0600 root and lies in /etc/thermoctl-agent, which the restricted shell
-#    cannot read (image/common/shell/thermoctl-shell@.service).
+#    root:docker 0640 and lies in /etc/thermoctl-agent, which the restricted
+#    shell cannot read (image/common/shell/thermoctl-shell@.service). Group
+#    docker, because the watchdog (thermoctl-watchdog, group docker) runs
+#    `compose up agent` from the same file and compose reads every service's
+#    env file; whoever is in group docker can read thermoctl's environment
+#    with `docker inspect` anyway.
 # 2. `docker compose up --no-recreate thermoctl`: creates the container the
 #    first time, afterwards only starts it. --no-recreate matters: the agent
 #    swaps thermoctl to a new digest over the Engine API (section 13); a plain
@@ -30,5 +34,8 @@ if [ ! -s "$ENV_FILE" ]; then
   chmod 0600 "$tmp"
   mv -f "$tmp" "$ENV_FILE"
 fi
+# Every boot, not only when created: also repairs a file from an older start.
+chown root:docker "$ENV_FILE"
+chmod 0640 "$ENV_FILE"
 
 exec docker compose -f "$ETC/compose.yml" up -d --pull never --no-recreate thermoctl

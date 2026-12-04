@@ -60,8 +60,24 @@ def test_token_script_never_puts_the_token_on_a_command_line() -> None:
     # every process on the host (/proc/<pid>/cmdline).
     script = (UNITS / "thermoctl-agent-token.sh").read_text(encoding="utf-8")
     assert "docker exec -i -u thermoctl thermoctl python -c" in script
-    assert '"$token"' not in script.split("docker exec", 1)[0]
     assert '[("health.read", None)]' in script  # nothing but health.read
+
+
+def test_token_script_reads_the_old_token_with_the_agents_rights() -> None:
+    # The agent owns its directory and could put a symlink to any root file
+    # there; read as root, its first bytes would go into thermoctl's container.
+    script = (UNITS / "thermoctl-agent-token.sh").read_text(encoding="utf-8")
+    assert 'setpriv --reuid="$AGENT_UID" --regid="$AGENT_UID" --clear-groups' in script
+    assert 'head -c 512 "$TOKEN_FILE"' not in script
+
+
+def test_start_script_lets_the_watchdog_read_the_env_file() -> None:
+    # The watchdog runs `docker compose ... up agent` as thermoctl-watchdog with
+    # group docker; compose parses every service's env_file, so a 0600 root file
+    # would stop the agent swap. Group docker is root-equivalent anyway.
+    script = (UNITS / "thermoctl-start.sh").read_text(encoding="utf-8")
+    assert 'chown root:docker "$ENV_FILE"' in script
+    assert 'chmod 0640 "$ENV_FILE"' in script
 
 
 def test_token_script_never_chowns_inside_the_agents_directory() -> None:

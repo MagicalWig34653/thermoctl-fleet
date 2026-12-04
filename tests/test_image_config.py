@@ -501,6 +501,17 @@ def test_agent_compose_thermoctl_env_file_is_optional(tmp_path: Path) -> None:
         check_agent_compose_file(path)
 
 
+def test_agent_compose_required_false_must_belong_to_thermoctl_env(tmp_path: Path) -> None:
+    # A `required: false` elsewhere in the file must not satisfy the check.
+    content = (IMAGE_DIR / "common" / "agent-compose.yml").read_text(encoding="utf-8")
+    content = content.replace("required: false", "required: true")
+    content += "# required: false\n"
+    path = tmp_path / "agent-compose.yml"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ImageError, match="thermoctl.env"):
+        check_agent_compose_file(path)
+
+
 def test_tmpfiles_entry_missing_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ImageError):
         check_tmpfiles_entry(tmp_path / "does-not-exist.conf")
