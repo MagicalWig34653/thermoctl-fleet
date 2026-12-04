@@ -41,6 +41,11 @@ SENSITIVE = (
     "/boot/firmware",  # registration, recipients, emergency key hash
     "/etc/wireguard",
     "/etc/ssh",
+    "/run/containerd",  # container configs with their environment
+    "/run/docker",
+    "/run/dbus/system_bus_socket",  # NetworkManager would answer with Wi-Fi names
+    "/run/NetworkManager",
+    "/run/wpa_supplicant",
 )
 
 
@@ -106,6 +111,11 @@ def test_tenant_data_keys_wifi_and_journal_do_not_exist_for_the_shell() -> None:
 
 def test_the_sandbox_has_no_network_no_home_and_ends_by_itself() -> None:
     service = _service()
+    # Own network namespace: no connection, and no view of the host's neighbour
+    # table, interfaces or Wi-Fi over netlink either (IPAddressDeny alone misses that).
+    assert service["PrivateNetwork"] == ["yes"]
+    assert "NetworkNamespacePath" not in service
+    assert "JoinsNamespaceOf" not in service
     assert service["IPAddressDeny"] == ["any"]
     assert "IPAddressAllow" not in service
     assert service["ProtectHome"] == ["yes"]
@@ -147,10 +157,7 @@ def test_sudo_allows_only_the_fixed_helper_commands() -> None:
     who, _, commands = grants[0].partition("NOPASSWD:")
     assert who.split() == [ACCOUNT, "ALL=(root)"]
     allowed = [command.strip() for command in commands.split(",")]
-    assert allowed == [
-        "/usr/local/bin/thermoctl-shell-hilfe dienste",
-        "/usr/local/bin/thermoctl-shell-hilfe firewall",
-    ]
+    assert allowed == ["/usr/local/bin/thermoctl-shell-hilfe dienste"]
     assert "*" not in grants[0]
 
 

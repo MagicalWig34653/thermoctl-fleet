@@ -63,6 +63,11 @@ def is_account_locked(user: UiUserRecord, now: datetime) -> bool:
 
 _WAIT_ENV = "FLEET_MAINTENANCE_MCP_WAIT_S"
 _DEFAULT_WAIT_S = 20.0
+# The shell waits longer: a command may run 15 s, the runner needs up to 3 s more
+# to stop it, the agent allows 5 s grace -- the answer must not lose that race,
+# or the audit would say "timeout" for a command that did run.
+_SHELL_WAIT_ENV = "FLEET_MAINTENANCE_MCP_SHELL_WAIT_S"
+DEFAULT_SHELL_WAIT_S = 40.0
 _POLL_S = 0.1
 _MAX_PARALLEL_CALLS = 4
 # Waiting tool calls per user id (one event loop per process, no lock needed).
@@ -109,7 +114,7 @@ _TOOL_DESCRIPTIONS: dict[str, str] = {
         "Eingeschränkte Shell: führt einen Befehl als Konto ohne Root aus (kein Docker, "
         "kein Journal, keine Mieterdaten, kein Netz), höchstens "
         f"{SHELL_COMMAND_TIMEOUT_S} s, Ausgabe gekürzt auf 32 KiB. Per sudo nur "
-        "`sudo thermoctl-shell-hilfe dienste` und `sudo thermoctl-shell-hilfe firewall`. "
+        "`sudo thermoctl-shell-hilfe dienste` (Zustand der Container). "
         "Braucht eine eigene Shell-Freigabe (höchstens 1 Stunde). Befehl und Rückgabewert "
         "landen im Audit, die Ausgabe wird nicht gespeichert."
     ),
@@ -335,7 +340,12 @@ async def _call_tool(
         prepared = await run_in_threadpool(_prepare_call, store, user, name, arguments)
         if not isinstance(prepared, _Pending):
             return prepared
-        deadline = time.monotonic() + float(os.environ.get(_WAIT_ENV, _DEFAULT_WAIT_S))
+        wait_s = (
+            float(os.environ.get(_SHELL_WAIT_ENV, DEFAULT_SHELL_WAIT_S))
+            if prepared.tool == MaintenanceTool.SHELL
+            else float(os.environ.get(_WAIT_ENV, _DEFAULT_WAIT_S))
+        )
+        deadline = time.monotonic() + wait_s
         result: MaintenanceResult | None = None
         while time.monotonic() < deadline:
             result = await run_in_threadpool(store.get_result, prepared.request.request_id)
@@ -424,4 +434,4 @@ def pending_maintenance(storage: Storage, apartment: str) -> list[MaintenanceReq
     return MaintenanceStore(storage).pending_requests(apartment, datetime.now(UTC))
 
 
-__all__ = ["INSTRUCTIONS", "pending_maintenance", "router"]
+__all__ = ["DEFAULT_SHELL_WAIT_S", "INSTRUCTIONS", "pending_maintenance", "router"]

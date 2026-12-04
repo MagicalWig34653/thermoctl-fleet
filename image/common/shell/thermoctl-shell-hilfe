@@ -9,7 +9,9 @@
 # secrets, nothing that changes the gateway.
 #
 #   dienste   state of every container (name, state, status, image)
-#   firewall  the gateway's own nftables table (inbound rules)
+#
+# Only this one: the shell runs in a network namespace of its own, so a
+# firewall or interface helper would show that empty namespace, not the host.
 
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -20,11 +22,8 @@ case "${1-}" in
   dienste)
     exec docker ps --all --no-trunc --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}'
     ;;
-  firewall)
-    exec nft list table inet thermoctl_access
-    ;;
   *)
-    echo "usage: sudo thermoctl-shell-hilfe dienste|firewall" >&2
+    echo "usage: sudo thermoctl-shell-hilfe dienste" >&2
     exit 64
     ;;
 esac

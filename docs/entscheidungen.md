@@ -16,6 +16,17 @@ die Alarmgrenze liegt bei 60 s.
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Budget für Shell-Freigaben im Signierdienst (Karte 068303EB, Kreuzreview)
+
+- **Entscheidung:** Der Signierdienst signiert höchstens 4 Shell-Freigaben je gleitender
+  Stunde für die ganze Flotte (`--max-shell-grants-per-hour`), gezählt aus seinem eigenen
+  Protokoll; ist das Protokoll unlesbar, signiert er keine (fail closed). Die Oberfläche
+  meldet die Ablehnung im Klartext.
+- **Grund:** Der Fleet-Webdienst hält das Token des Signierdienstes. Ein übernommener
+  Webdienst könnte sonst für jedes Gateway stündlich eine Shell-Freigabe holen. Ein zweiter
+  Faktor am Signierdienst wäre stärker, braucht aber eine eigene Anmeldung dort und bleibt
+  eine Frage an den Projektinhaber.
+
 ## 2026-12-04: Eingeschränkte Shell als systemd-Einheit je Befehl, nicht im Agent-Container (Karte 068303EB)
 
 - **Entscheidung:** Der Agent startet jeden Shell-Befehl über einen lokalen Socket
@@ -27,7 +38,9 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
 - **Grund:** Der Agent-Container läuft in der Gruppe `docker` und hat den Docker-Socket; ein
   Befehl darin wäre faktisch Root. Ein eigenes Konto auf dem Host mit systemd-Sandbox ist die
   Grenze, die die Freigabe "ohne Root, ohne Leserecht auf Mieterdaten" verlangt. Keine
-  Abhängigkeit vom Watchdog (Grundsatz 6 bleibt).
+  Abhängigkeit vom Watchdog (Grundsatz 6 bleibt). Eigener Netz-Namensraum (nur `lo`), weil
+  `IPAddressDeny` Netlink nicht sperrt: sonst wären Nachbartabelle (wer ist zu Hause) und
+  WLAN-Name lesbar. Deshalb gibt es keinen Firewall-Hilfsbefehl.
 - **Folge:** `install.sh` Schritt 4c, CI-Job `shell-e2e` prüft die Sperren auf einem echten
   systemd-Host.
 

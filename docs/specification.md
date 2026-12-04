@@ -289,32 +289,43 @@ own log; every request on the gateway in its local log.
   most **1 hour**. The fleet UI, the signer and the agent each enforce both rules on their
   own (`protocol.maintenance.MaintenanceGrant`). A maintenance grant never opens the shell,
   a shell grant opens nothing else.
-- **For every gateway, no `pilot_mode` gate.** The boundary is the signed grant, checked by
-  the agent like every other maintenance request (signature, gateway, expiry, revocation,
-  class), plus the account below. A command never runs past the grant's expiry: the agent
-  cuts each command's time limit to the seconds left.
+- **For every gateway, no `pilot_mode` gate.** The agent checks the signed grant like every
+  other maintenance request (signature, gateway, expiry, revocation, class). A command never
+  runs past the grant's expiry: the agent sets each command's limit to the seconds left
+  minus the runner's 3 s stop margin.
+- **What the signature does and does not stop.** The signing key is outside the fleet web
+  service, but the web service holds the signer's bearer token: a web service that has been
+  taken over can still ask for shell grants. The signer therefore keeps a fleet-wide budget
+  (default 4 shell grants per rolling hour, `--max-shell-grants-per-hour`, fail closed if its
+  log cannot be read) and logs each one. The real limit on what a shell can do is the
+  account and sandbox below.
 - **One command per call.** `shell` takes one command line (at most 2000 characters, no line
-  break or control character), runs it with `/bin/bash -c` and returns exit code, output
-  (stdout and stderr together, cut at 32 KiB), duration and whether it timed out. At most
-  15 seconds per command; then the whole process group is killed. No interactive session, no
-  TTY, nothing that outlives the command.
+  break, control or bidi character), runs it with `/bin/bash -c` and returns exit code,
+  output (stdout and stderr together, cut at 32 KiB), duration and whether it timed out. At
+  most 15 seconds per command; then the process group is killed, the runner ends without
+  waiting for children that left the group, and systemd kills everything left in the
+  unit's cgroup. No interactive session, no TTY, nothing that outlives the command.
 - **Account without root.** The command runs as `thermoctl-wartung`, a system account with
   no password, no login shell and no supplementary group -- not `docker`, `adm` or
   `systemd-journal` -- in a per-command systemd unit (`thermoctl-shell@.service`) started
   through a local socket (`/run/thermoctl-shell/shell.sock`, socket activation, group of the
   agent container only). The unit makes the tenant data and the secrets inaccessible
-  (thermoctl and Zigbee2MQTT state, the agent's and the watchdog's state, Docker's and
-  Mosquitto's data, Wi-Fi profiles, the journal, the boot partition, WireGuard and SSH
-  keys), mounts the rest of the system read-only, hides other users' processes, and denies
-  every IP connection. Fixed helpers through `sudo`, exactly two:
-  `thermoctl-shell-hilfe dienste` (container states) and `thermoctl-shell-hilfe firewall`
-  (the access firewall table). Nothing else is allowed through sudo.
+  (thermoctl and Zigbee2MQTT state, the agent's and the watchdog's state, Docker's,
+  containerd's and Mosquitto's data, Wi-Fi profiles, the journal, the boot partition,
+  WireGuard and SSH keys, the system D-Bus), mounts the rest of the system read-only, hides
+  other users' processes, and runs in a network namespace of its own with only `lo` -- no
+  connection out, and no view of the host's interfaces, neighbour table or Wi-Fi. One
+  fixed helper through `sudo`: `thermoctl-shell-hilfe dienste` (container states). Nothing
+  else is allowed through sudo.
 - **No incoming port.** The request travels the same outbound channel as every maintenance
   request; the channel ends with the command, there is no session to keep open.
 - **Audit, output not stored.** Command and exit code go into the gateway's local log and
   into the fleet's maintenance audit (the UI shows both). The output is never logged on the
   gateway and never written to fleet's database: fleet hands it to the waiting MCP call
-  from memory and forgets it. An answer that arrives after the MCP call gave up is dropped.
+  from memory and forgets it (this needs the single fleet process the stack runs today; a
+  second replica would have to hand the output over differently). The MCP call waits up to
+  40 s for a shell answer, longer than any command can take; an answer that still arrives
+  after it gave up is dropped.
 - **On-site access unchanged.** The technician's USB-C and console access
   (`image/common/technician/README.md`, card 763F0B77) is a separate path and stays as it is.
 - **Occupied apartments:** a draft privacy notice is in
@@ -1280,9 +1291,11 @@ remote access is not built as the SSH back-channel above, but as the **restricte
 thermoctl-fleet-mcp (section 7, "Maintenance access", "Restricted shell"). What changes
 against the list above: no SSH certificate and no session -- one command per signed request,
 each at most 15 seconds, the whole grant at most 1 hour; an account without root that cannot
-read tenant data, secrets or the journal; and **for all gateways, without the `pilot_mode`
-gate** -- the boundary is the grant signed outside the fleet web service and checked by the
-agent, plus that account. What stays: outbound only, no open port; it ends on its own;
+read tenant data, secrets or the journal and has no network; and **for all gateways,
+without the `pilot_mode` gate**. The protection is the grant signed outside the fleet web
+service and checked by the agent, a fleet-wide budget of shell grants in the signer (a
+web service that has been taken over holds the signer's token and can still ask for a few
+per hour), and above all that account and its sandbox. What stays: outbound only, no open port; it ends on its own;
 every command and exit code in the gateway's local log and in the fleet audit; the privacy
 notice for occupied apartments (draft: `docs/datenschutz-fernwartung-entwurf.md`). The
 `open_access` command stays what it was -- a stage-2 placeholder outside `CommandType` that

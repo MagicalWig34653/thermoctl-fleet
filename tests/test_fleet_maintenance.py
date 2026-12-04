@@ -29,11 +29,16 @@ from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
 from fleet.maintenance import MaintenanceStore, get_grant_signer
-from fleet.maintenance_signer import HttpGrantSigner, create_signer_app
+from fleet.maintenance_signer import (
+    DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
+    HttpGrantSigner,
+    create_signer_app,
+)
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.maintenance import (
     MCP_SERVER_NAME,
+    SHELL_COMMAND_TIMEOUT_S,
     MaintenanceRequest,
     MaintenanceResult,
     MaintenanceTool,
@@ -767,7 +772,7 @@ def test_shell_answer_that_comes_too_late_is_not_kept(
     accepted from the device, but its output is dropped, never stored."""
 
     _shell_ready(client)
-    monkeypatch.setenv("FLEET_MAINTENANCE_MCP_WAIT_S", "0.2")
+    monkeypatch.setenv("FLEET_MAINTENANCE_MCP_SHELL_WAIT_S", "0.2")
     result = _tool(client, ready, "shell", gateway=APARTMENT, command="uptime")
     assert result["structuredContent"]["error"] == "timeout"
     store = MaintenanceStore(storage)
@@ -790,6 +795,75 @@ def test_shell_answer_that_comes_too_late_is_not_kept(
     with storage.session() as session:
         stored = session.execute(text("SELECT result_json FROM maintenance_requests")).all()
     assert all(marker not in (row[0] or "") for row in stored)
+
+
+def test_the_shell_answer_does_not_lose_the_race_against_the_mcp_wait() -> None:
+    """A command at its limit still answers before fleet stops waiting: limit,
+    the runner's stop margin and the agent's grace all fit into the wait."""
+
+    from agent.maintenance import _SHELL_GRACE_S, SHELL_STOP_MARGIN_S
+    from fleet.maintenance_mcp import DEFAULT_SHELL_WAIT_S
+
+    worst_case = SHELL_COMMAND_TIMEOUT_S + SHELL_STOP_MARGIN_S + _SHELL_GRACE_S
+    assert DEFAULT_SHELL_WAIT_S >= worst_case + 10  # plus delivery over the stream
+
+
+def _signer_body(classes: list[str], minutes: int = 60) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return {
+        "grant_id": secrets.token_hex(16),
+        "apartment_id": APARTMENT,
+        "classes": classes,
+        "person": USERNAME,
+        "reason": "x",
+        "not_before": now.isoformat(),
+        "expires_at": (now + timedelta(minutes=minutes)).isoformat(),
+    }
+
+
+def test_the_signer_keeps_a_fleet_wide_budget_for_shell_grants(
+    signer_key: Ed25519PrivateKey, signer_token: str, tmp_path: Path
+) -> None:
+    """A taken-over web service holds the signer token: it may still open the
+    shell on a few gateways per hour, not on all of them at once."""
+
+    audit_log = tmp_path / "signer-audit.jsonl"
+    old = datetime.now(UTC) - timedelta(hours=1, minutes=1)
+    audit_log.write_text(
+        json.dumps({"signed_at": old.isoformat(), "classes": ["shell"]}) + "\n",
+        encoding="utf-8",
+    )  # older than an hour: does not count
+    signer = TestClient(
+        create_signer_app(signer_key, signer_token, audit_log, max_shell_grants_per_hour=2),
+        base_url="http://signer",
+    )
+    headers = {"Authorization": f"Bearer {signer_token}"}
+    for _ in range(2):
+        assert (
+            signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers).status_code
+            == 200
+        )
+    refused = signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers)
+    assert refused.status_code == 429
+    # Maintenance grants are not part of the shell budget.
+    maintenance = _signer_body(["see", "check"], minutes=480)
+    assert signer.post("/v1/sign", json=maintenance, headers=headers).status_code == 200
+    lines = audit_log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 4  # the refused one was not signed, so not logged
+
+    # An unreadable log: no shell grant at all (fail closed).
+    audit_log.write_text("kein json\n", encoding="utf-8")
+    assert signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers).status_code == 503
+
+
+def test_the_ui_says_when_the_signer_refuses_a_shell_grant(
+    client: TestClient, ready: str, signer_key: Ed25519PrivateKey, signer_token: str, tmp_path: Path
+) -> None:
+    for _ in range(DEFAULT_MAX_SHELL_GRANTS_PER_HOUR):
+        assert _grant(client, hours="1", kind="shell").status_code == 303
+    refused = _grant(client, hours="1", kind="shell")
+    assert refused.status_code == 429
+    assert "Signierdienst hat abgelehnt" in refused.text
 
 
 def test_tools_list_describes_the_shell_honestly(client: TestClient, ready: str) -> None:

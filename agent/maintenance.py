@@ -42,6 +42,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import socket
 import ssl
 import time
@@ -120,9 +121,13 @@ _DOCKER_HEALTH = frozenset({"starting", "healthy", "unhealthy", "none"})
 
 # thermoctl-shell.socket on the host, bind-mounted into the agent container.
 DEFAULT_SHELL_SOCKET = Path("/run/thermoctl-shell/shell.sock")
-_SHELL_TRAILER = b"\0thermoctl-shell-exit="
+_SHELL_TRAILER = re.compile(rb"\0thermoctl-shell-exit=([0-9]{1,3})\n\Z")
 # Grace for connect and for the runner's own `timeout --kill-after`.
 _SHELL_GRACE_S = 5.0
+# How long after its limit a command may still be dying: the runner's
+# `timeout --kill-after=2`, plus one second for the output copier. A command's
+# limit is the time left on the grant minus this, so nothing runs past expiry.
+SHELL_STOP_MARGIN_S = 3
 
 
 def run_shell_via_socket(
@@ -130,18 +135,21 @@ def run_shell_via_socket(
 ) -> ShellOutput:
     """Hands one command to `thermoctl-shell-run` on the host (as the account
     thermoctl-wartung) and reads its answer: output, then a NUL and the exit code.
-    The last trailer counts, so a command cannot fake its own exit code. No
-    trailer -- the runner was stopped -- means `timed_out`."""
+    The trailer counts only as the very last bytes of a stream the runner closed
+    before the deadline -- a command printing its own trailer and then keeping
+    the stream open (or flooding it) gets `exit_code=None`, `timed_out`."""
 
     started = time.monotonic()
     deadline = started + timeout_s + _SHELL_GRACE_S
     received = bytearray()
+    ended = False
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(_SHELL_GRACE_S)
         connection.connect(str(socket_path))
         connection.sendall(f"{timeout_s}\n{command}\n".encode())
         connection.shutdown(socket.SHUT_WR)
-        while len(received) <= MAX_SHELL_OUTPUT_BYTES + len(_SHELL_TRAILER) + 8:
+        # Output cap plus the longest trailer; more means the stream is not the runner's.
+        while len(received) <= MAX_SHELL_OUTPUT_BYTES + len(b"\0thermoctl-shell-exit=255\n"):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -151,17 +159,16 @@ def run_shell_via_socket(
             except TimeoutError:
                 break
             if not chunk:
+                ended = True
                 break
             received += chunk
     duration_ms = _ms(started)
-    body, found, trailer = bytes(received).rpartition(_SHELL_TRAILER)
+    body = bytes(received)
     exit_code: int | None = None
-    if found:
-        code = trailer.partition(b"\n")[0]
-        if code.isdigit() and int(code) <= 255:
-            exit_code = int(code)
-    else:
-        body = bytes(received)
+    match = _SHELL_TRAILER.search(body) if ended else None
+    if match is not None and int(match.group(1)) <= 255:
+        exit_code = int(match.group(1))
+        body = body[: match.start()]
     body = body[:MAX_SHELL_OUTPUT_BYTES]
     # 124/137: `timeout` stopped the command (TERM, then KILL).
     timed_out = exit_code is None or (exit_code in (124, 137) and duration_ms >= timeout_s * 1000)
@@ -387,9 +394,9 @@ class MaintenanceExecutor:
             return self._reject(request, reason, grant.grant_id)
 
         tool_class = TOOL_CLASSES[request.tool]
-        shell_seconds = int((grant.expires_at - now).total_seconds())
+        shell_seconds = int((grant.expires_at - now).total_seconds()) - SHELL_STOP_MARGIN_S
         if tool_class == ToolClass.SHELL and shell_seconds < 1:
-            # Not even one second left: a command would outlive the grant.
+            # Not even one second plus the stop margin left: it would outlive the grant.
             return self._reject(request, RejectionReason.EXPIRED, grant.grant_id)
         command = (
             f" befehl={json.dumps(request.command, ensure_ascii=False)}"

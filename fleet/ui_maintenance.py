@@ -27,7 +27,7 @@ from fleet.maintenance import (
     get_grant_signer,
 )
 from fleet.maintenance_mcp import is_account_locked
-from fleet.maintenance_signer import GrantSigner, SignerUnavailable
+from fleet.maintenance_signer import GrantSigner, SignerRefused, SignerUnavailable
 from fleet.permissions import Permission
 from fleet.storage import Storage, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
@@ -197,6 +197,12 @@ def maintenance_grant_create(
         )
     except GrantError as error:
         return _error(str(error))
+    except SignerRefused:
+        return _error(
+            "Der Signierdienst hat abgelehnt: In der letzten Stunde wurden schon so viele "
+            "Shell-Freigaben erteilt, wie er zulässt. Später erneut versuchen.",
+            429,
+        )
     except SignerUnavailable:
         logger.exception("Maintenance signer refused or unreachable.")
         return _error("Der Signierdienst ist nicht erreichbar. Keine Freigabe erteilt.", 503)

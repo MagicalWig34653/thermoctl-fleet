@@ -80,9 +80,9 @@ seconds, over the agent's outbound channel. On the device
 | File | On the device | Purpose |
 |---|---|---|
 | `sysusers-thermoctl-shell.conf` | `/etc/sysusers.d/thermoctl-shell.conf` | Account `thermoctl-wartung`: no password, no login shell, no group (not `docker`, `adm`, `systemd-journal`); group `thermoctl-agent` (gid 10002) for the socket. |
-| `thermoctl-shell.socket` + `thermoctl-shell@.service` | `/etc/systemd/system/` | One unit per command, started by the agent through `/run/thermoctl-shell/shell.sock` (group `thermoctl-agent` only). Tenant data, secrets, Wi-Fi profiles, journal, boot partition, WireGuard and SSH keys inaccessible; system read-only; no IP; whole process group killed at the end. |
-| `thermoctl-shell-run` | `/usr/local/bin/` | Runs the one command with `timeout`, caps the output at 32 KiB, appends the exit code. |
-| `thermoctl-shell-hilfe` + `thermoctl-shell.sudoers` | `/usr/local/bin/`, `/etc/sudoers.d/thermoctl-shell` | The only sudo rights: `thermoctl-shell-hilfe dienste` (container states) and `thermoctl-shell-hilfe firewall` (the `thermoctl_access` table). |
+| `thermoctl-shell.socket` + `thermoctl-shell@.service` | `/etc/systemd/system/` | One unit per command, started by the agent through `/run/thermoctl-shell/shell.sock` (group `thermoctl-agent` only). Tenant data, secrets, container configs, Wi-Fi profiles, journal, boot partition, WireGuard and SSH keys, system D-Bus inaccessible; system read-only; own network namespace with only `lo`; everything in the unit's cgroup killed at the end. |
+| `thermoctl-shell-run` | `/usr/local/bin/` | Runs the one command with `timeout`, caps the output at 32 KiB, appends the exit code; does not wait for children that left the process group. |
+| `thermoctl-shell-hilfe` + `thermoctl-shell.sudoers` | `/usr/local/bin/`, `/etc/sudoers.d/thermoctl-shell` | The only sudo right: `thermoctl-shell-hilfe dienste` (container states). |
 | `tmpfiles-thermoctl-shell.conf` | `/etc/tmpfiles.d/` | Creates `/run/thermoctl-shell` before the agent container mounts it. |
 
 `tests/test_image_shell.py` checks the files, `tests/test_shell_e2e.py` (CI

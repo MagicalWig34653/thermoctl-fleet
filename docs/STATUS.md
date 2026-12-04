@@ -11,8 +11,10 @@ Last updated: 2026-12-04.
 - **On the gateway** (`image/common/shell/`, `install.sh` step 4c): account
   `thermoctl-wartung` without root or groups, one systemd unit per command via
   `/run/thermoctl-shell/shell.sock` (mounted into the agent container), tenant data,
-  secrets, Wi-Fi profiles, journal, boot partition inaccessible, no IP, sudo only for
-  `thermoctl-shell-hilfe dienste|firewall`.
+  secrets, container configs, Wi-Fi profiles, journal, boot partition, system D-Bus
+  inaccessible, own network namespace, sudo only for `thermoctl-shell-hilfe dienste`.
+- **Signer:** fleet-wide budget of 4 shell grants per rolling hour
+  (`--max-shell-grants-per-hour`), because the web service holds the signer token.
 - **Audit:** command and exit code in the agent's local log and in fleet's
   `maintenance_audit` (migration 0026, adds two nullable columns); the output is never
   logged or stored -- fleet hands it to the MCP call from memory, a late answer is dropped.

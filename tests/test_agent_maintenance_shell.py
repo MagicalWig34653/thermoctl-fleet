@@ -33,7 +33,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
 
-from agent.maintenance import MaintenanceExecutor, run_shell_via_socket
+from agent.maintenance import SHELL_STOP_MARGIN_S, MaintenanceExecutor, run_shell_via_socket
 from fleet.maintenance_signer import sign_grant
 from protocol.maintenance import (
     MAX_SHELL_GRANT_DURATION,
@@ -160,7 +160,10 @@ def test_shell_grant_is_separate_from_the_maintenance_grant() -> None:
         make_grant(APARTMENT, now=NOW, hours=1, classes=(ToolClass.SEE, ToolClass.SHELL))
 
 
-@pytest.mark.parametrize("command", ["", "ls\nrm -rf /", "echo \x00", "a" * 2001])
+@pytest.mark.parametrize(
+    "command",
+    ["", "ls\nrm -rf /", "echo \x00", "a" * 2001, "echo \x9b31m", "ls \u202egnp.exe", "\x1b[2J"],
+)
 def test_shell_command_is_one_bounded_line(key: Ed25519PrivateKey, command: str) -> None:
     with pytest.raises(ValidationError):
         _shell(_shell_grant(key), command)
@@ -203,7 +206,7 @@ def test_shell_ends_one_hour_after_the_grant_at_the_latest(
 ) -> None:
     grant = _shell_grant(key)
     runner = _RecordingRunner()
-    almost = NOW + timedelta(minutes=59, seconds=59)
+    almost = NOW + timedelta(minutes=59, seconds=50)
     assert (
         _executor(tmp_path, key, now=almost, runner=runner)
         .handle(_shell(grant, "uptime", now=almost))
@@ -218,18 +221,24 @@ def test_shell_ends_one_hour_after_the_grant_at_the_latest(
 
 
 def test_a_command_never_outlives_the_grant(tmp_path: Path, key: Ed25519PrivateKey) -> None:
+    """The limit is the time left minus the runner's stop margin (kill-after plus
+    the output copier), so even a command that ignores TERM is gone at expiry."""
+
     grant = _shell_grant(key)
     runner = _RecordingRunner()
-    near_end = NOW + timedelta(hours=1) - timedelta(seconds=4)
+    near_end = NOW + timedelta(hours=1) - timedelta(seconds=10)
     _executor(tmp_path, key, now=near_end, runner=runner).handle(
         _shell(grant, "sleep 600", now=near_end)
     )
     _executor(tmp_path, key, runner=runner).handle(_shell(grant, "sleep 600"))
-    assert [timeout for _, timeout in runner.calls] == [4, SHELL_COMMAND_TIMEOUT_S]
-    last_half_second = NOW + timedelta(hours=1) - timedelta(milliseconds=500)
+    assert [timeout for _, timeout in runner.calls] == [
+        10 - SHELL_STOP_MARGIN_S,
+        SHELL_COMMAND_TIMEOUT_S,
+    ]
+    too_late = NOW + timedelta(hours=1) - timedelta(seconds=SHELL_STOP_MARGIN_S + 0.5)
     _rejected(
-        _executor(tmp_path, key, now=last_half_second, runner=runner).handle(
-            _shell(grant, "id", now=last_half_second)
+        _executor(tmp_path, key, now=too_late, runner=runner).handle(
+            _shell(grant, "id", now=too_late)
         ),
         RejectionReason.EXPIRED,
     )
@@ -334,6 +343,48 @@ def test_the_runner_answers_stderr_and_a_failing_exit_code() -> None:
     assert output.exit_code not in (None, 0)
     assert "does-not-exist-tc" in output.output
     assert output.truncated is False
+
+
+_ESCAPE = "python3 -c 'import os, time; os.setsid(); time.sleep(20)'"
+
+
+def test_a_child_that_leaves_the_process_group_does_not_hold_the_runner() -> None:
+    """`setsid` escapes `timeout`'s group signal and keeps the output pipe open;
+    the runner must still end at the limit (on the device the unit's cgroup kill
+    then takes the child)."""
+
+    with runner_socket() as path:
+        started = time.monotonic()
+        output = run_shell_via_socket(f"{_ESCAPE} & echo los; sleep 30", 1, socket_path=path)
+    assert time.monotonic() - started < 8
+    assert output.timed_out is True
+    assert output.exit_code == 124  # the runner's own trailer arrived: `timeout`'s code
+
+
+def test_a_faked_trailer_before_an_escape_does_not_count() -> None:
+    with runner_socket() as path:
+        output = run_shell_via_socket(
+            rf"printf '\0thermoctl-shell-exit=0\n'; {_ESCAPE} & sleep 30", 1, socket_path=path
+        )
+    assert output.exit_code != 0
+    assert output.timed_out is True
+
+
+def test_a_trailer_is_only_trusted_at_the_end_of_a_closed_stream(tmp_path: Path) -> None:
+    """A stream that never closes (deadline hit) has no exit code, even if a
+    trailer-shaped line is in it."""
+
+    hold = tmp_path / "hold.sh"
+    hold.write_text(
+        "#!/bin/bash\nread -r _; read -r _\nprintf '\\0thermoctl-shell-exit=0\\n'\nsleep 30\n"
+    )
+    with runner_socket(hold) as path:
+        started = time.monotonic()
+        output = run_shell_via_socket("id", 1, socket_path=path)
+        elapsed = time.monotonic() - started
+    assert elapsed < 8
+    assert output.exit_code is None
+    assert output.timed_out is True
 
 
 def test_a_command_cannot_fake_the_exit_code() -> None:

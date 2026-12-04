@@ -82,7 +82,7 @@ Heizung].
 
 - Die Aussagen oben stützen sich auf die eingebaute Technik: Konto
   `thermoctl-wartung` ohne Root, ohne `docker`/`adm`/`systemd-journal`,
-  gesperrte Pfade und `IPAddressDeny=any` in
+  gesperrte Pfade, eigener Netz-Namensraum (`PrivateNetwork=yes`) in
   `image/common/shell/thermoctl-shell@.service`, Freigabe höchstens 1 h
   (`protocol.maintenance.MAX_SHELL_GRANT_DURATION`), Prüfung im Agenten
   (`agent/maintenance.py`), Ausgabe nicht gespeichert (`fleet/maintenance.py`).

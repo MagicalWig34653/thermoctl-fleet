@@ -8,6 +8,10 @@
 # this one). On top of the file modes, the sandbox below makes tenant data,
 # keys, Wi-Fi profiles and the journal simply not exist for it, and takes the
 # network away entirely -- so a file with a wrong mode still is not readable.
+# PrivateNetwork= gives it a network namespace with only `lo`: no connection
+# out, and no view of the host's neighbour table, interfaces or Wi-Fi either
+# (netlink is not covered by IPAddressDeny=). The system D-Bus socket is gone
+# too, so NetworkManager cannot be asked for Wi-Fi names.
 #
 # No NoNewPrivileges= and none of the options that imply it (SystemCallFilter=,
 # RestrictAddressFamilies=, PrivateDevices=, ProtectKernel*=, ...): the fixed
@@ -30,10 +34,11 @@ Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=HOME=/ LANG=C.UTF-8
 UMask=0077
 
-# Ends by itself: the runner stops each command after at most 60 s; this is
-# the backstop. When the runner exits, every process left in the unit's cgroup
-# is killed -- nothing outlives the command.
-RuntimeMaxSec=90
+# Ends by itself: the runner stops each command after at most 60 s (plus 2 s
+# to kill, plus 1 s for the output) and does not wait for anything the command
+# left behind; this is the backstop. When the runner exits, every process left
+# in the unit's cgroup is killed -- nothing outlives the command.
+RuntimeMaxSec=70
 KillMode=control-group
 TasksMax=64
 MemoryMax=256M
@@ -42,6 +47,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ProtectProc=invisible
+PrivateNetwork=yes
 IPAddressDeny=any
 InaccessiblePaths=-/var/lib/thermoctl -/var/lib/zigbee2mqtt -/var/lib/thermoctl-agent
 InaccessiblePaths=-/var/lib/thermoctl-watchdog -/var/lib/thermoctl-restore-mover
@@ -49,3 +55,6 @@ InaccessiblePaths=-/var/lib/docker -/var/lib/containerd -/var/lib/mosquitto
 InaccessiblePaths=-/etc/NetworkManager/system-connections -/var/lib/NetworkManager
 InaccessiblePaths=-/var/log/journal -/run/log/journal
 InaccessiblePaths=-/boot/firmware -/etc/wireguard -/etc/ssh -/etc/thermoctl-agent
+InaccessiblePaths=-/run/containerd -/run/docker -/run/thermoctl-agent -/run/mosquitto
+InaccessiblePaths=-/run/dbus/system_bus_socket -/run/NetworkManager -/run/wpa_supplicant
+InaccessiblePaths=-/dev/shm -/dev/mqueue

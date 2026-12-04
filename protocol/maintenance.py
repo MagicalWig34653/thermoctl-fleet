@@ -68,11 +68,14 @@ MCP_TOKEN_PREFIX = "fmcp_"  # noqa: S105 -- a prefix, not a secret
 _Hex32 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 _ApartmentId = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 # One line of printable text (tab allowed): no newline that could smuggle a second
-# line past the runner's protocol, no NUL, no terminal control sequences.
+# line past the runner's protocol, no NUL, no terminal control sequences (C0, DEL,
+# C1 incl. CSI), no bidi controls that would make the audit read differently.
 ShellCommand = Annotated[
     str,
     StringConstraints(
-        min_length=1, max_length=MAX_SHELL_COMMAND_LENGTH, pattern=r"^[^\x00-\x08\x0a-\x1f\x7f]+$"
+        min_length=1,
+        max_length=MAX_SHELL_COMMAND_LENGTH,
+        pattern=r"^[^\x00-\x08\x0a-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]+$",
     ),
 ]
 
