@@ -305,15 +305,19 @@ def _finish_call(
         )
     output = json.loads(result.output.model_dump_json()) if result.output is not None else None
     exit_code = None
+    status = "ok"
     if isinstance(result.output, ShellOutput) and output is not None:
         exit_code = result.output.exit_code
         output["output"] = take_shell_output(pending.request.request_id) or ""
+        if result.output.timed_out:
+            # Ran, but the gateway stopped it at its limit: not "ok" in the audit.
+            status = "command_timeout"
     store.audit(
         user.username,
         gateway,
         grant.grant_id,
         tool.value,
-        "ok",
+        status,
         now,
         command=command,
         exit_code=exit_code,

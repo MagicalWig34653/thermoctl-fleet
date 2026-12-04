@@ -127,6 +127,21 @@ Last updated: 2026-12-04.
   command wraps in its column instead of pushing "Rückgabe" out of the card; on phones the
   exit code carries its own label; "Widerrufen" in the grants table is the outlined danger
   button (was dark red on red, from card 727E6FCC).
+- **Grant form and audit after the acceptance review ("Needs changes"):** the duration
+  is empty by default and takes the kind's own default (8 h, shell 1 h), so a shell grant
+  with the defaults is issued instead of refused; fractions like 0,5 are allowed (no
+  integer pattern). A refusal keeps gateway, kind, reason and duration, sits in the form
+  (`#grant-heading`, also on a phone) and marks the field (`aria-invalid`,
+  `GrantError.field`). The audit shows German tool and result names, the exit code with
+  its meaning ("2 · Befehl meldet Fehler"), and a command stopped at its 15 s limit as
+  `command_timeout` instead of `ok`. On phones every value of the three tables carries
+  its column name (`labeled-cards`). Covers card 960F86E4.
+  Cross-review of PR #36 (no high/medium): the signer check comes before the form
+  checks, a gateway gone since loading is not silently replaced by the first one, the
+  limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
+  Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
+  "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
+  `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.

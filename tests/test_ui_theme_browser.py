@@ -19,6 +19,7 @@ import pyotp
 import pytest
 
 from agent.zigbee_report import read_snapshot, send_snapshot
+from fleet.maintenance import MaintenanceStore
 from fleet.permissions import Permission
 from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
@@ -72,6 +73,17 @@ class BrowserDemo:
     rollout_id: str
 
 
+# Shell audit rows for the maintenance page (card 068303EB): short and long
+# commands, every result, with and without exit code.
+_MAINTENANCE_AUDIT = [
+    ("uptime", "no_grant", None),
+    ("df -h /var/lib", "timeout", None),
+    ("journalctl -f", "command_timeout", 124),
+    ("sudo thermoctl-shell-hilfe dienste | grep -v running", "ok", 1),
+    ("systemctl --failed --no-legend", "ok", 0),
+]
+
+
 @pytest.fixture(scope="module")
 def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDemo]:
     key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
@@ -92,6 +104,10 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
     storage.create_assignment(
         "demo-assigned", "lindenstr12-w06", now, "Einrichtung im Test", "demo",
     )
+    audit = MaintenanceStore(storage)
+    for command, status, code in _MAINTENANCE_AUDIT:
+        audit.audit("demo", "lindenstr12-w06", "g", "shell", status, now, command, code)
+    audit.audit("demo", "lindenstr12-w06", "g", "logs", "bad_signature", now)
     storage.engine.dispose()
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("FLEET_TOTP_KEY", key)
@@ -1195,3 +1211,49 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     finally:
         server.terminate()
         server.wait(timeout=10)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, width: int) -> None:
+    """Acceptance of card 068303EB, second round: on 1440 px the command column
+    was squeezed to a few letters ("uptim|e") and "Rückgabe" was cut off at the
+    card's edge; on 390 px every value carries its column name."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/maintenance")
+        audit = page.locator("section[aria-labelledby=audit-heading]")
+        expect(audit).to_contain_text("1 · Befehl meldet Fehler")
+        layout = page.evaluate(
+            """() => {
+                const wrap = document.querySelector('#audit-heading ~ .table-wrap');
+                const edge = wrap.getBoundingClientRect().right;
+                const outside = [...wrap.querySelectorAll('td, td *')]
+                    .filter(el => el.getBoundingClientRect().right > edge + 1)
+                    .map(el => el.textContent.trim());
+                const broken = [...wrap.querySelectorAll('.shell-command')]
+                    .filter(el => !el.textContent.includes(' '))
+                    .filter(el => el.getBoundingClientRect().height
+                        > 2 * parseFloat(getComputedStyle(el).fontSize))
+                    .map(el => el.textContent);
+                const labels = [...wrap.querySelectorAll('tbody td')]
+                    .filter(td => td.textContent.trim())
+                    .map(td => getComputedStyle(td, '::before').content);
+                return {outside, broken, labels, scroll: wrap.scrollWidth - wrap.clientWidth};
+            }"""
+        )
+        assert layout["outside"] == [], layout
+        assert layout["broken"] == [], layout
+        assert layout["scroll"] <= 0, layout
+        if width == 390:
+            labelled = [label.startswith('"') and label != '""' for label in layout["labels"]]
+            assert labelled and all(labelled), layout
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        browser.close()
