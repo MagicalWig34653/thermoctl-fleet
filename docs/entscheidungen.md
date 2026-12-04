@@ -2,6 +2,17 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Swarm veröffentlicht Port 28000, Proxy-Overlay nur per override.yaml (Karte 5F4E8E9A)
+Entscheidung (Lino, „so wie bei Todolino oder Timetrack“): `deploy/swarm/stack.yaml`
+veröffentlicht Container-Port 8000 über das Routing-Mesh (`PUBLISHED_PORT`, Standard 28000,
+`mode: ingress`). Das Overlay ist optional: `FLEET_PROXY_NETWORK` plus untracktes
+`deploy/swarm/override.yaml` (Vorlage `override.example.yaml`), das `update.sh` anhängt,
+sobald es existiert. `setup.sh` nimmt kein Netz-Argument mehr. Ist `FLEET_PROXY_NETWORK`
+gesetzt und fehlt `override.yaml`, bricht `update.sh` ab. Grund: gleicher Betriebsweg wie die
+anderen Stacks; 28000 kollidiert nicht mit Timetrack (18080) und Todolino (38080); der Abbruch
+verhindert, dass bestehende Overlay-Installationen nach dem Update still unerreichbar werden.
+Folge: Port per Firewall nur für den Proxy; `FLEET_UI_TRUSTED_PROXIES` = `ingress`-Subnetz.
+
 ## 2026-12-04: Matter im Mieter-WLAN über eine enge Firewall-Ausnahme (Lino, Karte 4366C90C)
 Entscheidung: Die Gateway-Firewall bekommt eine Ausnahme nur für Matter und mDNS, nur auf
 dem WLAN-Anschluss, nur aus dem lokalen Netz (Frage 7DECB3D1). Ethernet und LTE bleiben

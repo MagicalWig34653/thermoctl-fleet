@@ -70,6 +70,7 @@ jobs:
               "deploy/swarm/entrypoint.sh": "deploy/swarm/entrypoint.sh",
               "deploy/swarm/healthcheck.sh": "deploy/swarm/healthcheck.sh",
               "deploy/swarm/lib.sh": "deploy/swarm/lib.sh",
+              "deploy/swarm/override.example.yaml": "deploy/swarm/override.example.yaml",
               "deploy/swarm/settings.sh": "deploy/swarm/settings.sh",
               "deploy/swarm/setup.sh": "deploy/swarm/setup.sh",
               "deploy/swarm/stack.env.example": "deploy/swarm/stack.env.example",
