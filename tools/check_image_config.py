@@ -481,6 +481,29 @@ def check_agent_compose_file(path: Path) -> None:
             f"{path}: single-file bind mount(s) present, must be directory "
             f"mounts instead (P5.7 hot-fix): {present!r}."
         )
+    _check_thermoctl_service(path, content)
+
+
+def _check_thermoctl_service(path: Path, content: str) -> None:
+    """Card 8ACFE50A: thermoctl runs as the second service of the same file, so
+    both share the project network and the agent reaches it by name. Preloaded
+    image, never pulled; its env file is optional, because the watchdog brings
+    up `agent` from this file before `thermoctl.service` has written it."""
+
+    required = [
+        "image: thermoctl:current",
+        "container_name: thermoctl\n",
+        "THERMOCTL_URL: http://thermoctl:8000",
+        "- /var/lib/thermoctl:/data",
+        "path: thermoctl.env",
+    ]
+    missing = [line for line in required if line not in content]
+    if missing:
+        raise ImageError(f"{path}: thermoctl service incomplete, missing {missing!r}.")
+    if len(re.findall(r"^    pull_policy: never$", content, re.MULTILINE)) != 2:
+        raise ImageError(f"{path}: agent and thermoctl both need pull_policy: never.")
+    if "required: false" not in content:
+        raise ImageError(f"{path}: thermoctl.env must be optional (required: false).")
 
 
 # The uid/gid docker/Dockerfile.agent's `agent` user/group is pinned to --

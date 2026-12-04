@@ -72,6 +72,11 @@ def test_dry_run_places_expected_files(tmp_path: Path) -> None:
         "etc/tmpfiles.d/thermoctl-agent.conf",
         "etc/tmpfiles.d/thermoctl-restore-mover.conf",
         "etc/thermoctl-agent/compose.yml",
+        "etc/systemd/system/thermoctl.service",
+        "etc/systemd/system/thermoctl-agent-token.service",
+        "etc/systemd/system/thermoctl-agent-token.timer",
+        "usr/local/bin/thermoctl-start",
+        "usr/local/bin/thermoctl-agent-token",
         "boot/firmware/agent-registration.json",
         "var/lib/thermoctl-watchdog/state.env",
     ]
@@ -82,6 +87,7 @@ def test_dry_run_places_expected_files(tmp_path: Path) -> None:
         "boot/firmware/thermoctl",
         "var/lib/thermoctl-agent",
         "var/lib/thermoctl-restore-mover",
+        "var/lib/thermoctl",
         "run/thermoctl-agent",
     ]
     for relative in expect_dirs:

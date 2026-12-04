@@ -1,0 +1,16 @@
+# thermoctl on the gateway (card 8ACFE50A): creates the device's secret key
+# once and starts the `thermoctl` service of /etc/thermoctl-agent/compose.yml
+# (image/common/agent-compose.yml). Oneshot: Docker keeps the container
+# running (`restart: unless-stopped`); this unit only makes sure it exists.
+[Unit]
+Description=thermoctl heating control (container)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/thermoctl-start
+
+[Install]
+WantedBy=multi-user.target

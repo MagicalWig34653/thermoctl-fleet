@@ -2,6 +2,33 @@
 
 Last updated: 2026-12-04.
 
+## Gateway: network path agent → thermoctl and token file (2026-12-04, card 8ACFE50A)
+
+- **thermoctl in the image's compose file:** `image/common/agent-compose.yml` has a second
+  service `thermoctl` (`thermoctl:current`, `pull_policy: never`, data in
+  `/var/lib/thermoctl`, port only `127.0.0.1:8000`). The agent gets
+  `THERMOCTL_URL=http://thermoctl:8000` and reaches it over the shared project network.
+- **Start:** `thermoctl.service` → `thermoctl-start`: secret key once per device
+  (`/etc/thermoctl-agent/thermoctl.env`, 0600 root), then `docker compose up -d --pull never
+  --no-recreate thermoctl` (a digest the agent swapped survives the next boot).
+- **Token:** `thermoctl-agent-token.timer` (every 10 min) → `thermoctl-agent-token`: after
+  thermoctl's first setup it issues a token with only `health.read` for the first active user
+  holding that right (audit source `system`) and writes
+  `/var/lib/thermoctl-agent/thermoctl-token` (0600, uid 10002). A revoked or invalid token is
+  replaced on the next run; before the setup it does nothing.
+- **Tests:** `tests/test_gateway_thermoctl_e2e.py` (real thermoctl and agent images, the shipped
+  compose file and scripts, heartbeat from inside the agent service reports `reachable=true`,
+  also after the token was revoked; CI job `gateway-e2e`, root on the runner),
+  `tests/test_image_thermoctl_units.py`, `tests/test_image_config.py` (compose check),
+  `tests/test_image_install_sh.py`.
+- **Open:** (1) preloading `thermoctl:current` at image build, like the agent image (already
+  open). (2) **Found on the way:** the shipped agent service has no `command:`, so the image's
+  default `python -m agent` only prints usage and exits; `tools/mac-test-vm.agent-compose.local.yml`
+  sets `["python", "-m", "agent", "run"]`. Until fixed a real gateway sends no heartbeat at all
+  -- needs its own card (registration on first boot belongs to it).
+- **Deploy note:** still no rollout to real gateways (the deploy note of 0DC50CB8 stands until
+  the image with these units is flashed).
+
 ## thermoctl alarm: order, wording, counts (2026-12-04, card 0DC50CB8)
 
 - Apartment overview: the status notice stands above the Zigbee panel; the fault panel
@@ -83,10 +110,7 @@ Last updated: 2026-12-04.
 - House tile, apartment chip, overview inbox and apartment list say "thermoctl nicht
   erreichbar", never "In Ordnung"; the status follows the latest heartbeat.
 - "unbekannt" values name the reason and the next step (`fleet/templates/ui/_unknown_hint.html`).
-- **Still open, needs a follow-up card:** the agent container has no network path to
-  thermoctl and nothing creates the token file. How thermoctl itself runs on the gateway is
-  not defined in this repository, so this cannot be built and tested without that decision.
-  Until then every real gateway raises this alarm.
+- Network path and token file: done with card 8ACFE50A (entry above).
 
 ## Entflechten L3: ein Testzertifikat-Erzeuger statt vier (2026-12-04, Karte 4912AE25)
 
@@ -156,9 +180,8 @@ Last updated: 2026-12-04.
   unknown (`null`); Fleet shows "unbekannt". Upgrade Fleet before the agents.
 - **Tests:** `tests/test_agent_heartbeat_run_e2e.py`,
   `tests/test_agent_thermoctl_reader.py` (real thermoctl; CI job `thermoctl-e2e`).
-- **Open:** (1) the agent container in `image/common/agent-compose.yml` has no defined
-  network path to thermoctl, and nothing creates the token file on the gateway;
-  until then a real gateway reports `reachable=false`. (2) LED `fault`/`control` are still `unknown`.
+- **Open:** (1) network path and token file: done with card 8ACFE50A. (2) LED
+  `fault`/`control` are still `unknown`.
 
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 

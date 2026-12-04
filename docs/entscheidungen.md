@@ -2,6 +2,23 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: thermoctl im Agent-Compose, Token per Timer (Karte 8ACFE50A)
+Entscheidung: thermoctl ist der zweite Dienst in `image/common/agent-compose.yml`
+(`/etc/thermoctl-agent/compose.yml`), der Agent liest `http://thermoctl:8000` über das
+gemeinsame Projektnetz. `thermoctl.service` startet ihn bei jedem Boot mit
+`--no-recreate --pull never` und legt den Secret-Key je Gerät einmal an
+(`/etc/thermoctl-agent/thermoctl.env`, 0600). `thermoctl-agent-token.timer` stellt nach
+der thermoctl-Einrichtung alle 10 min sicher, dass `/var/lib/thermoctl-agent/thermoctl-token`
+ein gültiges Token nur mit `health.read` hält (sonst widerrufen, neu ausstellen, Audit
+„system“). Grund: Ein gemeinsames Netz braucht weder Host-Netz für den Agenten noch einen
+Port außerhalb von Loopback; eine zweite Compose-Datei hätte ein externes Netz und eine
+Startreihenfolge zwischen Watchdog und thermoctl gebraucht. `--no-recreate`, damit ein vom
+Agenten per Digest getauschtes thermoctl den nächsten Boot übersteht. Ein Token gibt es
+in thermoctl nur mit Besitzer, also erst nach der Einrichtung; der Timer statt eines
+einmaligen Schritts heilt auch ein widerrufenes Token. Kein Eingriff in thermoctl selbst:
+das Skript ruft thermoctls eigene Funktionen (`issue_token`, `resolve_token`,
+`audit.record`) in dessen Container auf.
+
 ## 2026-12-04: Image-Tag `:latest` bei jedem Push auf main (Regelwerk F1, Abnahme f-fc0e53eb)
 Entscheidung (Lino, Regelwerk 3A242B13 F1, endgültig C724B1F9; Regel „Image-Push nach grünen
 Smokes“ 17.11.): `docker.yml` setzt `:sha-<kurz>` und `:latest` bei jedem Push auf `main`, erst
