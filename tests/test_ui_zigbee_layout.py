@@ -27,7 +27,13 @@ from typing import Any
 
 import pytest
 
-from fleet.ui_zigbee import PlacedLink, PlacedNode, TopologyView, build_topology_view
+from fleet.ui_zigbee import (
+    PlacedLink,
+    PlacedNode,
+    TopologyView,
+    build_topology_view,
+    foreign_crossings,
+)
 from protocol.zigbee_topology import MAX_LINKS, MAX_NODES, MAX_REPORT_BYTES, ZigbeeTopology
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -292,7 +298,9 @@ def test_no_link_crosses_a_foreign_node(view: TopologyView) -> None:
 
 
 def _crossing_links(view: TopologyView) -> int:
-    """How many drawn links pass through a symbol that is not one of their ends."""
+    """How many drawn links pass through a symbol that is not one of their ends --
+    counted here without any index or shortcut, every link against every symbol, as a
+    check on `foreign_crossings`, the measure the layout itself uses."""
 
     count = 0
     for link in view.links:
@@ -307,17 +315,40 @@ def _crossing_links(view: TopologyView) -> int:
     return count
 
 
-@pytest.mark.parametrize("seed", [1, 2, 3, 4])
-def test_weak_first_adds_no_line_through_a_foreign_symbol(seed: int) -> None:
-    """Kreuzreview Runde 7, Befund 1: „Schwache Zweige zuerst“ darf keine Linie durch
-    ein fremdes Symbol hinzufügen, die es in der Reihenfolge der Meldung nicht gab.
-    Linien, die schon dort durch ein Symbol laufen (`_bend` findet keine freie Kurve),
-    bestehen auch auf `main` und sind nicht Gegenstand dieser Prüfung."""
+# Kreuzreview Runde 7, Wächter: Seed 22 nahm „schwach zuerst“ mit 15 statt 14 Linien
+# durch fremde Symbole (7-39 durch den Koordinator), weil der Wächter anders zählte als
+# gemessen.
+NO_REGRESSION = {
+    **{f"zufall-{seed}": (lambda seed=seed: _random_net(seed)) for seed in range(1, 201)},
+}
 
-    report = _random_net(seed)
-    weak_first = _crossing_links(build_topology_view(report, NOW))
-    plain = _crossing_links(build_topology_view(report, NOW, weak_first=False))
+
+@pytest.mark.parametrize("name", sorted(NO_REGRESSION))
+def test_weak_first_adds_no_line_through_a_foreign_symbol(name: str) -> None:
+    """Kreuzreview Runde 7, Befund 1: „Schwache Zweige zuerst“ darf keine Linie durch
+    ein fremdes Symbol hinzufügen, die es in der Reihenfolge der Meldung nicht gab --
+    gemessen an der fertigen Zeichnung. Linien, die schon dort durch ein Symbol laufen
+    (`_bend` findet keine freie Kurve), bestehen auch auf `main` und sind nicht
+    Gegenstand dieser Prüfung."""
+
+    report = NO_REGRESSION[name]()
+    weak_first = foreign_crossings(build_topology_view(report, NOW))
+    plain = foreign_crossings(build_topology_view(report, NOW, weak_first=False))
     assert weak_first <= plain, (weak_first, plain)
+
+
+@pytest.mark.parametrize(
+    "name", sorted(NETS) + ["zufall-1", "zufall-2", "zufall-3", "zufall-22", "zufall-37"],
+)
+def test_crossing_measure_matches_a_plain_count_on_the_drawing(name: str) -> None:
+    """Der Wächter und der Test oben zählen mit `foreign_crossings`; hier wird dieses
+    Maß gegen eine Zählung ohne Index und Abkürzung geprüft, Linie gegen Symbol, an
+    beiden Reihenfolgen."""
+
+    report = {**NETS, **NO_REGRESSION}[name]()
+    for weak_first in (True, False):
+        view = build_topology_view(report, NOW, weak_first=weak_first)
+        assert foreign_crossings(view) == _crossing_links(view), (name, weak_first)
 
 
 def test_ring_labels_sit_in_a_gap_clear_of_every_link(view: TopologyView) -> None:

@@ -652,6 +652,100 @@ def _line_points(a: Point, b: Point, control: Point | None) -> list[Point]:
     return [a, b] if control is None else _curve(a, control, b)
 
 
+# How far a drawn line must stay from a symbol it does not end at, measured on the
+# drawing (integer positions, curves as drawn): the dashed weak ring (r=20) with its
+# stroke, and the coordinator's diamond (half diagonal 17) with a small rim.
+SYMBOL_REACH = 21
+COORDINATOR_REACH = 17 + 6
+DRAWN_CURVE_STEPS = 200
+DRAWN_CHUNK = 20  # curve pieces checked against a symbol together, by their box first
+
+IntPoint = tuple[int, int]
+
+
+def _drawn_line(a: IntPoint, b: IntPoint, control: IntPoint | None) -> list[Point]:
+    """The line as drawn from `a` to `b`, relative to `a` (integer differences only, so
+    the result does not depend on where the drawing is shifted to): straight, or the
+    quadratic curve through `control` in DRAWN_CURVE_STEPS pieces."""
+
+    bx, by = b[0] - a[0], b[1] - a[1]
+    if control is None:
+        return [(0.0, 0.0), (float(bx), float(by))]
+    cx, cy = control[0] - a[0], control[1] - a[1]
+    return [
+        (2 * (1 - t) * t * cx + t * t * bx, 2 * (1 - t) * t * cy + t * t * by)
+        for t in (k / DRAWN_CURVE_STEPS for k in range(DRAWN_CURVE_STEPS + 1))
+    ]
+
+
+def _line_crosses(
+    ends: tuple[int, int],
+    a: IntPoint,
+    b: IntPoint,
+    control: IntPoint | None,
+    position: dict[int, IntPoint],
+    grid: _Grid,
+    coordinators: set[int],
+) -> bool:
+    """Whether the drawn line from `a` to `b` passes through a symbol other than its
+    ends: closer than SYMBOL_REACH to a device, COORDINATOR_REACH to a coordinator.
+    `grid` indexes `position`. The one measure for the guard in `build_topology_view`
+    and for the layout tests."""
+
+    if control is None:
+        near = grid.near_segment(a, b, COORDINATOR_REACH)
+        hull = (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+    else:
+        xs, ys = (a[0], b[0], control[0]), (a[1], b[1], control[1])
+        hull = (min(xs), min(ys), max(xs), max(ys))
+        near = grid.near_box(hull, COORDINATOR_REACH)
+    # The line lies inside `hull` (a curve inside the triangle of its three points):
+    # a symbol at least its reach away from that box cannot be crossed.
+    candidates = []
+    for j in near:
+        if j in ends:
+            continue
+        limit = COORDINATOR_REACH if j in coordinators else SYMBOL_REACH
+        x, y = position[j]
+        if hypot(max(hull[0] - x, 0, x - hull[2]), max(hull[1] - y, 0, y - hull[3])) < limit:
+            candidates.append((x - a[0], y - a[1], limit))
+    if not candidates:
+        return False
+    points = _drawn_line(a, b, control)
+    chunks = []
+    for k in range(0, len(points) - 1, DRAWN_CHUNK):
+        piece = points[k:k + DRAWN_CHUNK + 1]
+        px, py = [x for x, _ in piece], [y for _, y in piece]
+        chunks.append((min(px), min(py), max(px), max(py), piece))
+    for x, y, limit in candidates:
+        for left, top, right, bottom, piece in chunks:
+            if hypot(max(left - x, 0, x - right), max(top - y, 0, y - bottom)) >= limit:
+                continue  # the whole piece lies at least this far away
+            if any(
+                _segment_distance(p, q, (x, y)) < limit
+                for p, q in zip(piece, piece[1:], strict=False)
+            ):
+                return True
+    return False
+
+
+def foreign_crossings(view: "TopologyView") -> int:
+    """How many drawn links of `view` pass through a symbol that is not one of their
+    ends (see `_line_crosses`)."""
+
+    position = {node.index: (node.x, node.y) for node in view.nodes}
+    coordinators = {node.index for node in view.nodes if node.role == "coordinator"}
+    grid = _Grid.of_points({i: (float(x), float(y)) for i, (x, y) in position.items()})
+    return sum(
+        _line_crosses(
+            (link.source.index, link.target.index),
+            (link.source.x, link.source.y), (link.target.x, link.target.y),
+            link.control, position, grid, coordinators,
+        )
+        for link in view.links
+    )
+
+
 @dataclass(frozen=True)
 class _Arrangement:
     """One placement of the devices and their lines, before the ring labels."""
@@ -687,6 +781,7 @@ def build_topology_view(
     depth_of = {i: depth for depth in ordered for i in members[depth]}
     parent, tree = _parents(report)
     weak_on_rings = {i for i in depth_of if node_is_weak(report.nodes[i])}
+    coordinators = {i for i, node in enumerate(report.nodes) if node.role == "coordinator"}
 
     def arrange(weak: set[int], give_up: int | None = None) -> _Arrangement | None:
         """The placement with `weak` first; None once it has `give_up` crossings."""
@@ -738,20 +833,47 @@ def build_topology_view(
         ring_tree = {(a, b) for a, b in tree_lines}
         grid = _Grid.of_points(spot)
         controls: dict[tuple[int, int], Point | None] = {}
-        # Lines drawn through a foreign symbol: tree lines the growing could not clear,
-        # and other links with neither a clear straight line nor a clear curve.
-        crossings = sum(
-            not _clear([spot[a], spot[b]], (a, b), spot, grid, centre) for a, b in ring_tree
-        )
+        # Lines drawn through a foreign symbol, measured as drawn (`_line_crosses`) at
+        # the integer positions the page uses; the labels shift the drawing later only
+        # by whole rows (see `positions` below), which the measure does not depend on.
+        drawn = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
+        drawn_grid = _Grid.of_points({i: (float(x), float(y)) for i, (x, y) in drawn.items()})
+        crossings = 0
+        # A line `_clear` let through keeps NODE_CLEARANCE (24) from every symbol,
+        # COORDINATOR_CLEARANCE (30) from the coordinator in the middle. Drawn, it may
+        # come closer only by rounding to whole pixels (line and symbol 0.71 px each)
+        # and, for a curve, by the difference between the CURVE_STEPS pieces `_bend`
+        # checked and the DRAWN_CURVE_STEPS pieces drawn: a quadratic curve leaves the
+        # chord of a piece of parameter length h by at most |a - 2c + b| h^2 / 4. Within
+        # 24 - SYMBOL_REACH = 3 px in all it still keeps clear and need not be measured
+        # again -- unless a coordinator is not the middle one (then kept only 24 px).
+        trusted = coordinators <= {centre}
+        clear_straight: set[tuple[int, int]] = set()
         for link in report.links:
             a, b = min(link.source, link.target), max(link.source, link.target)
-            if (a, b) in controls or (a, b) in ring_tree or a == b:
+            if (a, b) not in controls and (a, b) not in ring_tree and a != b:
+                straight = _clear([spot[a], spot[b]], (a, b), spot, grid, centre, band_caption)
+                controls[(a, b)] = None if straight else _bend(
+                    a, b, spot, grid, centre, outer, bounds, band_caption,
+                )
+                bend = controls[(a, b)]
+                if trusted and straight:
+                    clear_straight.add((a, b))
+                elif trusted and bend is not None:
+                    (ax, ay), (bx, by) = spot[a], spot[b]
+                    sag = hypot(ax - 2 * bend[0] + bx, ay - 2 * bend[1] + by) / 4 * (
+                        1 / CURVE_STEPS**2 + 1 / DRAWN_CURVE_STEPS**2
+                    )
+                    if sag + 2 * 0.71 <= NODE_CLEARANCE - SYMBOL_REACH:
+                        clear_straight.add((a, b))
+            if (a, b) in clear_straight:
                 continue
-            straight = _clear([spot[a], spot[b]], (a, b), spot, grid, centre, band_caption)
-            controls[(a, b)] = (
-                None if straight else _bend(a, b, spot, grid, centre, outer, bounds, band_caption)
+            bend = controls.get((a, b))
+            crossings += _line_crosses(
+                (link.source, link.target), drawn[link.source], drawn[link.target],
+                None if bend is None else (round(center_x + bend[0]), round(center_y + bend[1])),
+                drawn, drawn_grid, coordinators,
             )
-            crossings += not straight and controls[(a, b)] is None
             if give_up is not None and crossings >= give_up:
                 return None
         lines = [
@@ -809,11 +931,14 @@ def build_topology_view(
     for k, depth in enumerate(crowded):
         label_spots[depth] = (0.0, -(outer + MARGIN) - LABEL_HALO - 3 - k * LABEL_ROW)
     lift = len(crowded) * LABEL_ROW
+    drawn_y = center_y  # the frame the guard measured in; shifted by whole rows below
     center_y += lift
     height += lift
     if band_y is not None:
         band_y += lift
-    positions = {i: (round(center_x + x), round(center_y + y)) for i, (x, y) in spot.items()}
+    positions = {
+        i: (round(center_x + x), round(drawn_y + y) + lift) for i, (x, y) in spot.items()
+    }
     placed: dict[int, PlacedNode] = {}
     for i, node in enumerate(report.nodes):
         weak = node_is_weak(node)
@@ -847,7 +972,9 @@ def build_topology_view(
 
     def control(a: int, b: int) -> tuple[int, int] | None:
         point = controls.get((min(a, b), max(a, b)))
-        return None if point is None else (round(center_x + point[0]), round(center_y + point[1]))
+        if point is None:
+            return None
+        return round(center_x + point[0]), round(drawn_y + point[1]) + lift
 
     summary = weak_summary(report)
     return TopologyView(
