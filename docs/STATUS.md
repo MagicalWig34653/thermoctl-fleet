@@ -231,7 +231,8 @@ assembles the heartbeat (`protocol_version`, `sent_at` time zone aware only) and
 `storage` via `read_storage_report(sys_root, data_path=…, staging_path=…)`;
 `agent.loop.send_heartbeat` is a thin call into `agent.heartbeat_sender` (buffer of
 240, section 5). Mount layout: `data_path` defaults to `/var/lib/thermoctl` (already
-mounted read-only in `image/common/agent-compose.yml`, `statvfs` works read-only),
+mounted read-only in `image/common/agent-compose.yml`, `statvfs` works read-only; no
+separate `data` partition yet, so today it measures the root file system),
 `staging_path` defaults to none until the update staging directory exists, so
 `staging_used_bytes` stays unknown instead of a made-up 0. E2E
 (`tests/test_agent_collect_heartbeat.py`): collected on a fake eMMC sysfs, sent over
@@ -297,10 +298,11 @@ anzeigen") instead of tooltip only; today's bar is an outline, missing days a st
 the muted text color (contrast). The older-agent sentence names the next step (update
 the agent). Demo seed: SD card with 14 days of history, a gateway with the data area at
 4 % and 3.4 GB staging, one with 3 filesystem errors, the not reporting apartment with a
-storage report (stale panel). **Still open:** `collect_heartbeat` sends the values
-since card 8FE03FDC, but no periodic sender runs until thermoctl offers
-`/api/v1/health` (see above); only ext4 errors are counted, no mmc I/O errors from the
-kernel log.
+storage report (stale panel). **Still open:** the collector exists since card
+8FE03FDC and is tested end to end, but nothing calls it in `run` yet, so no
+production gateway sends the values until a thermoctl reader (needs `/api/v1/health`)
+and the periodic sender exist (see above); only ext4 errors are counted, no mmc I/O
+errors from the kernel log.
 **Self-acceptance 3.12.:** the inbox puts red rows before amber ones across kinds
 (stable sort on `InboxItem.warn`, kind order kept within a colour), so "Datenbereich
 fast voll" no longer sits below an amber battery card.
@@ -625,10 +627,10 @@ on the path that answers (`select_initial_path`); `run` also keeps a daemon thre
 for the way back and the 15-minute standby probe.
 Step 5 (done): the technical tab of an apartment shows a "Verbindungsweg" row
 ("Hauptweg" / "Ersatzweg aktiv" plus the state of the other path) from the
-heartbeat's `fleet_path`. **Open:** the agent's heartbeat collector is still the
-`NotImplementedError` stub (`agent.loop.collect_heartbeat`), so nothing fills
-`FleetConnection.report()` into a real heartbeat yet -- whoever builds the
-collector passes it through.
+heartbeat's `fleet_path`. **Open:** `agent.loop.collect_heartbeat` takes
+`fleet_path=` since card 8FE03FDC, but no caller in `run` passes
+`FleetConnection.report()` yet (no periodic sender until thermoctl's
+`/api/v1/health` exists).
 Step 6 (done): `tools/flash_image.py flash` takes `--fallback-fleet-address` and
 `--fallback-certificate-fingerprint`, the flash wizard two optional fields; the
 same validation as the agent's (https, other host, own pin, both or neither)

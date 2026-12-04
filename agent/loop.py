@@ -1101,10 +1101,14 @@ class ExecutionOutcome:
     exit_after_report: bool = False
 
 
-# Card 8FE03FDC: the `data` partition as the agent container sees it. The
-# compose file (`image/common/agent-compose.yml`) mounts the host's
+# Card 8FE03FDC: where thermoctl keeps its data, as the agent container sees
+# it. The compose file (`image/common/agent-compose.yml`) mounts the host's
 # `/var/lib/thermoctl` read-only at the same path; `statvfs` works on a
 # read-only mount, so the agent needs no extra mount for the fill level.
+# Today's image has no separate `data` partition yet, so this measures the
+# root file system (the same quantity as `system.disk_free_percent`); once
+# the A/B layout of thermoctl `docs/konzept-gateway-updates.md` mounts a
+# `data` partition there, the same path measures that partition.
 # There is no staging directory for update bundles yet (thermoctl
 # `docs/konzept-gateway-updates.md`, not built), so its default is "none"
 # and `staging_used_bytes` stays unknown instead of reporting a made-up 0.
@@ -1227,10 +1231,11 @@ _HANDLER_MESSAGE_P23 = "Herzschlag-Erfassung noch nicht verfügbar (P2.3)."
 
 
 def _handle_report_now(command: Command, ctx: ExecutionContext) -> _HandlerResult:
-    """`report_now` (section 7: "send a heartbeat immediately") needs
-    `collect_heartbeat` (reading thermoctl's `/api/v1/health`), which stays
-    deferred until P2.3 -- see that function's own docstring. An **honest**
-    failed result, never a fake success."""
+    """`report_now` (section 7: "send a heartbeat immediately") needs a
+    `ThermoctlSnapshot` for `collect_heartbeat`, and nothing can fill one
+    until thermoctl offers `/api/v1/health` (section 10, item 1; see
+    `ThermoctlSnapshot`'s own docstring). An **honest** failed result, never
+    a fake success."""
 
     return _HandlerResult(successful=False, error_text=_HANDLER_MESSAGE_P23)
 

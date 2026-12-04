@@ -247,7 +247,6 @@ def test_heartbeat_with_storage_is_buffered_while_fleet_is_down(tmp_path: Path) 
     )
     buffer_path = tmp_path / "heartbeat-buffer.json"
 
-
     with httpx.Client(base_url="http://127.0.0.1:1", timeout=1.0) as client:
         send_heartbeat(client, heartbeat, apartment=APARTMENT, buffer_path=buffer_path)
 
