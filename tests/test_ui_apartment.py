@@ -147,6 +147,45 @@ def test_unknown_apartment_returns_none(storage: Storage) -> None:
     assert build_apartment_detail(storage, "no-such-apartment", BASE_TIME, None) is None
 
 
+@pytest.mark.parametrize(
+    ("before_midnight", "now"),
+    [
+        # Winter: 23:50 Berlin time is 22:50 UTC, "now" is 00:20 the next day.
+        (datetime(2026, 12, 3, 22, 50, tzinfo=UTC), datetime(2026, 12, 3, 23, 20, tzinfo=UTC)),
+        # Summer: the same local times, two hours ahead of UTC.
+        (datetime(2026, 7, 1, 21, 50, tzinfo=UTC), datetime(2026, 7, 1, 22, 20, tzinfo=UTC)),
+    ],
+)
+def test_today_in_the_write_history_is_the_day_in_berlin(
+    storage: Storage, before_midnight: datetime, now: datetime
+) -> None:
+    """Acceptance check round 5, B1: shortly after midnight the history
+    called yesterday "heute, bisher", because it counted days in UTC while
+    "Stand" reads Berlin time."""
+
+    from protocol.heartbeat import StorageMedium, StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    for sent, counter in (
+        (before_midnight - timedelta(minutes=10), 1_000_000_000),
+        (before_midnight, 1_400_000_000),
+        (now - timedelta(minutes=5), 2_000_000_000),
+    ):
+        report = StorageReport(medium=StorageMedium.SD, written_bytes_since_boot=counter)
+        heartbeat = _make_heartbeat(APARTMENT, sent).model_copy(update={"storage": report})
+        storage.save_heartbeat(APARTMENT, heartbeat, sent)
+
+    detail = build_apartment_detail(storage, APARTMENT, now, None)
+
+    assert detail is not None
+    assert detail.storage_wear is not None
+    *_, yesterday, today = detail.storage_wear.history
+    assert (today.label, today.text) == ("heute, bisher", "600\u00a0MB")
+    weekday = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")[before_midnight.weekday()]
+    assert yesterday.label == f"{weekday} {before_midnight:%d.%m.}"
+    assert yesterday.text == "400\u00a0MB"
+
+
 def test_never_reported_apartment_has_no_data_but_is_not_none(storage: Storage) -> None:
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
 

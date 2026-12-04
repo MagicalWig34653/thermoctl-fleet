@@ -397,6 +397,46 @@ def test_the_staging_badge_never_splits_a_number_from_its_unit(
         browser.close()
 
 
+_CUT_OFF_SELECTS = """() => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+    document.body.append(probe);
+    const cut = [];
+    for (const select of document.querySelectorAll('form.toolbar select')) {
+        const style = getComputedStyle(select);
+        probe.style.font = style.font;
+        probe.textContent = select.selectedOptions[0].textContent;
+        // Chromium draws the menu arrow in about 20 px inside the padding box.
+        const room = select.clientWidth - parseFloat(style.paddingLeft)
+            - parseFloat(style.paddingRight) - 20;
+        if (probe.getBoundingClientRect().width > room) cut.push(probe.textContent);
+    }
+    probe.remove();
+    return cut;
+}"""
+
+
+def test_the_apartment_filters_show_their_whole_choice_on_a_phone(
+    demo_server: BrowserDemo,
+) -> None:
+    # Acceptance check round 4/5 (card 027AE586): on 390 px the chosen state
+    # read "Datenträger prü…" and the property filter "Alle Liegenschaf…".
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/apartments?state=storage")
+        expect(page.locator("#apartments-state")).to_have_value("storage")
+        assert page.evaluate(_CUT_OFF_SELECTS) == []
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        browser.close()
+
+
 def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()

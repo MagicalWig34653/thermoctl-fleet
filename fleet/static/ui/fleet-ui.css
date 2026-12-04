@@ -640,7 +640,10 @@ body.menu-open .sidebar{transform:translateX(0)}
 .detail-top h1{font-size:26px}
 .tabs{gap:21px}
 .menu-open .menu-shade{display:block;position:fixed;inset:0;background:color-mix(in oklch, var(--foreground) 38%, transparent);z-index:19}
-.toolbar select{flex:1;width:45%}
+.toolbar select{flex:1 1 calc(50% - 5px);width:auto;min-width:0}
+/* The two filters share a row and the button gets its own, so a chosen filter reads in full on 390 px
+   ("Datenträger prüfen", "Alle Liegenschaften"; acceptance check round 5, B2). */
+.toolbar>button{flex:1 1 100%}
 .search{min-width:100%}
 .account-card .list-row{flex-wrap:wrap}
 .panel{padding:18px}

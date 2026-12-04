@@ -118,7 +118,7 @@ from fleet.device_lifecycle import (
     validate_manual_device_transition,
 )
 from fleet.permissions import Permission, parse_permissions
-from fleet.storage_wear import WearDay, written_delta
+from fleet.storage_wear import WearDay, wear_day, written_delta
 from fleet.totp_crypto import encrypt_totp_secret
 from protocol import Event, Heartbeat, LogExcerpt, fault_kind_from_key
 from protocol.backups import BackupKind
@@ -1708,10 +1708,9 @@ def _apply_storage_wear(
         delta = written_delta(
             latest.last_counter if latest is not None else None, report.written_bytes_since_boot
         )
-        if latest is None or latest.day != sent_at.date():
-            latest = StorageWearDayRecord(
-                apartment_id=apartment_id, day=sent_at.date(), written_bytes=0
-            )
+        day = wear_day(sent_at)
+        if latest is None or latest.day != day:
+            latest = StorageWearDayRecord(apartment_id=apartment_id, day=day, written_bytes=0)
             session.add(latest)
         latest.medium = report.medium.value
         latest.life_time_a = report.life_time_a
