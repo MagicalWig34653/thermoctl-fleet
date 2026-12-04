@@ -2,6 +2,21 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-04: Stellprobe als eigene Freigabeart mit Klasse `fix`, höchstens 1 Stunde (Karte E5305D78)
+Entscheidung: Die Stellprobe (Linos Entscheidung 10) ist das Werkzeug `control_probe` der
+neuen Klasse `fix`. Sie steht in einer eigenen Freigabeart „Ansehen, Prüfen und Stellprobe“
+(höchstens 1 Stunde, eigenes Budget im Signierdienst, Vorgabe 4 je Stunde), nicht in der
+Standardfreigabe. Alle Regeln der Probe (ein Ausgang, 5 Minuten, Rückkehr, Trockenlauf,
+Pause) liegen in thermoctl hinter dem Recht `control.probe`; der Agent prüft nur die
+Freigabe und reicht Nummer, Person und Freigabe-Id weiter. Je Aufruf ein Grund, der nur im
+Fleet-Audit steht.
+Grund: Ein Agent vor Protokoll 17 lehnt jede Freigabe ab, die `fix` nennt; in der
+Standardfreigabe hätte das alle Wartungswerkzeuge an alten Gateways gebrochen. Eine Stunde
+und ein Budget wie bei der Shell, weil die Probe physisch wirkt und der Webdienst das
+Signier-Token hält. Der Grund je Aufruf folgt dem Konzept („jeder Aufruf mit Grund im
+Audit“), geht aber nicht ans Gateway: freier Text eines Modells gehört nicht ins
+Mieterprotokoll.
+
 ## 2026-12-04: Image-Tag `:latest` bei jedem Push auf main (Regelwerk F1, Abnahme f-fc0e53eb)
 Entscheidung (Lino, Regelwerk 3A242B13 F1, endgültig C724B1F9; Regel „Image-Push nach grünen
 Smokes“ 17.11.): `docker.yml` setzt `:sha-<kurz>` und `:latest` bei jedem Push auf `main`, erst

@@ -247,8 +247,8 @@ accounts, MAC or IEEE addresses, IP addresses. A tool that cannot read its sourc
 review 53967C93): question 9a -- a restricted shell without root, at most 1 hour, **for all
 gateways**, not only pilot devices; question 10a -- a remote control probe as the single
 exception; question 11a -- repair tools already in the pilot. Question 9a is built (card
-068303EB, "Restricted shell" below); 10a and 11a are not yet -- each follows as its own step
-after the concept is updated, with its own grant class and its own check in the agent. Setpoints,
+068303EB, "Restricted shell" below), 10a too (card E5305D78, "Control probe" below); 11a is
+not yet -- it follows as its own step, with its own check in the agent. Setpoints,
 schedules, frost protection, overrides, arming, accounts and factory reset are never part of
 it, at any stage (see "Never, at any stage" above).
 
@@ -336,6 +336,44 @@ own log; every request on the gateway in its local log.
   (`image/common/technician/README.md`, card 763F0B77) is a separate path and stays as it is.
 - **Occupied apartments:** a draft privacy notice is in
   `docs/datenschutz-fernwartung-entwurf.md`; it is a draft for the owner, not legal advice.
+
+#### Control probe (tools `control_probe` and `control_probe_status`, class `fix`)
+
+*Added 2026-12-04 (card E5305D78), owner decision 2026-12-03, question 10a.*
+
+For "a room stays cold": can a single output be switched, and does anything reach the room?
+It is the **single exception** to "no intervention in control from fleet" (section 1) --
+not a setpoint, schedule, override or arming, and the closed tool list gains nothing else.
+
+- **thermoctl decides, not fleet and not the agent.** `control_probe` becomes a call to
+  thermoctl's `POST /api/v1/control-probe` on the same gateway, behind thermoctl's own
+  permission `control.probe` (the agent's thermoctl token carries it next to `health.read`).
+  thermoctl switches **one** ordinary on/off output on for **at most 5 minutes** inside its
+  ordinary publication cycle and returns to control by itself, from its own clock -- also
+  when the connection drops or the gateway restarts. Frost protection, emergency operation
+  and the minimum switching times stay unchanged; thermoctl refuses in the dry run (also
+  "armed, restart missing"), in emergency operation, during a probe and for 10 minutes
+  after one (one probe per gateway at a time), without a control decision yet, when the
+  zone heats already, and when a minimum switching time does not allow it. The refusal
+  codes are a closed list (`protocol.maintenance.ProbeRejection`).
+- **Its own grant kind.** Classes see, check and fix, at most **1 hour**; the fleet UI,
+  the signer and the agent each enforce the hour. A maintenance grant never opens the probe.
+  The signer keeps a fleet-wide budget of its own (default 4 probe grants per rolling hour,
+  `--max-fix-grants-per-hour`), because the web service holds the signer token. An agent
+  older than protocol 17 refuses a grant that names `fix` -- that is why the probe is not
+  part of the default grant.
+- **What travels.** Fleet sends the output **number** (thermoctl's device id, from
+  `control_probe_status`); the agent adds person and grant id from the signed grant --
+  nothing else. The answer is whether thermoctl admitted the probe and until when, or its
+  refusal code; `control_probe_status` names the output numbers and whether the latest
+  probe's command was executed. No names, no readings.
+- **A reason per call.** The MCP call needs a one-line reason (at most 200 characters). It
+  stays in fleet: the audit keeps "Ausgang <number>: <reason>", the person, the grant and
+  thermoctl's answer. If the gateway does not answer in time, fleet withdraws the request,
+  so a probe never starts after "no answer".
+- **Visible on the gateway.** thermoctl writes start and refusal into the audit log of the
+  output's zone, readable by the tenant in the log of their own rooms, with person, grant
+  and output number; the agent writes request and answer into its local log.
 
 ---
 

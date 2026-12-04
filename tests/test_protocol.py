@@ -102,7 +102,7 @@ def test_protocol_version_is_exactly_16() -> None:
     one tripwire allowed to pin the *current* value exactly, and it is
     expected to be edited on every single future bump, not relaxed."""
 
-    assert PROTOCOL_VERSION == 16
+    assert PROTOCOL_VERSION == 17
 
 
 # -- per-device battery/signal (P6.3, section 12's "Decided afterward",

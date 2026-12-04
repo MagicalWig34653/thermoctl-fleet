@@ -15,8 +15,8 @@ fleet sends, a tool runs only if, checked here, locally and in this order:
 6. the grant was not revoked (revocations are remembered across restarts);
 7. the tool's class (see/check) is part of the grant, and the tool is in the closed
    list (`protocol.maintenance.MaintenanceTool`, enforced by the model);
-8. for "check" tools and the shell: the local log can be written (no audit, no
-   action);
+8. for "check" tools, the shell and the control probe: the local log can be
+   written (no audit, no action);
 9. for the shell: at least one second of the grant is left, and the command is
    stopped when the grant ends (`SHELL_COMMAND_TIMEOUT_S` at most).
 
@@ -28,6 +28,13 @@ groups docker/adm/systemd-journal, in a sandbox where tenant data, keys, Wi-Fi
 profiles, the journal and the network do not exist (`image/common/shell/`). The
 command reaches that account through a local socket, never a port. The local log
 keeps command and exit code, never the output.
+
+The control probe (class `fix`, owner decision 10, card E5305D78) has no
+`pilot_mode` gate either: the grant is its own kind (see, check and fix, at most
+one hour), and every rule of the probe itself -- one output, five minutes, back to
+control by itself, refused in the dry run -- is thermoctl's, behind its own
+permission `control.probe` (`agent.control_probe`). The agent passes the output
+number and, from the signed grant, person and grant id; nothing fleet could word.
 
 The other tools' outputs are built field by field from fixed sources into the closed output
 models; nothing is passed through as raw text except log lines that already went
@@ -50,7 +57,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -70,6 +77,8 @@ from protocol.maintenance import (
     TOOL_CLASSES,
     CheckItem,
     CheckOutput,
+    ControlProbeOutput,
+    ControlProbeStatusOutput,
     LogsOutput,
     MaintenanceGrant,
     MaintenanceOutput,
@@ -193,6 +202,14 @@ def _default_container_state(container: str) -> dict[str, object]:  # pragma: no
     return read_container_state(container)
 
 
+class ProbeClient(Protocol):
+    """thermoctl's control probe endpoint (`agent.control_probe.ThermoctlProbeClient`)."""
+
+    def start(self, output: int, person: str, grant_id: str) -> ControlProbeOutput: ...
+
+    def status(self) -> ControlProbeStatusOutput: ...
+
+
 @dataclass(frozen=True)
 class MaintenanceSources:
     """Where the tools read from -- all overridable, real paths by default."""
@@ -215,6 +232,8 @@ class MaintenanceSources:
     fleet_host: str | None = None
     fleet_port: int = 443
     fleet_ca_file: str | None = None
+    # None: no thermoctl configured -- both probe tools answer `tool_failed`.
+    thermoctl_probe: ProbeClient | None = None
 
 
 def load_maintenance_public_key(path: Path) -> Ed25519PublicKey | None:
@@ -403,6 +422,8 @@ class MaintenanceExecutor:
             if request.command is not None
             else ""
         )
+        if request.output is not None:
+            command = f" ausgang={request.output}"
         logged = self._log(
             f"werkzeug={request.tool} id={request.request_id} freigabe={grant.grant_id} "
             f"person={grant.person}{command}"
@@ -413,6 +434,8 @@ class MaintenanceExecutor:
         try:
             if request.command is not None:
                 output: MaintenanceOutput = self._shell(request, shell_seconds)
+            elif request.output is not None:
+                output = self._control_probe(request, request.output, grant)
             else:
                 output = self._run(request)
         except Exception as error:  # every reader failure, reported by code only
@@ -457,6 +480,21 @@ class MaintenanceExecutor:
         )
         return output
 
+    def _probe_client(self) -> ProbeClient:
+        if self._sources.thermoctl_probe is None:
+            raise RuntimeError("no thermoctl configured for the control probe")
+        return self._sources.thermoctl_probe
+
+    def _control_probe(
+        self, request: MaintenanceRequest, output: int, grant: MaintenanceGrant
+    ) -> ControlProbeOutput:
+        answer = self._probe_client().start(output, grant.person, grant.grant_id)
+        self._log(
+            f"stellprobe-ende id={request.request_id} ausgang={output} "
+            f"angenommen={'ja' if answer.accepted else 'nein'} grund={answer.rejection or '-'}"
+        )
+        return answer
+
     def _run(self, request: MaintenanceRequest) -> MaintenanceOutput:
         tool = request.tool
         if tool == MaintenanceTool.SYSTEM_STATUS:
@@ -471,6 +509,8 @@ class MaintenanceExecutor:
             return self._logs(request.lines or DEFAULT_LOG_LINES)
         if tool == MaintenanceTool.CONNECTIVITY_CHECK:
             return self._connectivity_check()
+        if tool == MaintenanceTool.CONTROL_PROBE_STATUS:
+            return self._probe_client().status()
         return self._self_test()
 
     def _read_text(self, path: Path) -> str | None:

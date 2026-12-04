@@ -37,6 +37,7 @@ from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavail
 from fleet.storage import Base, Storage, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
+    MAX_FIX_GRANT_DURATION,
     MAX_GRANT_DURATION,
     MAX_SHELL_GRANT_DURATION,
     MCP_TOKEN_PREFIX,
@@ -180,18 +181,30 @@ class MaintenanceStore:
         hours: float,
         now: datetime,
         shell: bool = False,
+        probe: bool = False,
     ) -> ActiveGrant:
-        """`shell=True`: the restricted shell's own grant, at most one hour. The
-        signer and the agent enforce the same limit again on their own."""
+        """`shell=True`: the restricted shell's own grant, at most one hour.
+        `probe=True`: see, check and the control probe (class `fix`), at most one
+        hour -- its own kind, because an agent older than the probe refuses any
+        grant naming `fix`. The signer and the agent enforce the limits again on
+        their own."""
 
         reason = reason.strip()
         if not reason:
             raise GrantError("Bitte einen Grund angeben.", "reason")
-        limit, message = (
-            (MAX_SHELL_GRANT_DURATION, "Eine Shell-Freigabe dauert höchstens 1 Stunde.")
-            if shell
-            else (MAX_GRANT_DURATION, "Eine Freigabe dauert höchstens 24 Stunden.")
-        )
+        if shell and probe:
+            raise GrantError("Die Shell wird nur allein freigegeben.")
+        if shell:
+            limit = MAX_SHELL_GRANT_DURATION
+            message = "Eine Shell-Freigabe dauert höchstens 1 Stunde."
+            classes = [ToolClass.SHELL]
+        elif probe:
+            limit = MAX_FIX_GRANT_DURATION
+            message = "Eine Stellproben-Freigabe dauert höchstens 1 Stunde."
+            classes = [ToolClass.SEE, ToolClass.CHECK, ToolClass.FIX]
+        else:
+            limit, message = MAX_GRANT_DURATION, "Eine Freigabe dauert höchstens 24 Stunden."
+            classes = [ToolClass.SEE, ToolClass.CHECK]
         if not math.isfinite(hours):
             raise GrantError(message, "hours")
         duration = timedelta(hours=hours)
@@ -204,7 +217,7 @@ class MaintenanceStore:
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,
             apartment_id=apartment_id,
-            classes=[ToolClass.SHELL] if shell else [ToolClass.SEE, ToolClass.CHECK],
+            classes=classes,
             person=username,
             reason=reason[:500],
             not_before=start,
@@ -318,6 +331,7 @@ class MaintenanceStore:
         person: str,
         now: datetime,
         command: str | None = None,
+        output: int | None = None,
     ) -> MaintenanceRequest:
         request = MaintenanceRequest(
             request_id=uuid.uuid4().hex,
@@ -326,6 +340,7 @@ class MaintenanceStore:
             grant=grant.signed,
             lines=lines,
             command=command,
+            output=output,
         )
         self._enqueue(request, grant.apartment_id, now)
         return request
