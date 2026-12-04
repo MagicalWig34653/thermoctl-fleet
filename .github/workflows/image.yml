@@ -5,10 +5,14 @@ on:
   # trigger against the files changed by that push's own commits -- a tag
   # push by itself usually changes no files at all, which would silently
   # skip the whole release path. `check-configuration` is cheap enough to
-  # just run on every push; the expensive build/publish jobs below are
+  # run on every main or tag push; the expensive build/publish jobs below are
   # gated with their own `if: startsWith(github.ref, 'refs/tags/v')`
   # instead of a path filter.
-  push: {}
+  # Branches only main (a feature branch runs through its PR, card D837E75D),
+  # plus the release tags `v*` the publish path below needs.
+  push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
     paths:
       - "image/**"
@@ -33,10 +37,17 @@ on:
 permissions:
   contents: read
 
+# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
+# outside a PR (main, tags, by hand) each get their own group via run_id, so a
+# main commit is never cancelled or replaced while waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # Unchanged from before (section 19, "State of this scaffold"): a fast
   # check that reads the configuration and validates the package list --
-  # no real build. Runs on every push/PR, same as always.
+  # no real build. Runs on every main/tag push and every matching PR.
   check-configuration:
     runs-on: ubuntu-latest
     steps:

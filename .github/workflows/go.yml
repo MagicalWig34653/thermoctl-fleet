@@ -1,6 +1,9 @@
 name: Go
 on:
+  # Branch pushes only on main, a feature branch runs through its PR (card
+  # D837E75D).
   push:
+    branches: [main]
     paths:
       - "watchdog/**"
       - "agent/loop.py"
@@ -18,6 +21,13 @@ on:
       - ".github/workflows/go.yml"
   # Manual run for a specific commit, e.g. to confirm a merge commit on main.
   workflow_dispatch:
+
+# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
+# outside a PR (main, tags, by hand) each get their own group via run_id, so a
+# main commit is never cancelled or replaced while waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 # Own CI track for the watchdog (section 18.3, conditions): "the existing
 # Python track stays as it is." Therefore runs independently of ci.yml, with

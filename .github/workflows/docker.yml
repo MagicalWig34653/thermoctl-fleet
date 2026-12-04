@@ -5,6 +5,13 @@ on:
     tags: ["v*"]
   pull_request:
 
+# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
+# outside a PR (main, tags, by hand) each get their own group via run_id, so a
+# main commit is never cancelled or replaced while waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   swarm:
     name: Fleet Swarm (${{ matrix.arch }})

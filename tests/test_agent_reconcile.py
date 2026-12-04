@@ -49,6 +49,7 @@ from agent.loop import (
 )
 from agent.sources import ALLOWED_SOURCES
 from protocol.desired_state import DesiredState, Services, ServiceState, UpdateWindow
+from tests.conftest import running_clock_from
 from tests.docker_api_support import run_fake_docker_api_with_app, unreachable_socket_path
 
 REPO_THERMOCTL = ALLOWED_SOURCES["thermoctl"]
@@ -690,13 +691,10 @@ def test_reconcile_rolls_back_when_no_health_within_deadline(tmp_path: Path) -> 
         "RepoDigests": [f"{REPO_THERMOCTL}@{NEW_THERMOCTL}"]
     }
     inspect = _baseline_inspect()
-    # A clock that runs in real time but starts at noon: the wall clock made
-    # this test fail whenever CI ran between 23:59 and midnight UTC, outside
-    # the 00:00-23:59 update window.
-    started = time_module.monotonic()
-
-    def now() -> datetime:
-        return NOW + timedelta(seconds=time_module.monotonic() - started)
+    # Runs in real time but starts at noon: the wall clock made this test fail
+    # whenever CI ran between 23:59 and midnight UTC, outside the 00:00-23:59
+    # update window.
+    now = running_clock_from(NOW)
 
     with run_fake_docker_api_with_app(inspect=inspect, images=images) as (socket_path, app):
         # The newly (re)created container never reports healthy -- forces
@@ -1725,3 +1723,17 @@ def test_reconcile_default_now_uses_base_station_local_time_not_utc() -> None:
         else:
             os.environ["TZ"] = original_tz
         time_module.tzset()
+
+
+def test_running_clock_starts_at_its_start_and_advances_in_real_time() -> None:
+    """The clock the deadline tests use: it must neither stand still (the
+    health wait would never time out) nor follow the wall clock (the update
+    window would close between 23:59 and midnight, card D837E75D)."""
+
+    late = datetime(2026, 12, 4, 23, 59, 30, tzinfo=UTC)
+    clock = running_clock_from(NOW)
+    first = clock()
+    assert NOW <= first < NOW + timedelta(seconds=1)
+    time_module.sleep(0.01)
+    assert clock() > first
+    assert running_clock_from(late)().date() == late.date()
