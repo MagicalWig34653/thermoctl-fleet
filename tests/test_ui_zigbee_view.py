@@ -224,6 +224,22 @@ def test_nodes_sit_on_the_ring_of_their_depth(extra: int) -> None:
         assert 30 <= node.x <= view.width - 30 and 30 <= node.y <= view.height - 30
 
 
+def test_diagram_name_counts_devices_like_the_page(
+    client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
+) -> None:
+    """Abnahme Runde 6, Befund 4: Die Seite zählt „2 von 4 Geräten“ ohne Koordinator,
+    der Name des Diagramms zählte ihn mit („5 anonymen Geräten“)."""
+
+    _gateway(storage, "w-a", _topology(datetime.now(UTC)))
+    login_as(role_id=ensure_admin_role(storage))
+
+    html = client.get("/ui/apartments/w-a").text
+
+    assert "2 von 4 Geräten schwach" in html
+    assert ('aria-label="Netzdiagramm: Koordinator und 4 anonyme Geräte, davon 2 schwach; '
+            '3 Verbindungen"') in _chart(html)
+
+
 def test_rings_end_at_the_band_line(
     client: TestClient, storage: Storage, login_as: Callable[..., UiUserRecord],
 ) -> None:

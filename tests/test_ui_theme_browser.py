@@ -936,24 +936,42 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 rich["nodes"].append({"role": "end_device", "depth": 2, "lqi": 60 + i})
                 rich["links"].append({"source": 1, "target": i, "lqi": 60 + i})
             send_snapshot(gateway, ZigbeeTopology.model_validate(rich))
+            def many_caption(width: int) -> str:
+                # Counted like the page: devices without the coordinator (Runde 6, Befund 4).
+                if width >= 1024:
+                    return (
+                        "29 Geräte und Koordinator: die Endgeräte liegen im Fächer um ihren "
+                        "Router, das schwache Gerät 3 oben in der Mitte; keine Linie läuft "
+                        "durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
+                        "„Abstand 1“/„Abstand 2“. Das Diagramm endet unter dem tiefsten Gerät, "
+                        "ohne leeren Ringteil darunter; es passt in den Rahmen, deshalb steht "
+                        "kein Verschiebe-Hinweis darüber."
+                    )
+                return (
+                    "29 Geräte und Koordinator, beim Laden: Beide schwachen Geräte, 3 („LQI "
+                    "40“, oben) und 4 („Kein Pfad“, unten), sind mit Warnzeichen ohne "
+                    "Verschieben zu sehen; zwischen „Abstand 1“ und dem Band keine Leerfläche. "
+                    "Das Netz ist breiter als der Rahmen, deshalb steht der Verschiebe-Hinweis "
+                    "darüber."
+                )
+
             capture(
                 chart_url, "viele-knoten",
-                lambda: page.get_by_role("img", name=re.compile("Netzdiagramm mit 30")),
-                lambda width: (
-                    "30 Geräte: die Endgeräte liegen im Fächer um ihren Router; keine Linie "
-                    "läuft durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
-                    "„Abstand 1“/„Abstand 2“. Das Netz passt in den Rahmen, deshalb steht "
-                    "kein Verschiebe-Hinweis darüber."
-                    if width >= 1024
-                    else "Mitte des 30-Geräte-Netzes: Weil es breiter als der Rahmen ist, steht "
-                    "der Hinweis zum waagerechten Verschieben darüber; keine Linie läuft durch "
-                    "das Koordinator-Symbol oder über „Abstand 1“."
+                lambda: page.get_by_role(
+                    "img", name=re.compile("Netzdiagramm: Koordinator und 29 anonyme Geräte"),
                 ),
+                many_caption,
                 # Der Hinweis erscheint nur, wenn der Rahmen überläuft (Runde 5, Nit 6).
                 lambda width: (
                     [page.locator(".zigbee-scroll-hint")] if width < 1024 else []
                 ) + [page.locator(".zigbee-scroll")],
             )
+            counted = re.search(
+                r"(\d+) von (\d+) Geräten", page.locator("#zigbee-netz").inner_text(),
+            )
+            assert counted is not None
+            for width in SHOT_WIDTHS:
+                assert f"{counted.group(2)} Geräte und Koordinator" in many_caption(width)
             if shot_dir:
                 for width in SHOT_WIDTHS:
                     for mode in ("light", "dark"):
