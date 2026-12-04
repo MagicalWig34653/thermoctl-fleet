@@ -149,7 +149,63 @@ def _dense_net() -> ZigbeeTopology:
     )
 
 
+def _nine_routers_net(parent: int = 4, other: int = 9, lqi: int = 100) -> ZigbeeTopology:
+    """Kreuzreview Runde 7, Befund 1: Koordinator, neun Router auf Abstand 1, ein Endgerät
+    (Nummer 11) an Router `parent`, dazu eine Verbindung von Router `other` zu ihm. Die
+    gerade Linie lief 6,9 px am Mittelpunkt des Routers vorbei, der zwischen beiden liegt
+    (durch sein Symbol); `_bend` fand keine Kurve, also wurde sie gerade gezeichnet."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    nodes += [{"role": "router", "depth": 1, "lqi": 150} for _ in range(9)]
+    nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    links = [{"source": 0, "target": r, "lqi": 150} for r in range(1, 10)]
+    links.append({"source": parent - 1, "target": 10, "lqi": lqi})
+    links.append({"source": other - 1, "target": 10, "lqi": 30})
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+def _random_net(seed: int) -> ZigbeeTopology:
+    """Festes Pseudozufallsnetz: 40 Geräte auf Abstand 0 bis 4 und ohne Pfad, Baum plus
+    Querverbindungen auch über mehrere Ringe und ins Band. Prüft die Regel „keine Linie
+    durch ein fremdes Symbol“ über die Handbeispiele hinaus."""
+
+    state = seed
+
+    def draw(limit: int) -> int:
+        nonlocal state
+        state = (state * 1103515245 + 12345) % 2**31
+        return (state >> 8) % limit
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    for _ in range(39):
+        depth = None if draw(8) == 0 else 1 + draw(4)
+        role = "router" if depth is not None and depth < 4 and draw(3) == 0 else "end_device"
+        nodes.append({"role": role, "depth": depth, "lqi": 20 + draw(220)})
+    pairs: set[tuple[int, int]] = set()
+    for i, node in enumerate(nodes):
+        if node["depth"]:
+            inner = [j for j, n in enumerate(nodes) if n["depth"] == node["depth"] - 1]
+            if inner:
+                j = inner[draw(len(inner))]
+                pairs.add((min(i, j), max(i, j)))
+    while len(pairs) < 70:
+        a, b = draw(40), draw(40)
+        if a != b:
+            pairs.add((min(a, b), max(a, b)))
+    links = [
+        {"source": a, "target": b, "lqi": 20 + (a * 7 + b * 13) % 220} for a, b in sorted(pairs)
+    ]
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
 NETS = {
+    "neun-router": _nine_routers_net,
+    "neun-router-schwach": lambda: _nine_routers_net(parent=5, other=9, lqi=40),
+    **{f"zufall-{seed}": (lambda seed=seed: _random_net(seed)) for seed in (1, 2, 3, 4)},
     "klein": _small_net,
     "browser-30": _browser_net,
     "30-zwei-router": _many_net,
@@ -159,15 +215,20 @@ NETS = {
 
 
 def _points(link: PlacedLink) -> list[tuple[float, float]]:
-    """The drawn line as points: straight, or a quadratic curve sampled finely."""
+    """The drawn line as points: straight, along lanes, or a quadratic curve, sampled
+    finely."""
 
     a = (link.source.x, link.source.y)
     b = (link.target.x, link.target.y)
+    corners = [a, *getattr(link, "route", ()), b]
     control = getattr(link, "control", None)
     if control is None:
-        steps = max(2, int(math.dist(a, b) // 2))
-        return [(a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)
-                for k in range(steps + 1)]
+        points = [a]
+        for (x1, y1), (x2, y2) in zip(corners, corners[1:], strict=False):
+            steps = max(2, int(math.dist((x1, y1), (x2, y2)) // 2))
+            points += [(x1 + (x2 - x1) * k / steps, y1 + (y2 - y1) * k / steps)
+                       for k in range(1, steps + 1)]
+        return points
     points = []
     for k in range(201):
         t = k / 200
