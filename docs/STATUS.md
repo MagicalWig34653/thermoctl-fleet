@@ -8,6 +8,28 @@ Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): thre
 card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
 rank and limits). No code changed.
 
+## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
+
+- **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner
+  decision 10): one ordinary on/off output on for at most 5 minutes, through thermoctl's
+  own `POST /api/v1/control-probe` (thermoctl PR with the same card: rules, return by
+  control, dry run refused, one probe per gateway, 10 minutes pause, audit in the zone).
+  The agent passes output number, person and grant id; answer: admitted or refusal code,
+  no readings (`agent/control_probe.py`).
+- **Grant kind "Ansehen, Prüfen und Stellprobe"** (see, check, fix; at most 1 h; fleet UI,
+  signer and agent each enforce it). Own signer budget, default 4 per rolling hour
+  (`--max-fix-grants-per-hour`).
+- **MCP:** `output` and a one-line `reason` per call; audit "Ausgang N: reason", status
+  `ok` or `probe_<code>`; a call without answer withdraws the request.
+- **Operation:** the agent's thermoctl token needs `control.probe` next to `health.read`
+  (`docs/BETRIEB.md`). Without it, or with an older thermoctl, the probe answers
+  `tool_failed`.
+- **Known:** rolling back fleet while a probe grant is active breaks the old fleet's
+  maintenance page until the grant expires (at most 1 h): the old code does not know the
+  class `fix`. Revoke probe grants before a rollback.
+- **Tests:** `tests/test_agent_maintenance_probe.py`, probe section of
+  `tests/test_fleet_maintenance.py`.
+
 ## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
 
 - One template `.env.example` in the repository root (blocks `swarm` and `compose`); the old

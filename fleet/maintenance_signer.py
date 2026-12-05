@@ -18,7 +18,10 @@ fleet-wide **budget for shell grants** (`--max-shell-grants-per-hour`, default
 4, counted from its own audit log): such a web service can open the shell on a
 handful of gateways per hour, each one in the signer's log, not on all of them
 at once. What a shell can do on a gateway is bounded by the account and the
-sandbox there (`image/common/shell/`), not by the signer. A web service and
+sandbox there (`image/common/shell/`), not by the signer. The same holds for
+grants with class `fix` (the control probe, card E5305D78): at most one hour, and
+a budget of their own (`--max-fix-grants-per-hour`, default 4), so such a web
+service cannot switch an output on every gateway at once. A web service and
 signer taken over together could sign anything the closed tool list allows, and
 nothing beyond it: the list contains no setpoints, plans, overrides, arming or
 factory reset.
@@ -55,6 +58,7 @@ from protocol.maintenance import (
 # How far `not_before` may lie from the signer's own clock.
 _START_TOLERANCE = timedelta(minutes=5)
 DEFAULT_MAX_SHELL_GRANTS_PER_HOUR = 4
+DEFAULT_MAX_FIX_GRANTS_PER_HOUR = 4
 _SHELL_BUDGET_WINDOW = timedelta(hours=1)
 
 
@@ -73,9 +77,9 @@ def public_key_text(private_key: Ed25519PrivateKey) -> str:
     return encode_signature(raw)
 
 
-def _shell_grants_signed_since(audit_log: Path, since: datetime) -> int:
-    """Counts shell grants in the signer's own log. A line that cannot be read
-    raises -- the caller then refuses (fail closed) instead of guessing."""
+def _grants_signed_since(audit_log: Path, since: datetime, tool_class: ToolClass) -> int:
+    """Counts grants with `tool_class` in the signer's own log. A line that cannot
+    be read raises -- the caller then refuses (fail closed) instead of guessing."""
 
     if not audit_log.exists():
         return 0
@@ -84,7 +88,8 @@ def _shell_grants_signed_since(audit_log: Path, since: datetime) -> int:
         if not line.strip():
             continue
         entry = json.loads(line)
-        if "shell" in entry["classes"] and datetime.fromisoformat(entry["signed_at"]) > since:
+        signed_at = datetime.fromisoformat(entry["signed_at"])
+        if tool_class.value in entry["classes"] and signed_at > since:
             count += 1
     return count
 
@@ -94,6 +99,7 @@ def create_signer_app(
     token: str,
     audit_log: Path,
     max_shell_grants_per_hour: int = DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
+    max_fix_grants_per_hour: int = DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
 ) -> FastAPI:
     app = FastAPI(title="thermoctl-fleet maintenance signer", docs_url=None, redoc_url=None)
     # Count, sign and append as one step, so parallel requests cannot overrun the budget.
@@ -110,18 +116,24 @@ def create_signer_app(
         if abs(grant.not_before - now) > _START_TOLERANCE:
             raise HTTPException(status_code=422, detail="A grant starts now.")
         with lock:
-            if ToolClass.SHELL in grant.classes:
+            for tool_class, budget in (
+                (ToolClass.SHELL, max_shell_grants_per_hour),
+                (ToolClass.FIX, max_fix_grants_per_hour),
+            ):
+                if tool_class not in grant.classes:
+                    continue
                 try:
-                    signed_recently = _shell_grants_signed_since(
-                        audit_log, now - _SHELL_BUDGET_WINDOW
+                    signed_recently = _grants_signed_since(
+                        audit_log, now - _SHELL_BUDGET_WINDOW, tool_class
                     )
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     raise HTTPException(
                         status_code=503, detail="Signer audit log unreadable."
                     ) from error
-                if signed_recently >= max_shell_grants_per_hour:
+                if signed_recently >= budget:
                     raise HTTPException(
-                        status_code=429, detail="Shell grant budget for this hour used up."
+                        status_code=429,
+                        detail=f"{tool_class.value} grant budget for this hour used up.",
                     )
             return _sign_and_log(grant, now)
 
@@ -151,7 +163,7 @@ class GrantSigner(Protocol):
 
 
 class SignerRefused(Exception):
-    """The signer answered and said no (shell grant budget used up)."""
+    """The signer answered and said no (shell or probe grant budget used up)."""
 
 
 class SignerUnavailable(Exception):
@@ -207,6 +219,12 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
         help="Fleet-wide budget of restricted-shell grants per rolling hour.",
     )
+    serve.add_argument(
+        "--max-fix-grants-per-hour",
+        type=int,
+        default=DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
+        help="Fleet-wide budget of control-probe (class fix) grants per rolling hour.",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "keygen":
@@ -236,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
             token,
             args.audit_log,
             max_shell_grants_per_hour=args.max_shell_grants_per_hour,
+            max_fix_grants_per_hour=args.max_fix_grants_per_hour,
         ),
         host=args.host,
         port=args.port,

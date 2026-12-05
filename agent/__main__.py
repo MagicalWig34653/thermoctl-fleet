@@ -18,6 +18,7 @@ import pydantic
 
 from agent import loop, reauth_backoff
 from agent.commands_channel import CommandStreamAuthError, CommandStreamReauthRequired
+from agent.control_probe import ThermoctlProbeClient
 from agent.encryption import DEFAULT_RECIPIENTS_FILE
 from agent.endpoints import FleetConnection
 from agent.heartbeat_reporter import HEARTBEAT_BUFFER_FILENAME, HeartbeatReporter
@@ -160,6 +161,12 @@ def _maintenance_executor(
             zigbee_snapshot_path=Path(args.zigbee_snapshot_file),
             fleet_host=address.hostname,
             fleet_port=address.port or 443,
+            # The control probe goes to the local thermoctl with the same token file
+            # as the heartbeat; that token needs `control.probe` besides `health.read`.
+            thermoctl_probe=ThermoctlProbeClient(
+                args.thermoctl_url,
+                Path(args.thermoctl_token_file or data_dir / THERMOCTL_TOKEN_FILENAME),
+            ),
         ),
     )
 
@@ -475,7 +482,8 @@ def main(argv: list[str] | None = None) -> int:
         "--thermoctl-token-file",
         default=None,
         help=(
-            "File holding a thermoctl API token with the right health.read, default: "
+            "File holding a thermoctl API token with the right health.read (and "
+            "control.probe for the control probe), default: "
             f"{THERMOCTL_TOKEN_FILENAME} in --data-dir."
         ),
     )

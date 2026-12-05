@@ -175,7 +175,10 @@ key, so the import runs on the gateway/owner side, not in the cloud.
 ## Heartbeat: access to thermoctl
 
 The agent reads thermoctl with `GET /api/v1/health` (thermoctl newer than 0.29.0).
-Issue a thermoctl API token with the right `health.read` and nothing else, put it into
+Issue a thermoctl API token with the right `health.read` -- plus `control.probe` if the
+control probe of thermoctl-fleet-mcp should work on this gateway (thermoctl with
+`/api/v1/control-probe`; without the right, the probe answers "Werkzeug fehlgeschlagen")
+-- and nothing else, put it into
 `<data-dir>/thermoctl-token` (mode 0600), or set `--thermoctl-token-file`; the address is
 `--thermoctl-url` / `THERMOCTL_URL`. Without it the heartbeat still arrives and says
 "thermoctl erreichbar: Nein". The container recipe does not provide this yet (STATUS.md).
