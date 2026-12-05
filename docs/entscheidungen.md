@@ -2,6 +2,11 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
+Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
+seit dessen Stand und hängt einen Nachtrag an. Grund: kein zweiter Bericht und keine doppelten
+Kartenvorschläge für denselben Code.
+
 ## 2026-12-05: Entwurfs-PRs ohne CI, keine Zeitpläne, keine macOS-Runner (Karte 94D12E76)
 
 - **Entscheidung:** Jeder Job in `ci.yml`, `docker.yml`, `go.yml` und `image.yml` hat

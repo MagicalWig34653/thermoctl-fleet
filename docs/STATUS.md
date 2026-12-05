@@ -14,6 +14,9 @@ Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): thre
 card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
 rank and limits). No code changed.
 
+Second pass the same day (f-dd419e51), appended to the same report: the three proposals still
+hold; one minor new finding (two thermoctl access paths in `agent/`), no new card.
+
 ## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
 
 - **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner
