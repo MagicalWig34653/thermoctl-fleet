@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-05.
 
+## Gateway firewall: Matter and mDNS on tenant Wi-Fi (2026-12-05, card 79C4B820)
+
+- `image/common/technician/nftables.conf`: input accepts on `wl*` only UDP 5353 (to 224.0.0.251 /
+  ff02::fb or the gateway's own address) and UDP 5540 (own address only), only from the sets
+  `tenant_local4` (RFC 1918, 169.254/16) and `tenant_local6` (fe80::/10, fc00::/7). Ethernet, LTE,
+  TCP, forward unchanged and closed.
+- `tests/test_firewall_e2e.py` + `tests/firewall_probe.py`: the real ruleset with real `nft` in a
+  network namespace of a privileged Debian 13 container, 174 probes from `wlan0`/`eth0`/`wwan0`,
+  each first sent without the ruleset as control. CI job `firewall-e2e`
+  (`THERMOCTL_FIREWALL_E2E=1`). Red before the rule, green after.
+- Security review: `docs/konzept-wohnungs-gateway.md` section 13. Open at the prototype
+  (BAC55EB3): global IPv6 sources, who answers on 5353 (avahi), bridge not yet switched on in
+  `agent-compose.yml` (needs host network, own card).
+
 ## CI noise (2026-12-05, card 94D12E76)
 
 Draft PRs start no CI job; marking a PR "Ready for review" starts the run. One concurrency

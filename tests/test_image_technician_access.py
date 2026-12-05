@@ -16,6 +16,7 @@ does not know fails here and not on a device.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import shutil
@@ -135,6 +136,8 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
             continue
         if rule.startswith(f'iifname "{GADGET_IFACE}" '):
             continue
+        if rule.startswith('iifname "wl*" '):
+            continue  # Matter/mDNS, pinned by the test below and tests/test_firewall_e2e.py
         # Neighbour discovery and DHCP replies keep the gateway's own
         # *outgoing* connectivity working on Ethernet/Wi-Fi; they open no
         # service. Anything else must be bound to the gadget.
@@ -147,6 +150,50 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
     assert ssh_rules == [f'iifname "{GADGET_IFACE}" tcp dport 22 accept']
     assert not any(re.search(r'"(eth|en)', rule) for rule in accepts)
     assert not any("fe80" in rule for rule in accepts)
+
+
+def _named_set(ruleset: str, name: str) -> list[str]:
+    match = re.search(r"set " + name + r" \{.*?elements = \{(.*?)\}", ruleset, flags=re.S)
+    assert match, f"set {name} missing"
+    return [element.strip() for element in match.group(1).split(",") if element.strip()]
+
+
+def test_wifi_exception_is_only_matter_and_mdns_from_the_local_network(installed: Path) -> None:
+    # Owner decision 2026-12-04 (question 7DECB3D1, card 79C4B820): Matter and
+    # mDNS only, only on Wi-Fi, only from the local network. The packets
+    # themselves are proven in tests/test_firewall_e2e.py; this pins what a
+    # later edit must not widen without anyone noticing.
+    ruleset = (installed / RULESET).read_text()
+    accepts = [rule for rule in _rules(_chain(ruleset, "input")) if rule.endswith("accept")]
+    wifi = [rule for rule in accepts if rule.startswith('iifname "wl*" ')]
+    assert wifi, "no Matter/mDNS exception on Wi-Fi"
+    for rule in wifi:
+        # UDP only, and only the two ports.
+        ports = re.search(r"udp dport (\{[^}]*\}|\d+) accept$", rule)
+        assert ports, rule
+        assert set(re.findall(r"\d+", ports.group(1))) <= {"5353", "5540"}, rule
+        assert "tcp" not in rule, rule
+        # Every Wi-Fi rule is bound to a local source set.
+        assert ("ip saddr @tenant_local4" in rule) != ("ip6 saddr @tenant_local6" in rule), rule
+        # Port 5540 only to the gateway's own unicast address, never to a
+        # multicast group or broadcast.
+        if "5540" in rule:
+            assert "meta pkttype host" in rule, rule
+        else:
+            assert "ip daddr 224.0.0.251" in rule or "ip6 daddr ff02::fb" in rule, rule
+    # No other interface gets the exception: every other non-gadget accept
+    # was pinned in the test above.
+    assert not any(re.search(r"dport[^;]*\b(5353|5540)\b", rule) for rule in accepts
+                   if not rule.startswith('iifname "wl*" '))
+
+    local4 = [ipaddress.ip_network(net) for net in _named_set(ruleset, "tenant_local4")]
+    local6 = [ipaddress.ip_network(net) for net in _named_set(ruleset, "tenant_local6")]
+    assert local4 and local6
+    for net in local4 + local6:
+        # Private, link-local or ULA only -- never a global or default route.
+        assert net.is_private and not net.is_global and net.prefixlen >= 7, net
+    assert ipaddress.ip_network("fe80::/10") in local6
+    assert ipaddress.ip_network("fc00::/7") in local6
 
 
 def test_firewall_blocks_new_inbound_forwarding_from_every_uplink(installed: Path) -> None:
