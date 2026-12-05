@@ -8,7 +8,9 @@ Spezifikation 19.3, überarbeitet nach Review 26FC3E4D: Der Dongle hängt per US
 Strom) und Ethernet (nur Panel-Netz) am Gateway, spannt mit der Werksfirmware das WLAN für die
 Wand-Panels auf (Passwort je Wohnung, „Internet Connection“ an), sein Funkchip macht nur Zigbee.
 Thread und MultiPAN entfallen. Das Gateway-WLAN ist nur Client im Mieter-WLAN. Werkseinrichtung,
-eth0-Adressen, Firewall und Funkfirmware im Heartbeat-Block `zigbee` stehen dort. Nur Konzept,
+eth0-Adressen, Firewall und Funkfirmware im Heartbeat-Block `zigbee` stehen dort. Vor dem ersten
+Panel müssen M4, M5 und M6 bestanden sein; fällt eine durch, auch M5 allein, gilt der USB-WLAN-Stick
+als Rückfall (nicht vorab bestellt); M7 und M8 laufen im Pilot. Nur Konzept,
 nicht gebaut. Grundlage: thermoctl `docs/konzept-hardware.md`, Abschnitt „Dongle Max“.
 
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)

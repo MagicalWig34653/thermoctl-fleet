@@ -1040,10 +1040,12 @@ apartment first.
   password and console password are device secrets: local, only encrypted in the fleet
   backup, never in logs, inventory or the repository. The agent reports the radio firmware
   mode and version it reads from Zigbee2MQTT in the heartbeat's `zigbee` block, so an
-  unexpected change becomes visible. Whether the dongle translates addresses (NAT) or routes,
-  and whether an ESP32 restart touches the Zigbee path, is measured before the first panel
-  goes into an apartment (thermoctl measurement plan M4 to M6); if either fails, the fallback
-  is a USB Wi-Fi stick on the gateway as access point.
+  unexpected change becomes visible. Before the first panel goes into an apartment, thermoctl
+  measurements M4 (NAT or routing), M5 (what the panel network reaches, including the dongle
+  console) and M6 (ESP32 restart against the Zigbee path) must all pass. If any of the three
+  fails, M5 alone included, the fallback applies: a USB Wi-Fi stick on the gateway as access
+  point, not ordered in advance. M7 (coexistence) and M8 (USB power) run during the pilot and
+  are not preconditions.
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without
