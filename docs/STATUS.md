@@ -163,7 +163,9 @@ Last updated: 2026-12-04.
   still active for the same gateway is pointed out with the hint to revoke what is no
   longer needed (a colleague's grant is never counted). Cross-review of PR #45 (no
   high): own grants only, plural, row mark in the phone cards, one source for the
-  signer text. "Signierdienst
+  signer text. The screenshots then showed the new row's phone card white around its
+  marked cells (`tr:last-child` came later in the CSS): the rule now sits at the end,
+  browser test `test_the_new_grant_row_is_marked_as_a_whole_card`. "Signierdienst
   nicht eingerichtet" names who sets it up (whoever runs the fleet server) and the two
   variables. Not done: a time for "Später erneut versuchen" -- only the signer knows its
   window.
