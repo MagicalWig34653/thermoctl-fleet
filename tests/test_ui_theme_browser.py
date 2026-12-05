@@ -1281,3 +1281,35 @@ def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, w
             assert labelled and all(labelled), layout
         assert page.evaluate("document.documentElement.scrollWidth") == width
         browser.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_new_grant_row_is_marked_as_a_whole_card(demo_server: BrowserDemo, width: int) -> None:
+    """Acceptance round 2 of card 068303EB: the grant just issued is the last row,
+    and on a phone `tr:last-child` painted its card white around the marked cells."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/maintenance")
+        colours = page.evaluate(
+            """() => {
+                const rows = document.querySelectorAll('#audit-heading ~ .table-wrap tbody tr');
+                const row = rows[rows.length - 1];
+                row.classList.add('is-new');
+                const probe = document.createElement('div');
+                probe.style.background = 'var(--mint)';
+                document.body.append(probe);
+                return {row: getComputedStyle(row).backgroundColor,
+                        cell: getComputedStyle(row.cells[0]).backgroundColor,
+                        mint: getComputedStyle(probe).backgroundColor};
+            }"""
+        )
+        assert colours["row"] == colours["mint"] == colours["cell"], colours
+        browser.close()
