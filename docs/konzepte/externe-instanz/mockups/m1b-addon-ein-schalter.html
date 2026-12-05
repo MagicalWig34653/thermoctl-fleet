@@ -1,11 +1,38 @@
-<!-- tc: thermoctl-Add-on, Fleet-Verbindung (Variante B: ein Schalter für alles); sizes=390-light -->
-<span class="mk-var">Variante B</span>
+<!-- tc: thermoctl-Add-on, Fleet-Verbindung (verbunden, Variante B, gewählt: ein Schalter für alles); sizes=1280-light,390-light,390-dark -->
+<span class="mk-var rec">Variante B · gewählt</span>
 <div class="mk-crumb">Einstellungen › Fleet-Verbindung</div>
 <h1>Fleet-Verbindung</h1>
-<p class="lead"><span class="badge">✓ Verbunden</span> mit fleet.beispiel.de.</p>
+<p class="lead">Hier entscheiden Sie, ob Fleet diese Heizungssteuerung überwachen und sichern darf. Ohne Ihre Freigabe bekommt sie nichts. Fleet kann hier nichts ändern.</p>
 <div class="mk-stack" style="margin-top:20px">
 <section class="panel">
+  <h2>Verbindung</h2>
+  <p style="font-size:13px"><span class="badge">✓ Verbunden</span> mit <b>fleet.beispiel.de</b> seit 2.12.2026 · letzte Meldung vor 2 Min.</p>
+</section>
+<section class="panel">
   <h2>Freigabe</h2>
-  <div class="mk-row"><span class="mk-sw"><span class="mk-switch"></span>Aus</span><div class="mk-grow"><p><b>Fleet darf diese Steuerung überwachen und sichern</b></p><p class="tiny muted">Schaltet alles auf einmal: Status alle 5 Minuten, tägliches verschlüsseltes Backup, „Backup jetzt“ auf Anfrage.</p></div></div>
+  <div class="mk-row"><span class="mk-sw"><span class="mk-switch on"></span>An</span><div class="mk-grow"><p><b>Fleet darf diese Steuerung überwachen und sichern</b></p><p class="tiny muted">Schaltet alles auf einmal: Status alle 5 Minuten, tägliches verschlüsseltes Backup und eins vor jedem Update, „Backup jetzt“ auf Anfrage. Aus heißt: Fleet bekommt nichts mehr, die Verbindung bleibt bestehen.</p></div></div>
+</section>
+<div class="mk-grid2">
+<section class="panel">
+  <h2>Das sieht Fleet</h2>
+  <ul class="mk-list"><li><span class="mk-ok">✓</span>Version 0.29.0, Home Assistant</li><li><span class="mk-ok">✓</span>Zustand: in Ordnung</li><li><span class="mk-ok">✓</span>5 Räume (nur die Zahl)</li><li><span class="mk-ok">✓</span>Wann ein Backup kam und wie groß es ist</li></ul>
+  <h2 style="margin-top:16px">Das sieht Fleet nie</h2>
+  <ul class="mk-list"><li><span class="mk-err">✕</span>Raumnamen, Temperaturen, Zeitpläne</li><li><span class="mk-err">✕</span>Konten, Abwesenheiten, Inhalt der Backups</li></ul>
+</section>
+<section class="panel">
+  <h2>Backup-Schlüssel</h2>
+  <p style="font-size:13px"><span class="badge">✓ Heruntergeladen</span> am 2.12.2026 als Notfallblatt (PDF) und Schlüsseldatei.</p>
+  <p class="tiny muted" style="margin-top:8px">Der Schlüssel entsteht hier und bleibt hier und bei Ihnen. Fleet bekommt ihn nie. Ohne ihn lässt sich kein Backup öffnen, auch nicht von Fleet. Beim Umzug scannen Sie das Notfallblatt. Bewahren Sie es außerhalb dieser Home-Assistant-Installation auf.</p>
+  <div class="mk-actions"><button class="button small">Notfallblatt (PDF)</button><button class="button small">Schlüsseldatei herunterladen</button></div>
+</section>
+</div>
+<section class="panel">
+  <h2>Nicht im Backup</h2>
+  <div class="mk-box warn"><h3>! Zigbee2MQTT läuft getrennt</h3><p>Zigbee2MQTT läuft hier als eigenes Home-Assistant-Add-on und ist deshalb nicht im Backup. Sichern Sie es mit dem Home-Assistant-Backup. Bei einem Umzug ohne diese Daten werden die Zigbee-Geräte neu gekoppelt.</p></div>
+</section>
+<section class="panel">
+  <h2>Verbindung beenden</h2>
+  <p class="tiny muted">Fleet löscht Ihren Zugang und alle Backups dieser Steuerung. Hier bleibt alles, wie es ist.</p>
+  <div class="mk-actions ui-form"><button class="button button--danger small">Verbindung beenden</button></div>
 </section>
 </div>

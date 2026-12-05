@@ -5,7 +5,7 @@
       <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
     </marker>
   </defs>
-  <text x="20" y="28" font-size="17" font-weight="bold" fill="#222">Umzug in sechs Schritten (neu ist nur Schritt 3 und 5)</text>
+  <text x="20" y="28" font-size="17" font-weight="bold" fill="#222">Umzug in sechs Schritten (neu sind nur Schritt 3 und 5)</text>
   <text x="20" y="48" fill="#555">Blau: Besitzer an der Instanz · Grau: Fleet · Grün: neues Gateway. Gestrichelt: gibt es schon.</text>
 
   <g>
@@ -35,10 +35,10 @@
   <g>
     <rect x="316" y="70" width="135" height="190" rx="10" fill="#f4f6f8" stroke="#6b7680" stroke-width="2"/>
     <text x="383" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#333">3</text>
-    <text x="383" y="118" text-anchor="middle" font-weight="bold">Quelle wählen</text>
-    <text x="383" y="140" text-anchor="middle">Gateway einrichten,</text>
-    <text x="383" y="158" text-anchor="middle">„Daten übernehmen</text>
-    <text x="383" y="176" text-anchor="middle">aus: externe Instanz“</text>
+    <text x="383" y="118" text-anchor="middle" font-weight="bold">Ziel wählen</text>
+    <text x="383" y="140" text-anchor="middle">an der Instanz „Auf ein</text>
+    <text x="383" y="158" text-anchor="middle">Gateway umziehen“,</text>
+    <text x="383" y="176" text-anchor="middle">leeres Gateway wählen</text>
     <text x="383" y="206" text-anchor="middle" fill="#555">Fleet prüft Version</text>
     <text x="383" y="222" text-anchor="middle" fill="#555">und Datenbankart</text>
   </g>
@@ -47,11 +47,11 @@
     <rect x="464" y="70" width="135" height="190" rx="10" fill="#f4f6f8" stroke="#6b7680" stroke-width="2" stroke-dasharray="6 4"/>
     <text x="531" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#333">4</text>
     <text x="531" y="118" text-anchor="middle" font-weight="bold">Schlüssel senden</text>
-    <text x="531" y="140" text-anchor="middle">Schlüsseldatei wählen,</text>
+    <text x="531" y="140" text-anchor="middle">Notfallblatt scannen,</text>
     <text x="531" y="158" text-anchor="middle">der Browser</text>
-    <text x="531" y="176" text-anchor="middle">verschlüsselt sie nur</text>
+    <text x="531" y="176" text-anchor="middle">verschlüsselt ihn nur</text>
     <text x="531" y="194" text-anchor="middle">für dieses Gateway</text>
-    <text x="531" y="222" text-anchor="middle" fill="#555">Datei = Freigabe</text>
+    <text x="531" y="222" text-anchor="middle" fill="#555">Blatt = Freigabe</text>
   </g>
   <line x1="601" y1="165" x2="610" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
   <g>
@@ -77,5 +77,5 @@
     <text x="822" y="222" text-anchor="middle" fill="#555">danach Instanz</text>
     <text x="822" y="238" text-anchor="middle" fill="#555">trennen</text>
   </g>
-  <text x="20" y="288" fill="#555">Schritt 4 und das Einspielen in ein leeres Gateway sind der bestehende Gerätetausch (Spezifikation 15.3). Neu: die Quelle „externe Instanz“ und der Umzugsbericht.</text>
+  <text x="20" y="288" fill="#555">Schlüsselweitergabe und Einspielen in ein leeres Gateway sind die des Gerätetauschs (Spezifikation 15.3). Neu: der Assistent ab der Instanz und der Umzugsbericht.</text>
 </svg>

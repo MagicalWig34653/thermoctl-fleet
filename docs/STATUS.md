@@ -25,7 +25,10 @@ Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf fa
 mit Kopplungslink, Fehlerfälle der Kopplung im Add-on, Häkchenfelder und Auswahlkreise mit
 mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Fassung 5 (Abnahme Runde 3): Liste in der
 Fleet-Ansicht mit den Spalten der echten Seite, Bildunterschriften passend zu den Ausschnitten,
-Demodaten stimmig (5 Räume). Umsetzung danach als Karten U1–U6.
+Demodaten stimmig (5 Räume). Fassung 6 (5.12.): Lino hat im Review 0418F826 Variante B für alle
+sechs Bildschirme gewählt; B ist Hauptweg (Code abtippen, ein Schalter, Prüfen im Add-on, eigener
+Umzugsassistent, Notfallblatt scannen, flache Liste), A steht nur noch zum Vergleich im PDF.
+`m10-fleet-link.html` heißt jetzt `m10-fleet-code.html`. Umsetzung danach als Karten U1–U6.
 
 ## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
 

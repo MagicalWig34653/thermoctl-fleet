@@ -1,0 +1,24 @@
+<!-- fleet: Externe Instanzen nach „Instanz registrieren“: Adresse und Kopplungscode; sizes=1280-light,390-light -->
+<div class="page-heading"><div><div class="eyebrow">Einrichtung</div><h1>Externe Instanzen.</h1><p class="subtitle">thermoctl-Installationen außerhalb Ihrer Wohnungen, zum Beispiel als Home-Assistant-Add-on.</p></div></div>
+<div class="stack external-page">
+<section class="panel">
+  <div class="mk-box ok"><h3>✓ „Wochenendhaus“ ist angelegt. Jetzt Adresse und Code an den Besitzer geben</h3>
+  <p>Der Besitzer tippt beides im thermoctl-Add-on unter Einstellungen › Fleet-Verbindung ab. Danach entscheidet er selbst, ob Fleet überwachen und sichern darf.</p>
+  <div class="mk-grid2" style="margin-top:8px">
+    <label class="mk-field"><span>Adresse von Fleet</span><input value="fleet.beispiel.de" readonly></label>
+    <label class="mk-field"><span>Kopplungscode</span><input class="mk-big" value="7KQ4-MX2P-R9TD" readonly></label>
+  </div>
+  <p class="tiny muted" style="margin-top:6px">Gilt bis 05.12.2026, 21:40 Uhr und nur für eine Verbindung. Der Code ist nur jetzt zu sehen, Fleet speichert ihn nicht lesbar.</p>
+  <div class="mk-actions"><button class="button primary">Code kopieren</button><button class="button">Per E-Mail senden</button><button class="button">Als PDF drucken</button></div></div>
+</section>
+<section class="panel">
+  <h2>Registrierte Instanzen</h2>
+  <div class="table-wrap external-table"><table>
+    <thead><tr><th>Name</th><th>Zustand</th><th>Version und Räume</th><th>Letzte Meldung</th><th>Backup</th><th>Aktionen</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Wochenendhaus</strong></td><td data-label="Zustand"><span class="badge warn">Wartet auf Kopplung</span><div class="tiny muted">Code gültig bis 05.12.2026, 21:40 Uhr</div></td><td data-label="Version und Räume">–</td><td data-label="Letzte Meldung">–</td><td data-label="Backup"><span class="muted">–</span></td><td data-label="Aktionen"><details><summary>Trennen</summary></details></td></tr>
+      <tr><td><strong>Büro</strong></td><td data-label="Zustand"><span class="badge gray">Code abgelaufen</span><div class="tiny muted">seit 03.12.2026, 09:15 Uhr, nie verbunden</div></td><td data-label="Version und Räume">–</td><td data-label="Letzte Meldung">–</td><td data-label="Backup"><span class="muted">–</span></td><td data-label="Aktionen"><a href="#"><u>Neuen Code erzeugen</u></a><details><summary>Trennen</summary></details></td></tr>
+      <tr><td><strong>Home Assistant Zuhause</strong></td><td data-label="Zustand"><span class="badge">In Ordnung</span></td><td data-label="Version und Räume">0.29.0<span class="tiny muted">Home Assistant · 5 Räume</span></td><td data-label="Letzte Meldung">vor 3 Min.</td><td data-label="Backup"><span class="badge">vor 42 Min.</span><div class="tiny"><a href="#">Ansehen</a></div></td><td data-label="Aktionen"><details><summary>Trennen</summary></details></td></tr>
+    </tbody></table></div>
+</section>
+</div>

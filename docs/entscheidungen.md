@@ -2,6 +2,20 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Externe Instanz: Variante B für alle sechs Bildschirme (Lino, Review 0418F826, Karte 6ADE9278)
+
+- **Entscheidung (Lino, 5.12.):** „Variante B gewählt: B: Alternativen (S. 17–18)“. Gilt im
+  Kurzkonzept ab Fassung 6: Kopplung mit Adresse und Code zum Abtippen statt Link, ein
+  Schalter „Fleet darf überwachen und sichern“ statt drei Freigaben, „Backup prüfen“ im
+  Add-on mit dem Schlüssel der Instanz statt im Browser, eigener Umzugsassistent ab der
+  Instanz statt Quelle im Gerätetausch, Notfallblatt scannen oder abtippen statt
+  Schlüsseldatei, Umzugsbericht als eine Liste mit Offenem zuerst.
+- **Folge:** Ersetzt den Link aus Frage 1 und die Browser-Prüfung aus Frage 3 (Einträge vom
+  4.12. darunter) sowie den Vorschlag „Umzug nutzt den Gerätetausch“. Der Assistent nutzt
+  darunter dieselbe Schlüsselweitergabe und dasselbe Wiederherstellungsprogramm wie der
+  Gerätetausch (Grundsatz 5 bleibt beim Gateway); U4 bleibt sicherheitsrelevant.
+  Schlüssel entsteht weiter in der Instanz, Fleet bekommt ihn nie.
+
 ## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
 Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
 letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
@@ -54,7 +68,7 @@ Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
     Pilotnutzer, Mieter bekommen später gleich ein Gateway.
 - **Grund:** Linos Antworten auf der Karte. Frage 1 steht im Eintrag darüber.
 
-## 2026-12-04: Umzug einer externen Instanz nutzt den Gerätetausch, kein eigener Weg (Karte 6ADE9278, Vorschlag, im PDF abgewogen)
+## 2026-12-04: Umzug einer externen Instanz nutzt den Gerätetausch, kein eigener Weg (Karte 6ADE9278, Vorschlag, am 5.12. durch Variante B ersetzt)
 
 - **Entscheidung (Vorschlag im Kurzkonzept, Lino entscheidet):** Der Umzug einer externen
   Instanz aufs Gateway ist eine zweite Datenquelle im vorhandenen Gerätetausch
