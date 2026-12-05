@@ -2,7 +2,7 @@
 // PDF bauen: typst compile konzept-externe-instanz.typ (im selben Ordner).
 #set document(title: "Kurzkonzept: externe thermoctl-Instanz, Backups und Umzug aufs Gateway")
 #set page(paper: "a4", margin: (x: 1.8cm, y: 1.7cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5 · Stand 5.12.2026, 02:54 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5 · Stand 5.12.2026, 04:58 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 9.5pt, font: ("Helvetica Neue", "Helvetica", "Arial"))
 #set par(justify: false, leading: 0.55em)
 #show heading.where(level: 1): set text(17pt)
