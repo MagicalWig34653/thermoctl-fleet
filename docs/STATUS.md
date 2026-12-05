@@ -17,7 +17,9 @@ sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Ab
 Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
 `render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Fassung 4 (Abnahme Runde 2): Fleet-Ansicht
 mit Kopplungslink, Fehlerfälle der Kopplung im Add-on, Häkchenfelder und Auswahlkreise mit
-mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Umsetzung danach als Karten U1–U6.
+mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Fassung 5 (Abnahme Runde 3): Liste in der
+Fleet-Ansicht mit den Spalten der echten Seite, Bildunterschriften passend zu den Ausschnitten,
+Demodaten stimmig (5 Räume). Umsetzung danach als Karten U1–U6.
 
 ## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
 

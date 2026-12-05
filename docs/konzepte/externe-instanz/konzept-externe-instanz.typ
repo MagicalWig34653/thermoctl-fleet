@@ -2,7 +2,7 @@
 // PDF bauen: typst compile konzept-externe-instanz.typ (im selben Ordner).
 #set document(title: "Kurzkonzept: externe thermoctl-Instanz, Backups und Umzug aufs Gateway")
 #set page(paper: "a4", margin: (x: 1.8cm, y: 1.7cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 4 · Stand 4.12.2026, 23:30 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5 · Stand 5.12.2026, 11:00 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 9.5pt, font: ("Helvetica Neue", "Helvetica", "Arial"))
 #set par(justify: false, leading: 0.55em)
 #show heading.where(level: 1): set text(17pt)
@@ -34,7 +34,7 @@
 
 *Kurzantwort:* Registrierung und verschlüsselte Backups sind auf der Fleet-Seite schon gebaut. Es fehlen vier Teile: die *Kopplung per Link* im Add-on mit dem Herunterladen des Backup-Schlüssels, die *Freigaben* im Add-on, eine *Prüfung des Backups* ohne Umzug und der *Umzug selbst*. Der Umzug baut keinen neuen Weg, sondern nutzt den vorhandenen Gerätetausch aus Spezifikation 15.3 mit einer zweiten Datenquelle. Übertragbar sind Räume, Zeitpläne, Gerätezuordnung, Konten, Matter-Bridge und MQTT-Themen, aus SQLite und aus MariaDB. Zigbee2MQTT kommt nur mit, wenn es im selben System läuft. Läuft es getrennt (wie beim HA-Add-on), sagt das Add-on das deutlich, und die Geräte werden am Gateway neu gekoppelt, mit einer Checkliste je Raum.
 
-*Fassung 4 (23:30):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu gegenüber Fassung 3: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
+*Fassung 5 (5.12.):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu gegenüber Fassung 3: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Fassung 5 gleicht die Liste in der Fleet-Ansicht an die echte Seite an und korrigiert Bildunterschriften und Demodaten. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
 ]
 
 #skizze("bilder/ueberblick.svg", [*Überblick:* Wer sieht was. Hier prüfen: Ist klar, dass Fleet nur Chiffrat und Zahlen bekommt und der Schlüssel beim Besitzer bleibt?])
@@ -53,7 +53,7 @@
 #bildf("bilder/ist-extern-1280-light-ausschnitt.png", [*Ist, Fleet am Desktop (echte Seite, Ausschnitt):* „Externe Instanzen“ mit erfundenen Demodaten, die Versionsnummern weichen deshalb von den Mockups ab. Hier prüfen: Reichen Version, Zustand, Räume (Zahl) und Backup-Spalte als Überblick?])
 
 #grid(columns: (1fr, 2fr), gutter: 12pt,
-  bild("bilder/ist-extern-390-dark-ausschnitt.png", [*Ist, Fleet am Handy, dunkel:* „Externe Instanzen“ mit dem Formular „Instanz registrieren“ und der Liste darunter (oberer Ausschnitt). Hier prüfen: Sieht man am Handy zuerst, welche Instanzen es gibt und ob ihre Backups aktuell sind?]),
+  bild("bilder/ist-extern-390-dark-ausschnitt.png", [*Ist, Fleet am Handy, dunkel:* „Externe Instanzen“ oberer Ausschnitt mit der Liste der registrierten Instanzen; das Formular „Instanz registrieren“ folgt auf der Seite darunter und ist hier nicht zu sehen. Hier prüfen: Sieht man am Handy zuerst, welche Instanzen es gibt und ob ihre Backups aktuell sind?]),
   [
     == Rechte: Die Instanz bleibt beim Besitzer
     Der *Besitzer* betreibt die Instanz, zum Beispiel in seinem Home Assistant. Der *Fleet-Nutzer* (Vermieter, im Pilot Lino) sieht sie in Fleet. Fleet bekommt nur, was der Besitzer im Add-on freigibt.
@@ -87,9 +87,11 @@ Lino: „Vielleicht kann man das so machen, dass der Mieter einfach einen Link b
   bild("bilder/m6b-koppeln-code-390-light.png", [*Variante B, Add-on am Handy, hell:* Adresse von Fleet und Kopplungscode abtippen. Hier prüfen: Wäre das als Hauptweg zumutbar, oder reicht es als Rückfall?]),
 )
 
-#bild("bilder/m10-fleet-link-1280-light-ausschnitt.png", [*Mockup, Fleet am Desktop, hell, direkt nach „Instanz registrieren“ (Ausschnitt):* Kopplungslink mit Gültigkeit, „Link kopieren“, „Per E-Mail senden“, „Als PDF drucken“, Code nur zum Abtippen; in der Liste „Wartet auf Kopplung“ mit „Link anzeigen“ und „Link abgelaufen“ mit „Neuen Link erzeugen“. Hier prüfen: Weiß der Vermieter, was er dem Besitzer geben muss und was bei einem abgelaufenen Link zu tun ist?])
+#bild("bilder/m10-fleet-link-1280-light-ausschnitt.png", [*Mockup, Fleet am Desktop, hell, direkt nach „Instanz registrieren“ (Ausschnitt):* Kopplungslink mit Gültigkeit, „Link kopieren“, „Per E-Mail senden“, „Als PDF drucken“, Code nur zum Abtippen; darunter die Liste mit denselben Spalten wie die echte Seite (Version und Räume, letzte Meldung, Backup, „Trennen“), „Wartet auf Kopplung“ gelb mit „Link anzeigen“ und „Link abgelaufen“ mit „Neuen Link erzeugen“. Hier prüfen: Weiß der Vermieter, was er dem Besitzer geben muss und was bei einem abgelaufenen Link zu tun ist?])
 
 *Wenn die Kopplung scheitert:* Das Add-on sendet und ändert dann nichts und zeigt, wie es weitergeht. Ein abgelaufener oder schon benutzter Link führt zum Vermieter, der in Fleet mit einem Klick einen neuen erzeugt. Ist Fleet nicht erreichbar, bleibt der Link gültig, und „Erneut versuchen“ genügt. Fehlt der Code im Link, sagt das Feld genau das und bietet das Abtippen an.
+
+*Was sich an der Fleet-Liste ändert:* Spalten, Farben und „Trennen“ bleiben wie auf der echten Seite. Neu sind nur „Link anzeigen“ bei „Wartet auf Kopplung“ und „Neuen Link erzeugen“ bei einem abgelaufenen Link; der Zustand „Code abgelaufen“ heißt dann „Link abgelaufen“. Der Untertitel der Seite sagt heute noch „Die Flotte ändert an der Instanz nichts.“ Er wird dabei auf „Fleet“ angeglichen, damit Fleet-Seite und Add-on dasselbe Wort verwenden.
 
 #grid(columns: (1fr, 1fr, 1fr), gutter: 10pt,
   bild("bilder/m9-koppeln-fehler-390-light.png", [*Mockup, Add-on am Handy, hell, Kopplung gescheitert:* Link abgelaufen oder benutzt, Fleet nicht erreichbar, Link unvollständig, jeweils mit Knopf. Hier prüfen: Weiß man in jedem Fall, ob etwas passiert ist und was jetzt zu tun ist?]),
@@ -231,7 +233,7 @@ Offen für Lino ist nichts. Die Varianten B sind Alternativen zum Vergleich, die
 
 #table(columns: (0.7cm, 1fr, 3.2cm),
   ..kopf[Nr.][Inhalt][Repo],
-  [U1], [Add-on-Seite „Fleet-Verbindung“: Kopplungslink einfügen (Code als Rückfall), Schlüssel in der Instanz erzeugen, Schlüsseldatei und Notfallblatt herunterladen, drei Freigaben, Status senden, trennen. In Fleet: Kopplungslink statt nur Code anzeigen.], [thermoctl, thermoctl-addon, thermoctl-fleet],
+  [U1], [Add-on-Seite „Fleet-Verbindung“: Kopplungslink einfügen (Code als Rückfall), Schlüssel in der Instanz erzeugen, Schlüsseldatei und Notfallblatt herunterladen, drei Freigaben, Status senden, trennen. In Fleet: Kopplungslink statt nur Code anzeigen, „Link anzeigen“ und „Neuen Link erzeugen“ in der Liste, Untertitel „Fleet“ statt „Flotte“.], [thermoctl, thermoctl-addon, thermoctl-fleet],
   [U2], [Backup im Add-on: Datenpunkt packen, mit `age` verschlüsseln, hochladen (täglich, vor Migration, auf Anfrage). Zigbee2MQTT nur bei gleichem System, sonst Hinweis. SQLite und MariaDB.], [thermoctl, thermoctl-addon],
   [U3], [„Backup prüfen“ im Browser mit Schlüsseldatei, Merker „geprüft am“, Erinnerung nach 90 Tagen, Zustand „Ohne Rechte“ mit Bitte an den Administrator.], [thermoctl-fleet],
   [U4], [Umzugsquelle „externe Instanz“ im Gerätetausch: Vorprüfungen, Schlüsseldatei lesen und weitergeben, Einspielen über das bestehende Wiederherstellungsprogramm, Übertragung MariaDB nach SQLite. Sicherheitsrelevant (Grundsatz 4 und 5), Lesen in der Hauptsitzung.], [thermoctl-fleet],

@@ -23,7 +23,10 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
   - Scheitert die Kopplung (Link abgelaufen oder benutzt, Fleet nicht erreichbar, Link
     unvollständig), sendet und ändert das Add-on nichts und nennt den Weg weiter. Fleet zeigt
     abgelaufene Links in der Liste mit „Neuen Link erzeugen“ (Fassung 4).
-  - Im Add-on heißt der Dienst überall „Fleet“, nicht „Flotte“ (ein Ding, ein Wort).
+  - Der Dienst heißt überall „Fleet“, nicht „Flotte“ (ein Ding, ein Wort); auch der Untertitel
+    der Fleet-Seite „Externe Instanzen“ wird bei U1 angeglichen (Fassung 5).
+  - Die Fleet-Liste behält Spalten, Farben und „Trennen“; „Code abgelaufen“ heißt dann
+    „Link abgelaufen“ (Fassung 5).
 - **Grund:** Linos Antwort. Dass die Instanz den Schlüssel behält statt ihn nur einmal zu
   zeigen, folgt aus „kann dann runterladen“ und schadet nicht: Er liegt nur auf dem System des
   Besitzers.
