@@ -172,7 +172,7 @@ def _apartment_href(apartment_id: str, *, ansicht: str | None = None) -> str:
 
 
 # One symbol per disorder, the same one the apartment page's notice uses.
-_TILE_ICONS = {"alarm": "offline", "unreachable": "server", "never_reported": "clock"}
+_TILE_ICONS = {"alarm": "offline", "unreachable": "unplug", "never_reported": "clock"}
 
 
 def _tile_item(tile: ApartmentTile) -> InboxItem:
@@ -233,7 +233,7 @@ def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
         devices = "Gerät" if task.no_path == 1 else "Geräten"
         readings.append(f"Kein Pfad bei {task.no_path} {devices}")
     if not task.from_map:
-        readings.append(f"Signal {task.worst_signal_quality} von 100 (frühere Messart)")
+        readings.append(f"Signal {task.worst_signal_quality} von 100")
     reading = " · ".join(readings)
     return InboxItem(
         kind=_KIND_WEAK_SIGNAL,

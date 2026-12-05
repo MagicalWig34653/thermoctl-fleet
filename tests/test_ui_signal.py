@@ -369,9 +369,9 @@ def test_without_map_shows_the_earlier_value_raw_and_marks_the_alarm_limit(
     no_map = _section(html, "signal-no-map")
     items = re.findall(r"<li>.*?</li>", no_map, re.S)
 
-    assert "h-low" in items[0] and "Signal 12 von 100 (frühere Messart)" in _text(items[0])
+    assert "h-low" in items[0] and "Signal 12 von 100" in _text(items[0])
     assert 'class="badge error"' in items[0]
-    assert "h-high" in items[1] and "Signal 80 von 100 (frühere Messart)" in _text(items[1])
+    assert "h-high" in items[1] and "Signal 80 von 100" in _text(items[1])
     assert "badge" not in items[1]
     assert "unter 30" in _text(no_map)
     summary = _text(re.search(r'<p[^>]*id="signal-summary".*?</p>', html, re.S).group(0))

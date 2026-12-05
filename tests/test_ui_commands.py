@@ -591,7 +591,7 @@ def test_build_command_history_status_erfolgreich_with_duration(storage: Storage
     [display] = build_command_history(storage, APARTMENT, now + timedelta(seconds=4))
 
     assert display.status_label == "erfolgreich"
-    assert display.duration_text == "2.5 s"
+    assert display.duration_text == "2,5 s"
 
 
 def test_build_command_history_status_fehlgeschlagen_with_error_text(storage: Storage) -> None:
