@@ -12,9 +12,8 @@ Klone den Deploy-Branch auf dem Swarm-Daten-Manager wie unter
 veröffentlichten `sha-…`-Tag oder einen Digest.
 
 ```bash
-./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet
-./deploy/swarm/settings.sh
-./deploy/swarm/update.sh
+./deploy/swarm/setup.sh      # Menü; ohne Menü: setup.sh '<IMAGE_REF>' thermoctl-fleet
+./deploy/swarm/update.sh     # entfällt, wenn schon im Menü bestätigt
 ./deploy/swarm/healthcheck.sh
 ```
 

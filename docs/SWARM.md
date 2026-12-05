@@ -20,9 +20,8 @@ TLS-Reverse-Proxy, eine Firewall vor den Swarm-Knoten und Zugriff auf GHCR. Bei 
 ```bash
 git clone --branch deploy --single-branch https://github.com/MagicalWig34653/thermoctl-fleet.git
 cd thermoctl-fleet
-./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet
-./deploy/swarm/settings.sh
-./deploy/swarm/update.sh
+./deploy/swarm/setup.sh
+./deploy/swarm/update.sh   # entfällt, wenn schon im Menü bestätigt
 ./deploy/swarm/healthcheck.sh
 ./deploy/swarm/admin.sh exec python -m fleet.admin create-user '<BENUTZERNAME>'
 ```
@@ -42,6 +41,25 @@ Todolino und Timetrack) aus dem Swarm-Block von `.env.example`, mit Modus
 0600, das Datenvolume, die initiale Datenbank und zwei Docker-Secrets.
 Die CLI fragt das Passwort interaktiv ab. Übernimm ihre TOTP-Daten in
 deine Authenticator-App und melde dich unter `/ui/login` per HTTPS an.
+
+### Menü: setup.sh und settings.sh
+
+`./deploy/swarm/setup.sh` (Erstinstallation) und `./deploy/swarm/settings.sh`
+(spätere Änderungen) zeigen alle Werte mit aktuellem Stand; man wählt einen
+und ändert ihn. Im Terminal erscheint das Menü mit `whiptail` oder `dialog`
+(`apt install whiptail`), sonst eine nummerierte Zeilenabfrage (`s`
+speichern, `i` installieren, `q` abbrechen, `-` löscht einen Wert);
+`FLEET_PLAIN_PROMPT=1` erzwingt die Zeilenabfrage.
+
+- Geschrieben wird erst nach Bestätigung. `settings.sh` zeigt vorher den
+  Diff, prüft wie `update.sh` und behält Kommentare in `./.env`.
+- `update.sh` läuft nur nach einer zweiten Bestätigung (Vorgabe: nein).
+- „ALERTS“ und „DATABASE_URL“ fragen verdeckt ab und legen beim Speichern
+  ein neues Docker-Secret `<STACK>_alerts_vN` bzw. `<STACK>_database_vN` an.
+  Ein neues Alerts-Secret ersetzt das alte vollständig. Eine externe
+  Datenbank muss weiterhin von Hand migriert werden („Externe MariaDB“).
+- Ohne Menü (CI, Automatisierung): `setup.sh '<IMAGE_REF>' <STACK>` und
+  `settings.sh --check` fragen nichts.
 
 ### Docker-Secrets
 
