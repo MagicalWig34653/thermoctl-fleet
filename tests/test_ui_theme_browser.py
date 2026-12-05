@@ -223,9 +223,9 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     # "!" only under the alarm limit of 30 (specification section 8).
                     expect(page.locator(".signal-table tbody tr")).to_have_count(1)
                     items = page.locator(".signal-no-map li")
-                    expect(items.nth(0)).to_contain_text("Signal 18 von 100 (frühere Messart)")
+                    expect(items.nth(0)).to_contain_text("Signal 18 von 100")
                     expect(items.nth(0).locator(".badge.error")).to_have_count(1)
-                    expect(items.nth(1)).to_contain_text("Signal 41 von 100 (frühere Messart)")
+                    expect(items.nth(1)).to_contain_text("Signal 41 von 100")
                     expect(items.nth(1).locator(".badge")).to_have_count(0)
                     expect(page.locator(".signal-no-map")).not_to_contain_text("Grenzwertig")
                     for tone, surface in (("--red", "--redbg"), ("--amber", "--amberbg")):
@@ -828,7 +828,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 "sagt, wie sortiert ist (Geräte ohne Pfad, dann LQI). gateway-fuenf (gut, "
                 "mit Netzkarte) steht als letzte Tabellenzeile; "
                 "gateway-vier steht nur unter „Ohne Netzkarte“, ohne „gut“/„mittel“/"
-                "„schwach“, mit „Signal 80 von 100 (frühere Messart)“; gateway-drei unter "
+                "„schwach“, mit „Signal 80 von 100“; gateway-drei unter "
                 "„Keine Angabe“.",
                 # Abnahme Runde 5: Die Kopfzeile verspricht jede Zahl darunter, also rahmt das
                 # Bild jeden Abschnitt bis „Keine Angabe“; der unterste Rahmen verlängert das
@@ -849,7 +849,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             expect(table_rows.nth(2)).to_contain_text("Mittel · LQI 100")
             expect(page.locator(".signal-table")).not_to_contain_text("gateway-vier")
             expect(page.locator(".signal-no-map")).to_contain_text(
-                "Signal 80 von 100 (frühere Messart)"
+                "Signal 80 von 100"
             )
             # Unter „Keine Angabe“ steht nur gateway-drei, das sich noch nie gemeldet hat:
             # Ursache und nächster Schritt an der Zeile, kein Hinweis zum Einschalten. Den

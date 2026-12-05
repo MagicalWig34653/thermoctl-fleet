@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
+Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
+letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
+Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
+Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
+Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
+
 ## 2026-12-04: Stellprobe als eigene Freigabeart mit Klasse `fix`, höchstens 1 Stunde (Karte E5305D78)
 Entscheidung: Die Stellprobe (Linos Entscheidung 10) ist das Werkzeug `control_probe` der
 neuen Klasse `fix`. Sie steht in einer eigenen Freigabeart „Ansehen, Prüfen und Stellprobe“

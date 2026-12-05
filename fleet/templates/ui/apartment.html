@@ -86,14 +86,14 @@
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% elif detail.status != "ok" and detail.next_step_text %}
 <div class="notice{% if tone == 'error' %} error{% endif %}">
-    {{ icons.icon({"unreachable": "server", "alarm": "offline"}.get(detail.status, "alert")) }}
+    {{ icons.icon({"unreachable": "unplug", "alarm": "offline"}.get(detail.status, "alert")) }}
     <div>
         <b>{{ detail.status_label }}</b>
         <p>{{ detail.next_step_text }}</p>
     </div>
 </div>
 {% endif %}
-{% include "_zigbee_topology.html" %}
+{% if topology %}{% include "_zigbee_topology.html" %}{% endif %}
 
 <div class="split align-start">
 
@@ -198,7 +198,7 @@
     <div class="stat-row">
         <div><span class="muted">Schwächste Batterie</span><b>{{ detail.weakest_battery_percent ~ " %" if detail.weakest_battery_percent is not none else "unbekannt" }}</b></div>
         {% if not topology %}
-        <div><span class="muted">Schlechteste Signalqualität (frühere Messart, 0–100)</span><b>{{ detail.worst_signal_quality ~ " von 100" if detail.worst_signal_quality is not none else "unbekannt" }}</b></div>
+        <div><span class="muted">Schlechtestes Signal (0–100)</span><b>{{ detail.worst_signal_quality ~ " von 100" if detail.worst_signal_quality is not none else "unbekannt" }}</b></div>
         {% endif %}
         <div><span class="muted">Stille Geräte</span><b>{{ detail.silent_devices if detail.silent_devices is not none else "unbekannt" }}</b></div>
         <div><span class="muted">Zigbee-Bridge</span><b>{{ detail.zigbee_bridge if detail.zigbee_bridge is not none else "unbekannt" }}</b></div>
@@ -207,15 +207,19 @@
     {% if detail.per_device %}
     {% for device in detail.per_device %}
     <div class="list-row">
-        <div>{{ device.label or device.device_id }}{% if device.label %}<small>{{ device.device_id }}</small>{% endif %}</div>
+        <div>{{ device.label or "Funkgerät " ~ loop.index }}<small>Kennung endet auf {{ device.device_id[-4:] }}</small></div>
         <div class="row-actions">
             <span>{{ device.battery_percent ~ " % Batterie" if device.battery_percent is not none else "Batterie unbekannt" }}</span>
-            {% if not topology %}<span class="tiny muted">{{ "Signal " ~ device.signal_quality ~ " von 100 (frühere Messart)" if device.signal_quality is not none else "Signal unbekannt" }}</span>{% endif %}
+            {% if not topology %}<span class="tiny muted">{{ "Signal " ~ device.signal_quality ~ " von 100" if device.signal_quality is not none else "Signal unbekannt" }}</span>{% endif %}
         </div>
     </div>
     {% endfor %}
     {% else %}
+    {% if not detail.thermoctl_reachable %}
+    <p class="subtitle">Keine Angaben je Gerät, solange der Agent thermoctl nicht erreicht.</p>
+    {% else %}
     <p class="subtitle">Keine Angaben je Gerät (der Agent dieser Wohnung sendet diese Liste noch nicht).</p>
+    {% endif %}
     {% endif %}
     {% endif %}
 </section>
@@ -234,6 +238,9 @@
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine Alarme.</p></div>
     {% endif %}
 </section>
+{% if not topology %}
+{% include "_zigbee_topology.html" %}
+{% endif %}
 
 </div>
 {% endif %}
@@ -427,12 +434,12 @@
     {% include "_unknown_hint.html" %}
     <div class="list-row"><span class="muted">Modus</span><span>{{ detail.mode if detail.mode is not none else "unbekannt" }}</span></div>
     <div class="list-row"><span class="muted">thermoctl erreichbar</span><span>{{ "Ja" if detail.thermoctl_reachable else "Nein" }}</span></div>
-    <div class="list-row"><span class="muted">Laufzeit</span><span>{{ detail.uptime_text if detail.uptime_text is not none else "unbekannt" }}</span></div>
+    <div class="list-row"><span class="muted">Laufzeit</span><span>{{ "seit " ~ detail.uptime_text if detail.uptime_text is not none else "unbekannt" }}</span></div>
     <div class="list-row"><span class="muted">Arbeitsspeicher frei</span><span>{{ detail.memory_free_percent ~ " %" if detail.memory_free_percent is not none else "unbekannt" }}</span></div>
     {% if detail.show_disk_free %}
     <div class="list-row"><span class="muted">Plattenplatz frei</span><span>{{ detail.disk_free_percent ~ " %" if detail.disk_free_percent is not none else "unbekannt" }}</span></div>
     {% endif %}
-    <div class="list-row"><span class="muted">Uhrabweichung</span><span>{{ detail.clock_drift_s ~ " s" if detail.clock_drift_s is not none else "unbekannt" }}</span></div>
+    <div class="list-row"><span class="muted">Uhrabweichung</span><span>{{ (detail.clock_drift_s ~ " s") | replace(".", ",") if detail.clock_drift_s is not none else "unbekannt" }}</span></div>
     {% if detail.fleet_path %}
     <div class="list-row"><span class="muted">Verbindungsweg</span><span>{{ detail.fleet_path.label }} <span class="badge{% if detail.fleet_path.badge %} {{ detail.fleet_path.badge }}{% endif %}">{{ detail.fleet_path.state_text }}</span></span></div>
     {% endif %}

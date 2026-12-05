@@ -13603,3 +13603,12 @@ Simulation, completed: 156-week usage run (3296 raw findings), pentest (43 check
 ## 2026-12-02: Alarm- und Störungslisten mit Hinweis und Seitenwechsel (Karte F67807D5)
 
 Wohnungsseite, Überblick: Die Listen „Alarme“ und „Störungen – Vergangen“ zeigen je 50 Einträge pro Seite (`fleet.ui_apartment.LIST_PAGE_SIZE`). Ab mehr als 50 Einträgen steht darüber „Zeige die letzten 50 von N“ (Gesamtzahl aus der Datenbank: `Storage.count_alarms_for_apartment` / `count_events_for_apartment`, Letzteres im gewählten Zeitraum) plus „Ältere anzeigen“ / „Neuere anzeigen“ (`?alarme_seite=` / `?stoerungen_seite=`, je Liste eigene Seite, Tab und Tage bleiben erhalten; ungültige Werte fallen auf die erste, zu große auf die letzte Seite). Leerzustand unverändert. Der Statuschip fragt offene Alarme über `has_open_alarm_for_apartment` ab, nicht über die sichtbare Seite. Karte 31A8C4A5 (Wartung: „Technische Details“) war auf main schon umgesetzt, keine Änderung.
+
+## Abnahme thermoctl-Zustand, Runde 3 nachgebessert (2026-12-05, Karte 0DC50CB8)
+
+Befunde 2–7 und die Nits der Abnahme f-4b82e4b7: eigenes Symbol für „thermoctl nicht erreichbar“,
+richtiger Grund bei fehlender Geräteliste, „Funkgerät N“ statt Funkadresse, Alarm in „Zuletzt
+passiert“, Modus und Bridge-Zustand deutsch und ohne Widerspruch zur Störung, Dezimalkomma,
+Handlungsbedarf-Aufschlüsselung vollständig, Zigbee-Hinweis ohne Netzkarte unter den Werten.
+Tests: `tests/test_ui_health_abnahme_r4.py`. Offen: die Alarm-Benachrichtigung wird nicht
+wiederholt (wie bei allen Alarmen).
