@@ -17,12 +17,15 @@ from typing import Any
 import httpx
 import pyotp
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.zigbee_report import read_snapshot, send_snapshot
 from fleet.maintenance import MaintenanceStore
+from fleet.maintenance_signer import sign_grant
 from fleet.permissions import Permission
 from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
+from protocol.maintenance import MaintenanceGrant, SignedGrant
 from protocol.zigbee_topology import ZigbeeTopology
 from tests.test_ui_signal import _heartbeat as signal_heartbeat
 from tests.test_zigbee_topology_e2e import snapshot
@@ -84,6 +87,14 @@ _MAINTENANCE_AUDIT = [
 ]
 
 
+class _LocalSigner:
+    def __init__(self, key: Ed25519PrivateKey) -> None:
+        self._key = key
+
+    def sign(self, grant: MaintenanceGrant) -> SignedGrant:
+        return sign_grant(self._key, grant)
+
+
 @pytest.fixture(scope="module")
 def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDemo]:
     key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
@@ -108,6 +119,16 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
     for command, status, code in _MAINTENANCE_AUDIT:
         audit.audit("demo", "lindenstr12-w06", "g", "shell", status, now, command, code)
     audit.audit("demo", "lindenstr12-w06", "g", "logs", "bad_signature", now)
+    # Control probe (card E5305D78): a refused probe with its reason, and a probe grant.
+    audit.audit(
+        "demo", "lindenstr12-w06", "g", "control_probe", "probe_trockenlauf", now,
+        "Ausgang 17: Bad bleibt kalt, Heizkörper bleibt kalt",
+    )
+    signing_key = Ed25519PrivateKey.generate()
+    audit.create_grant(
+        _LocalSigner(signing_key), apartment_id="lindenstr12-w06", user_id=1,
+        username="demo", reason="Bad bleibt kalt", hours=1, now=now, probe=True,
+    )
     storage.engine.dispose()
     with pytest.MonkeyPatch.context() as environment:
         environment.setenv("FLEET_TOTP_KEY", key)
@@ -1231,6 +1252,9 @@ def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, w
         page.goto(demo_server.base + "/ui/maintenance")
         audit = page.locator("section[aria-labelledby=audit-heading]")
         expect(audit).to_contain_text("1 · Befehl meldet Fehler")
+        expect(audit).to_contain_text("Von thermoctl abgelehnt: Gateway im Trockenlauf")
+        grants = page.locator("section[aria-labelledby=grants-heading]")
+        expect(grants).to_contain_text("Ansehen, Prüfen und Stellprobe")
         layout = page.evaluate(
             """() => {
                 const wrap = document.querySelector('#audit-heading ~ .table-wrap');
@@ -1256,4 +1280,36 @@ def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, w
             labelled = [label.startswith('"') and label != '""' for label in layout["labels"]]
             assert labelled and all(labelled), layout
         assert page.evaluate("document.documentElement.scrollWidth") == width
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_new_grant_row_is_marked_as_a_whole_card(demo_server: BrowserDemo, width: int) -> None:
+    """Acceptance round 2 of card 068303EB: the grant just issued is the last row,
+    and on a phone `tr:last-child` painted its card white around the marked cells."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/maintenance")
+        colours = page.evaluate(
+            """() => {
+                const rows = document.querySelectorAll('#audit-heading ~ .table-wrap tbody tr');
+                const row = rows[rows.length - 1];
+                row.classList.add('is-new');
+                const probe = document.createElement('div');
+                probe.style.background = 'var(--mint)';
+                document.body.append(probe);
+                return {row: getComputedStyle(row).backgroundColor,
+                        cell: getComputedStyle(row.cells[0]).backgroundColor,
+                        mint: getComputedStyle(probe).backgroundColor};
+            }"""
+        )
+        assert colours["row"] == colours["mint"] == colours["cell"], colours
         browser.close()

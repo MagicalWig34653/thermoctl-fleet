@@ -27,6 +27,28 @@ mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Fassung 5 (Abnahme Runde 3):
 Fleet-Ansicht mit den Spalten der echten Seite, Bildunterschriften passend zu den Ausschnitten,
 Demodaten stimmig (5 Räume). Umsetzung danach als Karten U1–U6.
 
+## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
+
+- **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner
+  decision 10): one ordinary on/off output on for at most 5 minutes, through thermoctl's
+  own `POST /api/v1/control-probe` (thermoctl PR with the same card: rules, return by
+  control, dry run refused, one probe per gateway, 10 minutes pause, audit in the zone).
+  The agent passes output number, person and grant id; answer: admitted or refusal code,
+  no readings (`agent/control_probe.py`).
+- **Grant kind "Ansehen, Prüfen und Stellprobe"** (see, check, fix; at most 1 h; fleet UI,
+  signer and agent each enforce it). Own signer budget, default 4 per rolling hour
+  (`--max-fix-grants-per-hour`).
+- **MCP:** `output` and a one-line `reason` per call; audit "Ausgang N: reason", status
+  `ok` or `probe_<code>`; a call without answer withdraws the request.
+- **Operation:** the agent's thermoctl token needs `control.probe` next to `health.read`
+  (`docs/BETRIEB.md`). Without it, or with an older thermoctl, the probe answers
+  `tool_failed`.
+- **Known:** rolling back fleet while a probe grant is active breaks the old fleet's
+  maintenance page until the grant expires (at most 1 h): the old code does not know the
+  class `fix`. Revoke probe grants before a rollback.
+- **Tests:** `tests/test_agent_maintenance_probe.py`, probe section of
+  `tests/test_fleet_maintenance.py`.
+
 ## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
 
 - One template `.env.example` in the repository root (blocks `swarm` and `compose`); the old
@@ -188,7 +210,9 @@ Demodaten stimmig (5 Räume). Umsetzung danach als Karten U1–U6.
   still active for the same gateway is pointed out with the hint to revoke what is no
   longer needed (a colleague's grant is never counted). Cross-review of PR #45 (no
   high): own grants only, plural, row mark in the phone cards, one source for the
-  signer text. "Signierdienst
+  signer text. The screenshots then showed the new row's phone card white around its
+  marked cells (`tr:last-child` came later in the CSS): the rule now sits at the end,
+  browser test `test_the_new_grant_row_is_marked_as_a_whole_card`. "Signierdienst
   nicht eingerichtet" names who sets it up (whoever runs the fleet server) and the two
   variables. Not done: a time for "Später erneut versuchen" -- only the signer knows its
   window.

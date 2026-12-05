@@ -30,6 +30,7 @@ from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
 from fleet.maintenance import MaintenanceStore, get_grant_signer
 from fleet.maintenance_signer import (
+    DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
     DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
     HttpGrantSigner,
     create_signer_app,
@@ -47,7 +48,7 @@ from protocol.maintenance import (
     ToolClass,
 )
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
-from tests.maintenance_fixtures import SEEDED, seeded_sources
+from tests.maintenance_fixtures import SEEDED, RecordingProbe, seeded_sources
 from tests.tls_support import run_tls_fleet_app
 
 USERNAME = "techniker"
@@ -327,13 +328,16 @@ def test_list_gateways_shows_only_own_active_grants(client: TestClient, ready: s
 # -- every tool through fleet, seeded data stays out ---------------------------
 
 
+_OWN_GRANT = (MaintenanceTool.SHELL, MaintenanceTool.CONTROL_PROBE)
+
+
 def test_every_tool_through_mcp_keeps_seeded_data_out(
     client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
 ) -> None:
     device = _device_token(storage, APARTMENT)
     with _FakeAgent(client, device, _executor(tmp_path, signer_key)):
         for tool in MaintenanceTool:
-            if tool == MaintenanceTool.SHELL:  # own grant, own tests below
+            if tool in _OWN_GRANT:  # own grant, own tests below
                 continue
             arguments: dict[str, Any] = {"gateway": APARTMENT}
             if tool == MaintenanceTool.LOGS:
@@ -346,7 +350,7 @@ def test_every_tool_through_mcp_keeps_seeded_data_out(
 
     audit = MaintenanceStore(storage).list_audit(APARTMENT)
     assert {entry.tool for entry in audit} >= {
-        tool.value for tool in MaintenanceTool if tool != MaintenanceTool.SHELL
+        tool.value for tool in MaintenanceTool if tool not in _OWN_GRANT
     }
     assert all(entry.person == USERNAME for entry in audit)
 
@@ -1175,6 +1179,167 @@ def test_without_signer_the_form_says_so_before_anything_else(
     assert "nicht eingerichtet" in _form_section(response.text)
 
 
+# -- control probe (card E5305D78, owner decision 10) -------------------------------
+
+
+def _probe_ready(client: TestClient) -> None:
+    assert _grant(client, hours="1", kind="probe").status_code == 303
+
+
+def test_tools_list_describes_the_control_probe(client: TestClient, ready: str) -> None:
+    tools = _rpc(client, ready, "tools/list").json()["result"]["tools"]
+    probe = next(tool for tool in tools if tool["name"] == "control_probe")
+    assert probe["inputSchema"]["required"] == ["gateway", "output", "reason"]
+    assert "5 Minuten" in probe["description"]
+    assert "Stellproben-Freigabe" in probe["description"]
+    status = next(tool for tool in tools if tool["name"] == "control_probe_status")
+    assert status["inputSchema"]["required"] == ["gateway"]
+
+
+def test_a_maintenance_grant_does_not_open_the_control_probe(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    result = _tool(
+        client, ready, "control_probe", gateway=APARTMENT, output=17, reason="Bad bleibt kalt"
+    )
+    assert result["structuredContent"]["error"] == "no_grant"
+    store = MaintenanceStore(storage)
+    assert store.pending_requests(APARTMENT, datetime.now(UTC)) == []
+    entry = store.list_audit(APARTMENT)[0]
+    assert (entry.tool, entry.status) == ("control_probe", "no_grant")
+    assert entry.command == "Ausgang 17: Bad bleibt kalt"
+
+
+def test_the_probe_grant_is_its_own_kind_and_lasts_at_most_one_hour(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    refused = _grant(client, hours="2", kind="probe")
+    assert refused.status_code == 400
+    assert "Stellproben-Freigabe dauert höchstens 1 Stunde" in refused.text
+    # Empty duration: the kind's own default, one hour.
+    assert _grant(client, hours="", kind="probe").status_code == 303
+    probe = [
+        g
+        for g in MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+        if ToolClass.FIX in g.classes
+    ]
+    assert len(probe) == 1
+    assert probe[0].classes == (ToolClass.SEE, ToolClass.CHECK, ToolClass.FIX)
+    assert probe[0].expires_at - datetime.now(UTC) <= timedelta(hours=1)
+    page = client.get("/ui/maintenance").text
+    assert "Ansehen, Prüfen und Stellprobe" in page
+    assert 'name="kind" value="probe"' in page
+    # The intro names the probe, not "no control" outright.
+    assert "eine Stellprobe (ein Ausgang höchstens 5 Minuten an" in page
+    assert "Keine Regelung." not in page
+
+
+def test_control_probe_through_mcp_reaches_thermoctl_once_and_is_audited(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _probe_ready(client)
+    device = _device_token(storage, APARTMENT)
+    probe = RecordingProbe()
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, thermoctl_probe=probe)):
+        result = _tool(
+            client, ready, "control_probe", gateway=APARTMENT, output=17, reason="Bad bleibt kalt"
+        )
+        status = _tool(client, ready, "control_probe_status", gateway=APARTMENT)
+    assert result["isError"] is False, result
+    output = result["structuredContent"]["output"]
+    assert output == {
+        "kind": "control_probe",
+        "accepted": True,
+        "rejection": None,
+        "ends_at": "2026-12-03T12:05:00Z",
+    }
+    grant = next(
+        g
+        for g in MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+        if ToolClass.FIX in g.classes
+    )
+    assert probe.calls == [(17, USERNAME, grant.grant_id)]
+    assert status["structuredContent"]["output"]["outputs"] == [17, 23]
+    entry = next(
+        e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "control_probe"
+    )
+    assert (entry.status, entry.grant_id) == ("ok", grant.grant_id)
+    assert entry.command == "Ausgang 17: Bad bleibt kalt"
+
+
+def test_a_refused_probe_is_audited_with_thermoctls_code(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _probe_ready(client)
+    device = _device_token(storage, APARTMENT)
+    probe = RecordingProbe(rejection="trockenlauf")
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, thermoctl_probe=probe)):
+        result = _tool(
+            client, ready, "control_probe", gateway=APARTMENT, output=17, reason="Bad bleibt kalt"
+        )
+    assert result["isError"] is False
+    assert result["structuredContent"]["output"]["rejection"] == "trockenlauf"
+    assert "abgelehnt" in result["content"][0]["text"]
+    entry = next(
+        e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "control_probe"
+    )
+    assert entry.status == "probe_trockenlauf"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"reason": "Bad bleibt kalt"},
+        {"output": 0, "reason": "Bad bleibt kalt"},
+        {"output": True, "reason": "Bad bleibt kalt"},
+        {"output": "17", "reason": "Bad bleibt kalt"},
+        {"output": 17},
+        {"output": 17, "reason": ""},
+        {"output": 17, "reason": "Zeile eins\nZeile zwei"},
+        {"output": 17, "reason": "x" * 201},
+    ],
+)
+def test_control_probe_arguments_are_checked_before_anything_is_sent(
+    client: TestClient, storage: Storage, ready: str, arguments: dict[str, Any]
+) -> None:
+    _probe_ready(client)
+    result = _tool(client, ready, "control_probe", gateway=APARTMENT, **arguments)
+    assert result["structuredContent"]["error"] == "bad_arguments"
+    assert MaintenanceStore(storage).pending_requests(APARTMENT, datetime.now(UTC)) == []
+
+
+def test_the_signer_limits_probe_grants_to_one_hour_and_a_budget(
+    signer_key: Ed25519PrivateKey, signer_token: str, tmp_path: Path
+) -> None:
+    """A taken-over web service could ask for probe grants on every gateway; the
+    signer lets it switch a few outputs per hour, each one in its own log."""
+
+    audit_log = tmp_path / "signer-audit.jsonl"
+    signer = TestClient(
+        create_signer_app(signer_key, signer_token, audit_log, max_fix_grants_per_hour=2),
+        base_url="http://signer",
+    )
+    headers = {"Authorization": f"Bearer {signer_token}"}
+    fix = ["see", "check", "fix"]
+    assert signer.post("/v1/sign", json=_signer_body(fix, 61), headers=headers).status_code == 422
+    for _ in range(2):
+        assert signer.post("/v1/sign", json=_signer_body(fix), headers=headers).status_code == 200
+    assert signer.post("/v1/sign", json=_signer_body(fix), headers=headers).status_code == 429
+    # The shell keeps its own budget.
+    assert signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers).status_code == 200
+    assert DEFAULT_MAX_FIX_GRANTS_PER_HOUR == 4
+
+
+def test_the_ui_says_when_the_signer_refuses_a_probe_grant(
+    client: TestClient, ready: str
+) -> None:
+    for _ in range(DEFAULT_MAX_FIX_GRANTS_PER_HOUR):
+        assert _grant(client, hours="1", kind="probe").status_code == 303
+    refused = _grant(client, hours="1", kind="probe")
+    assert refused.status_code == 429
+    assert "Stellproben-Freigaben" in refused.text
+
+
 # -- acceptance round 2 (card 068303EB): say that it worked, and what is still open --
 
 
@@ -1258,6 +1423,18 @@ def test_two_equal_grants_still_active_read_as_plural(client: TestClient, ready:
         last = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
     page = client.get(last.headers["location"]).text
     assert "Von Ihnen sind für dieses Gateway schon 2 weitere gleiche Freigaben aktiv" in page
+
+
+def test_a_probe_grant_is_announced_as_such_and_not_as_equal_to_a_viewing_one(
+    client: TestClient, ready: str
+) -> None:
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="maintenance")
+    probe = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="probe")
+    page = client.get(probe.headers["location"]).text
+    notice = re.search(r'<div class="notice success"[^>]*>(.*?)</div></div>', page, re.S)
+    assert notice is not None
+    assert "Ansehen, Prüfen und Stellprobe" in notice.group(1)
+    assert "weitere gleiche" not in notice.group(1)
 
 
 def test_without_signer_the_page_says_who_sets_it_up(client: TestClient, ready: str) -> None:

@@ -68,6 +68,21 @@ Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
 - **Folge:** Neu sind nur Add-on-Seite, „Backup prüfen“ im Browser, die Quelle „externe
   Instanz“ mit Vorprüfungen und der Umzugsbericht. Fragen 1 bis 6 stehen auf der Karte.
 
+## 2026-12-04: Stellprobe als eigene Freigabeart mit Klasse `fix`, höchstens 1 Stunde (Karte E5305D78)
+Entscheidung: Die Stellprobe (Linos Entscheidung 10) ist das Werkzeug `control_probe` der
+neuen Klasse `fix`. Sie steht in einer eigenen Freigabeart „Ansehen, Prüfen und Stellprobe“
+(höchstens 1 Stunde, eigenes Budget im Signierdienst, Vorgabe 4 je Stunde), nicht in der
+Standardfreigabe. Alle Regeln der Probe (ein Ausgang, 5 Minuten, Rückkehr, Trockenlauf,
+Pause) liegen in thermoctl hinter dem Recht `control.probe`; der Agent prüft nur die
+Freigabe und reicht Nummer, Person und Freigabe-Id weiter. Je Aufruf ein Grund, der nur im
+Fleet-Audit steht.
+Grund: Ein Agent vor Protokoll 17 lehnt jede Freigabe ab, die `fix` nennt; in der
+Standardfreigabe hätte das alle Wartungswerkzeuge an alten Gateways gebrochen. Eine Stunde
+und ein Budget wie bei der Shell, weil die Probe physisch wirkt und der Webdienst das
+Signier-Token hält. Der Grund je Aufruf folgt dem Konzept („jeder Aufruf mit Grund im
+Audit“), geht aber nicht ans Gateway: freier Text eines Modells gehört nicht ins
+Mieterprotokoll.
+
 ## 2026-12-04: `.env` im Projektordner, eine Vorlage `.env.example` in der Wurzel (Karte 42E0A609)
 Entscheidung (Regelwerk 3A242B13 ENV-WURZEL/ENV-ORT/COMPOSE, Abschnitt 11 Schritt 1): Swarm- und
 Compose-Skripte lesen `./.env` in der Wurzel des deploy-Checkouts. `deploy/swarm/stack.env.example`
