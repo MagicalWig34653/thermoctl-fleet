@@ -257,3 +257,7 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-04: Zustandsdateien nur über `safe_io.write_bytes_safe` (Karte 596DFD77)
 - Entscheidung: eine gehärtete Schreibfunktion, keine Handkopien; Modus je Datei explizit (0644 für vom Watchdog gelesene Dateien und Registrierungsstatus, sonst 0600), per `fchmod` unabhängig von der umask.
 - Grund: Handkopien folgten einem Symlink auf `<name>.tmp` und riefen kein `fsync` auf.
+
+## 2026-12-05: Swarm-Einstellungen über ein Menü, Flags ohne Rückfragen (Karte CA7EB431)
+- Entscheidung: `setup.sh`/`settings.sh` ohne Argument öffnen das gemeinsame Menü `deploy/swarm/menu.sh` (Muster aus dem Formular-Backend: whiptail/dialog, sonst Zeilenabfrage); `setup.sh IMAGE_REF STACK` und `settings.sh --check` bleiben ohne Rückfrage. Der Editor-Aufruf in `settings.sh` entfällt. Geheimnisse werden nur zu neuen Docker-Secrets, nie in `./.env`. `update.sh` nur nach Bestätigung.
+- Grund: Wunsch des Eigentümers (5.12.), ein Weg zum Ändern statt zwei; CI und Smoke bleiben unverändert.
