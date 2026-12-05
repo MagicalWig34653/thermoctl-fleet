@@ -2,7 +2,7 @@
 // PDF bauen: typst compile konzept-externe-instanz.typ (im selben Ordner).
 #set document(title: "Kurzkonzept: externe thermoctl-Instanz, Backups und Umzug aufs Gateway")
 #set page(paper: "a4", margin: (x: 1.8cm, y: 1.7cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5 · Stand 5.12.2026, 11:00 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5 · Stand 5.12.2026, 02:54 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 9.5pt, font: ("Helvetica Neue", "Helvetica", "Arial"))
 #set par(justify: false, leading: 0.55em)
 #show heading.where(level: 1): set text(17pt)
@@ -27,14 +27,14 @@
 
 = Externe thermoctl-Instanz: Registrieren, sichern, aufs Gateway umziehen
 
-#text(fill: gray)[Kurzkonzept für Fleet · 4.12.2026 · Karte 6ADE9278 (Lino 1.12.) · Grundlage: Hardwarekonzept 4366C90C (CM5 mit 64 GB eMMC, bestellt), Fleet-Spezifikation Abschnitt 6 und 15, Fleet-Konzept 30.11.]
+#text(fill: gray)[Kurzkonzept für Fleet · 5.12.2026 · Karte 6ADE9278 (Lino 1.12.) · Grundlage: Hardwarekonzept 4366C90C (CM5 mit 64 GB eMMC, bestellt), Fleet-Spezifikation Abschnitt 6 und 15, Fleet-Konzept 30.11.]
 
 #kasten(blau)[
 *Linos Auftrag (1.12.):* „In Fleet soll man eine externe thermoctl-Instanz registrieren können, z. B. eine, die als Home-Assistant-Add-on läuft. Fleet macht davon Backups, damit man möglichst problemlos auf ein Hardware-Gateway umziehen kann.“
 
 *Kurzantwort:* Registrierung und verschlüsselte Backups sind auf der Fleet-Seite schon gebaut. Es fehlen vier Teile: die *Kopplung per Link* im Add-on mit dem Herunterladen des Backup-Schlüssels, die *Freigaben* im Add-on, eine *Prüfung des Backups* ohne Umzug und der *Umzug selbst*. Der Umzug baut keinen neuen Weg, sondern nutzt den vorhandenen Gerätetausch aus Spezifikation 15.3 mit einer zweiten Datenquelle. Übertragbar sind Räume, Zeitpläne, Gerätezuordnung, Konten, Matter-Bridge und MQTT-Themen, aus SQLite und aus MariaDB. Zigbee2MQTT kommt nur mit, wenn es im selben System läuft. Läuft es getrennt (wie beim HA-Add-on), sagt das Add-on das deutlich, und die Geräte werden am Gateway neu gekoppelt, mit einer Checkliste je Raum.
 
-*Fassung 5 (5.12.):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu gegenüber Fassung 3: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Fassung 5 gleicht die Liste in der Fleet-Ansicht an die echte Seite an und korrigiert Bildunterschriften und Demodaten. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
+*Fassung 5 (5.12.):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu seit Fassung 4: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Fassung 5 gleicht die Liste in der Fleet-Ansicht an die echte Seite an und korrigiert Bildunterschriften und Demodaten. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
 ]
 
 #skizze("bilder/ueberblick.svg", [*Überblick:* Wer sieht was. Hier prüfen: Ist klar, dass Fleet nur Chiffrat und Zahlen bekommt und der Schlüssel beim Besitzer bleibt?])
@@ -50,7 +50,7 @@
   [Keine Befehle], [Fleet schickt der Instanz nichts. Die Liste der Befehle bleibt unverändert.], [`CommandType`],
 )
 
-#bildf("bilder/ist-extern-1280-light-ausschnitt.png", [*Ist, Fleet am Desktop (echte Seite, Ausschnitt):* „Externe Instanzen“ mit erfundenen Demodaten, die Versionsnummern weichen deshalb von den Mockups ab. Hier prüfen: Reichen Version, Zustand, Räume (Zahl) und Backup-Spalte als Überblick?])
+#bildf("bilder/ist-extern-1280-light-ausschnitt.png", [*Ist, Fleet am Desktop (echte Seite, Ausschnitt):* „Externe Instanzen“ mit erfundenen Demodaten, die Versionsnummern (2.4.2) weichen deshalb von den Mockups ab. Hier prüfen: Reichen Version, Zustand, Räume (Zahl) und Backup-Spalte als Überblick?])
 
 #grid(columns: (1fr, 2fr), gutter: 12pt,
   bild("bilder/ist-extern-390-dark-ausschnitt.png", [*Ist, Fleet am Handy, dunkel:* „Externe Instanzen“ oberer Ausschnitt mit der Liste der registrierten Instanzen; das Formular „Instanz registrieren“ folgt auf der Seite darunter und ist hier nicht zu sehen. Hier prüfen: Sieht man am Handy zuerst, welche Instanzen es gibt und ob ihre Backups aktuell sind?]),
