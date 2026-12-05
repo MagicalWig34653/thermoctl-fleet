@@ -2,7 +2,7 @@
 // PDF bauen: typst compile konzept-externe-instanz.typ (im selben Ordner).
 #set document(title: "Kurzkonzept: externe thermoctl-Instanz, Backups und Umzug aufs Gateway")
 #set page(paper: "a4", margin: (x: 1.8cm, y: 1.7cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5 · Stand 5.12.2026, 04:58 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 6ADE9278 · Fassung 5.1 · Stand 5.12.2026, 06:34 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 9.5pt, font: ("Helvetica Neue", "Helvetica", "Arial"))
 #set par(justify: false, leading: 0.55em)
 #show heading.where(level: 1): set text(17pt)
@@ -34,7 +34,7 @@
 
 *Kurzantwort:* Registrierung und verschlüsselte Backups sind auf der Fleet-Seite schon gebaut. Es fehlen vier Teile: die *Kopplung per Link* im Add-on mit dem Herunterladen des Backup-Schlüssels, die *Freigaben* im Add-on, eine *Prüfung des Backups* ohne Umzug und der *Umzug selbst*. Der Umzug baut keinen neuen Weg, sondern nutzt den vorhandenen Gerätetausch aus Spezifikation 15.3 mit einer zweiten Datenquelle. Übertragbar sind Räume, Zeitpläne, Gerätezuordnung, Konten, Matter-Bridge und MQTT-Themen, aus SQLite und aus MariaDB. Zigbee2MQTT kommt nur mit, wenn es im selben System läuft. Läuft es getrennt (wie beim HA-Add-on), sagt das Add-on das deutlich, und die Geräte werden am Gateway neu gekoppelt, mit einer Checkliste je Raum.
 
-*Fassung 5 (5.12.):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu seit Fassung 4: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Fassung 5 gleicht die Liste in der Fleet-Ansicht an die echte Seite an und korrigiert Bildunterschriften und Demodaten. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
+*Fassung 5.1 (5.12.):* Alle sechs Fragen sind entschieden. Eingearbeitet ist Linos Antwort zu Frage 1: Der Besitzer bekommt einen *Link*, fügt ihn in der Instanz ein, die Instanz handelt den Rest selbst aus, und er lädt seinen Backup-Schlüssel als *Datei und Notfallblatt (PDF)* herunter. Neu seit Fassung 4: die Fleet-Ansicht mit dem Kopplungslink, die Fehlerfälle der Kopplung im Add-on, kontrastreiche Häkchenfelder und durchgehend „Fleet“ statt „Flotte“ im Add-on. Fassung 5 gleicht die Liste in der Fleet-Ansicht an die echte Seite an und korrigiert Bildunterschriften und Demodaten, Fassung 5.1 vereinheitlicht die Versionsnummer der Beispielinstanz. Zu jedem neuen Bildschirm gibt es eine Variante B mit Empfehlung (Abschnitt Varianten). Zu entscheiden hat Lino nur, ob er bei einer Empfehlung A lieber B möchte.
 ]
 
 #skizze("bilder/ueberblick.svg", [*Überblick:* Wer sieht was. Hier prüfen: Ist klar, dass Fleet nur Chiffrat und Zahlen bekommt und der Schlüssel beim Besitzer bleibt?])
