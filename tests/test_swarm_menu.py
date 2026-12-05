@@ -252,4 +252,40 @@ def test_settings_menu_uses_the_dialog_program_on_a_terminal(
     assert "+PUBLISHED_PORT=28003" in dialogs
     ok = "--ok-label" if tool == "dialog" else "--ok-button"
     assert ok in dialogs
+    # With --scrolltext the real whiptail keeps the focus on the text and Enter
+    # does not confirm: only a text longer than the box may scroll.
+    assert "--scrolltext" not in dialogs
     assert not _deployed(stub)
+
+
+def test_setup_menu_returns_to_the_menu_when_the_image_cannot_be_pulled(
+    stub: dict[str, str],
+) -> None:
+    _fresh(stub)
+    del stub["FLEET_SWARM_LOCAL_IMAGES"]  # the stand-in knows no `docker pull`
+    result = _menu(
+        "setup.sh",
+        stub,
+        [
+            *("FLEET_IMAGE_REF", "1.4.0"),
+            *("FLEET_PUBLIC_URL", "https://fleet.test"),
+            *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
+            *("i", "j", "q"),
+        ],
+    )
+    assert "Image nicht ladbar" in result.stdout
+    assert result.stdout.count("== Erstinstallation ==") == 5
+    assert not _env_file(stub).exists()
+    assert not any(" create " in c for c in _calls(stub))
+
+
+def test_line_prompt_names_only_the_action_of_its_menu(stub: dict[str, str]) -> None:
+    _configured(stub)
+    settings = _menu("settings.sh", stub, ["PUBLISHED_PORT", "28001", "s", "j", "n"])
+    assert "s = speichern" in settings.stdout
+    assert "installieren" not in settings.stdout
+    assert settings.stdout.count("+PUBLISHED_PORT=28001") == 1
+    _fresh(stub)
+    setup = _menu("setup.sh", stub, ["q"])
+    assert "i = installieren" in setup.stdout
+    assert "s = speichern" not in setup.stdout

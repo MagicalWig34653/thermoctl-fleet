@@ -22,7 +22,7 @@ else
   stack=$2
 fi
 valid_name "$stack" || fail 'Ungültiger Stack-Name.'
-image=$(resolve_image "$image_ref")
+if (( menu )); then image=$menu_image; else image=$(resolve_image "$image_ref"); fi
 volume="${stack}_data"
 totp="${stack}_totp_v1"
 alerts="${stack}_alerts_v1"

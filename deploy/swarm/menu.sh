@@ -107,7 +107,11 @@ ui_run() { # whiptail/dialog call; the answer lands in UI_OUT
   case "$kind" in
     --inputbox|--passwordbox) size=(12 "$UI_W") ;;
     --menu) extra=($((UI_H - 8))) ;;
-    --msgbox|--yesno) [[ "${MENU_TOOL##*/}" == dialog ]] || buttons+=(--scrolltext) ;;
+    --msgbox|--yesno)
+      # whiptail keeps the focus on scrollable text, so only scroll long texts.
+      local -a lines
+      IFS=$'\n' read -r -d '' -a lines <<< "$text" || true
+      [[ "${MENU_TOOL##*/}" == dialog ]] || (( ${#lines[@]} <= UI_H - 8 )) || buttons+=(--scrolltext) ;;
   esac
   UI_OUT=$("$MENU_TOOL" --backtitle "$MENU_TITLE" "${buttons[@]}" ${UI_DEFAULT:+--default-item "$UI_DEFAULT"} \
     ${UI_DEFAULT_NO:+--defaultno} --title "$title" "$kind" "$text" "${size[@]}" ${extra[@]+"${extra[@]}"} "$@" 3>&1 1>&2 2>&3)
@@ -268,8 +272,10 @@ menu_pick() {
     local next=$((i + 1))
     printf '%2d) %-26s %s\n' "$n" "${!i}" "${!next}"
   done
+  local hint='s = speichern'
+  [[ " ${tags[*]} " != *' INSTALL '* ]] || hint='i = installieren'
   while :; do
-    printf 'Nummer oder Name (s = speichern, i = installieren, q = abbrechen): '
+    printf 'Nummer oder Name (%s, q = abbrechen): ' "$hint"
     read_line
     case "$UI_OUT" in
       q) return 1 ;;
@@ -370,7 +376,9 @@ $diff_text
 Speichern?" || continue
     create_new_secrets
     mv -- "$candidate" "$env_file"
-    printf 'Gespeichert: %s\n%s\n' "$env_file" "$diff_text"
+    # The line prompt already printed the diff; a dialog screen is gone now.
+    printf 'Gespeichert: %s\n' "$env_file"
+    [[ -z "$MENU_TOOL" ]] || printf '%s\n' "$diff_text"
     return 0
   done
 }
@@ -399,8 +407,12 @@ setup_menu() {
       continue
     fi
     summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || echo "$key=${!key}"; done)
-    ! ui_yesno 'Jetzt installieren' "$summary
+    ui_yesno 'Jetzt installieren' "$summary
 
-Mit diesen Werten installieren?" || return 0
+Mit diesen Werten installieren?" || continue
+    # Pull before anything is created: a wrong tag must not lose the input.
+    # shellcheck disable=SC2034 # read by setup.sh
+    ! menu_image=$(resolve_image "$FLEET_IMAGE_REF") || return 0
+    ui_msg 'Image nicht ladbar' "$FLEET_IMAGE_REF konnte nicht geladen werden. Tag und docker login ghcr.io prüfen."
   done
 }
