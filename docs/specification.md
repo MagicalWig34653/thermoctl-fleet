@@ -1017,13 +1017,33 @@ apartment first.
   card wear
 - udev rule for the Zigbee stick, so it always appears under the same name and is not
   `ttyUSB0` once and `ttyUSB1` after a reboot
-- **SONOFF Dongle Max settings (added 2026-12-03, thermoctl `docs/konzept-hardware.md`,
-  section "Dongle Max"):** set during the bench setup of every dongle, not by the fleet
-  service -- setup hotspot off, "Automatic Updates" off (radio firmware is never updated
-  automatically, see the next section), web-console password set, no tenant Wi-Fi on the
-  dongle's ESP32. The agent reports the radio firmware mode and version it reads from
-  Zigbee2MQTT in the heartbeat's `zigbee` block, so an unexpected change becomes visible.
-  Zigbee and Thread on one chip (MultiPAN) is not part of the pilot image.
+- **SONOFF Dongle Max settings (revised 2026-12-05, thermoctl `docs/konzept-hardware.md`,
+  section "Dongle Max", variant (e)):** the dongle is connected to the gateway twice -- USB-C
+  (power and Zigbee coordinator, serial, as before) and Ethernet (only the wall-panel network,
+  point-to-point, never the tenant LAN). Its EFR32MG24 runs **only** the Zigbee coordinator
+  firmware; Thread, MultiPAN and a second radio stick for Thread are not part of the pilot. The
+  gateway's built-in Wi-Fi is only a client in the optional tenant Wi-Fi (fallback path to
+  fleet, Matter over Wi-Fi); the gateway runs no access point of its own. Set during the bench
+  setup of every dongle, not by the fleet service:
+  - web-console password set (long, random, never the Wi-Fi password); "Automatic Updates" off
+    (radio firmware is never updated automatically, see the next section); eWeLink-Remote,
+    the console's MQTT and webhooks off; "IP Whitelist" on with the gateway's address
+  - Ethernet with a fixed address ("Manual Input"), proposal `10.250.0.2/30`, gateway and DNS
+    `10.250.0.1` (the gateway); no tenant Wi-Fi on the dongle's ESP32
+  - "AP Settings": the dongle's access point carries the wall panels. Off as long as the
+    apartment has no panel. With panels: on, a random 24-character password per apartment,
+    "Internet Connection" on (needed for the panels to reach the gateway at all). The open
+    first-start hotspot must be closed before the dongle leaves the bench.
+  The gateway image configures `eth0` with `10.250.0.1/30`, answers DNS on it locally and only
+  accepts the panel MQTT listener and the kiosk port from the dongle. Forwarding from `eth0`
+  to LTE or tenant Wi-Fi (internet for panels) is a per-apartment setting, default off. AP
+  password and console password are device secrets: local, only encrypted in the fleet
+  backup, never in logs, inventory or the repository. The agent reports the radio firmware
+  mode and version it reads from Zigbee2MQTT in the heartbeat's `zigbee` block, so an
+  unexpected change becomes visible. Whether the dongle translates addresses (NAT) or routes,
+  and whether an ESP32 restart touches the Zigbee path, is measured before the first panel
+  goes into an apartment (thermoctl measurement plan M4 to M6); if either fails, the fallback
+  is a USB Wi-Fi stick on the gateway as access point.
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without

@@ -1,13 +1,15 @@
 # Status
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-05.
 
-## Dongle Max in der Spezifikation (2026-12-03, thermoctl-Karte 71B7A377)
+## Dongle Max in der Spezifikation (2026-12-05, thermoctl-Karte 71B7A377)
 
-Spezifikation 19.3: Werkseinrichtung des SONOFF Dongle Max (Hotspot und Auto-Update aus,
-Passwort, kein Mieter-WLAN), Funkfirmware-Modus und -Version im Heartbeat-Block `zigbee`.
-Nur Konzept, nicht gebaut. Grundlage: thermoctl `docs/konzept-hardware.md`, Abschnitt
-„Dongle Max“. MultiPAN gehört nicht ins Pilot-Image.
+Spezifikation 19.3, überarbeitet nach Review 26FC3E4D: Der Dongle hängt per USB-C (Zigbee,
+Strom) und Ethernet (nur Panel-Netz) am Gateway, spannt mit der Werksfirmware das WLAN für die
+Wand-Panels auf (Passwort je Wohnung, „Internet Connection“ an), sein Funkchip macht nur Zigbee.
+Thread und MultiPAN entfallen. Das Gateway-WLAN ist nur Client im Mieter-WLAN. Werkseinrichtung,
+eth0-Adressen, Firewall und Funkfirmware im Heartbeat-Block `zigbee` stehen dort. Nur Konzept,
+nicht gebaut. Grundlage: thermoctl `docs/konzept-hardware.md`, Abschnitt „Dongle Max“.
 
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
 
