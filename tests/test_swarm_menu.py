@@ -208,9 +208,12 @@ def _on_terminal(script: str, env: dict[str, str]) -> int:
     pid, fd = pty.fork()
     if pid == 0:  # pragma: no cover -- replaced by exec
         os.execve(BASH, [BASH, str(SWARM / script)], env)  # noqa: S606
+    # poll, not select: late in a full run the descriptor is above 1024.
+    watcher = select.poll()
+    watcher.register(fd, select.POLLIN)
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
-        if select.select([fd], [], [], 0.2)[0]:
+        if watcher.poll(200):
             try:
                 if not os.read(fd, 4096):
                     break
