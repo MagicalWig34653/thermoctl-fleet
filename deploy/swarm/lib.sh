@@ -80,6 +80,15 @@ load_settings() {
   volume="${FLEET_STACK}_data"
 }
 
+# Why a first installation of this stack must not go ahead (empty = it may).
+stack_problem() {
+  if docker service inspect "${1}_fleet" >/dev/null 2>&1; then
+    echo 'Der Stack läuft bereits. Die zugehörige ./.env im Projektordner wiederherstellen.'
+  elif ! docker secret inspect "${1}_totp_v1" >/dev/null 2>&1 && docker volume inspect "${1}_data" >/dev/null 2>&1; then
+    echo "Zum bestehenden Volume fehlt das TOTP-Secret ${1}_totp_v1. Originalschlüssel wiederherstellen."
+  fi
+}
+
 # Optional external MariaDB (docs/SWARM.md, "Externe MariaDB"): the Docker
 # secret named in FLEET_DATABASE_SECRET holds the complete
 # FLEET_DATABASE_URL. Without it Fleet uses SQLite in the data volume.
