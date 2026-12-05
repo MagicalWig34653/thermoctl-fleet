@@ -148,6 +148,7 @@ _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
     "update": ("veraltete Version", "veraltete Versionen"),
     "never_reported": ("ohne Meldung", "ohne Meldung"),
     "rollout": ("Rollout wartet", "Rollouts warten"),
+    "storage_wear": ("Datenträger", "Datenträger"),
 }
 
 
@@ -244,6 +245,17 @@ def _location(tiles_by_id: dict[str, ApartmentTile], apartment_id: str) -> str:
     return place_name(tile)
 
 
+# Alarm kind -> (icon, title when raised, title when cleared).
+_ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
+    "not_reporting": ("offline", "Meldet sich nicht", "Meldet sich wieder"),
+    "thermoctl_unreachable": (
+        "unplug",
+        "thermoctl nicht erreichbar",
+        "thermoctl wieder erreichbar",
+    ),
+}
+
+
 def build_activity(
     storage: Storage, tiles: list[ApartmentTile], now: datetime, limit: int = 5
 ) -> list[ActivityEntry]:
@@ -266,24 +278,14 @@ def build_activity(
     for apartment_id, backup in storage.list_recent_backups(limit):
         add(backup.created_at, "check", "", "Sicherung erfolgreich", apartment_id)
     for alarm in storage.list_recent_alarm_changes(limit):
-        if alarm.kind != "not_reporting":
+        texts = _ACTIVITY_ALARMS.get(alarm.kind)
+        if texts is None:
             continue
+        raised_icon, raised, cleared = texts
         if alarm.cleared_at is not None:
-            add(
-                alarm.cleared_at,
-                "wifi",
-                "",
-                "Meldet sich wieder",
-                alarm.apartment_id,
-            )
+            add(alarm.cleared_at, "wifi", "", cleared, alarm.apartment_id)
         else:
-            add(
-                alarm.raised_at,
-                "offline",
-                "error",
-                "Meldet sich nicht",
-                alarm.apartment_id,
-            )
+            add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
     for event in storage.list_recent_fault_events(limit):
         if event.fault_kind is None:  # pragma: no cover -- the query only returns mapped kinds
             continue
