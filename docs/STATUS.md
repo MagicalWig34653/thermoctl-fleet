@@ -17,6 +17,8 @@ Last updated: 2026-12-05.
 - Security review: `docs/konzept-wohnungs-gateway.md` section 13. Open at the prototype
   (BAC55EB3): global IPv6 sources, who answers on 5353 (avahi), bridge not yet switched on in
   `agent-compose.yml` (needs host network, own card).
+- `tests/sim/test_rewind.py`: the "process is running" case pins `alive`; with the real check a
+  foreign pid 4242 on the CI runner made the test flaky (check-mariadb on PR #53).
 
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 
