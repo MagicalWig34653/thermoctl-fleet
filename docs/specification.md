@@ -1016,37 +1016,60 @@ apartment first.
 - logs in memory instead of on the card (`log2ram` or `tmpfs`) -- the biggest lever against
   card wear
 - udev rule for the Zigbee stick, so it always appears under the same name and is not
-  `ttyUSB0` once and `ttyUSB1` after a reboot
+  `ttyUSB0` once and `ttyUSB1` after a reboot (with the Dongle Max it is the USB fallback path,
+  see below)
 - **SONOFF Dongle Max settings (revised 2026-12-05, thermoctl `docs/konzept-hardware.md`,
-  section "Dongle Max", variant (e)):** the dongle is connected to the gateway twice -- USB-C
-  (power and Zigbee coordinator, serial, as before) and Ethernet (only the wall-panel network,
-  point-to-point, never the tenant LAN). Its EFR32MG24 runs **only** the Zigbee coordinator
+  section "Dongle Max", variant (e), and Lino's note on review 4574EB2B):** the dongle is
+  connected to the gateway twice -- Ethernet (point-to-point, never the tenant LAN; carries
+  Zigbee as TCP to port 6638 and the wall-panel network) and USB-C (power and the planned
+  Zigbee fallback, serial). Zigbee2MQTT uses `tcp://172.16.0.2:6638` with the `ember` adapter;
+  switching to the serial USB path (`/dev/serial/by-id/...`) and back is a fleet command that
+  needs no visit. The port accepts only one connection at a time, so nothing else may use it. Its EFR32MG24 runs **only** the Zigbee coordinator
   firmware; Thread, MultiPAN and a second radio stick for Thread are not part of the pilot. The
   gateway's built-in Wi-Fi is only a client in the optional tenant Wi-Fi (fallback path to
   fleet, Matter over Wi-Fi); the gateway runs no access point of its own. Set during the bench
   setup of every dongle, not by the fleet service:
   - web-console password set (long, random, never the Wi-Fi password); "Automatic Updates" off
     (radio firmware is never updated automatically, see the next section); eWeLink-Remote,
-    the console's MQTT and webhooks off; "IP Whitelist" on with the gateway's address
-  - Ethernet with a fixed address ("Manual Input"), proposal `10.250.0.2/30`, gateway and DNS
-    `10.250.0.1` (the gateway); no tenant Wi-Fi on the dongle's ESP32
+    the console's MQTT and webhooks off; "IP Whitelist" on with only `172.16.0.1`
+  - Ethernet with a fixed address ("Manual Input") `172.16.0.2/16`, gateway and DNS
+    `172.16.0.1` (the gateway); no tenant Wi-Fi on the dongle's ESP32. Both dongle networks
+    are class B ranges (Lino, 2026-12-05): the link `172.16.0.0/16`, the panel network target
+    `172.20.0.0/16` if the dongle lets the AP range be set (documented by M4; if not, the
+    dongle's fixed range stays and goes back to Lino with the M4 result)
   - "AP Settings": the dongle's access point carries the wall panels. Off as long as the
     apartment has no panel. With panels: on, a random 24-character password per apartment,
     "Internet Connection" on (needed for the panels to reach the gateway at all). The open
     first-start hotspot must be closed before the dongle leaves the bench.
-  The gateway image configures `eth0` with `10.250.0.1/30`, answers DNS on it locally and only
-  accepts the panel MQTT listener and the kiosk port from the dongle. Forwarding from `eth0`
+  The gateway image configures `eth0` with `172.16.0.1/16`, answers DNS on it locally and only
+  accepts the panel MQTT listener and the kiosk port from the dongle. It moves Docker's
+  address pool (`default-address-pools`, `bip`) out of `172.16.0.0/12`, because Docker's
+  default pool `172.17.0.0`-`172.31.0.0` would collide with the dongle networks; the agent
+  reports an overlap of the tenant network with either range at setup. Whether the dongle's AP
+  routes to the gateway or translates addresses (NAT) is open (M4); with routing the gateway
+  adds the route `172.20.0.0/16` via `172.16.0.2`.
+  **Technician access (proposal, 2026-12-05):** during a technician release (thermoctl
+  `docs/konzept-fleet.md`, step 5) the gateway forwards from the technician's tunnel address
+  into the dongle link, masqueraded to `172.16.0.1`, never to port 6638; into the panel network
+  only if the dongle routes. Because every apartment uses the same ranges, the gateway maps the
+  used addresses of each network 1:1 to a `/24` window per gateway (NETMAP) that fleet assigns
+  from its address plan; the technician peer only gets the windows of the released gateway.
+  Outside a release nothing is forwarded from the tunnel into these networks. Measurement M10
+  must pass before this is enabled. Forwarding from `eth0`
   to LTE or tenant Wi-Fi (internet for panels) is a per-apartment setting, default off. AP
   password and console password are device secrets: local, only encrypted in the fleet
   backup, never in logs, inventory or the repository. The agent reports the radio firmware
   mode and version it reads from Zigbee2MQTT in the heartbeat's `zigbee` block, so an
   unexpected change becomes visible. Before the first panel goes into an apartment, thermoctl
   measurements M4 (NAT or routing), M5 (what the panel network reaches, including the dongle
-  console) and M6 (ESP32 restart against the Zigbee path) must all pass. If any of the three
-  fails, M5 alone included, fallback variant (a) applies: a USB Wi-Fi stick on the gateway as
-  access point, not ordered in advance. M7 (coexistence) and M8 (USB power) run during the pilot
-  and are not preconditions; M9 (Matter over Wi-Fi) is a precondition only for the first Matter
-  Wi-Fi device. Setup, duration and place of each measurement are defined once, in the thermoctl
+  console) and M6 (72 h Zigbee over Ethernet next to the loaded AP, ESP32 restart, cable
+  pulled, switch to USB and back) must all pass. If M4 or M5 fails, fallback variant (a)
+  applies: a USB Wi-Fi stick on the gateway as access point, not ordered in advance. If M6 fails
+  over Ethernet, Zigbee runs over USB and M6 is repeated there; if it fails there too, (a)
+  applies as well. M3 (Zigbee baseline) runs at once, on USB until M6 has passed. M7
+  (coexistence) and M8 (USB power) run during the pilot and are not preconditions; M9 (Matter
+  over Wi-Fi) is a precondition only for the first Matter Wi-Fi device, M10 (technician access
+  to the dongle networks) only for enabling that access. Setup, duration and place of each measurement are defined once, in the thermoctl
   measurement plan.
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --

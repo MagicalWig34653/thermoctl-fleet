@@ -4,15 +4,17 @@ Last updated: 2026-12-05.
 
 ## Dongle Max in der Spezifikation (2026-12-05, thermoctl-Karte 71B7A377)
 
-Spezifikation 19.3, überarbeitet nach Review 26FC3E4D: Der Dongle hängt per USB-C (Zigbee,
-Strom) und Ethernet (nur Panel-Netz) am Gateway, spannt mit der Werksfirmware das WLAN für die
-Wand-Panels auf (Passwort je Wohnung, „Internet Connection“ an), sein Funkchip macht nur Zigbee.
-Thread und MultiPAN entfallen. Das Gateway-WLAN ist nur Client im Mieter-WLAN. Werkseinrichtung,
-eth0-Adressen, Firewall und Funkfirmware im Heartbeat-Block `zigbee` stehen dort. Vor dem ersten
-Panel müssen M4, M5 und M6 bestanden sein; fällt eine durch, auch M5 allein, gilt der USB-WLAN-Stick
-als Rückfall (a) (nicht vorab bestellt); M7 und M8 laufen im Pilot, M9 gilt nur vor dem ersten
-Matter-WLAN-Gerät. Nur Konzept,
-nicht gebaut. Grundlage: thermoctl `docs/konzept-hardware.md`, Abschnitt „Dongle Max“.
+Spezifikation 19.3, überarbeitet nach Review 26FC3E4D und Linos Notiz zu Review 4574EB2B
+(5.12.2026): Der Dongle hängt per Ethernet (Zigbee per TCP auf Port 6638, Panel-Netz) und USB-C
+(Strom, Zigbee-Rückfall per Fleet-Befehl) am Gateway, spannt mit der Werksfirmware das WLAN für
+die Wand-Panels auf, sein Funkchip macht nur Zigbee. Beide Netze Klasse B: Strecke
+`172.16.0.0/16` (Gateway `.1`, Dongle `.2`), Panel-Netz Ziel `172.20.0.0/16`; Dockers Adresspool
+außerhalb von `172.16.0.0/12`. Ob der Dongle-AP routet, ist offen (M4). Technikerzugang über
+WireGuard zur Strecke während einer Freigabe, nie zum Zigbee-Port, zum Panel-Netz nur bei
+Routing, je Gateway ein eigenes Adressfenster (M10). Vor dem ersten Panel müssen M4, M5 und M6
+bestanden sein; fällt M4 oder M5 durch, gilt der USB-WLAN-Stick (a), fällt M6 über Ethernet
+durch, läuft Zigbee über USB. Nur Konzept, nicht gebaut. Grundlage: thermoctl
+`docs/konzept-hardware.md`, Abschnitt „Dongle Max“.
 
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
 
