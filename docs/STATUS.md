@@ -2,6 +2,12 @@
 
 Last updated: 2026-12-05.
 
+## CI noise (2026-12-05, card 94D12E76)
+
+Draft PRs start no CI job; marking a PR "Ready for review" starts the run. One concurrency
+group per PR (decision 2026-12-04) cancels superseded PR runs. No schedules, no macOS runners;
+`tests/test_workflows.py` enforces all three.
+
 ## Maintenance round (2026-12-05, card 27F2AC0A)
 
 Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): three clean-up

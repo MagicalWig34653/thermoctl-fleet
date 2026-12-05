@@ -2,6 +2,15 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Entwurfs-PRs ohne CI, keine Zeitpläne, keine macOS-Runner (Karte 94D12E76)
+
+- **Entscheidung:** Jeder Job in `ci.yml`, `docker.yml`, `go.yml` und `image.yml` hat
+  `if: github.event.pull_request.draft != true` (Jobs nur für Tags/Handstart ausgenommen);
+  `pull_request` lauscht zusätzlich auf `ready_for_review`. Die `concurrency`-Regel vom
+  2026-12-04 bleibt, wie sie ist.
+- **Grund:** Actions-Budget bei 90 %. Ein Entwurf wird oft mehrfach nachgeschoben; die
+  volle CI braucht erst der fertige PR. `tests/test_workflows.py` hält die Regel fest.
+
 ## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
 Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
 letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
