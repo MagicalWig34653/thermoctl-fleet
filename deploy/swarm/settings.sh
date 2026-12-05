@@ -5,8 +5,15 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 if [[ $# == 0 ]]; then
-  [[ -f "$env_file" ]] || fail 'Zuerst setup.sh ausführen.'
-  "${VISUAL:-${EDITOR:-vi}}" "$env_file"
+  [[ -f "$env_file" && ! -L "$env_file" ]] || fail 'Zuerst setup.sh ausführen.'
+  # shellcheck source-path=SCRIPTDIR source=menu.sh
+  source "$(dirname "$0")/menu.sh"
+  settings_menu || exit 0
+  if ui_yesno 'Anwenden' 'update.sh jetzt ausführen? Das rollt Fleet neu aus.'; then
+    exec "$swarm_dir/update.sh"
+  fi
+  echo 'Noch nicht ausgerollt. Anwenden mit: ./deploy/swarm/update.sh'
+  exit 0
 elif [[ $# != 1 || "$1" != --check ]]; then
   fail 'Aufruf: settings.sh [--check]'
 fi

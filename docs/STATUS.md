@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-05.
 
+## Swarm settings menu (2026-12-05, card CA7EB431)
+
+`deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu
+(`deploy/swarm/menu.sh`, line prompts without a terminal): all values with their state,
+hidden input for new alerts/database secrets, diff before saving, `update.sh` only after
+confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged.
+`settings.sh` no longer opens `$EDITOR`.
+
 ## CI noise (2026-12-05, card 94D12E76)
 
 Draft PRs start no CI job; marking a PR "Ready for review" starts the run. One concurrency

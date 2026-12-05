@@ -38,7 +38,15 @@ args="$*"
 case "$1" in
   info) echo "true NODE1" ;;
   network) echo "overlay swarm" ;;
-  volume|secret|config|image) ;;
+  config|image) ;;
+  volume) [[ "$2" == inspect && "${STUB_NO_VOLUME:-0}" == 1 ]] && exit 1 ;;
+  secret)
+    # STUB_FRESH_SECRETS=1: secrets of the stack "t" exist only once created.
+    case "$2" in
+      create) cat > "$STUB/secret_$3" ;;
+      inspect)
+        [[ "${STUB_FRESH_SECRETS:-0}" == 1 && "$3" == t_* && ! -f "$STUB/secret_$3" ]] && exit 1 ;;
+    esac ;;
   stack)
     printf '%s' "${PUBLISHED_PORT-unset}" > "$STUB/published_port"
     printf '%s' "$FLEET_ROLLOUT_REV" > "$STUB/deployed_revision"
@@ -92,6 +100,7 @@ case "$1" in
     esac ;;
   *) echo "unerwarteter docker-Aufruf: $args" >&2; exit 99 ;;
 esac
+exit 0
 """
 
 

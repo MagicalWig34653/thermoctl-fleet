@@ -6,12 +6,22 @@ source "$(dirname "$0")/lib.sh"
 umask 077
 
 (( $# != 3 )) || fail 'Das Proxy-Overlay ist kein Setup-Argument mehr: nach setup.sh FLEET_PROXY_NETWORK in ./.env setzen und override.example.yaml nach override.yaml kopieren (docs/SWARM.md).'
-[[ $# == 2 ]] || fail 'Aufruf: setup.sh IMAGE_REF STACK'
-image_ref=$1
-stack=$2
-valid_name "$stack" || fail 'Ungültiger Stack-Name.'
+[[ $# == 2 || $# == 0 ]] || fail 'Aufruf: setup.sh (Menü) oder setup.sh IMAGE_REF STACK'
 [[ ! -e "$env_file" && ! -L "$env_file" ]] || fail "Vorhandene Konfiguration bleibt erhalten: $env_file"
 node=$(local_node)
+menu=0
+if [[ $# == 0 ]]; then
+  menu=1
+  # shellcheck source-path=SCRIPTDIR source=menu.sh
+  source "$(dirname "$0")/menu.sh"
+  setup_menu
+  image_ref=$FLEET_IMAGE_REF
+  stack=$FLEET_STACK
+else
+  image_ref=$1
+  stack=$2
+fi
+valid_name "$stack" || fail 'Ungültiger Stack-Name.'
 image=$(resolve_image "$image_ref")
 volume="${stack}_data"
 totp="${stack}_totp_v1"
@@ -26,6 +36,12 @@ if ! docker secret inspect "$totp" >/dev/null 2>&1; then
     fail "Zum bestehenden Volume fehlt das TOTP-Secret $totp. Originalschlüssel wiederherstellen."
   fi
   openssl rand -base64 32 | LC_ALL=C tr '/+' '_-' | docker secret create "$totp" - >/dev/null
+fi
+if (( menu )); then
+  # Hidden values from the menu become new secrets; the names are free ones.
+  name_new_secrets
+  alerts=${FLEET_ALERTS_SECRET:-$alerts}
+  create_new_secrets
 fi
 if ! docker secret inspect "$alerts" >/dev/null 2>&1; then
   printf '# Fleet-Benachrichtigungen\n' | docker secret create "$alerts" - >/dev/null
@@ -57,5 +73,19 @@ while IFS= read -r line; do
     *) printf '%s\n' "$line" ;;
   esac
 done <<< "$template" > "$tmp"
+if (( menu )); then
+  FLEET_IMAGE_REF=$image_ref FLEET_NODE_ID=$node FLEET_TOTP_SECRET=$totp FLEET_ALERTS_SECRET=$alerts
+  filled=$(render_env "$tmp")
+  printf '%s\n' "$filled" > "$tmp"
+fi
 ln "$tmp" "$env_file"
+if (( menu )); then
+  echo "Konfiguration erstellt: $env_file. HTTPS/Proxy und Firewall für PUBLISHED_PORT einrichten (docs/SWARM.md)."
+  if ui_yesno 'Anwenden' 'update.sh jetzt ausführen? Das startet Fleet.'; then
+    rm -f -- "$tmp"
+    exec "$swarm_dir/update.sh"
+  fi
+  echo 'Noch nicht gestartet. Starten mit: ./deploy/swarm/update.sh'
+  exit 0
+fi
 echo "Konfiguration erstellt: $env_file. HTTPS/Proxy und Firewall für PUBLISHED_PORT einrichten, dann update.sh ausführen."
