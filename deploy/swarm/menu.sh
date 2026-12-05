@@ -97,9 +97,9 @@ ui_run() { # whiptail/dialog call; the answer lands in UI_OUT
   UI_H=$((rows - 2)); (( UI_H <= 30 )) || UI_H=30
   UI_W=$((cols - 4)); (( UI_W <= 100 )) || UI_W=100
   if [[ "${MENU_TOOL##*/}" == dialog ]]; then
-    buttons=(--cr-wrap --no-collapse --ok-label OK --cancel-label "$cancel" --yes-label Ja --no-label Nein)
+    buttons=(--cr-wrap --no-collapse --ok-label OK --cancel-label "$cancel" --yes-label "${UI_YES:-Ja}" --no-label "${UI_NO:-Zurück}")
   else
-    buttons=(--ok-button OK --cancel-button "$cancel" --yes-button Ja --no-button Nein)
+    buttons=(--ok-button OK --cancel-button "$cancel" --yes-button "${UI_YES:-Ja}" --no-button "${UI_NO:-Zurück}")
   fi
   local kind=$1 title=$2 text=$3
   shift 3
@@ -124,9 +124,9 @@ ui_msg() { # title text
   else printf '\n== %s ==\n%s\n' "$1" "$2"; fi
 }
 
-ui_yesno() { # title text; default is always "no"
+ui_yesno() { # title text yes-button no-button; default is always "no"
   if [[ -n "$MENU_TOOL" ]]; then
-    UI_DEFAULT_NO=1 ui_run --yesno "$1" "$2"
+    UI_DEFAULT_NO=1 UI_YES=$3 UI_NO=$4 ui_run --yesno "$1" "$2"
   else
     printf '\n== %s ==\n%s [j/N]: ' "$1" "$2"
     read_line
@@ -348,7 +348,7 @@ settings_menu() {
     menu_items "${ALL_KEYS[@]}"
     ITEMS+=(SAVE 'Änderungen prüfen und speichern')
     if ! menu_pick 'Einstellungen' "$env_file: Wert wählen, um ihn zu ändern." "${ITEMS[@]}"; then
-      if [[ "$changed" == 0 ]] || ui_yesno 'Abbrechen' 'Änderungen verwerfen?'; then
+      if [[ "$changed" == 0 ]] || ui_yesno 'Abbrechen' 'Änderungen verwerfen?' Verwerfen Zurück; then
         echo 'Nichts geändert.'
         return 1
       fi
@@ -373,7 +373,7 @@ settings_menu() {
     ui_yesno 'Änderungen' "So ändert sich $env_file:
 $diff_text
 
-Speichern?" || continue
+Speichern?" Speichern Zurück || continue
     create_new_secrets
     mv -- "$candidate" "$env_file"
     # The line prompt already printed the diff; a dialog screen is gone now.
@@ -409,7 +409,7 @@ setup_menu() {
     summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || echo "$key=${!key}"; done)
     ui_yesno 'Jetzt installieren' "$summary
 
-Mit diesen Werten installieren?" || continue
+Mit diesen Werten installieren?" Installieren Zurück || continue
     # Pull before anything is created: a wrong tag must not lose the input.
     # shellcheck disable=SC2034 # read by setup.sh
     ! menu_image=$(resolve_image "$FLEET_IMAGE_REF") || return 0

@@ -81,7 +81,7 @@ fi
 ln "$tmp" "$env_file"
 if (( menu )); then
   echo "Konfiguration erstellt: $env_file. HTTPS/Proxy und Firewall für PUBLISHED_PORT einrichten (docs/SWARM.md)."
-  if ui_yesno 'Anwenden' 'update.sh jetzt ausführen? Das startet Fleet.'; then
+  if ui_yesno 'Anwenden' 'update.sh jetzt ausführen? Das startet Fleet.' Starten Später; then
     rm -f -- "$tmp"
     exec "$swarm_dir/update.sh"
   fi

@@ -252,6 +252,10 @@ def test_settings_menu_uses_the_dialog_program_on_a_terminal(
     assert "+PUBLISHED_PORT=28003" in dialogs
     ok = "--ok-label" if tool == "dialog" else "--ok-button"
     assert ok in dialogs
+    # The buttons of a confirmation name what happens, not yes/no.
+    yes = "--yes-label" if tool == "dialog" else "--yes-button"
+    assert f"{yes} Speichern" in dialogs
+    assert f"{yes} Ausrollen" in dialogs
     # With --scrolltext the real whiptail keeps the focus on the text and Enter
     # does not confirm: only a text longer than the box may scroll.
     assert "--scrolltext" not in dialogs

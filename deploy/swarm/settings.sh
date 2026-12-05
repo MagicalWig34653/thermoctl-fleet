@@ -9,7 +9,7 @@ if [[ $# == 0 ]]; then
   # shellcheck source-path=SCRIPTDIR source=menu.sh
   source "$(dirname "$0")/menu.sh"
   settings_menu || exit 0
-  if ui_yesno 'Anwenden' 'update.sh jetzt ausführen? Das rollt Fleet neu aus.'; then
+  if ui_yesno 'Anwenden' 'update.sh jetzt ausführen? Das rollt Fleet neu aus.' Ausrollen Später; then
     exec "$swarm_dir/update.sh"
   fi
   echo 'Noch nicht ausgerollt. Anwenden mit: ./deploy/swarm/update.sh'
