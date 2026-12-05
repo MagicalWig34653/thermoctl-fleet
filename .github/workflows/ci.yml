@@ -81,6 +81,7 @@ jobs:
   # it writes the gateway's real paths. thermoctl pinned by digest (main 89bf411,
   # the first release with `health.read`).
   gateway-e2e:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       THERMOCTL_IMAGE: ghcr.io/magicalwig34653/thermoctl@sha256:8d3d05b6ba5c156b9f1f30db81ef42980955b8613a7f0f632f6b98a4203036af
