@@ -1043,9 +1043,11 @@ apartment first.
   unexpected change becomes visible. Before the first panel goes into an apartment, thermoctl
   measurements M4 (NAT or routing), M5 (what the panel network reaches, including the dongle
   console) and M6 (ESP32 restart against the Zigbee path) must all pass. If any of the three
-  fails, M5 alone included, the fallback applies: a USB Wi-Fi stick on the gateway as access
-  point, not ordered in advance. M7 (coexistence) and M8 (USB power) run during the pilot and
-  are not preconditions.
+  fails, M5 alone included, fallback variant (a) applies: a USB Wi-Fi stick on the gateway as
+  access point, not ordered in advance. M7 (coexistence) and M8 (USB power) run during the pilot
+  and are not preconditions; M9 (Matter over Wi-Fi) is a precondition only for the first Matter
+  Wi-Fi device. Setup, duration and place of each measurement are defined once, in the thermoctl
+  measurement plan.
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without

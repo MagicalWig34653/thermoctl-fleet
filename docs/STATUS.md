@@ -10,7 +10,8 @@ Wand-Panels auf (Passwort je Wohnung, „Internet Connection“ an), sein Funkch
 Thread und MultiPAN entfallen. Das Gateway-WLAN ist nur Client im Mieter-WLAN. Werkseinrichtung,
 eth0-Adressen, Firewall und Funkfirmware im Heartbeat-Block `zigbee` stehen dort. Vor dem ersten
 Panel müssen M4, M5 und M6 bestanden sein; fällt eine durch, auch M5 allein, gilt der USB-WLAN-Stick
-als Rückfall (nicht vorab bestellt); M7 und M8 laufen im Pilot. Nur Konzept,
+als Rückfall (a) (nicht vorab bestellt); M7 und M8 laufen im Pilot, M9 gilt nur vor dem ersten
+Matter-WLAN-Gerät. Nur Konzept,
 nicht gebaut. Grundlage: thermoctl `docs/konzept-hardware.md`, Abschnitt „Dongle Max“.
 
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
