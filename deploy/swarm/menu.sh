@@ -129,7 +129,7 @@ ui_yesno() { # title text yes-button no-button; default is always "no"
     UI_DEFAULT_NO=1 UI_YES=$3 UI_NO=$4 ui_run --yesno "$1" "$2"
   else
     printf '\n== %s ==\n%s [j/N]: ' "$1" "$2"
-    read_line
+    IFS= read -r UI_OUT || UI_OUT='' # end of input = no
     [[ "$UI_OUT" == [jJ] ]]
   fi
 }
@@ -337,9 +337,11 @@ settings_problems() { # candidate
   done
 }
 
-# Menu of settings.sh. Returns 0 after ./.env was written, 1 if nothing changed.
+# Menu of settings.sh. Sets menu_saved=1 after ./.env was written. Call it as a
+# plain command: behind || or if, set -e would be off and a failing step ignored.
 settings_menu() {
   local candidate problems diff_text
+  menu_saved=0
   load_values "$env_file"
   candidate=$(umask 077 && mktemp "$env_file.XXXXXX")
   # shellcheck disable=SC2064 # expand now: candidate is local
@@ -350,7 +352,7 @@ settings_menu() {
     if ! menu_pick 'Einstellungen' "$env_file: Wert wählen, um ihn zu ändern." "${ITEMS[@]}"; then
       if [[ "$changed" == 0 ]] || ui_yesno 'Abbrechen' 'Änderungen verwerfen?' Verwerfen Zurück; then
         echo 'Nichts geändert.'
-        return 1
+        return 0
       fi
       continue
     fi
@@ -367,7 +369,7 @@ settings_menu() {
     fi
     if cmp -s "$env_file" "$candidate" && [[ -z "$new_alerts$new_database_url" ]]; then
       echo 'Keine Änderungen.'
-      return 1
+      return 0
     fi
     diff_text=$(diff -u "$env_file" "$candidate" | sed 1,2d || true)
     ui_yesno 'Änderungen' "So ändert sich $env_file:
@@ -379,8 +381,18 @@ Speichern?" Speichern Zurück || continue
     # The line prompt already printed the diff; a dialog screen is gone now.
     printf 'Gespeichert: %s\n' "$env_file"
     [[ -z "$MENU_TOOL" ]] || printf '%s\n' "$diff_text"
+    # shellcheck disable=SC2034 # read by settings.sh
+    menu_saved=1
     return 0
   done
+}
+
+# What update.sh would reject later.
+setup_problems() {
+  (check_override) 2>&1 || true
+  [[ -z "${FLEET_DATABASE_SECRET-}" || -n "$new_database_url" ]] ||
+    docker secret inspect "$FLEET_DATABASE_SECRET" >/dev/null 2>&1 ||
+    echo "FLEET_DATABASE_SECRET: Docker-Secret $FLEET_DATABASE_SECRET fehlt"
 }
 
 # Menu of setup.sh: returns once "Jetzt installieren" is confirmed.
@@ -402,6 +414,7 @@ setup_menu() {
       continue
     fi
     problems=$(for key in "${keys[@]}"; do field_ok "$key" "${!key-}" || echo "$key: $FIELD_ERR"; done)
+    [[ -n "$problems" ]] || problems=$(setup_problems)
     if [[ -n "$problems" ]]; then
       ui_msg 'Installation noch nicht möglich' "$problems"
       continue

@@ -93,7 +93,7 @@ require_sqlite() {
 resolve_image() {
   local requested=$1 repository=ghcr.io/magicalwig34653/thermoctl-fleet output digest
   if [[ "${FLEET_SWARM_LOCAL_IMAGES:-0}" == 1 ]]; then
-    docker image inspect "$requested" >/dev/null
+    docker image inspect "$requested" >/dev/null || return
     printf '%s\n' "$requested"
     return
   fi
@@ -101,7 +101,7 @@ resolve_image() {
     requested="$repository:$requested"
   fi
   if [[ "$requested" == "$repository"@sha256:* && "${requested#*@sha256:}" =~ ^[0-9a-f]{64}$ ]]; then
-    docker pull "$requested" >&2
+    docker pull "$requested" >&2 || return
     printf '%s\n' "$requested"
     return
   fi

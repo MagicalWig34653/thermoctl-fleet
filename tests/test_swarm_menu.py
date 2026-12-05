@@ -296,3 +296,69 @@ def test_line_prompt_names_only_the_action_of_its_menu(stub: dict[str, str]) -> 
     setup = _menu("setup.sh", stub, ["q"])
     assert "i = installieren" in setup.stdout
     assert "s = speichern" not in setup.stdout
+
+
+def test_settings_menu_keeps_the_env_file_when_a_secret_cannot_be_created(
+    stub: dict[str, str],
+) -> None:
+    before = _configured(stub)
+    stub["STUB_SECRET_FAIL"] = "1"
+    result = _menu("settings.sh", stub, ["ALERTS", "mailer", SECRET, "", "s", "j", "n"])
+    assert result.returncode != 0
+    assert "Gespeichert" not in result.stdout
+    assert _env_file(stub).read_text() == before
+    assert not _deployed(stub)
+    assert not list(_env_file(stub).parent.glob("stack.env.*"))
+
+
+def test_setup_menu_returns_to_the_menu_when_a_digest_cannot_be_pulled(
+    stub: dict[str, str],
+) -> None:
+    _fresh(stub)
+    del stub["FLEET_SWARM_LOCAL_IMAGES"]
+    digest = "ghcr.io/magicalwig34653/thermoctl-fleet@sha256:" + "a" * 64
+    result = _menu(
+        "setup.sh",
+        stub,
+        [
+            *("FLEET_IMAGE_REF", digest),
+            *("FLEET_PUBLIC_URL", "https://fleet.test"),
+            *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
+            *("i", "j", "q"),
+        ],
+    )
+    assert "Image nicht ladbar" in result.stdout
+    assert not any(" create " in c for c in _calls(stub))
+
+
+def test_end_of_input_at_the_update_question_means_no(stub: dict[str, str]) -> None:
+    _configured(stub)
+    result = _menu("settings.sh", stub, ["PUBLISHED_PORT", "28001", "s", "j"])
+    assert result.returncode == 0, result.stderr
+    assert "nichts geändert" not in result.stderr
+    assert not _deployed(stub)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("FLEET_PROXY_NETWORK", "proxy", "FLEET_PROXY_NETWORK ist gesetzt"),
+        ("FLEET_DATABASE_SECRET", "t_database_v9", "Docker-Secret t_database_v9 fehlt"),
+    ],
+)
+def test_setup_menu_checks_what_update_would_reject(
+    stub: dict[str, str], key: str, value: str, message: str
+) -> None:
+    _fresh(stub)
+    result = _menu(
+        "setup.sh",
+        stub,
+        [
+            *("FLEET_IMAGE_REF", NEW_IMAGE, "FLEET_STACK", "t"),
+            *("FLEET_PUBLIC_URL", "https://fleet.test"),
+            *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
+            *(key, value, "i", "q"),
+        ],
+    )
+    assert message in result.stdout
+    assert not _env_file(stub).exists()

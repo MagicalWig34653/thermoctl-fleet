@@ -43,7 +43,9 @@ case "$1" in
   secret)
     # STUB_FRESH_SECRETS=1: secrets of the stack "t" exist only once created.
     case "$2" in
-      create) cat > "$STUB/secret_$3" ;;
+      create)
+        [[ "${STUB_SECRET_FAIL:-0}" == 1 ]] && exit 1
+        cat > "$STUB/secret_$3" ;;
       inspect)
         [[ "${STUB_FRESH_SECRETS:-0}" == 1 && "$3" == t_* && ! -f "$STUB/secret_$3" ]] && exit 1 ;;
     esac ;;
