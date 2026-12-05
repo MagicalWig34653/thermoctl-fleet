@@ -11,7 +11,7 @@ die Wand-Panels auf, sein Funkchip macht nur Zigbee. Beide Netze Klasse B: Strec
 `172.16.0.0/16` (Gateway `.1`, Dongle `.2`), Panel-Netz Ziel `172.20.0.0/16`; Dockers Adresspool
 außerhalb von `172.16.0.0/12`. Ob der Dongle-AP routet, ist offen (M4). Technikerzugang über
 WireGuard zur Strecke während einer Freigabe, nie zum Zigbee-Port, zum Panel-Netz nur bei
-Routing, je Gateway ein eigenes Adressfenster (M10). Vor dem ersten Panel müssen M4, M5 und M6
+Routing, je Gateway ein eigenes `/24`-Technikerfenster `T` (`T.2` Konsole des Dongles, `T.128`–`T.254` Panels nur bei Routing, M10). Vor dem ersten Panel müssen M4, M5 und M6
 bestanden sein; fällt M4 oder M5 durch, gilt der USB-WLAN-Stick (a), fällt M6 über Ethernet
 durch, läuft Zigbee über USB. Nur Konzept, nicht gebaut. Grundlage: thermoctl
 `docs/konzept-hardware.md`, Abschnitt „Dongle Max“.

@@ -1051,10 +1051,18 @@ apartment first.
   **Technician access (proposal, 2026-12-05):** during a technician release (thermoctl
   `docs/konzept-fleet.md`, step 5) the gateway forwards from the technician's tunnel address
   into the dongle link, masqueraded to `172.16.0.1`, never to port 6638; into the panel network
-  only if the dongle routes. Because every apartment uses the same ranges, the gateway maps the
-  used addresses of each network 1:1 to a `/24` window per gateway (NETMAP) that fleet assigns
-  from its address plan; the technician peer only gets the windows of the released gateway.
-  Outside a release nothing is forwarded from the tunnel into these networks. Measurement M10
+  only if the dongle routes. Because every apartment uses the same ranges, fleet assigns each
+  gateway its own `/24` technician window `T` from a fleet-wide range outside `172.16.0.0/12`
+  and outside the tunnel addresses (example `10.98.0.0/16`). The networks stay `/16`, but only
+  their few used addresses get a counterpart in the window: `T.2` maps to the dongle
+  `172.16.0.2` and reaches only its web console (port 80, never 6638); `T.128`-`T.254` map 1:1
+  (NETMAP of the `/25`) to the panels `172.20.0.128`-`172.20.0.254` and reach only their
+  diagnostic ports (ESPHome web 80, ESPHome API 6053; none yet for the NSPanel Pro), only with real routing and only if the
+  dongle's DHCP pool lies in that `/25` (M4 documents the pool); all other window addresses
+  reach nothing. The CM5 itself stays reachable via the gateway's tunnel address. The hub adds
+  `T` to the gateway peer's allowed IPs only during a release, and the technician peer may
+  reach only `T` of the released gateway. Outside a release nothing is forwarded from the
+  tunnel into these networks. Measurement M10
   must pass before this is enabled. Forwarding from `eth0`
   to LTE or tenant Wi-Fi (internet for panels) is a per-apartment setting, default off. AP
   password and console password are device secrets: local, only encrypted in the fleet
