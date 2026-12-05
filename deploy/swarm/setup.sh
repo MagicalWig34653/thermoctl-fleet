@@ -27,14 +27,10 @@ volume="${stack}_data"
 totp="${stack}_totp_v1"
 alerts="${stack}_alerts_v1"
 
-if docker service inspect "${stack}_fleet" >/dev/null 2>&1; then
-  fail 'Der Stack läuft bereits. Die zugehörige ./.env im Projektordner wiederherstellen.'
-fi
+problem=$(stack_problem "$stack")
+[[ -z "$problem" ]] || fail "$problem"
 
 if ! docker secret inspect "$totp" >/dev/null 2>&1; then
-  if docker volume inspect "$volume" >/dev/null 2>&1; then
-    fail "Zum bestehenden Volume fehlt das TOTP-Secret $totp. Originalschlüssel wiederherstellen."
-  fi
   openssl rand -base64 32 | LC_ALL=C tr '/+' '_-' | docker secret create "$totp" - >/dev/null
 fi
 if (( menu )); then

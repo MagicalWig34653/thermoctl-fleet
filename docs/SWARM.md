@@ -51,10 +51,13 @@ und ändert ihn. Im Terminal erscheint das Menü mit `whiptail` oder `dialog`
 speichern, `i` installieren, `q` abbrechen, `-` löscht einen Wert);
 `FLEET_PLAIN_PROMPT=1` erzwingt die Zeilenabfrage.
 
-- Geschrieben wird erst nach Bestätigung. `settings.sh` zeigt vorher den
-  Diff, prüft wie `update.sh` und behält Kommentare in `./.env`.
+- Die Übersicht nennt jeden Wert mit deutschem Kurznamen; der Variablenname
+  steht im Eingabefenster.
+- Geschrieben wird erst nach Bestätigung. `settings.sh` zeigt vorher jede
+  Änderung als „Name: alt → neu“, prüft wie `update.sh` und behält Kommentare in `./.env`.
+- Wer das Menü nach Eingaben verlässt, wird gefragt „Änderungen verwerfen?“.
 - `update.sh` läuft nur nach einer zweiten Bestätigung (Vorgabe: nein).
-- „ALERTS“ und „DATABASE_URL“ fragen verdeckt ab und legen beim Speichern
+- „SMTP-Zugang/Webhooks“ und „Externe Datenbank-URL“ fragen verdeckt ab und legen beim Speichern
   ein neues Docker-Secret `<STACK>_alerts_vN` bzw. `<STACK>_database_vN` an.
   Ein neues Alerts-Secret ersetzt das alte vollständig. Eine externe
   Datenbank muss weiterhin von Hand migriert werden („Externe MariaDB“).

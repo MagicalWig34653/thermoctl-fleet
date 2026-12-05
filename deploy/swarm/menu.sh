@@ -54,6 +54,37 @@ field_label() {
   esac
 }
 
+# Short German name: what the overview, the summary and the messages show.
+field_name() {
+  case "$1" in
+    FLEET_IMAGE_REF) echo 'Fleet-Image' ;;
+    FLEET_STACK) echo 'Stack-Name' ;;
+    FLEET_NODE_ID) echo 'Node-ID' ;;
+    FLEET_PUBLIC_URL) echo 'Öffentliche Adresse' ;;
+    FLEET_UI_TRUSTED_PROXIES) echo 'Vertraute Proxys' ;;
+    PUBLISHED_PORT) echo 'Veröffentlichter Port' ;;
+    FLEET_PROXY_NETWORK) echo 'Proxy-Netz' ;;
+    FLEET_CERT_FINGERPRINT) echo 'Zertifikatsabdruck' ;;
+    FLEET_WEBAUTHN_ORIGIN) echo 'Passkey-Adresse' ;;
+    FLEET_WEBAUTHN_RP_ID) echo 'Passkey-Domain' ;;
+    FLEET_WEBAUTHN_RP_NAME) echo 'Passkey-Anzeigename' ;;
+    FLEET_ALERT_SMTP_HOST) echo 'SMTP-Server' ;;
+    FLEET_ALERT_SMTP_PORT) echo 'SMTP-Port' ;;
+    FLEET_ALERT_SMTP_FROM) echo 'Alarm-Absender' ;;
+    FLEET_ALERT_SMTP_TO) echo 'Alarm-Empfänger' ;;
+    FLEET_ALERT_SMTP_TLS_MODE) echo 'SMTP-Verschlüsselung' ;;
+    FLEET_TOTP_SECRET) echo 'Secret TOTP-Schlüssel' ;;
+    FLEET_ALERTS_SECRET) echo 'Secret Benachrichtigungen' ;;
+    FLEET_DATABASE_SECRET) echo 'Secret Datenbank-URL' ;;
+    ALERTS) echo 'SMTP-Zugang/Webhooks' ;;
+    DATABASE_URL) echo 'Externe Datenbank-URL' ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# name value, in two columns (padded by characters, not bytes: umlauts).
+entry_line() { printf '%s%*s%s' "$1" $((27 - ${#1})) '' "$2"; }
+
 # 0 = acceptable, otherwise the reason in FIELD_ERR.
 field_ok() {
   local key=$1 v=$2 repository=ghcr.io/magicalwig34653/thermoctl-fleet
@@ -106,12 +137,15 @@ ui_run() { # whiptail/dialog call; the answer lands in UI_OUT
   local -a size=("$UI_H" "$UI_W") extra=()
   case "$kind" in
     --inputbox|--passwordbox) size=(12 "$UI_W") ;;
-    --menu) extra=($((UI_H - 8))) ;;
+    --menu)
+      extra=($((UI_H - 8)))
+      # The tags are internal; the list shows the German names only.
+      if [[ "${MENU_TOOL##*/}" == dialog ]]; then buttons+=(--no-tags); else buttons+=(--notags); fi ;;
     --msgbox|--yesno)
       # whiptail keeps the focus on scrollable text, so only scroll long texts.
-      local -a lines
-      IFS=$'\n' read -r -d '' -a lines <<< "$text" || true
-      [[ "${MENU_TOOL##*/}" == dialog ]] || (( ${#lines[@]} <= UI_H - 8 )) || buttons+=(--scrolltext) ;;
+      local line count=0
+      while IFS= read -r line; do count=$((count + 1)); done <<< "$text" # blank lines count too
+      [[ "${MENU_TOOL##*/}" == dialog ]] || (( count <= UI_H - 8 )) || buttons+=(--scrolltext) ;;
   esac
   UI_OUT=$("$MENU_TOOL" --backtitle "$MENU_TITLE" "${buttons[@]}" ${UI_DEFAULT:+--default-item "$UI_DEFAULT"} \
     ${UI_DEFAULT_NO:+--defaultno} --title "$title" "$kind" "$text" "${size[@]}" ${extra[@]+"${extra[@]}"} "$@" 3>&1 1>&2 2>&3)
@@ -148,10 +182,11 @@ edit_field() { # key; invalid = ask again, cancel = unchanged
   local key=$1 value=${!1-} error=''
   while :; do
     if [[ -n "$MENU_TOOL" ]]; then
-      ui_run --inputbox "$key" "$(field_label "$key")${error:+
+      ui_run --inputbox "$(field_name "$key")" "$(field_label "$key")
+In ./.env: $key${error:+
 Eingabe ungültig: $error}" "$value" || return 0
     else
-      printf '%s\n%s [%s] (leer = behalten, - = löschen): ' "$(field_label "$key")" "$key" "$value"
+      printf '%s\n%s [%s] (leer = behalten, - = löschen): ' "$(field_label "$key")" "$(field_name "$key")" "$value"
       read_line
       [[ -n "$UI_OUT" ]] || UI_OUT=$value
       [[ "$UI_OUT" != - ]] || UI_OUT=''
@@ -270,12 +305,12 @@ menu_pick() {
     n=$((n + 1))
     tags+=("${!i}")
     local next=$((i + 1))
-    printf '%2d) %-26s %s\n' "$n" "${!i}" "${!next}"
+    printf '%2d) %s\n' "$n" "${!next}"
   done
   local hint='s = speichern'
   [[ " ${tags[*]} " != *' INSTALL '* ]] || hint='i = installieren'
   while :; do
-    printf 'Nummer oder Name (%s, q = abbrechen): ' "$hint"
+    printf 'Nummer (%s, q = abbrechen): ' "$hint"
     read_line
     case "$UI_OUT" in
       q) return 1 ;;
@@ -293,9 +328,9 @@ menu_pick() {
 menu_items() { # keys... -> ITEMS
   local key
   ITEMS=()
-  for key in "$@"; do ITEMS+=("$key" "$(state_of "$key")"); done
-  ITEMS+=(ALERTS "SMTP-Zugang/Webhooks: $(hidden_state "$new_alerts" 'neu setzen (verdeckt)')")
-  ITEMS+=(DATABASE_URL "Externe DB-URL: $(hidden_state "$new_database_url" 'neu setzen (verdeckt)')")
+  for key in "$@"; do ITEMS+=("$key" "$(entry_line "$(field_name "$key")" "$(state_of "$key")")"); done
+  ITEMS+=(ALERTS "$(entry_line "$(field_name ALERTS)" "$(hidden_state "$new_alerts" 'neu setzen (verdeckt)')")")
+  ITEMS+=(DATABASE_URL "$(entry_line "$(field_name DATABASE_URL)" "$(hidden_state "$new_database_url" 'neu setzen (verdeckt)')")")
 }
 
 edit_entry() {
@@ -309,7 +344,7 @@ edit_entry() {
 missing_required() { # keys... -> one line per empty required value
   local key
   for key in "$@"; do
-    [[ "$REQUIRED_KEYS" != *" $key "* || -n "${!key-}" ]] || echo "$key: Pflichtwert fehlt"
+    [[ "$REQUIRED_KEYS" != *" $key "* || -n "${!key-}" ]] || echo "$(field_name "$key"): Pflichtwert fehlt"
   done
 }
 
@@ -333,14 +368,29 @@ settings_problems() { # candidate
   for name in FLEET_TOTP_SECRET FLEET_ALERTS_SECRET FLEET_DATABASE_SECRET; do
     [[ "$name" != FLEET_ALERTS_SECRET || -z "$new_alerts" ]] || continue
     [[ "$name" != FLEET_DATABASE_SECRET || -z "$new_database_url" ]] || continue
-    [[ -z "${!name-}" ]] || docker secret inspect "${!name}" >/dev/null 2>&1 || echo "$name: Docker-Secret ${!name} fehlt"
+    [[ -z "${!name-}" ]] || docker secret inspect "${!name}" >/dev/null 2>&1 || echo "$(field_name "$name"): Docker-Secret ${!name} fehlt"
   done
+}
+
+# One line "name: old → new" per changed value, compared with ./.env.
+change_summary() {
+  local key old new
+  for key in "${ALL_KEYS[@]}"; do
+    old=$(load_values "$env_file"; printf '%s' "${!key-}")
+    new=${!key-}
+    [[ "$old" == "$new" ]] || printf '%s: %s → %s\n' "$(field_name "$key")" "${old:-(leer)}" "${new:-(leer)}"
+  done
+}
+
+# Leaving either menu: ask first if something was entered.
+confirm_discard() {
+  [[ "$changed" == 0 ]] || ui_yesno 'Abbrechen' 'Änderungen verwerfen?' Verwerfen Zurück
 }
 
 # Menu of settings.sh. Sets menu_saved=1 after ./.env was written. Call it as a
 # plain command: behind || or if, set -e would be off and a failing step ignored.
 settings_menu() {
-  local candidate problems diff_text
+  local candidate problems summary note
   menu_saved=0
   load_values "$env_file"
   candidate=$(umask 077 && mktemp "$env_file.XXXXXX")
@@ -348,9 +398,9 @@ settings_menu() {
   trap "rm -f -- '$candidate'" EXIT
   while :; do
     menu_items "${ALL_KEYS[@]}"
-    ITEMS+=(SAVE 'Änderungen prüfen und speichern')
+    ITEMS+=(SAVE 'Speichern: Änderungen prüfen')
     if ! menu_pick 'Einstellungen' "$env_file: Wert wählen, um ihn zu ändern." "${ITEMS[@]}"; then
-      if [[ "$changed" == 0 ]] || ui_yesno 'Abbrechen' 'Änderungen verwerfen?' Verwerfen Zurück; then
+      if confirm_discard; then
         echo 'Nichts geändert.'
         return 0
       fi
@@ -367,20 +417,23 @@ settings_menu() {
       ui_msg 'Noch nicht speicherbar' "$problems"
       continue
     fi
-    if cmp -s "$env_file" "$candidate" && [[ -z "$new_alerts$new_database_url" ]]; then
+    summary=$(change_summary)
+    if [[ -z "$summary" && -z "$new_alerts$new_database_url" ]]; then
       echo 'Keine Änderungen.'
       return 0
     fi
-    diff_text=$(diff -u "$env_file" "$candidate" | sed 1,2d || true)
-    ui_yesno 'Änderungen' "So ändert sich $env_file:
-$diff_text
+    note=''
+    [[ -z "$new_alerts$new_database_url" ]] || note=$'\n\nNeu eingegebene Geheimnisse kommen in ein neues Docker-Secret, weil sich ein\nvorhandenes nicht ändern lässt. Darum wechselt der Secret-Name von selbst.'
+    ui_yesno 'Änderungen' "So ändert sich $env_file (alt → neu):
+
+$summary$note
 
 Speichern?" Speichern Zurück || continue
     create_new_secrets
     mv -- "$candidate" "$env_file"
-    # The line prompt already printed the diff; a dialog screen is gone now.
+    # The line prompt already printed the changes; a dialog screen is gone now.
     printf 'Gespeichert: %s\n' "$env_file"
-    [[ -z "$MENU_TOOL" ]] || printf '%s\n' "$diff_text"
+    [[ -z "$MENU_TOOL" ]] || printf '%s\n' "$summary"
     # shellcheck disable=SC2034 # read by settings.sh
     menu_saved=1
     return 0
@@ -389,10 +442,11 @@ Speichern?" Speichern Zurück || continue
 
 # What update.sh would reject later.
 setup_problems() {
+  stack_problem "$FLEET_STACK"
   (check_override) 2>&1 || true
   [[ -z "${FLEET_DATABASE_SECRET-}" || -n "$new_database_url" ]] ||
     docker secret inspect "$FLEET_DATABASE_SECRET" >/dev/null 2>&1 ||
-    echo "FLEET_DATABASE_SECRET: Docker-Secret $FLEET_DATABASE_SECRET fehlt"
+    echo "$(field_name FLEET_DATABASE_SECRET): Docker-Secret $FLEET_DATABASE_SECRET fehlt"
 }
 
 # Menu of setup.sh: returns once "Jetzt installieren" is confirmed.
@@ -407,19 +461,21 @@ setup_menu() {
   while :; do
     menu_items "${keys[@]}"
     ITEMS+=(INSTALL 'Jetzt installieren')
-    menu_pick 'Erstinstallation' 'Wert wählen, um ihn zu ändern. Nichts wird vor „Jetzt installieren“ angelegt.' "${ITEMS[@]}" ||
-      fail 'Einrichtung abgebrochen; nichts geändert.'
+    if ! menu_pick 'Erstinstallation' 'Wert wählen, um ihn zu ändern. Nichts wird vor „Jetzt installieren“ angelegt.' "${ITEMS[@]}"; then
+      ! confirm_discard || fail 'Einrichtung abgebrochen; nichts geändert.'
+      continue
+    fi
     if [[ "$MENU_SEL" != INSTALL ]]; then
       edit_entry "$MENU_SEL"
       continue
     fi
-    problems=$(for key in "${keys[@]}"; do field_ok "$key" "${!key-}" || echo "$key: $FIELD_ERR"; done)
+    problems=$(for key in "${keys[@]}"; do field_ok "$key" "${!key-}" || echo "$(field_name "$key"): $FIELD_ERR"; done)
     [[ -n "$problems" ]] || problems=$(setup_problems)
     if [[ -n "$problems" ]]; then
       ui_msg 'Installation noch nicht möglich' "$problems"
       continue
     fi
-    summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || echo "$key=${!key}"; done)
+    summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || { entry_line "$(field_name "$key")" "${!key}"; echo; }; done)
     ui_yesno 'Jetzt installieren' "$summary
 
 Mit diesen Werten installieren?" Installieren Zurück || continue
