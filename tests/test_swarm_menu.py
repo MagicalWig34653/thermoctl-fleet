@@ -451,3 +451,37 @@ def test_setup_menu_keeps_the_entries_when_the_stack_or_volume_is_in_the_way(
     assert "Installation noch nicht möglich" in result.stdout
     assert message in result.stdout
     assert not any(" create " in c for c in _calls(stub))
+
+
+def test_setup_summary_has_no_gaps_for_empty_values(stub: dict[str, str]) -> None:
+    _fresh(stub)
+    result = _menu(
+        "setup.sh",
+        stub,
+        [
+            *("FLEET_IMAGE_REF", NEW_IMAGE, "FLEET_STACK", "t"),
+            *("FLEET_PUBLIC_URL", "https://fleet.test"),
+            *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
+            *("FLEET_ALERT_SMTP_TLS_MODE", "implicit", "i", "n", "q", "j"),
+        ],
+    )
+    summary = result.stdout.split("== Jetzt installieren ==\n")[1]
+    values = summary.split("\n\nMit diesen Werten")[0].splitlines()
+    assert len(values) == 5, values
+    assert all(values)
+
+
+def test_long_confirmation_with_blank_lines_can_be_scrolled(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # 15 lines, 8 of them text: on 80x24 only 14 fit, blank ones count too.
+    program = tmp_path / "bin" / "whiptail"
+    program.write_text(WHIPTAIL_STUB)
+    program.chmod(0o755)
+    (Path(stub["STUB"]) / "answers").write_text("0|\n")
+    script = (
+        f'env_file=x; source "{SWARM}/menu.sh"; MENU_TOOL="{program}"; '
+        "ui_msg t $'a\\n\\nb\\n\\nc\\n\\nd\\n\\ne\\n\\nf\\n\\ng\\n\\nh'"
+    )
+    subprocess.run([BASH, "-c", script], env=stub, check=True, timeout=60)  # noqa: S603
+    assert "--scrolltext" in (Path(stub["STUB"]) / "dialogs.log").read_text()

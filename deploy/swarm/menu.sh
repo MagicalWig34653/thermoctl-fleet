@@ -143,9 +143,9 @@ ui_run() { # whiptail/dialog call; the answer lands in UI_OUT
       if [[ "${MENU_TOOL##*/}" == dialog ]]; then buttons+=(--no-tags); else buttons+=(--notags); fi ;;
     --msgbox|--yesno)
       # whiptail keeps the focus on scrollable text, so only scroll long texts.
-      local -a lines
-      IFS=$'\n' read -r -d '' -a lines <<< "$text" || true
-      [[ "${MENU_TOOL##*/}" == dialog ]] || (( ${#lines[@]} <= UI_H - 8 )) || buttons+=(--scrolltext) ;;
+      local line count=0
+      while IFS= read -r line; do count=$((count + 1)); done <<< "$text" # blank lines count too
+      [[ "${MENU_TOOL##*/}" == dialog ]] || (( count <= UI_H - 8 )) || buttons+=(--scrolltext) ;;
   esac
   UI_OUT=$("$MENU_TOOL" --backtitle "$MENU_TITLE" "${buttons[@]}" ${UI_DEFAULT:+--default-item "$UI_DEFAULT"} \
     ${UI_DEFAULT_NO:+--defaultno} --title "$title" "$kind" "$text" "${size[@]}" ${extra[@]+"${extra[@]}"} "$@" 3>&1 1>&2 2>&3)
@@ -475,7 +475,7 @@ setup_menu() {
       ui_msg 'Installation noch nicht möglich' "$problems"
       continue
     fi
-    summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || entry_line "$(field_name "$key")" "${!key}"; echo; done)
+    summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || { entry_line "$(field_name "$key")" "${!key}"; echo; }; done)
     ui_yesno 'Jetzt installieren' "$summary
 
 Mit diesen Werten installieren?" Installieren Zurück || continue
