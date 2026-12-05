@@ -403,11 +403,11 @@ Planwerten auf Messwerte umgestellt.
 
 Stand 5.12.2026. Geprüft wurde die Ausnahme in `image/common/technician/nftables.conf`
 gegen Linos Entscheidung vom 4.12. (Frage 7DECB3D1) und gegen die Sicherheitsgrundsätze
-der `CLAUDE.md`. **Ergebnis: vertretbar.** Die Ausnahme öffnet zwei UDP-Ports für das
-Netz, in dem die Mietpartei ohnehin wohnt, und sonst nichts. Drei Punkte sind erst am Muster
+der `CLAUDE.md`. **Ergebnis: vertretbar.** Die Ausnahme öffnet zwei UDP-Ports und die
+Multicast-Abfragen des Routers, nur für das Netz, in dem die Mietpartei ohnehin wohnt. Drei Punkte sind erst am Muster
 prüfbar (unten „Offen“).
 
-**Was offen ist.** Die Ausnahme steht in der input-Kette, denn die Matter-Bridge läuft im
+**Was die Regel öffnet.** Die Ausnahme steht in der input-Kette, denn die Matter-Bridge läuft im
 Host-Netz. Ein Docker-Bridge-Netz leitet mDNS-Multicast nicht weiter
 (`thermoctl/docker/compose.beispiel.yml`).
 
@@ -415,21 +415,29 @@ Host-Netz. Ein Docker-Bridge-Netz leitet mDNS-Multicast nicht weiter
 | --- | --- | --- | --- |
 | mDNS, UDP 5353 | nur `wl*` | `tenant_local4` / `tenant_local6` | Gruppe 224.0.0.251 bzw. ff02::fb oder eigene Adresse |
 | Matter, UDP 5540 | nur `wl*` | `tenant_local4` / `tenant_local6` | nur eigene Adresse (`meta pkttype host`), keine Gruppe, kein Broadcast |
+| IGMP-Abfragen / MLD-Abfragen (ICMPv6 130) | nur `wl*` | `tenant_local4` / nur fe80::/10 | beantwortet der Kernel, kein Dienst dahinter |
 
 `tenant_local4` umfasst 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 und 169.254.0.0/16,
 `tenant_local6` umfasst fe80::/10 (Link-Local) und fc00::/7 (ULA). Alles andere bleibt wie
 bisher verworfen: Ethernet, LTE, TCP (auch TCP 5540), SSH außerhalb von USB-C und jeder
 weitere Port. Die forward-Kette bleibt unverändert, neue Verbindungen von `wl*` werden
-dort weiter verworfen.
+dort weiter verworfen. IGMP und MLD kamen erst im Kreuzreview dazu, als Voraussetzung für
+die Gerätesuche. Viele WLAN-Zugangspunkte leiten Multicast nur an Geräte weiter, die auf
+die Abfragen des Routers antworten (Multicast-Snooping). Ohne diese Antworten fiele das
+Gateway nach einigen Minuten aus der mDNS-Gruppe, und Apple Home fände es nicht mehr.
 
 **Nachweis.** `tests/test_firewall_e2e.py` lädt die ausgelieferte Datei mit dem echten
 `nft` in einen eigenen Netz-Namespace (Debian 13, privilegierter Container; CI-Job
 `firewall-e2e`). Von `wlan0`, `eth0` und `wwan0` aus schickt der Test je Quelle, Ziel und
-Port ein echtes Paket, insgesamt 174 Proben. Jede Probe läuft zuerst ohne Regelwerk und
+Port ein echtes Paket, insgesamt 180 Proben. Darunter ist je Anschluss eine IGMP- und eine
+MLD-Abfrage, auf die das Gateway für die mDNS-Gruppe antworten muss. Jeder der beiden
+Durchgänge läuft in frischen Namespaces. Jede Probe läuft zuerst ohne Regelwerk und
 muss dort ankommen. Ein „verworfen“ mit Regelwerk liegt damit an der Firewall und nicht am
 Testaufbau. `tests/test_image_technician_access.py` hält zusätzlich fest, dass jede
-WLAN-Regel nur UDP 5353/5540 nennt und an eine der beiden Quellmengen gebunden ist. Die
-Mengen dürfen nur private, Link-Local- oder ULA-Netze enthalten.
+WLAN-Regel nur UDP 5353/5540 nennt und an eine der beiden Quellmengen gebunden ist. Jedes
+Netz in den beiden Mengen muss in einem der sechs entschiedenen Bereiche liegen; enger geht,
+weiter nicht. Pythons `is_private` reicht dafür nicht, es nennt zum Beispiel 2001::/32
+(Teredo, aus dem Internet erreichbar) „privat“.
 
 | Angriffsweg | Antwort der Regel | Beleg |
 | --- | --- | --- |
@@ -438,6 +446,7 @@ Mengen dürfen nur private, Link-Local- oder ULA-Netze enthalten.
 | Ethernet-Port im Kasten, LTE-Netz des Anbieters | Keine Ausnahme, alles verworfen wie bisher | E2E `eth0`, `wwan0` |
 | Gerät im Mieter-WLAN auf anderen Ports (thermoctl 8000, SSH 22, TCP 5540) | Verworfen. Mit Host-Netz hängt auch thermoctls Port 8000 am WLAN; die Firewall hält ihn zu | E2E, Port 8000, TCP 22/5540 |
 | Broadcast oder Multicast an den Matter-Port | Verworfen (nur `pkttype host`) | E2E |
+| Quelle, die der Mieter-Router selbst auf eine lokale Adresse umschreibt (VPN ins Heimnetz, Portweiterleitung mit Quell-NAT) | Kommt durch, wie jedes Gerät im WLAN | Entscheidung der Mietpartei über ihr eigenes Netz |
 | Weiterleitung in Container über `wl*` | Verworfen (forward-Kette unverändert) | `test_firewall_blocks_new_inbound_forwarding_from_every_uplink` |
 | Reboot, Docker-Neustart, Paket-Update | Eigene Tabelle, eigene Unit wie bisher, `nftables.service` maskiert | `test_firewall_unit_manages_only_its_own_table` |
 
@@ -463,7 +472,10 @@ lokale Netz der Mietpartei beschränkt.
   obwohl die Bridge laut thermoctl-Doku auch TCP annimmt. Braucht eine Steuerung TCP,
   ist das eine eigene Entscheidung und kein Nachtrag „nebenbei“.
 
-**Offen (am Muster, Karte BAC55EB3).**
+**Offen (am Muster, Karte BAC55EB3).** Am Muster auch prüfen, dass das Gateway nach mehr als
+fünf Minuten im WLAN noch in Apple Home auftaucht (Multicast-Snooping, siehe oben). Manche
+Zugangspunkte fragen mit Absender 0.0.0.0; die IGMP-Regel nimmt das nicht an, das zeigt
+sich dann genau dort.
 
 1. **Globale IPv6-Adressen.** Wählt eine Steuerung für die Verbindung die globale
    IPv6-Adresse des Gateways, schickt sie von ihrer eigenen globalen Adresse, und die
@@ -472,8 +484,9 @@ lokale Netz der Mietpartei beschränkt.
    wäre eine eigene Entscheidung.
 2. **Wer auf 5353 antwortet.** Raspberry Pi OS Lite bringt `avahi-daemon` mit. Er
    antwortet über dieselbe Ausnahme und nennt Hostnamen und Adressen. Am Muster mit
-   `ss -lunp 'sport = :5353'` prüfen, dass Hostname und Bridge-Name keine Mieter- oder
-   Raumnamen tragen.
+   `ss -lunp 'sport = :5353'` prüfen, wer auf 5353 lauscht. Von einem Laptop im WLAN mit
+   `avahi-browse -art` (oder `dns-sd -B` auf dem Mac) prüfen, dass Hostname und
+   Bridge-Name keine Mieter- oder Raumnamen tragen.
 3. **Bridge im Gateway noch nicht eingeschaltet.** In
    `image/common/agent-compose.yml` läuft thermoctl heute im Projektnetz mit
    `127.0.0.1:8000`. Für Matter braucht es Host-Netz und `THERMOCTL_BIND_HOST=127.0.0.1`

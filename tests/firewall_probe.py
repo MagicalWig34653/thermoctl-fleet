@@ -75,6 +75,13 @@ def setup() -> None:
     for name in ("all", "default"):
         _ns("gw", "sysctl", "-qw", f"net.ipv4.conf.{name}.rp_filter=0")
         _ns("gw", "sysctl", "-qw", f"net.ipv6.conf.{name}.accept_dad=0")
+        # Only the report at join time, no repeats: a membership report the
+        # peer sees must then be the answer to its own query.
+        for key in ("ipv4.conf.{}.igmpv2_unsolicited_report_interval",
+                    "ipv4.conf.{}.igmpv3_unsolicited_report_interval",
+                    "ipv6.conf.{}.mldv1_unsolicited_report_interval",
+                    "ipv6.conf.{}.mldv2_unsolicited_report_interval"):
+            _ns("gw", "sysctl", "-qw", f"net.{key.format(name)}=3600000")
     _ns("gw", "ip", "link", "set", "lo", "up")
     for link, spec in LINKS.items():
         a = _addresses(spec["n"])
@@ -149,6 +156,14 @@ def probes() -> dict[str, dict[str, Any]]:
             result[f"{link}/tcp6/ll6/unicast/{port}"] = {
                 "link": link, "proto": "tcp", "family": 6, "src": a["ll6"],
                 "dst": a["gw_ll6"], "port": port}
+        # The router's membership queries: the gateway must answer them for
+        # the mDNS group, or a snooping access point stops sending it mDNS.
+        result[f"{link}/igmp/private4/query/0"] = {
+            "link": link, "proto": "igmp", "family": 4, "src": a["private4"],
+            "dst": "224.0.0.1", "port": 0, "gw": a["gw4"]}
+        result[f"{link}/mld/ll6/query/0"] = {
+            "link": link, "proto": "mld", "family": 6, "src": a["ll6"],
+            "dst": "ff02::1", "port": 0}
     return result
 
 
@@ -214,10 +229,96 @@ def listen() -> None:
 # --- peer side -----------------------------------------------------------
 
 
+def _query(probe: dict[str, Any]) -> bool:
+    """Send an IGMPv2 / MLDv1 general query like a router and wait for the
+    gateway's v2/v1 report for the mDNS group (only an answer to a v2/v1
+    query has that type; the gateway's own join reports are v3/v2)."""
+    index = socket.if_nametoindex("p0")
+    # A raw socket bound to an address only sees packets *to* that address;
+    # the report goes to the group, so it is read on a second, unbound one.
+    if probe["proto"] == "igmp":
+        listen = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IGMP)
+        listen.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"p0")
+        # The report goes to 224.0.0.251; the peer only receives it as a member.
+        listen.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                          struct.pack("4s4si", socket.inet_aton(MDNS4), bytes(4), index))
+        raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IGMP)
+        raw.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(probe["src"]))
+        raw.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+        # Without this the peer's own kernel hears the query and answers it
+        # itself -- a report that never came from the gateway.
+        raw.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 0)
+        raw.bind((probe["src"], 0))
+        body = struct.pack("!BBH4s", 0x11, 10, 0, bytes(4))  # max response 1 s
+        raw.sendto(struct.pack("!BBH4s", 0x11, 10, _checksum(body), bytes(4)), (probe["dst"], 0))
+        want = (0x16, socket.inet_aton(MDNS4))
+        deadline = time.monotonic() + 4
+        listen.settimeout(0.2)
+        while time.monotonic() < deadline:
+            try:
+                packet = listen.recv(256)
+            except TimeoutError:
+                continue
+            header = (packet[0] & 0x0F) * 4
+            igmp = packet[header:header + 8]
+            from_gateway = packet[12:16] == socket.inet_aton(probe["gw"])
+            if from_gateway and len(igmp) == 8 and (igmp[0], igmp[4:8]) == want:
+                return True
+        return False
+    listen6 = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6)
+    listen6.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"p0")
+    # The report goes to ff02::fb; the peer only receives it as a member.
+    listen6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP,
+                       socket.inet_pton(socket.AF_INET6, MDNS6) + struct.pack("@I", index))
+    raw6 = socket.socket(socket.AF_INET6, socket.SOCK_RAW, socket.IPPROTO_ICMPV6)
+    raw6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_IF, index)
+    raw6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 1)
+    raw6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_LOOP, 0)  # as above
+    # Linux ignores an MLD query without Router Alert (RFC 3810, 6.2):
+    # hop-by-hop header with Router Alert (type 5, value 0) and PadN.
+    raw6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_HOPOPTS, bytes([0, 0, 5, 2, 0, 0, 1, 0]))
+    raw6.bind((probe["src"], 0, 0, index))
+    # MLDv1 general query, max response delay 1000 ms; the kernel fills in
+    # the ICMPv6 checksum.
+    raw6.sendto(struct.pack("!BBHHH16s", 130, 0, 0, 1000, 0, bytes(16)),
+                (probe["dst"], 0, 0, index))
+    want6 = (131, socket.inet_pton(socket.AF_INET6, MDNS6))
+    own = set(subprocess.run(  # noqa: S603 -- fixed command, test container
+        ["ip", "-6", "-o", "addr", "show", "dev", "p0"],  # noqa: S607
+        capture_output=True, text=True, check=True,
+    ).stdout.split()) | {probe["src"]}
+    own = {word.split("/")[0] for word in own}
+    deadline = time.monotonic() + 4
+    listen6.settimeout(0.2)
+    while time.monotonic() < deadline:
+        try:
+            packet, sender = listen6.recvfrom(256)
+        except TimeoutError:
+            continue
+        if sender[0].split("%")[0] in own:
+            continue  # the peer's own report, not the gateway's
+        if len(packet) >= 24 and (packet[0], packet[8:24]) == want6:
+            return True
+    return False
+
+
+def _checksum(data: bytes) -> int:
+    total: int = sum(struct.unpack(f"!{len(data) // 2}H", data))
+    total = (total >> 16) + (total & 0xFFFF)
+    total += total >> 16
+    return ~total & 0xFFFF
+
+
 def send(probe_json: str) -> None:
-    """Runs in a peer namespace: send one token for one probe."""
+    """Runs in a peer namespace: send one token for one probe. A membership
+    query has no socket on the gateway to land in; its token is printed
+    here when the gateway answered."""
     probe = json.loads(probe_json)
     token = probe["token"]
+    if probe["proto"] in {"igmp", "mld"}:
+        if _query(probe):
+            print(token, flush=True)
+        return
     family = socket.AF_INET if probe["family"] == 4 else socket.AF_INET6
     index = socket.if_nametoindex("p0")
     if probe["proto"] == "tcp":
@@ -257,25 +358,36 @@ def _round(all_probes: dict[str, dict[str, Any]], tag: str) -> list[str]:
     assert listener.stdin is not None
     assert listener.stdout is not None
     assert listener.stdout.readline().strip() == "ready"
+    time.sleep(1)  # the gateway's own join reports are out before any query
     senders = []
     for name, probe in all_probes.items():
         payload = json.dumps({**probe, "token": f"{tag}:{name}"})
         senders.append(subprocess.Popen(  # noqa: S603 -- fixed command, test container
             ["ip", "netns", "exec", f"peer_{probe['link']}",  # noqa: S607
-             sys.executable, SELF, "send", payload]))
-    for sender in senders:
-        sender.wait(timeout=20)
+             sys.executable, SELF, "send", payload], stdout=subprocess.PIPE, text=True))
+    answered = [sender.communicate(timeout=20)[0].strip() for sender in senders]
     time.sleep(0.5)  # the last datagrams still in flight
     listener.stdin.close()
     received: list[str] = json.loads(listener.stdout.readline())
+    received += [token for token in answered if token]
     listener.wait(timeout=30)
     return [token.split(":", 1)[1] for token in received if token.startswith(f"{tag}:")]
 
 
+def teardown() -> None:
+    for ns in ("gw", *(f"peer_{link}" for link in LINKS)):
+        _run("ip", "netns", "del", ns)
+
+
 def main() -> None:
-    setup()
     all_probes = probes()
+    # Fresh namespaces per round: a v2/v1 query in the first round leaves the
+    # gateway's kernel in IGMPv2/MLDv1 compatibility mode, and its join
+    # reports in the second round would look like answers.
+    setup()
     open_round = _round(all_probes, "open")
+    teardown()
+    setup()
     _ns("gw", "nft", "-f", RULESET)
     firewall_round = _round(all_probes, "firewall")
     print(json.dumps({"probes": all_probes, "open": open_round, "firewall": firewall_round}))

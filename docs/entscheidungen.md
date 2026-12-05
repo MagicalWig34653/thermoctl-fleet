@@ -8,7 +8,8 @@ oder eigene Adresse) und UDP 5540 (nur eigene Adresse) auf `wl*` aus festen Meng
 Link-Local-IPv4, Link-Local- und ULA-IPv6. TCP 5540 bleibt zu. Grund: Das WLAN-Subnetz ist beim Bau
 unbekannt; eine von NetworkManager nachgeführte Menge wäre ein weiteres bewegliches Teil an der
 Sicherheitsgrenze. Feste Bereiche halten Internet-Quellen (Portweiterleitung, offene IPv6-Firewall) sicher
-draußen. Matter verlangt nur UDP. Prüfung und offene Punkte am Muster: `docs/konzept-wohnungs-gateway.md`
+draußen. Matter verlangt nur UDP. Dazu IGMP-Abfragen (lokales IPv4) und MLD-Abfragen (fe80::/10)
+auf `wl*` (Kreuzreview): ohne Antwort darauf filtern WLAN-Zugangspunkte mit Multicast-Snooping mDNS weg. Prüfung und offene Punkte am Muster: `docs/konzept-wohnungs-gateway.md`
 Abschnitt 13.
 
 ## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)

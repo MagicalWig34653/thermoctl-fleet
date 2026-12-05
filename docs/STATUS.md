@@ -7,10 +7,12 @@ Last updated: 2026-12-05.
 - `image/common/technician/nftables.conf`: input accepts on `wl*` only UDP 5353 (to 224.0.0.251 /
   ff02::fb or the gateway's own address) and UDP 5540 (own address only), only from the sets
   `tenant_local4` (RFC 1918, 169.254/16) and `tenant_local6` (fe80::/10, fc00::/7). Ethernet, LTE,
-  TCP, forward unchanged and closed.
+  TCP, forward unchanged and closed. Plus IGMP queries (local IPv4) and MLD queries (fe80::/10)
+  on `wl*`, so access points with multicast snooping keep sending mDNS (cross review).
 - `tests/test_firewall_e2e.py` + `tests/firewall_probe.py`: the real ruleset with real `nft` in a
-  network namespace of a privileged Debian 13 container, 174 probes from `wlan0`/`eth0`/`wwan0`,
-  each first sent without the ruleset as control. CI job `firewall-e2e`
+  network namespace of a privileged Debian 13 container, 180 probes from `wlan0`/`eth0`/`wwan0`
+  (incl. IGMPv2/MLDv1 queries the gateway must answer), each first sent in fresh namespaces
+  without the ruleset as control. CI job `firewall-e2e`
   (`THERMOCTL_FIREWALL_E2E=1`). Red before the rule, green after.
 - Security review: `docs/konzept-wohnungs-gateway.md` section 13. Open at the prototype
   (BAC55EB3): global IPv6 sources, who answers on 5353 (avahi), bridge not yet switched on in

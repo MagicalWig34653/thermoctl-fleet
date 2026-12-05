@@ -47,6 +47,9 @@ LOCAL_SOURCES = {"private4", "private4_10", "linklocal4", "ll6", "ula6"}
 def _expected_with_firewall(name: str, probe: dict[str, Any]) -> bool:
     """The rule as decided, written independently of the ruleset."""
     _, _, kind, target, _ = name.split("/")
+    if probe["proto"] in {"igmp", "mld"}:
+        # The router's membership queries, so mDNS keeps flowing.
+        return bool(probe["link"] == "wlan0")
     if probe["link"] != "wlan0" or probe["proto"] != "udp" or kind not in LOCAL_SOURCES:
         return False
     if probe["port"] == 5353:
