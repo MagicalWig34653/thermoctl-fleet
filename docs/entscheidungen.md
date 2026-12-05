@@ -2,6 +2,42 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
+Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
+seit dessen Stand und hängt einen Nachtrag an. Grund: kein zweiter Bericht und keine doppelten
+Kartenvorschläge für denselben Code.
+
+## 2026-12-05: Entwurfs-PRs ohne CI, keine Zeitpläne, keine macOS-Runner (Karte 94D12E76)
+
+- **Entscheidung:** Jeder Job in `ci.yml`, `docker.yml`, `go.yml` und `image.yml` hat
+  `if: github.event.pull_request.draft != true` (Jobs nur für Tags/Handstart ausgenommen);
+  `pull_request` lauscht zusätzlich auf `ready_for_review`. Die `concurrency`-Regel vom
+  2026-12-04 bleibt, wie sie ist.
+- **Grund:** Actions-Budget bei 90 %. Ein Entwurf wird oft mehrfach nachgeschoben; die
+  volle CI braucht erst der fertige PR. `tests/test_workflows.py` hält die Regel fest.
+
+## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
+Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
+letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
+Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
+Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
+Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
+
+## 2026-12-04: Stellprobe als eigene Freigabeart mit Klasse `fix`, höchstens 1 Stunde (Karte E5305D78)
+Entscheidung: Die Stellprobe (Linos Entscheidung 10) ist das Werkzeug `control_probe` der
+neuen Klasse `fix`. Sie steht in einer eigenen Freigabeart „Ansehen, Prüfen und Stellprobe“
+(höchstens 1 Stunde, eigenes Budget im Signierdienst, Vorgabe 4 je Stunde), nicht in der
+Standardfreigabe. Alle Regeln der Probe (ein Ausgang, 5 Minuten, Rückkehr, Trockenlauf,
+Pause) liegen in thermoctl hinter dem Recht `control.probe`; der Agent prüft nur die
+Freigabe und reicht Nummer, Person und Freigabe-Id weiter. Je Aufruf ein Grund, der nur im
+Fleet-Audit steht.
+Grund: Ein Agent vor Protokoll 17 lehnt jede Freigabe ab, die `fix` nennt; in der
+Standardfreigabe hätte das alle Wartungswerkzeuge an alten Gateways gebrochen. Eine Stunde
+und ein Budget wie bei der Shell, weil die Probe physisch wirkt und der Webdienst das
+Signier-Token hält. Der Grund je Aufruf folgt dem Konzept („jeder Aufruf mit Grund im
+Audit“), geht aber nicht ans Gateway: freier Text eines Modells gehört nicht ins
+Mieterprotokoll.
+
 ## 2026-12-04: thermoctl im Agent-Compose, Token per Timer (Karte 8ACFE50A)
 Entscheidung: thermoctl ist der zweite Dienst in `image/common/agent-compose.yml`
 (`/etc/thermoctl-agent/compose.yml`), der Agent liest `http://thermoctl:8000` über das
@@ -87,6 +123,14 @@ zwei gebohrten Antennenlöchern (ca. 349 € je Wohnung; Frage 62159481). Die Va
 „nur Cloud“ (nur Dongle Max im Mieter-WLAN) wird nicht weiter verfolgt, auch nicht als
 Laborvergleich (Frage FF3177B8). Grund: eine Plattform, ein Image; „nur Cloud“ ist nicht
 ausfallsicher und widerspricht Spezifikation 1 und 6.
+
+## 2026-12-04: Gateway-Muster mit HDR-30-12 und CM5-FAN-3007-B-5V, nur Zigbee (Karte 4366C90C)
+Entscheidung (Lino, Fragen A8631F18 und 48515A12): Netzteil Mean Well HDR-30-12 und Kühler
+Waveshare CM5-FAN-3007-B-5V wie bestellt. Das Muster läuft nur mit Zigbee; der zweite Dongle Max
+für Thread wird erst gekauft, wenn eine Wohnung Thread-Geräte bekommt.
+Grund: Beide Teile sind bestellt und passen in Strombilanz (ca. 3,5–5,7 W, Spitze unter 24 W)
+und Platz (ca. 10 TE). Der Pilot braucht kein Thread, ein Stick für eine Option kostet nur
+Geld und Zeit. Konzept Fassung 4.2, Abschnitte 3, 4, 9 und 11.
 
 ## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
 Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB

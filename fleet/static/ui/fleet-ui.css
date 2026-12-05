@@ -357,6 +357,8 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .notice.warn{background:var(--amberbg);border-color:var(--warning)}
 .notice.warn svg{color:var(--amber)}
 .notice.warn p{color:var(--warning)}
+.notice.success{background:var(--mint);border-color:var(--success)}
+.notice.success svg{color:var(--green)}
 .notice b{font-weight:600}
 .apt-icon-gap{gap:8px}
 @media(max-width:900px){
@@ -954,3 +956,6 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 /* Long value badges ("3,4 GB (vorgesehen 2 GB)") wrap inside the value column instead of
    running past the panel on 390 px (acceptance check round 3, B1). */
 .wear-panel .list-row .badge{white-space:normal;flex-shrink:1;min-width:0;text-align:right}
+/* The grant just issued: after the phone cards, whose `tr:last-child` would
+   otherwise paint the (last, new) card white around its marked cells. */
+.table-wrap tbody tr.is-new,.table-wrap tbody tr.is-new td,.table-wrap tbody tr.is-new:hover{background:var(--mint)}

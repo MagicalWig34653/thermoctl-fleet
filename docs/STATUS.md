@@ -1,6 +1,43 @@
 # Status
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-05.
+
+## CI noise (2026-12-05, card 94D12E76)
+
+Draft PRs start no CI job; marking a PR "Ready for review" starts the run. One concurrency
+group per PR (decision 2026-12-04) cancels superseded PR runs. No schedules, no macOS runners;
+`tests/test_workflows.py` enforces all three.
+
+## Maintenance round (2026-12-05, card 27F2AC0A)
+
+Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): three clean-up
+card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
+rank and limits). No code changed.
+
+Second pass the same day (f-dd419e51), appended to the same report: the three proposals still
+hold; one minor new finding (two thermoctl access paths in `agent/`), no new card.
+
+## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
+
+- **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner
+  decision 10): one ordinary on/off output on for at most 5 minutes, through thermoctl's
+  own `POST /api/v1/control-probe` (thermoctl PR with the same card: rules, return by
+  control, dry run refused, one probe per gateway, 10 minutes pause, audit in the zone).
+  The agent passes output number, person and grant id; answer: admitted or refusal code,
+  no readings (`agent/control_probe.py`).
+- **Grant kind "Ansehen, Prüfen und Stellprobe"** (see, check, fix; at most 1 h; fleet UI,
+  signer and agent each enforce it). Own signer budget, default 4 per rolling hour
+  (`--max-fix-grants-per-hour`).
+- **MCP:** `output` and a one-line `reason` per call; audit "Ausgang N: reason", status
+  `ok` or `probe_<code>`; a call without answer withdraws the request.
+- **Operation:** the agent's thermoctl token needs `control.probe` next to `health.read`
+  (`docs/BETRIEB.md`). Without it, or with an older thermoctl, the probe answers
+  `tool_failed`.
+- **Known:** rolling back fleet while a probe grant is active breaks the old fleet's
+  maintenance page until the grant expires (at most 1 h): the old code does not know the
+  class `fix`. Revoke probe grants before a rollback.
+- **Tests:** `tests/test_agent_maintenance_probe.py`, probe section of
+  `tests/test_fleet_maintenance.py`.
 
 ## Gateway: network path agent → thermoctl and token file (2026-12-04, card 8ACFE50A)
 
@@ -108,6 +145,7 @@ Last updated: 2026-12-04.
 - Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
   bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
   Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
+  Beide Entscheidungen stehen auch in `docs/entscheidungen.md`.
 
 ## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
 
@@ -184,6 +222,18 @@ Last updated: 2026-12-04.
   Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
   "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
   `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
+- **Acceptance round 2 (nits):** after "Freigabe erteilen" the page says so above
+  "Aktive Freigaben" (gateway, kind, valid until) and marks the new row
+  (`?erteilt=<grant id>`, only for the person's own grant); an equal grant of theirs
+  still active for the same gateway is pointed out with the hint to revoke what is no
+  longer needed (a colleague's grant is never counted). Cross-review of PR #45 (no
+  high): own grants only, plural, row mark in the phone cards, one source for the
+  signer text. The screenshots then showed the new row's phone card white around its
+  marked cells (`tr:last-child` came later in the CSS): the rule now sits at the end,
+  browser test `test_the_new_grant_row_is_marked_as_a_whole_card`. "Signierdienst
+  nicht eingerichtet" names who sets it up (whoever runs the fleet server) and the two
+  variables. Not done: a time for "Später erneut versuchen" -- only the signer knows its
+  window.
 - **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
   (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
   it. (3) The privacy draft needs the owner's names, retention period and legal basis.
@@ -13597,3 +13647,12 @@ Simulation, completed: 156-week usage run (3296 raw findings), pentest (43 check
 ## 2026-12-02: Alarm- und Störungslisten mit Hinweis und Seitenwechsel (Karte F67807D5)
 
 Wohnungsseite, Überblick: Die Listen „Alarme“ und „Störungen – Vergangen“ zeigen je 50 Einträge pro Seite (`fleet.ui_apartment.LIST_PAGE_SIZE`). Ab mehr als 50 Einträgen steht darüber „Zeige die letzten 50 von N“ (Gesamtzahl aus der Datenbank: `Storage.count_alarms_for_apartment` / `count_events_for_apartment`, Letzteres im gewählten Zeitraum) plus „Ältere anzeigen“ / „Neuere anzeigen“ (`?alarme_seite=` / `?stoerungen_seite=`, je Liste eigene Seite, Tab und Tage bleiben erhalten; ungültige Werte fallen auf die erste, zu große auf die letzte Seite). Leerzustand unverändert. Der Statuschip fragt offene Alarme über `has_open_alarm_for_apartment` ab, nicht über die sichtbare Seite. Karte 31A8C4A5 (Wartung: „Technische Details“) war auf main schon umgesetzt, keine Änderung.
+
+## Abnahme thermoctl-Zustand, Runde 3 nachgebessert (2026-12-05, Karte 0DC50CB8)
+
+Befunde 2–7 und die Nits der Abnahme f-4b82e4b7: eigenes Symbol für „thermoctl nicht erreichbar“,
+richtiger Grund bei fehlender Geräteliste, „Funkgerät N“ statt Funkadresse, Alarm in „Zuletzt
+passiert“, Modus und Bridge-Zustand deutsch und ohne Widerspruch zur Störung, Dezimalkomma,
+Handlungsbedarf-Aufschlüsselung vollständig, Zigbee-Hinweis ohne Netzkarte unter den Werten.
+Tests: `tests/test_ui_health_abnahme_r4.py`. Offen: die Alarm-Benachrichtigung wird nicht
+wiederholt (wie bei allen Alarmen).

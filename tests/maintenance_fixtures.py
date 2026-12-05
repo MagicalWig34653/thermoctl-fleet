@@ -24,6 +24,8 @@ from agent.maintenance import MaintenanceSources
 from fleet.maintenance_signer import sign_grant
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
+    ControlProbeOutput,
+    ControlProbeStatusOutput,
     MaintenanceGrant,
     MaintenanceRequest,
     MaintenanceTool,
@@ -77,6 +79,33 @@ def seeded_container_state(container: str) -> dict[str, object]:
         "name": f"/thermoctl-{TENANT}",
         "env": [f"WIFI_PASSWORD={WIFI_PASSWORD}", f"ROOM={ROOM}"],
     }
+
+
+PROBE_OUTPUTS = [17, 23]
+
+
+class RecordingProbe:
+    """Stands in for thermoctl's control probe endpoint: records each start and
+    answers like thermoctl would, with a refusal code or a deadline."""
+
+    def __init__(self, rejection: str | None = None) -> None:
+        self.rejection = rejection
+        self.calls: list[tuple[int, str, str]] = []
+
+    def start(self, output: int, person: str, grant_id: str) -> ControlProbeOutput:
+        self.calls.append((output, person, grant_id))
+        if self.rejection is not None:
+            return ControlProbeOutput(accepted=False, rejection=self.rejection, ends_at=None)  # type: ignore[arg-type]
+        return ControlProbeOutput(
+            accepted=True,
+            rejection=None,
+            ends_at=datetime(2026, 12, 3, 12, 5, tzinfo=UTC),
+        )
+
+    def status(self) -> ControlProbeStatusOutput:
+        return ControlProbeStatusOutput(
+            outputs=list(PROBE_OUTPUTS), active_output=None, active_until=None, last_switch=None
+        )
 
 
 def seeded_sources(tmp_path: Path, **overrides: object) -> MaintenanceSources:
@@ -139,6 +168,7 @@ def seeded_sources(tmp_path: Path, **overrides: object) -> MaintenanceSources:
         "rtc_path": root / "rtc0",
         "docker_socket": root / "no-docker.sock",
         "fleet_host": None,
+        "thermoctl_probe": RecordingProbe(),
     }
     values.update(overrides)
     return MaintenanceSources(**values)  # type: ignore[arg-type]
@@ -175,6 +205,7 @@ def call(
     now: datetime | None = None,
     lines: int | None = None,
     command: str | None = None,
+    output: int | None = None,
 ) -> MaintenanceRequest:
     return MaintenanceRequest(
         request_id=uuid.uuid4().hex,
@@ -183,6 +214,7 @@ def call(
         grant=grant,
         lines=lines,
         command=command,
+        output=output,
     )
 
 

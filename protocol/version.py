@@ -89,4 +89,10 @@ between the two packages of this repository and future compatibility checks.
 # `MaintenanceRequest.command` and `ShellOutput`. Additive; an older agent drops
 # a shell request it cannot parse (the MCP call times out), nothing runs. Fleet
 # is upgraded before the agents, as for every bump.
-PROTOCOL_VERSION = 16
+# 17: adds the control probe to `protocol.maintenance` (card E5305D78, owner
+# decision 10): `ToolClass.FIX`, `MaintenanceTool.CONTROL_PROBE` and
+# `CONTROL_PROBE_STATUS`, `MaintenanceRequest.output`, `ControlProbeOutput`,
+# `ControlProbeStatusOutput`. Additive; an older agent refuses a grant naming
+# `fix` (bad_signature) and drops a probe request it cannot parse -- which is
+# why the probe has a grant kind of its own instead of joining the default one.
+PROTOCOL_VERSION = 17

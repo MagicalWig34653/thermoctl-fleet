@@ -9,7 +9,7 @@
 {# Specification section 7, "Maintenance access", and 21.4 (restricted shell).
    Shows grant metadata, token dates and the audit trail (for the shell: command
    and exit code) -- never tool answers or shell output, never tenant data. #}
-<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Befristeter Zugriff für den Wartungs-MCP (thermoctl-fleet-mcp) auf ein einzelnes Gateway: Ansehen und Prüfen, oder mit eigener Freigabe eine eingeschränkte Shell ohne Root für höchstens 1 Stunde. Keine Regelung. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen das Gateway nicht. Das Gateway prüft jede Freigabe selbst.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Befristeter Zugriff für den Wartungs-MCP (thermoctl-fleet-mcp) auf ein einzelnes Gateway: Ansehen und Prüfen, mit eigener Freigabe für höchstens 1 Stunde auch eine eingeschränkte Shell ohne Root oder eine Stellprobe (ein Ausgang höchstens 5 Minuten an, danach regelt das Gateway wieder selbst). Sonst kein Eingriff in die Regelung. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen das Gateway nicht. Das Gateway prüft jede Freigabe selbst.</p></div></div>
 
 {% if error %}
 <div class="notice error" role="alert">{{ icons.icon("alert") }}<div><b>{{ error }}</b></div></div>
@@ -28,14 +28,17 @@
 
 <section class="panel" aria-labelledby="grants-heading">
     <h2 id="grants-heading">Aktive Freigaben</h2>
+    {% if created %}{% set g = created.grant %}
+    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {{ g.kind }} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für dieses Gateway schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
+    {% endif %}
     {% if grants %}
     <div class="table-wrap labeled-cards"><table>
         <thead><tr><th>Gateway</th><th>Art</th><th>Grund</th><th>Erteilt von</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
         <tbody>
         {% for grant in grants %}
-        <tr id="grant-{{ grant.grant_id }}">
+        <tr id="grant-{{ grant.grant_id }}"{% if created and created.grant.grant_id == grant.grant_id %} class="is-new"{% endif %}>
             <td data-label="Gateway"><strong>{{ grant.apartment_id }}</strong>{% if grant.label %}<div class="tiny muted">{{ grant.label }}</div>{% endif %}</td>
-            <td data-label="Art">{% if grant.shell %}Eingeschränkte Shell{% else %}Ansehen und Prüfen{% endif %}</td>
+            <td data-label="Art">{{ grant.kind }}</td>
             <td data-label="Grund">{{ grant.reason }}</td>
             <td data-label="Erteilt von">{{ grant.username }}</td>
             <td data-label="Gültig bis">{{ grant.expires }}</td>
@@ -57,7 +60,7 @@
 <section class="panel" aria-labelledby="grant-heading">
     <h2 id="grant-heading">Gateway freigeben</h2>
     {% if not signer_ready and not grant_form.error %}
-    <div class="notice error" role="status">{{ icons.icon("lock") }}<div>Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.</div></div>
+    <div class="notice error" role="status">{{ icons.icon("lock") }}<div>Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.<p>{{ signer_setup }}</p></div></div>
     {% endif %}
     {% set f = grant_form %}
     {% if f.error %}
@@ -80,15 +83,16 @@
         </label>
         <fieldset class="grant-kind">
             <legend class="field-label-text">Art</legend>
-            <label><input type="radio" name="kind" value="maintenance"{% if f.kind != "shell" %} checked{% endif %}> Ansehen und Prüfen (höchstens {{ max_hours }} Stunden)</label>
+            <label><input type="radio" name="kind" value="maintenance"{% if f.kind not in ("shell", "probe") %} checked{% endif %}> Ansehen und Prüfen (höchstens {{ max_hours }} Stunden)</label>
+            <label><input type="radio" name="kind" value="probe"{% if f.kind == "probe" %} checked{% endif %}> Ansehen, Prüfen und Stellprobe (höchstens {{ max_probe_hours }} Stunde; schaltet einen Ausgang höchstens 5 Minuten ein, nur im scharfen Betrieb)</label>
             <label><input type="radio" name="kind" value="shell"{% if f.kind == "shell" %} checked{% endif %}> Eingeschränkte Shell (höchstens {{ max_shell_hours }} Stunde, ohne Root, Ausgabe wird nicht gespeichert)</label>
         </fieldset>
         <label for="grant-reason"><span class="field-label-text">Grund</span>
             <input type="text" id="grant-reason" name="reason" maxlength="500" required autocomplete="off" placeholder="z. B. Gateway meldet sich unregelmäßig"{% if f.reason %} value="{{ f.reason }}"{% endif %}{% if f.field == "reason" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
         </label>
         <label for="grant-hours"><span class="field-label-text">Dauer in Stunden (freiwillig)</span>
-            <input type="text" id="grant-hours" name="hours" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="leer: {{ default_hours }} bzw. {{ max_shell_hours }} bei Shell"{% if f.hours %} value="{{ f.hours }}"{% endif %} aria-describedby="{% if f.field == "hours" %}grant-error {% endif %}grant-hours-hint"{% if f.field == "hours" %} aria-invalid="true"{% endif %}>
-            <span class="tiny muted" id="grant-hours-hint">Leer lassen für die Vorgabe: Ansehen und Prüfen {{ default_hours }} Stunden, Shell {{ max_shell_hours }} Stunde. Höchstens {{ max_hours }} bzw. {{ max_shell_hours }} Stunde, auch Bruchteile wie 0,5.</span>
+            <input type="text" id="grant-hours" name="hours" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="leer: {{ default_hours }} bzw. {{ max_shell_hours }} bei Shell und Stellprobe"{% if f.hours %} value="{{ f.hours }}"{% endif %} aria-describedby="{% if f.field == "hours" %}grant-error {% endif %}grant-hours-hint"{% if f.field == "hours" %} aria-invalid="true"{% endif %}>
+            <span class="tiny muted" id="grant-hours-hint">Leer lassen für die Vorgabe: Ansehen und Prüfen {{ default_hours }} Stunden, Shell und Stellprobe {{ max_shell_hours }} Stunde. Höchstens {{ max_hours }} bzw. {{ max_shell_hours }} Stunde, auch Bruchteile wie 0,5.</span>
         </label>
         <button class="button primary" type="submit"{% if not signer_ready %} disabled{% endif %}>Freigabe erteilen</button>
     </form>
