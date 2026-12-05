@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
+Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
+letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
+Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
+Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
+Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
+
 ## 2026-12-04: Externe Instanz: Kopplung per Link, Backup-Schlüssel als Datei beim Besitzer (Lino, Karte 6ADE9278, Frage 1)
 
 - **Entscheidung (Lino, 4.12. 16:30, Frage 1):** „Vielleicht kann man das so machen, dass der
@@ -60,13 +67,6 @@ Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, 
   zweite Lösung für ein gelöstes Problem.
 - **Folge:** Neu sind nur Add-on-Seite, „Backup prüfen“ im Browser, die Quelle „externe
   Instanz“ mit Vorprüfungen und der Umzugsbericht. Fragen 1 bis 6 stehen auf der Karte.
-
-## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
-Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
-letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
-Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
-Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
-Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
 
 ## 2026-12-04: `.env` im Projektordner, eine Vorlage `.env.example` in der Wurzel (Karte 42E0A609)
 Entscheidung (Regelwerk 3A242B13 ENV-WURZEL/ENV-ORT/COMPOSE, Abschnitt 11 Schritt 1): Swarm- und
