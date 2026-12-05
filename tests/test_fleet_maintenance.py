@@ -1229,6 +1229,9 @@ def test_the_probe_grant_is_its_own_kind_and_lasts_at_most_one_hour(
     page = client.get("/ui/maintenance").text
     assert "Ansehen, Prüfen und Stellprobe" in page
     assert 'name="kind" value="probe"' in page
+    # The intro names the probe, not "no control" outright.
+    assert "eine Stellprobe (ein Ausgang höchstens 5 Minuten an" in page
+    assert "Keine Regelung." not in page
 
 
 def test_control_probe_through_mcp_reaches_thermoctl_once_and_is_audited(
