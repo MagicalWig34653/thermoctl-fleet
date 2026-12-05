@@ -847,20 +847,12 @@ def _recreate_container_with_image(
     otherwise unchanged -- section 13's own "swap, start the service"
     (step 4), against the Docker Engine API directly.
 
-    **No compose file for thermoctl/zigbee2mqtt/mosquitto exists in this
-    repository yet** (`image/common/README.md`'s own P5.4/P5.6 open
-    point: "no compose file for thermoctl/Zigbee2MQTT themselves exists
-    yet in this repository") -- this function is the documented stand-in
-    the implementation plan explicitly allows for that case ("if nothing
-    exists yet, implement against the Engine API recreate path and
-    document"). Once such compose files are added, the swap step can move
-    to the same `docker compose -f <fixed, locally shipped file> up -d
-    --pull never --force-recreate <service>` pattern `watchdog/runtime.go`
-    already uses for the agent's own self-swap (section 13's own "no
-    arbitrary compose files" is about what the cloud may hand the agent,
-    never about a fixed file shipped with the image) -- **not** done here
-    now, so as not to invent a compose file this repository does not
-    actually ship for these three services yet.
+    thermoctl is first created from the image's fixed compose file
+    (`image/common/agent-compose.yml`, card 8ACFE50A); this function then
+    swaps it in place, keeping name, mounts and network, and
+    `thermoctl.service` starts it with `--no-recreate` so the swapped
+    digest survives the next boot. Zigbee2MQTT and Mosquitto have no
+    compose service yet.
 
     Raises `httpx.HTTPError` on any step's failure. **Not itself a
     rollback**: `reconcile_desired_state`/`_rollback_to_previous` call
