@@ -1,6 +1,12 @@
 # Status
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-05.
+
+## Maintenance round (2026-12-05, card 27F2AC0A)
+
+Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): three clean-up
+card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
+rank and limits). No code changed.
 
 ## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
 
