@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" font-family="Helvetica, Arial, sans-serif" font-size="12">
+  <rect width="900" height="300" fill="#ffffff"/>
+  <defs>
+    <marker id="pf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+  </defs>
+  <text x="20" y="28" font-size="17" font-weight="bold" fill="#222">Umzug in sechs Schritten (neu ist nur Schritt 3 und 5)</text>
+  <text x="20" y="48" fill="#555">Blau: Besitzer an der Instanz · Grau: Fleet · Grün: neues Gateway. Gestrichelt: gibt es schon.</text>
+
+  <g>
+    <rect x="20" y="70" width="135" height="190" rx="10" fill="#eef4fb" stroke="#1f5fa8" stroke-width="2"/>
+    <text x="87" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#1f5fa8">1</text>
+    <text x="87" y="118" text-anchor="middle" font-weight="bold">Letztes Backup</text>
+    <text x="87" y="140" text-anchor="middle">„Backup jetzt“</text>
+    <text x="87" y="158" text-anchor="middle">drücken, Upload</text>
+    <text x="87" y="176" text-anchor="middle">abwarten</text>
+    <text x="87" y="206" text-anchor="middle" fill="#555">Add-on bleibt</text>
+    <text x="87" y="222" text-anchor="middle" fill="#555">noch in Betrieb</text>
+  </g>
+  <line x1="157" y1="165" x2="166" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <g>
+    <rect x="168" y="70" width="135" height="190" rx="10" fill="#eef4fb" stroke="#1f5fa8" stroke-width="2"/>
+    <text x="235" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#1f5fa8">2</text>
+    <text x="235" y="118" text-anchor="middle" font-weight="bold">Instanz anhalten</text>
+    <text x="235" y="140" text-anchor="middle">thermoctl-Add-on</text>
+    <text x="235" y="158" text-anchor="middle">stoppen, Zigbee2MQTT</text>
+    <text x="235" y="176" text-anchor="middle">stoppen, wenn der</text>
+    <text x="235" y="194" text-anchor="middle">Stick umzieht</text>
+    <text x="235" y="216" text-anchor="middle" fill="#b23b3b">sonst regeln zwei</text>
+    <text x="235" y="232" text-anchor="middle" fill="#b23b3b">Systeme dieselbe</text>
+    <text x="235" y="248" text-anchor="middle" fill="#b23b3b">Heizung</text>
+  </g>
+  <line x1="305" y1="165" x2="314" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <g>
+    <rect x="316" y="70" width="135" height="190" rx="10" fill="#f4f6f8" stroke="#6b7680" stroke-width="2"/>
+    <text x="383" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#333">3</text>
+    <text x="383" y="118" text-anchor="middle" font-weight="bold">Quelle wählen</text>
+    <text x="383" y="140" text-anchor="middle">Gateway einrichten,</text>
+    <text x="383" y="158" text-anchor="middle">„Daten übernehmen</text>
+    <text x="383" y="176" text-anchor="middle">aus: externe Instanz“</text>
+    <text x="383" y="206" text-anchor="middle" fill="#555">Fleet prüft Version</text>
+    <text x="383" y="222" text-anchor="middle" fill="#555">und Datenbankart</text>
+  </g>
+  <line x1="453" y1="165" x2="462" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <g>
+    <rect x="464" y="70" width="135" height="190" rx="10" fill="#f4f6f8" stroke="#6b7680" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="531" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#333">4</text>
+    <text x="531" y="118" text-anchor="middle" font-weight="bold">Schlüssel senden</text>
+    <text x="531" y="140" text-anchor="middle">Schlüsseldatei wählen,</text>
+    <text x="531" y="158" text-anchor="middle">der Browser</text>
+    <text x="531" y="176" text-anchor="middle">verschlüsselt sie nur</text>
+    <text x="531" y="194" text-anchor="middle">für dieses Gateway</text>
+    <text x="531" y="222" text-anchor="middle" fill="#555">Datei = Freigabe</text>
+  </g>
+  <line x1="601" y1="165" x2="610" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <g>
+    <rect x="612" y="70" width="135" height="190" rx="10" fill="#e6f4e7" stroke="#2e7d32" stroke-width="2"/>
+    <text x="679" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#2e7d32">5</text>
+    <text x="679" y="118" text-anchor="middle" font-weight="bold">Einspielen</text>
+    <text x="679" y="140" text-anchor="middle">Gateway entschlüsselt,</text>
+    <text x="679" y="158" text-anchor="middle">migriert die Datenbank,</text>
+    <text x="679" y="176" text-anchor="middle">schreibt den</text>
+    <text x="679" y="194" text-anchor="middle">Umzugsbericht</text>
+    <text x="679" y="222" text-anchor="middle" fill="#555">nur in ein leeres</text>
+    <text x="679" y="238" text-anchor="middle" fill="#555">Gateway</text>
+  </g>
+  <line x1="749" y1="165" x2="758" y2="165" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <g>
+    <rect x="760" y="70" width="125" height="190" rx="10" fill="#e6f4e7" stroke="#2e7d32" stroke-width="2"/>
+    <text x="822" y="94" text-anchor="middle" font-weight="bold" font-size="22" fill="#2e7d32">6</text>
+    <text x="822" y="118" text-anchor="middle" font-weight="bold">Nacharbeiten</text>
+    <text x="822" y="140" text-anchor="middle">Liste „nicht</text>
+    <text x="822" y="158" text-anchor="middle">übertragbar“</text>
+    <text x="822" y="176" text-anchor="middle">abarbeiten, z. B.</text>
+    <text x="822" y="194" text-anchor="middle">Zigbee neu koppeln</text>
+    <text x="822" y="222" text-anchor="middle" fill="#555">danach Instanz</text>
+    <text x="822" y="238" text-anchor="middle" fill="#555">trennen</text>
+  </g>
+  <text x="20" y="288" fill="#555">Schritt 4 und das Einspielen in ein leeres Gateway sind der bestehende Gerätetausch (Spezifikation 15.3). Neu: die Quelle „externe Instanz“ und der Umzugsbericht.</text>
+</svg>

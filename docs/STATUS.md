@@ -8,6 +8,25 @@ Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): thre
 card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
 rank and limits). No code changed.
 
+## Kurzkonzept externe Instanz: Backups und Umzug aufs Gateway (2026-12-04, Karte 6ADE9278)
+
+Nur Konzept, keine Umsetzung. Quelle `docs/konzepte/externe-instanz/konzept-externe-instanz.typ`
+(PDF mit `typst compile` im selben Ordner, hängt an der Karte), Diagramme in `bilder/*.svg`,
+Mockups in `mockups/` (`render.py` rendert sie in die echte Fleet-Hülle, hell/dunkel, 1280/390 px).
+Inhalt: Ist-Stand von Schritt 1 und 2, Freigaben im Add-on, Backup = thermoctl-Datenpunkt mit
+`age`, „Backup prüfen“ im Browser, Umzug als zweite Quelle im Gerätetausch (15.3) mit
+Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
+Alle sechs Fragen hat Lino am 4.12. entschieden. Fassung 3 (Nachforderung der Abnahme):
+Kopplung per Link, Backup-Schlüssel entsteht in der Instanz und wird als Datei und
+Notfallblatt heruntergeladen (Frage 1), neue Mockups für „noch nicht verbunden“, „Schlüssel
+sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Abwägung eigener
+Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
+`render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Fassung 4 (Abnahme Runde 2): Fleet-Ansicht
+mit Kopplungslink, Fehlerfälle der Kopplung im Add-on, Häkchenfelder und Auswahlkreise mit
+mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Fassung 5 (Abnahme Runde 3): Liste in der
+Fleet-Ansicht mit den Spalten der echten Seite, Bildunterschriften passend zu den Ausschnitten,
+Demodaten stimmig (5 Räume). Umsetzung danach als Karten U1–U6.
+
 ## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
 
 - **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner

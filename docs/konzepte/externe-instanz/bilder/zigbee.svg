@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" font-family="Helvetica, Arial, sans-serif" font-size="12">
+  <rect width="900" height="330" fill="#ffffff"/>
+  <defs>
+    <marker id="pf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+  </defs>
+  <text x="20" y="28" font-size="17" font-weight="bold" fill="#222">Zigbee beim Umzug: Was passiert mit den gekoppelten Geräten?</text>
+  <rect x="250" y="45" width="400" height="46" rx="8" fill="#f4f6f8" stroke="#6b7680" stroke-width="2"/>
+  <text x="450" y="65" text-anchor="middle" font-weight="bold">Zigbee2MQTT im Backup? Welcher Stick am Gateway?</text>
+  <text x="450" y="82" text-anchor="middle" fill="#555">Umzugsbericht erkennt den Fall aus dem Backup</text>
+
+  <line x1="330" y1="91" x2="115" y2="128" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <line x1="410" y1="91" x2="340" y2="128" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <line x1="490" y1="91" x2="560" y2="128" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+  <line x1="570" y1="91" x2="785" y2="128" stroke="#444" stroke-width="2" marker-end="url(#pf)"/>
+
+  <g>
+    <rect x="15" y="130" width="205" height="180" rx="10" fill="#e6f4e7" stroke="#2e7d32" stroke-width="2"/>
+    <text x="117" y="152" text-anchor="middle" font-weight="bold" fill="#2e7d32">A: Alter Stick zieht mit</text>
+    <text x="117" y="176" text-anchor="middle">Z2M im Backup und Stick</text>
+    <text x="117" y="194" text-anchor="middle">ans Gateway gesteckt</text>
+    <text x="117" y="222" text-anchor="middle" font-weight="bold">Geräte bleiben gekoppelt</text>
+    <text x="117" y="246" text-anchor="middle" fill="#555">Netzschlüssel liegt im Stick,</text>
+    <text x="117" y="262" text-anchor="middle" fill="#555">Gerätetabelle aus dem Backup</text>
+    <text x="117" y="290" text-anchor="middle" fill="#2e7d32">Aufwand: Minuten</text>
+  </g>
+  <g>
+    <rect x="235" y="130" width="205" height="180" rx="10" fill="#e6f4e7" stroke="#2e7d32" stroke-width="2"/>
+    <text x="337" y="152" text-anchor="middle" font-weight="bold" fill="#2e7d32">B: Neuer Stick, gleiche Art</text>
+    <text x="337" y="176" text-anchor="middle">z. B. EFR32 (ember) → Dongle</text>
+    <text x="337" y="194" text-anchor="middle">Max (EFR32MG24, ember)</text>
+    <text x="337" y="222" text-anchor="middle" font-weight="bold">Netz wird übernommen</text>
+    <text x="337" y="246" text-anchor="middle" fill="#555">aus coordinator_backup.json</text>
+    <text x="337" y="262" text-anchor="middle" fill="#555">am Muster zu bestätigen</text>
+    <text x="337" y="290" text-anchor="middle" fill="#2e7d32">Aufwand: Minuten</text>
+  </g>
+  <g>
+    <rect x="455" y="130" width="205" height="180" rx="10" fill="#fdf5e2" stroke="#a07800" stroke-width="2"/>
+    <text x="557" y="152" text-anchor="middle" font-weight="bold" fill="#7a5c00">C: Andere Stick-Art</text>
+    <text x="557" y="176" text-anchor="middle">z. B. Z-Stack (CC2652) oder</text>
+    <text x="557" y="194" text-anchor="middle">ConBee → Dongle Max</text>
+    <text x="557" y="222" text-anchor="middle" font-weight="bold">Alle Geräte neu koppeln</text>
+    <text x="557" y="246" text-anchor="middle" fill="#555">Zuordnung zu Räumen bleibt,</text>
+    <text x="557" y="262" text-anchor="middle" fill="#555">Checkliste je Raum</text>
+    <text x="557" y="290" text-anchor="middle" fill="#7a5c00">Aufwand: Besuch, je Gerät 1–2 min</text>
+  </g>
+  <g>
+    <rect x="675" y="130" width="210" height="180" rx="10" fill="#fdecec" stroke="#b23b3b" stroke-width="2"/>
+    <text x="780" y="152" text-anchor="middle" font-weight="bold" fill="#b23b3b">D: Z2M nicht im Backup</text>
+    <text x="780" y="176" text-anchor="middle">Normalfall beim HA-Add-on:</text>
+    <text x="780" y="194" text-anchor="middle">Z2M läuft getrennt, auch ZHA</text>
+    <text x="780" y="222" text-anchor="middle" font-weight="bold">Wie C, ohne Namen</text>
+    <text x="780" y="246" text-anchor="middle" fill="#555">Geräte erscheinen neu, ein Tipp</text>
+    <text x="780" y="262" text-anchor="middle" fill="#555">ordnet sie Raum und Rolle zu</text>
+    <text x="780" y="290" text-anchor="middle" fill="#b23b3b">Aufwand: Besuch, mehr Klicks</text>
+  </g>
+</svg>

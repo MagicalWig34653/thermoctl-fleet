@@ -1,0 +1,71 @@
+/* Nur für die Konzept-Mockups. Nutzt die Tokens aus thermoctl-ui.css/fleet-theme.css,
+   damit hell und dunkel wie in der echten Oberfläche aussehen. */
+.mk-stack{display:grid;gap:18px}
+.mk-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.mk-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}
+.mk-row:first-of-type{border-top:0}
+.mk-row .mk-grow{flex:1;min-width:0}
+.mk-row p{font-size:13px}
+.mk-row .tiny{margin-top:3px}
+/* Schalter: "aus" ist ein Ring in --muted-foreground auf --background (hell 4,8 : 1, dunkel 7,6 : 1),
+   dazu steht "An"/"Aus" als Text daneben, damit der Zustand nicht nur an Farbe hängt. */
+.mk-sw{flex:0 0 auto;display:grid;justify-items:center;gap:3px;margin-top:2px;font-size:11px;font-weight:600;color:var(--fleet-muted-text,var(--muted-foreground))}
+.mk-switch{width:42px;height:24px;border-radius:12px;background:var(--background);border:2px solid var(--muted-foreground);position:relative;box-sizing:border-box}
+.mk-switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted-foreground)}
+.mk-switch.on{background:var(--success);border-color:var(--success)}
+.mk-switch.on::after{left:20px;background:var(--background)}
+.mk-sw.disabled{opacity:.6}
+.mk-sw.disabled .mk-switch{border-style:dashed}
+.mk-list{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px}
+.mk-list li{display:flex;gap:8px;align-items:baseline}
+.mk-ok{color:var(--success);font-weight:700}
+.mk-warn{color:var(--warning);font-weight:700}
+.mk-err{color:var(--danger);font-weight:700}
+.mk-todo{color:var(--fleet-muted-text,var(--muted-foreground));font-weight:700}
+.mk-box{border:1px solid var(--border);border-radius:8px;padding:14px;background:var(--secondary)}
+.mk-box.ok{border-color:var(--success);background:var(--success-surface)}
+.mk-box.warn{border-color:var(--warning);background:var(--warning-surface)}
+.mk-box.err{border-color:var(--danger);background:var(--danger-surface)}
+/* Knöpfe auf farbigen Kästen: Rand in --foreground, sonst hebt sich die Knopffläche kaum ab (B8). */
+.mk-box .button{border:1.5px solid var(--foreground)}
+.mk-box h3{font-size:14px;margin:0 0 6px}
+.mk-box p{font-size:13px}
+.mk-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.mk-field{display:grid;gap:6px;margin-top:12px;font-size:13px}
+.mk-field input,.mk-field select{padding:9px 10px;border:1px solid var(--input,var(--border));border-radius:6px;background:var(--background);color:var(--foreground);width:100%;max-width:520px}
+.mk-choice{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:14px;margin-top:10px}
+.mk-choice.sel{border:2px solid var(--primary)}
+.mk-choice.dis{opacity:.55}
+/* Auswahlkreis und Häkchenfeld: Rand in --muted-foreground (hell 4,8, dunkel 7,6 : 1), in farbigen Kästen
+   in --foreground, dort reicht --muted-foreground auf Gelb nicht sicher (B2 Runde 2). */
+.mk-radio{flex:0 0 auto;width:18px;height:18px;border-radius:50%;border:2px solid var(--muted-foreground);margin-top:2px;box-sizing:border-box}
+.mk-choice.sel .mk-radio{border:5px solid var(--primary)}
+.mk-choice p{font-size:13px}
+.mk-check{display:flex;gap:10px;align-items:flex-start;font-size:13px;margin-top:10px}
+.mk-check span.box{width:18px;height:18px;border:2px solid var(--muted-foreground);border-radius:4px;flex:0 0 auto;box-sizing:border-box}
+.mk-box .mk-check span.box,.mk-box .mk-radio{border-color:var(--foreground)}
+.mk-steps{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;margin:4px 0 16px;color:var(--fleet-muted-text,var(--muted-foreground))}
+.mk-steps b{color:var(--foreground)}
+.mk-progress{height:8px;border-radius:4px;background:var(--muted);overflow:hidden;margin-top:10px}
+.mk-progress i{display:block;height:100%;background:var(--primary)}
+.mk-room{margin-top:14px}
+.mk-room h3{font-size:13px;margin:0 0 4px;text-transform:uppercase;letter-spacing:1px;color:var(--fleet-muted-text,var(--muted-foreground))}
+.mk-file{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:2px dashed var(--muted-foreground);border-radius:8px;padding:16px;margin-top:12px;font-size:13px;max-width:560px}
+.mk-file.done{border-style:solid;border-color:var(--success);background:var(--success-surface)}
+.mk-var{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:3px 8px;border-radius:4px;border:1.5px solid var(--foreground);margin-bottom:8px}
+.mk-var.rec{background:var(--success-surface);border-color:var(--success);color:var(--foreground)}
+.mk-big{font-size:15px;padding:12px;letter-spacing:.5px;font-family:ui-monospace,Menlo,monospace}
+code.mk{font-size:12px;word-break:break-all}
+
+/* thermoctl-Oberfläche (Add-on, Gateway): eigene schlichte Hülle */
+body.mk-tc{margin:0;background:var(--background);color:var(--foreground);font-family:var(--font-sans,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif)}
+.mk-tc-top{display:flex;align-items:center;gap:12px;padding:14px 24px;border-bottom:1px solid var(--border);background:var(--sidebar,var(--secondary))}
+.mk-tc-top .logo{width:30px;height:30px;border-radius:8px;background:var(--primary);color:var(--primary-foreground);display:grid;place-items:center;font-weight:700}
+.mk-tc-top strong{font-size:16px}
+.mk-tc-top small{display:block;font-size:11px;color:var(--muted-foreground)}
+.mk-tc-main{max-width:980px;margin:0 auto;padding:24px}
+.mk-tc-main h1{font-size:26px;letter-spacing:-.5px;margin:4px 0 6px}
+.mk-tc-main .lead{font-size:14px;color:var(--muted-foreground);max-width:720px}
+.mk-tc-main h2{font-size:16px;margin:0 0 8px}
+.mk-crumb{font-size:12px;color:var(--muted-foreground)}
+@media (max-width:640px){.mk-tc-main{padding:16px}.mk-tc-top{padding:12px 16px}.mk-tc-main h1{font-size:22px}}

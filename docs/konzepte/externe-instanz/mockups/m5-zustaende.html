@@ -1,0 +1,10 @@
+<!-- fleet: Zustände; sizes=1280-light,1280-dark -->
+<div class="page-heading"><div><div class="eyebrow">Zustände</div><h1>Leer, Laden, Fehler, ohne Rechte.</h1><p class="subtitle">So zeigen die neuen Teile, was gerade los ist und was als Nächstes zu tun ist.</p></div></div>
+<div class="mk-grid2">
+  <div class="mk-box"><h3>Leer: noch kein Backup</h3><p>Home Assistant Zuhause hat Backups noch nicht freigegeben. Der Besitzer schaltet sie im Add-on unter Einstellungen › Fleet-Verbindung ein.</p></div>
+  <div class="mk-box"><h3>Laden: Gateway spielt ein</h3><p>Schritt 2 von 3: Datenbank wird auf Version 0.30.1 gebracht. Meist unter einer Minute, die Seite aktualisiert sich selbst.</p><div class="mk-progress"><i style="width:55%"></i></div></div>
+  <div class="mk-box err"><h3>Fehler: Schlüssel passt nicht</h3><p>Mit diesem Schlüssel lässt sich das Backup nicht öffnen. Es wurde nichts verändert. Wählen Sie die Schlüsseldatei dieser Instanz, ihr Name beginnt mit „Home Assistant Zuhause“.</p><div class="mk-actions"><button class="button small">Andere Datei wählen</button></div></div>
+  <div class="mk-box err"><h3>Fehler: Instanz ist neuer</h3><p>Die Instanz hat Version 0.31.0, das Gateway 0.30.1. Aktualisieren Sie zuerst das Gateway, dann geht der Umzug weiter.</p><div class="mk-actions"><button class="button small">Zu den Updates</button></div></div>
+  <div class="mk-box warn"><h3>Überfällig</h3><p>Seit 2 Tagen kein Backup. Die Instanz meldet sich, sendet aber nichts. Fragen Sie den Besitzer, ob Backups noch freigegeben sind.</p><div class="mk-actions"><button class="button small">Backup jetzt anfordern</button></div></div>
+  <div class="mk-box"><h3>Ohne Rechte</h3><p>Sie sehen die Backups, können sie aber nicht prüfen oder einen Umzug starten. Dafür braucht Ihre Rolle das Recht „Backups verwalten“. Es vergibt, wer „Nutzer und Rollen“ verwalten darf, bei Ihnen: Lino (Administrator).</p><div class="mk-actions"><button class="button small">Lino um das Recht bitten</button></div><p class="tiny muted" style="margin-top:8px">Lino sieht die Bitte unter Nutzer und Rollen und kann sie dort mit einem Klick erteilen.</p></div>
+</div>
