@@ -717,3 +717,14 @@ def test_node_id_mismatch_names_both_ids_and_the_way(stub: dict[str, str]) -> No
     assert "OLDNODE" in result.stderr
     assert "NODE1" in result.stderr
     assert "docker node ls" in result.stderr
+
+
+def test_node_id_is_marked_read_only_in_the_list_and_not_under_the_change_header(
+    stub: dict[str, str],
+) -> None:
+    # Abnahme f-6452b15b B6: the list must not present the Node-ID like a changeable value.
+    _configured(stub)
+    shown = _menu("settings.sh", stub, _in("GRUND", "")).stdout.split("== Grunddaten ==")[1]
+    assert re.search(r"Node-ID +NODE1 \(nur Anzeige\)", shown)
+    assert not re.search(r"Fleet-Image +\S+ \(nur Anzeige\)", shown)
+    assert "Node-ID nur Anzeige" in shown

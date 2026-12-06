@@ -406,7 +406,8 @@ item_state() { # key -> what the list shows
   case "$1" in
     ALERTS) hidden_state "$new_alerts" 'neu setzen (verdeckt)' ;;
     DATABASE_URL) hidden_state "$new_database_url" 'neu setzen (verdeckt)' ;;
-    *) state_of "$1" ;;
+    *)
+      if [[ "$FIXED_KEYS" == *" $1 "* ]]; then echo "$(state_of "$1") (nur Anzeige)"; else state_of "$1"; fi ;;
   esac
 }
 menu_items() { # keys... -> ITEMS
@@ -458,7 +459,7 @@ category_menu() { # category: edit entries until "back"
   keys=($(visible_entries "$1"))
   while :; do
     menu_items "${keys[@]}"
-    menu_pick "$(category_name "$1")" 'Wert wählen, um ihn zu ändern; Zurück führt ins Hauptmenü.' "${ITEMS[@]}" || return 0
+    menu_pick "$(category_name "$1")" "Wert wählen, um ihn zu ändern${FIXED_KEYS:+ (Node-ID nur Anzeige)}; Zurück führt ins Hauptmenü." "${ITEMS[@]}" || return 0
     edit_entry "$MENU_SEL"
   done
 }
