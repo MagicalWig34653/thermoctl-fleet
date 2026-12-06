@@ -1,6 +1,12 @@
 # Status
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.
+
+## Image builds run again (2026-12-06, card 55B19ABA)
+
+`image.yml` was red in release v0.2.0: `ubuntu-latest` had moved to Ubuntu 26.04, where
+`qemu-user-static` has no install candidate (Pi image) and `systemd-repart` is missing (x86
+image). Both build jobs now run on the pinned `ubuntu-24.04`; test in `tests/test_workflows.py`.
 
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 

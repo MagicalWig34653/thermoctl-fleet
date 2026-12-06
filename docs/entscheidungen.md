@@ -269,3 +269,7 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-05: Swarm-Einstellungen über ein Menü, Flags ohne Rückfragen (Karte CA7EB431)
 - Entscheidung: `setup.sh`/`settings.sh` ohne Argument öffnen das gemeinsame Menü `deploy/swarm/menu.sh` (Muster aus dem Formular-Backend: whiptail/dialog, sonst Zeilenabfrage); `setup.sh IMAGE_REF STACK` und `settings.sh --check` bleiben ohne Rückfrage. Der Editor-Aufruf in `settings.sh` entfällt. Geheimnisse werden nur zu neuen Docker-Secrets, nie in `./.env`. `update.sh` nur nach Bestätigung.
 - Grund: Wunsch des Eigentümers (5.12.), ein Weg zum Ändern statt zwei; CI und Smoke bleiben unverändert.
+
+## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
+Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
+Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.
