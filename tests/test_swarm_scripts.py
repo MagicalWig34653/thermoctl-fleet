@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.changes_support import CHANGES_LABEL, REVISION_LABEL, typical_history
+
 ROOT = Path(__file__).resolve().parent.parent
 SWARM = ROOT / "deploy" / "swarm"
 BASH = shutil.which("bash") or "/bin/bash"
@@ -39,7 +41,15 @@ case "$1" in
   info) echo "true NODE1" ;;
   node) echo "manager-1" ;;
   network) echo "overlay swarm" ;;
-  config|image) ;;
+  config) ;;
+  image)
+    # `image inspect --format '{{index .Config.Labels "<label>"}}' REF`: the
+    # labels of an image come from $STUB/labels/<ref with / : @ as _>.<label>.
+    if [[ "$2" == inspect && "$args" == *Config.Labels* ]]; then
+      label=${args#*Config.Labels \"}; label=${label%%\"*}
+      ref=${*: -1}
+      cat "$STUB/labels/${ref//[\/:@]/_}.$label" 2>/dev/null || true
+    fi ;;
   volume) [[ "$2" == inspect && "${STUB_NO_VOLUME:-0}" == 1 ]] && exit 1 ;;
   secret)
     # STUB_FRESH_SECRETS=1: secrets of the stack "t" exist only once created.
@@ -66,7 +76,7 @@ case "$1" in
           echo "completed $(cat "$STUB/deployed_image") $(cat "$STUB/deployed_revision")"
         fi ;;
       *Replicated.Replicas*) echo 0 ;;
-      *ContainerSpec.Image*) echo old-image ;;
+      *ContainerSpec.Image*) echo "${STUB_LIVE_IMAGE:-old-image}" ;;
     esac ;;
   ps)
     [[ "${STUB_TASK:-}" == none ]] && exit 0
@@ -542,3 +552,95 @@ def test_shellcheck_follows_sourced_files_from_any_directory(script: str, tmp_pa
         check=False,
     )
     assert result.returncode == 0, result.stdout
+
+
+# ---------------------------------------------------------------------------
+# update.sh: "Was ist neu" before anything changes (card 4B3FA1A8)
+# ---------------------------------------------------------------------------
+
+FLEET = "ghcr.io/magicalwig34653/thermoctl-fleet"
+LIVE_IMAGE = f"{FLEET}@sha256:{'a' * 64}"
+UPDATE_IMAGE = f"{FLEET}@sha256:{'b' * 64}"
+
+
+def _label_file(env: dict[str, str], image: str, label: str) -> Path:
+    labels = Path(env["STUB"]) / "labels"
+    labels.mkdir(exist_ok=True)
+    return labels / f"{image.replace('/', '_').replace(':', '_').replace('@', '_')}.{label}"
+
+
+def _label(env: dict[str, str], image: str, label: str, value: str) -> None:
+    _label_file(env, image, label).write_text(value)
+
+
+def _whats_new_setup(stub: dict[str, str], tmp_path: Path, *, with_list: bool = True) -> str:
+    history, running = typical_history(tmp_path / "history")
+    stub["STUB_LIVE_IMAGE"] = LIVE_IMAGE
+    stub["STUB_NEW_AFTER"] = "0"
+    _label(stub, LIVE_IMAGE, REVISION_LABEL, running)
+    _label(stub, UPDATE_IMAGE, REVISION_LABEL, history.head())
+    if with_list:
+        _label(stub, UPDATE_IMAGE, CHANGES_LABEL, history.label())
+    return running
+
+
+def test_update_shows_what_is_new_since_the_running_revision(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _whats_new_setup(stub, tmp_path)
+    result = _run("update.sh", stub, UPDATE_IMAGE)
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "Was ist neu" in out
+    assert "- Export als CSV im Projektmenü" in out
+    assert "- Export merkt sich das letzte Format" in out
+    assert "- Fix the date parser for leap years" in out  # card id of the subject removed
+    for hidden in ("Running image change", "Ancient change", "Cover the export", "docs: status"):
+        assert hidden not in out
+    # The list comes before the rollout result.
+    assert out.index("Was ist neu") < out.index("gesund mit")
+
+
+def test_update_goes_on_with_a_hint_when_the_image_has_no_list(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _whats_new_setup(stub, tmp_path, with_list=False)
+    result = _run("update.sh", stub, UPDATE_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert "keine Änderungsliste im Image" in result.stdout
+    assert "gesund mit" in result.stdout
+
+
+def test_update_without_a_running_revision_shows_the_newest_entries(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _whats_new_setup(stub, tmp_path)
+    _label_file(stub, LIVE_IMAGE, REVISION_LABEL).unlink()
+    result = _run("update.sh", stub, UPDATE_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert "Laufende Revision unbekannt" in result.stdout
+    assert "- Export als CSV im Projektmenü" in result.stdout
+
+
+def test_update_says_so_when_the_running_revision_is_older_than_the_list(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    history, _ = typical_history(tmp_path / "history")
+    stub["STUB_LIVE_IMAGE"] = LIVE_IMAGE
+    stub["STUB_NEW_AFTER"] = "0"
+    _label(stub, LIVE_IMAGE, REVISION_LABEL, "c0ffee" * 6)  # not in the list
+    _label(stub, UPDATE_IMAGE, REVISION_LABEL, history.head())
+    _label(stub, UPDATE_IMAGE, CHANGES_LABEL, history.label("--max", "3"))
+    result = _run("update.sh", stub, UPDATE_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert "nicht in der Liste" in result.stdout
+
+
+def test_update_shows_nothing_when_the_image_does_not_change(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _whats_new_setup(stub, tmp_path)
+    stub["STUB_LIVE_IMAGE"] = UPDATE_IMAGE
+    result = _run("update.sh", stub, UPDATE_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert "Was ist neu" not in result.stdout

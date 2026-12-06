@@ -687,3 +687,33 @@ def test_dialog_menu_has_categories_search_and_descriptions(
     assert "SMTP-Server" not in hits
     prompt = next(d for d in dialogs if "--inputbox" in d and "In ./.env: PUBLISHED_PORT" in d)
     assert "Firewall" in prompt
+
+
+def test_settings_shows_the_node_id_read_only_with_the_reason(stub: dict[str, str]) -> None:
+    # Lino 6.12.: "Und wozu ist die Node ID?" -- it is not a setting but the manager
+    # holding the data volume, so settings.sh does not offer to change it.
+    _configured(stub)
+    out = _menu("settings.sh", stub, _in("GRUND", "FLEET_NODE_ID", "")).stdout
+    shown = out.split("== Grunddaten ==")[1]
+    assert re.search(r"Node-ID +NODE1", shown)
+    assert "lässt sich nicht ändern" in shown
+    assert "docker node ls" in shown
+    assert "Eingabe:" not in shown.split("Node-ID des Daten-Managers")[-1]
+
+
+def test_node_id_mismatch_names_both_ids_and_the_way(stub: dict[str, str]) -> None:
+    _configured(stub)
+    env_file = _env_file(stub)
+    env_file.write_text(env_file.read_text().replace("NODE1", "OLDNODE"))
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(SWARM / "settings.sh"), "--check"],
+        env=stub,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert "OLDNODE" in result.stderr
+    assert "NODE1" in result.stderr
+    assert "docker node ls" in result.stderr

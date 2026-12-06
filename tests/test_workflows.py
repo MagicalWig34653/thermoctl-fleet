@@ -116,3 +116,13 @@ def test_no_schedule_and_no_macos_runner(path: Path) -> None:
     jobs = workflow["jobs"]
     assert isinstance(jobs, dict)
     assert "macos" not in yaml.safe_dump(jobs), path.name
+
+
+def test_image_build_jobs_run_on_a_pinned_runner_image() -> None:
+    # `ubuntu-latest` moved to 26.04 on 2026-12: there `qemu-user-static` has no install
+    # candidate and `systemd-repart` is split out, so both image builds went red (card 55B19ABA).
+    # The builds need exact apt packages, so the runner image is pinned, not floating.
+    jobs = _load("image.yml")["jobs"]
+    assert isinstance(jobs, dict)
+    for job in ("build-pi-image", "build-x86-image"):
+        assert jobs[job]["runs-on"] == "ubuntu-24.04", job

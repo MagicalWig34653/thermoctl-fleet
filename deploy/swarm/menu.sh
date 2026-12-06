@@ -25,6 +25,7 @@ ALL_KEYS=(FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID FLEET_PUBLIC_URL FLEET_UI_TR
 # is shown but fixed (setup_menu sets both).
 HIDDEN_KEYS=''
 FIXED_KEYS=''
+FIXED_NOTE=''
 REQUIRED_KEYS=' FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID FLEET_PUBLIC_URL FLEET_UI_TRUSTED_PROXIES FLEET_TOTP_SECRET FLEET_ALERTS_SECRET '
 
 # Hidden values; they only ever reach `docker secret create` through stdin.
@@ -151,7 +152,7 @@ node_hint() { # key -> what the local manager is (FLEET_NODE_ID only)
   host=${host:+ ($host)}
   echo "Dieser Manager: $id$host"
   [[ -z "${FLEET_NODE_ID-}" || "$FLEET_NODE_ID" == "$id" ]] ||
-    echo "Achtung: Der Wert in ./.env weicht vom lokalen Manager $id$host ab; die Skripte laufen dann nicht."
+    echo "Achtung: Der Wert in ./.env weicht vom lokalen Manager $id$host ab. Die Skripte auf dem Manager mit der Node-ID $FLEET_NODE_ID ausführen (docker node ls)."
 }
 # name value, in two columns (padded by characters, not bytes: umlauts).
 entry_line() { printf '%s%*s%s' "$1" $((27 - ${#1})) '' "$2"; }
@@ -440,7 +441,8 @@ edit_entry() {
     ui_msg "$(field_name "$1")" "$(field_help "$1")${hint:+
 $hint}
 
-Die Node-ID wird von setup.sh automatisch vom lokalen Manager übernommen und lässt sich hier nicht ändern."
+
+$FIXED_NOTE"
     return 0
   fi
   case "$1" in
@@ -554,6 +556,9 @@ settings_menu() {
   local candidate problems summary note
   menu_saved=0
   load_values "$env_file"
+  # Not a setting but where the data volume lives: shown, never edited here.
+  FIXED_KEYS=' FLEET_NODE_ID '
+  FIXED_NOTE='Die Node-ID ist keine Einstellung und lässt sich nicht ändern. Weicht sie vom lokalen Manager ab, das Skript auf dem Manager mit dieser Node-ID ausführen; docker node ls zeigt die Kennungen der Manager.'
   candidate=$(umask 077 && mktemp "$env_file.XXXXXX")
   # shellcheck disable=SC2064 # expand now: candidate is local
   trap "rm -f -- '$candidate'" EXIT
@@ -619,6 +624,7 @@ setup_menu() {
   FLEET_NODE_ID=${node:?setup.sh liest die Node-ID vor dem Menü}
   HIDDEN_KEYS=' FLEET_TOTP_SECRET FLEET_ALERTS_SECRET '
   FIXED_KEYS=' FLEET_NODE_ID '
+  FIXED_NOTE='Die Node-ID wird von setup.sh automatisch vom lokalen Manager übernommen und lässt sich hier nicht ändern.'
   for key in "${ALL_KEYS[@]}"; do
     [[ "$HIDDEN_KEYS" == *" $key "* ]] || keys+=("$key")
   done

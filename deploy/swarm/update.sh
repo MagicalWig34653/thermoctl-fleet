@@ -18,6 +18,12 @@ fi
 FLEET_IMAGE=$(resolve_image "${1:-$FLEET_IMAGE_REF}")
 export FLEET_IMAGE
 
+# Before anything changes: what the new image brings compared to the running one (a fresh install has none).
+# shellcheck source-path=SCRIPTDIR/../.. source=scripts/changes.sh
+source "$project_dir/scripts/changes.sh"
+running_image=$(service_image 2>/dev/null || true)
+[[ -z "$running_image" ]] || show_whats_new "$FLEET_IMAGE" "$running_image" || true
+
 revision=$(openssl dgst -sha256 "$swarm_dir/entrypoint.sh" | awk '{print substr($NF,1,16)}')
 export FLEET_ENTRYPOINT_CONFIG="${FLEET_STACK}_entry_$revision"
 if ! docker config inspect "$FLEET_ENTRYPOINT_CONFIG" >/dev/null 2>&1; then
