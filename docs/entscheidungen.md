@@ -2,6 +2,25 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-06: Node-ID ist in settings.sh nur Anzeige, keine Einstellung (Karte CA7EB431, Abnahme f-1e7d2f2a B4)
+Linos Wortlaut (Kommentar C30039C9): „Bei Settings fehlen mir Features wie suche oder Kategorien und
+Beschreibungen je Setting. Und wozu ist die Node ID?“
+Antwort: Die Node-ID ist die Kennung des Swarm-Managers, auf dem Fleet läuft und dessen lokales Volume die
+Datenbank hält (`placement`-Bedingung im Stack). Sie ist keine Einstellung, die man wählt: `setup.sh` liest
+sie vom lokalen Manager, alle Skripte prüfen, dass sie auf diesem Manager laufen. Entscheidung: `settings.sh`
+zeigt sie wie `setup.sh` nur an (mit Erklärung, `docker node ls`), das Feld ist nicht änderbar. Ein anderer Wert
+ließe sich nie speichern und wäre ein toter Pfad. Weicht der Wert in `./.env` vom lokalen Manager ab (kopierte
+`.env`), nennt die Meldung beide IDs und den Weg: auf dem Manager mit der Node-ID aus `./.env` ausführen.
+Ein Umzug der Daten auf einen anderen Manager wäre eine Wartungsaufgabe, keine Einstellung. Ersetzt die Annahme vom 6.12. (Wortlaut lag nicht vor).
+
+## 2026-12-06: Swarm-Menü mit Suche und fünf Bereichen statt einer langen Liste (Karte CA7EB431, Kommentar C30039C9)
+Entscheidung: Das Hauptmenü zeigt „Suchen …“ und die Bereiche Grunddaten, Netz und Adresse, Anmeldung
+(Passkey), Alarm-Mails und Webhooks, Datenbank und Secrets (je mit Zahl der Werte und fehlenden Pflichtwerten);
+die Werte liegen im Bereich. Jeder Wert hat eine Beschreibung (`field_help`), die das Eingabefenster zeigt und die
+die Suche mit Kurzname und Variablenname durchsucht. Die Node-ID zeigt den lokalen Manager (ID, Hostname) und warnt
+bei Abweichung. Ein Menü, ein Skript (`menu.sh`), keine zweite Oberfläche. Grund: 19 Werte
+in einer Liste sind ohne Doku schwer zu überblicken. Die Frage zur Node-ID ist im Eintrag unten beantwortet.
+
 ## 2026-12-06: „Was ist neu“ in beiden update.sh, Liste aus dem lokalen Image (Karte 4B3FA1A8)
 Entscheidung: `deploy/swarm/update.sh` und `deploy/compose/update.sh` zeigen vor jeder Änderung die
 Einträge zwischen laufendem und neuem Image. Die CI schreibt die Liste (`scripts/image-changes.sh

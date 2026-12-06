@@ -50,11 +50,25 @@ deine Authenticator-App und melde dich unter `/ui/login` per HTTPS an.
 ### Menü: setup.sh und settings.sh
 
 `./deploy/swarm/setup.sh` (Erstinstallation) und `./deploy/swarm/settings.sh`
-(spätere Änderungen) zeigen alle Werte mit aktuellem Stand; man wählt einen
-und ändert ihn. Im Terminal erscheint das Menü mit `whiptail` oder `dialog`
+(spätere Änderungen) öffnen ein Hauptmenü mit **Suchen …** und fünf Bereichen (Grunddaten,
+Netz und Adresse, Anmeldung (Passkey), Alarm-Mails und Webhooks, Datenbank und
+Secrets), jeweils mit der Zahl der Werte und der noch fehlenden Pflichtwerte. Ein Bereich
+zeigt seine Werte mit aktuellem Stand; man wählt einen und ändert ihn. Im Terminal erscheint das Menü mit `whiptail` oder `dialog`
 (`apt install whiptail`), sonst eine nummerierte Zeilenabfrage (`s`
 speichern, `i` installieren, `q` abbrechen, `-` löscht einen Wert);
-`FLEET_PLAIN_PROMPT=1` erzwingt die Zeilenabfrage.
+`FLEET_PLAIN_PROMPT=1` erzwingt die Zeilenabfrage. In einem Bereich führt
+Abbrechen („Zurück“, in der Zeilenabfrage `q`) ins Hauptmenü.
+
+- **Suche:** sucht ohne Beachtung der Groß-/Kleinschreibung in Kurzname,
+  Beschreibung und Variablenname (`firewall` findet den veröffentlichten Port,
+  `smtp_to` den Alarm-Empfänger) und listet die Treffer zum direkten Ändern.
+- **Beschreibung:** das Eingabefenster nennt zuerst, wofür der Wert da ist,
+  dann das erwartete Format und die Variable in `./.env`.
+- **Node-ID:** unter „Grunddaten“; das Fenster nennt den lokalen Manager
+  (ID und Hostname) und warnt, wenn `./.env` einen anderen Wert enthält. Sie ist
+  die Kennung des Managers, dessen lokales Volume die Daten hält, und in beiden
+  Skripten nur zu sehen: `setup.sh` übernimmt sie selbst. Weicht sie ab, die
+  Skripte auf dem Manager mit der Node-ID aus `./.env` ausführen (`docker node ls`).
 
 - Die Übersicht nennt jeden Wert mit deutschem Kurznamen; der Variablenname
   steht im Eingabefenster.

@@ -2,6 +2,7 @@
 
 Last updated: 2026-12-06.
 
+
 ## Image builds run again (2026-12-06, card 55B19ABA)
 
 `image.yml` was red in release v0.2.0: `ubuntu-latest` had moved to Ubuntu 26.04, where
@@ -18,6 +19,12 @@ hint, the update goes on. `scripts/changes.sh` is part of the deploy branch expo
 Tests: `tests/test_was_ist_neu.py`, `tests/test_swarm_scripts.py`. Not covered: a first run
 against a real GHCR image (the label appears with the first image built after this change).
 
+## Node-ID in settings.sh read-only (2026-12-06, card CA7EB431)
+
+The Node-ID is the manager that holds the data volume, not a setting. `settings.sh` now shows it with the
+reason and no input field; a mismatching `./.env` reports both IDs and says to run the script on the
+manager named there (`docker node ls`). Decision with Lino's wording: `docs/entscheidungen.md`.
+
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 
 `deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu
@@ -27,6 +34,9 @@ confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged
 `settings.sh` no longer opens `$EDITOR`.
 Follow-up 2026-12-06 (acceptance f-fd998763): German short names in the overview, "alt → neu"
 instead of a diff, discard question in both menus, stack/volume check inside the setup menu.
+Follow-up 2026-12-06 (card CA7EB431, comment C30039C9): the main menu has "Suchen …" and five
+categories; every setting has a description in its edit dialog and in the search; the Node-ID
+shows the local manager (ID, hostname) and warns on a mismatch (read-only in `setup.sh`).
 
 ## CI noise (2026-12-05, card 94D12E76)
 
