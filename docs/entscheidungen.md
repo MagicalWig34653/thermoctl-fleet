@@ -2,6 +2,15 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-06: Swarm-Menü mit Suche und fünf Bereichen statt einer langen Liste (Karte CA7EB431, Kommentar C30039C9)
+Entscheidung: Das Hauptmenü zeigt „Suchen …“ und die Bereiche Grunddaten, Netz und Adresse, Anmeldung
+(Passkey), Alarm-Mails und Webhooks, Datenbank und Secrets (je mit Zahl der Werte und fehlenden Pflichtwerten);
+die Werte liegen im Bereich. Jeder Wert hat eine Beschreibung (`field_help`), die das Eingabefenster zeigt und die
+die Suche mit Kurzname und Variablenname durchsucht. Die Node-ID zeigt den lokalen Manager (ID, Hostname) und warnt
+bei Abweichung; in `setup.sh` ist sie fest. Ein Menü, ein Skript (`menu.sh`), keine zweite Oberfläche. Grund: 19 Werte
+in einer Liste sind ohne Doku schwer zu überblicken. Annahme: „Node ID“ im Kommentar heißt, dass sie im Menü sichtbar
+und erklärt sein soll; der Wortlaut des Kommentars lag nicht vor (Todolino abgemeldet).
+
 ## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
 Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
 die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im

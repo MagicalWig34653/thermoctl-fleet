@@ -37,6 +37,7 @@ echo "docker $*" >> "$STUB/calls.log"
 args="$*"
 case "$1" in
   info) echo "true NODE1" ;;
+  node) echo "manager-1" ;;
   network) echo "overlay swarm" ;;
   config|image) ;;
   volume) [[ "$2" == inspect && "${STUB_NO_VOLUME:-0}" == 1 ]] && exit 1 ;;

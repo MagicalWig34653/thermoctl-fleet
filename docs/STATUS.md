@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.
 
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 
@@ -11,6 +11,9 @@ confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged
 `settings.sh` no longer opens `$EDITOR`.
 Follow-up 2026-12-06 (acceptance f-fd998763): German short names in the overview, "alt → neu"
 instead of a diff, discard question in both menus, stack/volume check inside the setup menu.
+Follow-up 2026-12-06 (card CA7EB431, comment C30039C9): the main menu has "Suchen …" and five
+categories; every setting has a description in its edit dialog and in the search; the Node-ID
+shows the local manager (ID, hostname) and warns on a mismatch (read-only in `setup.sh`).
 
 ## CI noise (2026-12-05, card 94D12E76)
 
