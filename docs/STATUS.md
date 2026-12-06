@@ -31,6 +31,8 @@ Last updated: 2026-12-05.
 hidden input for new alerts/database secrets, diff before saving, `update.sh` only after
 confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged.
 `settings.sh` no longer opens `$EDITOR`.
+Follow-up 2026-12-06 (acceptance f-fd998763): German short names in the overview, "alt → neu"
+instead of a diff, discard question in both menus, stack/volume check inside the setup menu.
 
 ## CI noise (2026-12-05, card 94D12E76)
 

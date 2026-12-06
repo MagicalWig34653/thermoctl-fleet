@@ -19,6 +19,14 @@ draußen. Matter verlangt nur UDP. Dazu IGMP-Abfragen (lokales IPv4) und MLD-Abf
 auf `wl*` (Kreuzreview): ohne Antwort darauf filtern WLAN-Zugangspunkte mit Multicast-Snooping mDNS weg. Prüfung und offene Punkte am Muster: `docs/konzept-wohnungs-gateway.md`
 Abschnitt 13.
 
+## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
+Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
+die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
+Eingabefenster. Statt `diff -u` zeigt `settings.sh` „Name: alt → neu“. Beide Menüs fragen beim
+Verlassen mit Eingaben (`confirm_discard`). Die Stack-/Volume-Prüfung (`stack_problem`) gilt für
+Menü und Flag-Aufruf. Grund: Wer das Menü zum ersten Mal sieht, soll es ohne Doku verstehen, und
+Eingaben dürfen nicht stillschweigend verloren gehen.
+
 ## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
 Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
 seit dessen Stand und hängt einen Nachtrag an. Grund: kein zweiter Bericht und keine doppelten

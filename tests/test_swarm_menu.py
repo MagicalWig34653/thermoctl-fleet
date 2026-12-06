@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import pty
+import re
 import select
 import stat
 import subprocess
@@ -68,10 +69,12 @@ def test_settings_menu_shows_all_values_diff_and_saves_without_update(
     before = _configured(stub)
     result = _menu("settings.sh", stub, ["PUBLISHED_PORT", "28001", "s", "j", "n"])
     assert result.returncode == 0, result.stderr
-    for key in ("FLEET_IMAGE_REF", "FLEET_STACK", "FLEET_ALERT_SMTP_TLS_MODE"):
-        assert key in result.stdout
+    for name in ("Fleet-Image", "Stack-Name", "SMTP-Verschlüsselung"):
+        assert name in result.stdout
     assert "https://fleet.test" in result.stdout
-    assert "+PUBLISHED_PORT=28001" in result.stdout
+    assert "Veröffentlichter Port: (leer) → 28001" in result.stdout
+    assert "@@" not in result.stdout
+    assert "neues Docker-Secret" not in result.stdout
     assert _env_file(stub).read_text() == before + "PUBLISHED_PORT=28001\n"
     assert stat.S_IMODE(_env_file(stub).stat().st_mode) == 0o600
     assert not _deployed(stub)
@@ -121,7 +124,7 @@ def test_settings_menu_asks_again_for_an_invalid_value_and_clears_with_dash(
 def test_settings_menu_refuses_to_save_without_required_values(stub: dict[str, str]) -> None:
     before = _env_file(stub).read_text()
     result = _menu("settings.sh", stub, ["s", "q"])
-    assert "FLEET_PUBLIC_URL" in result.stdout
+    assert "Öffentliche Adresse: Pflichtwert fehlt" in result.stdout
     assert _env_file(stub).read_text() == before
 
 
@@ -144,6 +147,10 @@ def test_settings_menu_stores_hidden_values_in_a_new_docker_secret(
     text = _env_file(stub).read_text()
     assert "FLEET_DATABASE_SECRET=t_database_v1\n" in text
     assert "FLEET_ALERTS_SECRET=t_alerts_v1\n" in text
+    assert "Secret Benachrichtigungen: totp" not in result.stdout
+    assert "→ t_alerts_v1" in result.stdout
+    assert "→ t_database_v1" in result.stdout
+    assert "neues Docker-Secret" in result.stdout
     for output in (result.stdout, result.stderr, text, "\n".join(_calls(stub))):
         assert SECRET not in output
 
@@ -188,7 +195,7 @@ def test_setup_menu_installs_nothing_while_required_values_are_missing(
 ) -> None:
     _fresh(stub)
     result = _menu("setup.sh", stub, ["i", "q"])
-    assert "FLEET_IMAGE_REF" in result.stdout
+    assert "Fleet-Image: Pflichtfeld" in result.stdout
     assert not _env_file(stub).exists()
     assert not any(" create " in c for c in _calls(stub))
 
@@ -252,7 +259,10 @@ def test_settings_menu_uses_the_dialog_program_on_a_terminal(
     assert "PUBLISHED_PORT=28003\n" in _env_file(stub).read_text()
     dialogs = (Path(stub["STUB"]) / "dialogs.log").read_text()
     assert "--menu" in dialogs
-    assert "+PUBLISHED_PORT=28003" in dialogs
+    assert "Veröffentlichter Port: (leer) → 28003" in dialogs
+    assert "@@" not in dialogs
+    # The list shows German names; the internal tags stay hidden.
+    assert ("--no-tags" if tool == "dialog" else "--notags") in dialogs
     ok = "--ok-label" if tool == "dialog" else "--ok-button"
     assert ok in dialogs
     # The buttons of a confirmation name what happens, not yes/no.
@@ -277,7 +287,7 @@ def test_setup_menu_returns_to_the_menu_when_the_image_cannot_be_pulled(
             *("FLEET_IMAGE_REF", "1.4.0"),
             *("FLEET_PUBLIC_URL", "https://fleet.test"),
             *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
-            *("i", "j", "q"),
+            *("i", "j", "q", "j"),
         ],
     )
     assert "Image nicht ladbar" in result.stdout
@@ -291,7 +301,7 @@ def test_line_prompt_names_only_the_action_of_its_menu(stub: dict[str, str]) -> 
     settings = _menu("settings.sh", stub, ["PUBLISHED_PORT", "28001", "s", "j", "n"])
     assert "s = speichern" in settings.stdout
     assert "installieren" not in settings.stdout
-    assert settings.stdout.count("+PUBLISHED_PORT=28001") == 1
+    assert settings.stdout.count("(leer) → 28001") == 1
     _fresh(stub)
     setup = _menu("setup.sh", stub, ["q"])
     assert "i = installieren" in setup.stdout
@@ -324,7 +334,7 @@ def test_setup_menu_returns_to_the_menu_when_a_digest_cannot_be_pulled(
             *("FLEET_IMAGE_REF", digest),
             *("FLEET_PUBLIC_URL", "https://fleet.test"),
             *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
-            *("i", "j", "q"),
+            *("i", "j", "q", "j"),
         ],
     )
     assert "Image nicht ladbar" in result.stdout
@@ -357,8 +367,121 @@ def test_setup_menu_checks_what_update_would_reject(
             *("FLEET_IMAGE_REF", NEW_IMAGE, "FLEET_STACK", "t"),
             *("FLEET_PUBLIC_URL", "https://fleet.test"),
             *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
-            *(key, value, "i", "q"),
+            *(key, value, "i", "q", "j"),
         ],
     )
     assert message in result.stdout
     assert not _env_file(stub).exists()
+
+
+@pytest.mark.parametrize("script", ["settings.sh", "setup.sh"])
+def test_overview_shows_german_names_instead_of_variables_and_english_entries(
+    stub: dict[str, str], script: str
+) -> None:
+    if script == "setup.sh":
+        _fresh(stub)
+    else:
+        _configured(stub)
+    out = _menu(script, stub, ["q"]).stdout
+    entries = [line for line in out.splitlines() if re.match(r" ?\d+\) ", line)]
+    assert len(entries) > 10
+    for raw in ("FLEET_", "PUBLISHED_PORT", "ALERTS", "DATABASE_URL", "SAVE", "INSTALL"):
+        assert not [line for line in entries if raw in line.split("  ")[0]], raw
+    assert re.search(r"Öffentliche Adresse +(https://fleet.test|\(fehlt, Pflicht\))", out)
+    assert "SMTP-Zugang/Webhooks" in out
+    assert ("Jetzt installieren" if script == "setup.sh" else "Speichern") in entries[-1]
+
+
+def test_setup_menu_asks_before_it_discards_entries(stub: dict[str, str]) -> None:
+    _fresh(stub)
+    result = _menu(
+        "setup.sh", stub, ["FLEET_PUBLIC_URL", "https://fleet.test", "q", "n", "q", "j"]
+    )
+    assert result.stdout.count("Änderungen verwerfen?") == 2
+    assert result.stdout.count("== Erstinstallation ==") == 3  # "no" returns to the menu
+    assert "abgebrochen; nichts geändert" in result.stderr
+    assert not _env_file(stub).exists()
+
+
+def test_setup_menu_leaves_without_question_when_nothing_was_entered(
+    stub: dict[str, str],
+) -> None:
+    _fresh(stub)
+    result = _menu("setup.sh", stub, ["q"])
+    assert "verwerfen" not in result.stdout
+    assert "abgebrochen" in result.stderr
+
+
+def test_setup_dialog_asks_before_it_discards_entries(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _fresh(stub)
+    program = tmp_path / "bin" / "whiptail"
+    program.write_text(WHIPTAIL_STUB)
+    program.chmod(0o755)
+    # enter a value, Esc in the menu, keep, Esc again, discard
+    (Path(stub["STUB"]) / "answers").write_text(
+        "0|FLEET_STACK\n0|x\n255|\n1|\n1|\n0|\n"
+    )
+    assert _on_terminal("setup.sh", stub) != 0
+    dialogs = (Path(stub["STUB"]) / "dialogs.log").read_text()
+    assert dialogs.count("Änderungen verwerfen?") == 2
+    assert not _env_file(stub).exists()
+
+
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [("STUB_NO_SERVICE", "Der Stack läuft bereits"), ("STUB_NO_VOLUME", "TOTP-Secret")],
+)
+def test_setup_menu_keeps_the_entries_when_the_stack_or_volume_is_in_the_way(
+    stub: dict[str, str], missing: str, message: str
+) -> None:
+    _fresh(stub)
+    del stub[missing]  # the service resp. the data volume exists
+    result = _menu(
+        "setup.sh",
+        stub,
+        [
+            *("FLEET_IMAGE_REF", NEW_IMAGE, "FLEET_STACK", "t"),
+            *("FLEET_PUBLIC_URL", "https://fleet.test"),
+            *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
+            *("i", "q", "j"),
+        ],
+    )
+    assert "Installation noch nicht möglich" in result.stdout
+    assert message in result.stdout
+    assert not any(" create " in c for c in _calls(stub))
+
+
+def test_setup_summary_has_no_gaps_for_empty_values(stub: dict[str, str]) -> None:
+    _fresh(stub)
+    result = _menu(
+        "setup.sh",
+        stub,
+        [
+            *("FLEET_IMAGE_REF", NEW_IMAGE, "FLEET_STACK", "t"),
+            *("FLEET_PUBLIC_URL", "https://fleet.test"),
+            *("FLEET_UI_TRUSTED_PROXIES", "10.0.0.0/24"),
+            *("FLEET_ALERT_SMTP_TLS_MODE", "implicit", "i", "n", "q", "j"),
+        ],
+    )
+    summary = result.stdout.split("== Jetzt installieren ==\n")[1]
+    values = summary.split("\n\nMit diesen Werten")[0].splitlines()
+    assert len(values) == 5, values
+    assert all(values)
+
+
+def test_long_confirmation_with_blank_lines_can_be_scrolled(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # 15 lines, 8 of them text: on 80x24 only 14 fit, blank ones count too.
+    program = tmp_path / "bin" / "whiptail"
+    program.write_text(WHIPTAIL_STUB)
+    program.chmod(0o755)
+    (Path(stub["STUB"]) / "answers").write_text("0|\n")
+    script = (
+        f'env_file=x; source "{SWARM}/menu.sh"; MENU_TOOL="{program}"; '
+        "ui_msg t $'a\\n\\nb\\n\\nc\\n\\nd\\n\\ne\\n\\nf\\n\\ng\\n\\nh'"
+    )
+    subprocess.run([BASH, "-c", script], env=stub, check=True, timeout=60)  # noqa: S603
+    assert "--scrolltext" in (Path(stub["STUB"]) / "dialogs.log").read_text()
