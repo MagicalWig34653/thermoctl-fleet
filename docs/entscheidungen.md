@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-06: „Eigene Adresse“ heißt Ziel-IP (`fib`), IGMP/MLD-Abfragen bleiben (Rücklesen, Karte 79C4B820)
+Entscheidung: Die Unicast-Regeln der WLAN-Ausnahme prüfen `fib daddr . iif type local` statt
+`meta pkttype host`. IGMP- und MLD-Abfragen auf `wl*` bleiben erlaubt. Grund: `pkttype` sieht nur die
+Ziel-MAC; eine Broadcast- oder Gruppen-IP in einem Rahmen an das Gateway kam an Port 5540 durch. MLD
+ist für ff02::fb bei Multicast-Snooping nötig (RFC 4541), IGMP sichert Zugangspunkte ab, die 224.0.0.x
+entgegen RFC 4541 filtern; beides beantwortet der Kernel, kein Dienst dahinter.
+
 ## 2026-12-05: Matter/mDNS-Ausnahme mit festen privaten Bereichen, nur UDP (Karte 79C4B820)
 Entscheidung: Die WLAN-Ausnahme in `image/common/technician/nftables.conf` lässt UDP 5353 (mDNS-Gruppe
 oder eigene Adresse) und UDP 5540 (nur eigene Adresse) auf `wl*` aus festen Mengen durch: privates und

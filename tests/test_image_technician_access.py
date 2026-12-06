@@ -218,7 +218,8 @@ def test_wifi_exception_is_only_matter_and_mdns_from_the_local_network(installed
         # Port 5540 only to the gateway's own unicast address, never to a
         # multicast group or broadcast.
         if "5540" in rule:
-            assert "meta pkttype host" in rule, rule
+            assert "fib daddr . iif type local" in rule, rule
+            assert "pkttype" not in rule, rule
         else:
             assert "ip daddr 224.0.0.251" in rule or "ip6 daddr ff02::fb" in rule, rule
     assert services

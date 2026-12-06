@@ -414,7 +414,7 @@ Host-Netz. Ein Docker-Bridge-Netz leitet mDNS-Multicast nicht weiter
 | Regel | Schnittstelle | Quelle | Ziel |
 | --- | --- | --- | --- |
 | mDNS, UDP 5353 | nur `wl*` | `tenant_local4` / `tenant_local6` | Gruppe 224.0.0.251 bzw. ff02::fb oder eigene Adresse |
-| Matter, UDP 5540 | nur `wl*` | `tenant_local4` / `tenant_local6` | nur eigene Adresse (`meta pkttype host`), keine Gruppe, kein Broadcast |
+| Matter, UDP 5540 | nur `wl*` | `tenant_local4` / `tenant_local6` | nur eigene Adresse dieser Schnittstelle (`fib daddr . iif type local`), keine Gruppe, kein Broadcast |
 | IGMP-Abfragen / MLD-Abfragen (ICMPv6 130) | nur `wl*` | `tenant_local4` / nur fe80::/10 | beantwortet der Kernel, kein Dienst dahinter |
 
 `tenant_local4` umfasst 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 und 169.254.0.0/16,
@@ -426,10 +426,16 @@ die Gerätesuche. Viele WLAN-Zugangspunkte leiten Multicast nur an Geräte weite
 die Abfragen des Routers antworten (Multicast-Snooping). Ohne diese Antworten fiele das
 Gateway nach einigen Minuten aus der mDNS-Gruppe, und Apple Home fände es nicht mehr.
 
+**Rücklesen 6.12.: IGMP/MLD bleibt.** Es ist eine Abweichung vom Wortlaut „nur mDNS und
+Matter“, aber kein Dienst und kein Port. MLD ist nötig, weil ff02::fb beim Snooping wie jede
+andere Gruppe gefiltert wird (RFC 4541, Abschnitt 3; nur ff02::1 ist ausgenommen). Für IPv4
+verlangt RFC 4541, 224.0.0.x immer an alle Ports zu geben; die IGMP-Regel ist deshalb nur
+die Absicherung gegen Zugangspunkte, die sich nicht daran halten. Enger ginge nur ohne sie.
+
 **Nachweis.** `tests/test_firewall_e2e.py` lädt die ausgelieferte Datei mit dem echten
 `nft` in einen eigenen Netz-Namespace (Debian 13, privilegierter Container; CI-Job
 `firewall-e2e`). Von `wlan0`, `eth0` und `wwan0` aus schickt der Test je Quelle, Ziel und
-Port ein echtes Paket, insgesamt 180 Proben. Darunter ist je Anschluss eine IGMP- und eine
+Port ein echtes Paket, insgesamt 204 Proben. Darunter ist je Anschluss eine IGMP- und eine
 MLD-Abfrage, auf die das Gateway für die mDNS-Gruppe antworten muss. Jeder der beiden
 Durchgänge läuft in frischen Namespaces. Jede Probe läuft zuerst ohne Regelwerk und
 muss dort ankommen. Ein „verworfen“ mit Regelwerk liegt damit an der Firewall und nicht am
@@ -445,7 +451,7 @@ weiter nicht. Pythons `is_private` reicht dafür nicht, es nennt zum Beispiel 20
 | Internet über eine offene IPv6-Firewall des Mieter-Routers | Globale Quelle, also verworfen | E2E, Quelle 2001:db8::/32 |
 | Ethernet-Port im Kasten, LTE-Netz des Anbieters | Keine Ausnahme, alles verworfen wie bisher | E2E `eth0`, `wwan0` |
 | Gerät im Mieter-WLAN auf anderen Ports (thermoctl 8000, SSH 22, TCP 5540) | Verworfen. Mit Host-Netz hängt auch thermoctls Port 8000 am WLAN; die Firewall hält ihn zu | E2E, Port 8000, TCP 22/5540 |
-| Broadcast oder Multicast an den Matter-Port | Verworfen (nur `pkttype host`) | E2E |
+| Broadcast oder Multicast an den Matter-Port | Verworfen: die Ziel-IP muss eine Adresse des Gateways sein, auch wenn der Rahmen an dessen MAC geht (Rücklesen 6.12.) | E2E, Ziele `l2uni-*` |
 | Quelle, die der Mieter-Router selbst auf eine lokale Adresse umschreibt (VPN ins Heimnetz, Portweiterleitung mit Quell-NAT) | Kommt durch, wie jedes Gerät im WLAN | Entscheidung der Mietpartei über ihr eigenes Netz |
 | Weiterleitung in Container über `wl*` | Verworfen (forward-Kette unverändert) | `test_firewall_blocks_new_inbound_forwarding_from_every_uplink` |
 | Reboot, Docker-Neustart, Paket-Update | Eigene Tabelle, eigene Unit wie bisher, `nftables.service` maskiert | `test_firewall_unit_manages_only_its_own_table` |

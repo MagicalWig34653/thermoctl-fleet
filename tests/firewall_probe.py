@@ -62,6 +62,10 @@ def _addresses(n: str) -> dict[str, str]:
     }
 
 
+def _mac(n: str) -> str:
+    return f"02:00:00:00:0{n}:01"
+
+
 def _run(*command: str) -> None:
     subprocess.run(command, check=True)  # noqa: S603 -- fixed commands, test container
 
@@ -96,6 +100,7 @@ def setup() -> None:
         _ns("gw", "ip", "link", "set", f"g{spec['n']}", "name", link)
         _ns(peer, "ip", "link", "set", f"p{spec['n']}", "name", "p0")
         _ns("gw", "sysctl", "-qw", f"net.ipv4.conf.{link}.rp_filter=0")
+        _ns("gw", "ip", "link", "set", link, "address", _mac(spec["n"]))
         _ns("gw", "ip", "link", "set", link, "up")
         _ns(peer, "ip", "link", "set", "lo", "up")
         _ns(peer, "ip", "link", "set", "p0", "up")
@@ -156,6 +161,18 @@ def probes() -> dict[str, dict[str, Any]]:
             result[f"{link}/tcp6/ll6/unicast/{port}"] = {
                 "link": link, "proto": "tcp", "family": 6, "src": a["ll6"],
                 "dst": a["gw_ll6"], "port": port}
+        # A frame to the gateway's own MAC carrying a group or broadcast IP:
+        # the link layer says "for this host", the IP destination does not.
+        for port in (5353, 5540):
+            for family, kind, target, dst in (
+                (4, "private4", "l2uni-broadcast", f"192.168.{spec['n']}.255"),
+                (4, "private4", "l2uni-limited", "255.255.255.255"),
+                (4, "private4", "l2uni-allhosts", "224.0.0.1"),
+                (6, "ll6", "l2uni-allnodes", "ff02::1"),
+            ):
+                result[f"{link}/udp{family}/{kind}/{target}/{port}"] = {
+                    "link": link, "proto": "l2udp", "family": family, "src": a[kind],
+                    "dst": dst, "port": port, "mac": _mac(spec["n"])}
         # The router's membership queries: the gateway must answer them for
         # the mDNS group, or a snooping access point stops sending it mDNS.
         result[f"{link}/igmp/private4/query/0"] = {
@@ -309,6 +326,30 @@ def _checksum(data: bytes) -> int:
     return ~total & 0xFFFF
 
 
+def _send_to_mac(probe: dict[str, Any], token: str) -> None:
+    """One UDP datagram with a hand-built IP header, so the link-layer
+    destination can differ from what the IP destination would resolve to."""
+    payload = token.encode()
+    udp = struct.pack("!HHHH", 40000, probe["port"], 8 + len(payload), 0) + payload
+    if probe["family"] == 4:
+        addresses = socket.inet_aton(probe["src"]) + socket.inet_aton(probe["dst"])
+        head = struct.pack("!BBHHHBBH", 0x45, 0, 20 + len(udp), 1, 0, 1, 17, 0)
+        check = _checksum(head + addresses)
+        packet = head[:10] + struct.pack("!H", check) + addresses + udp  # UDP sum 0: none
+        ethertype = 0x0800
+    else:
+        addresses = (socket.inet_pton(socket.AF_INET6, probe["src"])
+                     + socket.inet_pton(socket.AF_INET6, probe["dst"]))
+        pseudo = addresses + struct.pack("!I3xB", len(udp), 17)
+        check = _checksum(pseudo + udp + bytes(len(udp) % 2)) or 0xFFFF
+        udp = udp[:6] + struct.pack("!H", check) + udp[8:]
+        packet = struct.pack("!IHBB", 6 << 28, len(udp), 17, 1) + addresses + udp
+        ethertype = 0x86DD
+    s = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM)
+    s.sendto(packet, ("p0", ethertype, 0, 0, bytes.fromhex(probe["mac"].replace(":", ""))))
+    s.close()
+
+
 def send(probe_json: str) -> None:
     """Runs in a peer namespace: send one token for one probe. A membership
     query has no socket on the gateway to land in; its token is printed
@@ -318,6 +359,9 @@ def send(probe_json: str) -> None:
     if probe["proto"] in {"igmp", "mld"}:
         if _query(probe):
             print(token, flush=True)
+        return
+    if probe["proto"] == "l2udp":
+        _send_to_mac(probe, token)
         return
     family = socket.AF_INET if probe["family"] == 4 else socket.AF_INET6
     index = socket.if_nametoindex("p0")
