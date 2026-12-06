@@ -8,6 +8,16 @@ Last updated: 2026-12-06.
 `qemu-user-static` has no install candidate (Pi image) and `systemd-repart` is missing (x86
 image). Both build jobs now run on the pinned `ubuntu-24.04`; test in `tests/test_workflows.py`.
 
+## "Was ist neu" in update.sh (2026-12-06, card 4B3FA1A8)
+
+`deploy/swarm/update.sh` and `deploy/compose/update.sh` print the entries between the running and
+the new image before they change anything (`scripts/changes.sh`). The CI writes the list into the
+image label `org.thermoctl-fleet.changes` (`scripts/image-changes.sh --label`, checkout depth 250).
+Both scripts read it from the already pulled local image, no registry call. No list (older image):
+hint, the update goes on. `scripts/changes.sh` is part of the deploy branch export.
+Tests: `tests/test_was_ist_neu.py`, `tests/test_swarm_scripts.py`. Not covered: a first run
+against a real GHCR image (the label appears with the first image built after this change).
+
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 
 `deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu

@@ -81,6 +81,7 @@ jobs:
               "scripts/backup-db.sh": "scripts/backup-db.sh",
               "scripts/restore-db.sh": "scripts/restore-db.sh",
               "scripts/db-common.sh": "scripts/db-common.sh",
+              "scripts/changes.sh": "scripts/changes.sh",
               "scripts/check-deploy.py": "scripts/check-deploy.py",
           }
           for source, target in files.items():

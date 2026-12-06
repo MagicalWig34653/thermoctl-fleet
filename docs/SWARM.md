@@ -26,6 +26,11 @@ cd thermoctl-fleet
 ./deploy/swarm/admin.sh exec python -m fleet.admin create-user '<BENUTZERNAME>'
 ```
 
+`update.sh` zeigt vor jeder Änderung unter „Was ist neu:“ die Einträge zwischen dem
+laufenden und dem neuen Image (je Commit eine Zeile, ohne Tests, CI und Doku). Die Liste
+steckt im Image-Label `org.thermoctl-fleet.changes`; fehlt sie (ältere Images), steht ein
+Hinweis da und das Update läuft weiter.
+
 Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über
 das Swarm-Routing-Mesh (`mode: ingress`): Jeder Knoten nimmt auf
 `PUBLISHED_PORT` an (Standard `28000`; Timetrack nutzt 18080, Todolino
