@@ -2,6 +2,18 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-06: „Was ist neu“ in beiden update.sh, Liste aus dem lokalen Image (Karte 4B3FA1A8)
+Entscheidung: `deploy/swarm/update.sh` und `deploy/compose/update.sh` zeigen vor jeder Änderung die
+Einträge zwischen laufendem und neuem Image. Die CI schreibt die Liste (`scripts/image-changes.sh
+--label`, `fetch-depth: 250`) ins Label `org.thermoctl-fleet.changes`; beide Skripte lesen sie aus
+dem schon lokal vorhandenen neuen Image (`resolve_image` bzw. `compose pull` haben es geholt) und
+die laufende Revision aus `org.opencontainers.image.revision` des laufenden Images, gemeinsam in
+`scripts/changes.sh`. Abweichung von der Vorlage (Timetrack PR #30): kein eigener Registry-Weg
+(curl, Token), weil Fleet nur Digest-Referenzen kennt und das Image ohnehin gepullt ist; kein
+Inline-Code, weil Fleet kein `--self-update` hat (der Deploy-Checkout enthält `scripts/`). Fehlt die
+Liste, steht ein Hinweis da und das Update läuft weiter. Grund: der Betreiber sieht vor dem Ausrollen,
+was sich ändert, ohne zweiten Netzweg und ohne Doppelcode in zwei Skripten.
+
 ## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
 Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
 die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
