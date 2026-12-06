@@ -625,7 +625,7 @@ setup_menu() {
   while :; do
     main_items
     ITEMS+=(INSTALL 'Jetzt installieren')
-    if ! menu_pick 'Erstinstallation' 'Bereich wählen oder suchen. Nichts wird vor „Jetzt installieren“ angelegt.' "${ITEMS[@]}"; then
+    if ! menu_pick 'Erstinstallation' 'Bereich wählen oder suchen. Angelegt wird erst beim Installieren.' "${ITEMS[@]}"; then
       ! confirm_discard || fail 'Einrichtung abgebrochen; nichts geändert.'
       continue
     fi
