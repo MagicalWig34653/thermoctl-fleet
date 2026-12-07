@@ -251,6 +251,9 @@ Mac test VM is [`../tools/mac-test-vm`](../tools/mac-test-vm).
 
 ## Usage
 
+Zusammenbau und erster Start des Prototyps (CM5 auf CM5-IO-WIRELESS-BASE, eMMC über
+`rpiboot`): [`docs/konzepte/aufbau-prototyp/anleitung.typ`](../docs/konzepte/aufbau-prototyp/anleitung.typ).
+
 ### 1. Image mit der Terminal-Oberfläche schreiben (empfohlen)
 
 Installieren Sie die optionale Oberfläche mit `pip install '.[flash]'` und starten

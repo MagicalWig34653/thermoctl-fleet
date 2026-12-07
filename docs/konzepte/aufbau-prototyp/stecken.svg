@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" font-family="Helvetica Neue" font-size="14" fill="#111">
+  <rect x="1" y="1" width="758" height="248" rx="6" fill="#fff" stroke="#b8c0c8"/>
+  <!-- Modul von oben -->
+  <text x="20" y="28" font-weight="bold">1. Modul (von oben)</text>
+  <rect x="40" y="50" width="200" height="150" rx="8" fill="#dcefe0" stroke="#2f6b3d" stroke-width="2"/>
+  <g fill="#fff" stroke="#2f6b3d" stroke-width="2"><circle cx="55" cy="65" r="6"/><circle cx="225" cy="65" r="6"/><circle cx="55" cy="185" r="6"/><circle cx="225" cy="185" r="6"/></g>
+  <circle cx="226" cy="162" r="8" fill="#f2c94c" stroke="#7a5b00" stroke-width="2"/>
+  <path d="M232 168 C 250 192, 262 190, 264 160" fill="none" stroke="#7a5b00" stroke-width="2.5"/>
+  <text x="130" y="105" text-anchor="middle">CM5</text>
+  <rect x="165" y="135" width="46" height="40" fill="#e4e4e4" stroke="#444"/>
+  <text x="188" y="160" text-anchor="middle" font-size="12">FCC</text>
+  <text x="150" y="222" text-anchor="middle">gelb: Antennenbuchse am Modul</text>
+  <!-- Pfeil -->
+  <path d="M265 125 h40" stroke="#111" stroke-width="3"/><path d="M305 117 l16 8 l-16 8 z"/>
+  <!-- Platine -->
+  <text x="340" y="28" font-weight="bold">2. auf die Platine, Loch auf Loch</text>
+  <rect x="340" y="50" width="200" height="150" rx="8" fill="none" stroke="#1f4e79" stroke-width="2" stroke-dasharray="7 5"/>
+  <g fill="#1f4e79"><rect x="355" y="76" width="170" height="14"/><rect x="355" y="160" width="170" height="14"/></g>
+  <g fill="#fff" stroke="#1f4e79" stroke-width="2"><circle cx="355" cy="62" r="6"/><circle cx="525" cy="62" r="6"/><circle cx="355" cy="188" r="6"/><circle cx="525" cy="188" r="6"/></g>
+  <text x="440" y="130" text-anchor="middle">zwei Steckerleisten</text>
+  <text x="518" y="150" text-anchor="middle" font-size="18">((•</text>
+  <text x="440" y="222" text-anchor="middle">gestrichelt: Umriss auf der Platine</text>
+  <!-- Stapel -->
+  <text x="580" y="28" font-weight="bold">3. von der Seite</text>
+  <g stroke="#111" fill="#fff" stroke-width="1.5">
+    <rect x="590" y="60" width="140" height="28" fill="#e8e8e8"/>
+    <rect x="600" y="88" width="120" height="10" fill="#f6c6c6"/>
+    <rect x="590" y="98" width="140" height="18" fill="#dcefe0"/>
+    <rect x="610" y="116" width="25" height="12" fill="#1f4e79"/><rect x="685" y="116" width="25" height="12" fill="#1f4e79"/>
+    <rect x="575" y="128" width="170" height="16" fill="#cfe0f3"/>
+  </g>
+  <text x="660" y="80" text-anchor="middle">Kühler</text>
+  <text x="660" y="170" text-anchor="middle">rot: Wärmeleitpad</text>
+  <text x="660" y="190" text-anchor="middle">grün: Modul</text>
+  <text x="660" y="210" text-anchor="middle">blau: Platine</text>
+</svg>

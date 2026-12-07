@@ -22,6 +22,25 @@ kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-07 – Aufbau-Anleitung: eigene Platinenskizze statt Herstellerfoto (Abnahme f-f2f879c1)
+
+Das Foto des geschlossenen Gehäuses half beim Einbau nicht. Das Bauteilbild auf
+docs.waveshare.com hat keine Lizenz zur Weitergabe, darum liegt eine eigene Skizze
+(`platine.svg`) im Repository. Befehlszeilen in der Anleitung bleiben bei höchstens 80 Zeichen
+(Test), weil ein Umbruch im PDF wie ein zweiter Befehl aussieht.
+
+## 2026-12-07: Aufbau-Anleitung für den Prototyp, CA-Schlüssel per `debugfs` (Karte 522A13B8)
+Entscheidung: Die Anleitung liegt als Typst unter `docs/konzepte/aufbau-prototyp/`;
+`tests/test_aufbau_anleitung.py` führt ihre Befehle gegen den Code aus. Den öffentlichen
+Techniker-CA-Schlüssel legt `debugfs` (e2fsprogs) vor dem ersten Start auf der noch am Mac
+hängenden eMMC ab. Grund: Er soll „bei der Vorbereitung“ hinterlegt werden, aber weder
+`flash_image.py` noch das Image haben dafür einen Weg, und macOS schreibt kein ext4. Es braucht
+keinen neuen Importweg im Image und keinen Starttrick. Gehört das ins Flash-Werkzeug, fällt der
+Handschritt weg (eigene, sicherheitsrelevante Karte; passt zum eMMC-Umbau 7D4C674A).
+Das Abbild für den 8.12. kommt aus dem Handstart 47882910985 von `image.yml` auf `main`
+(= v0.3.0) mit dem Digest des Agent-Images 0.3.0, ohne Veröffentlichung am Release. Handstart
+nie auf einem Tag: `publish-release` prüft nur `refs/tags/v*` und würde veröffentlichen.
+
 ## 2026-12-07: Token-Skript importiert thermoctls neuen Pfad mit Rückfall auf den alten (Karte 7711B9B1)
 Entscheidung: `thermoctl-agent-token.sh` versucht `thermoctl.domain.credentials.tokens` und fällt auf
 `thermoctl.auth.tokens` zurück. Grund: thermoctl hat die Funktionen am 4.12. verschoben, Gateways
