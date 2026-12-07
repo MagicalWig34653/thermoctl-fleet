@@ -35,12 +35,16 @@ import sys
 from sqlalchemy import select
 
 from thermoctl import audit
-from thermoctl.auth.tokens import issue_token, resolve_token, revoke_token
 from thermoctl.config import Settings
 from thermoctl.db.engine import create_engine_from_settings, session_factory, session_scope
 from thermoctl.db.models.credential import ApiToken
 from thermoctl.db.models.identity import User
 from thermoctl.domain.authz import has_permission, principal_for_token, principal_for_user
+
+try:  # thermoctl moved the token functions into its domain (2026-12-04)
+    from thermoctl.domain.credentials.tokens import issue_token, resolve_token, revoke_token
+except ModuleNotFoundError:  # gateways still on an older thermoctl image
+    from thermoctl.auth.tokens import issue_token, resolve_token, revoke_token
 
 NAME = "thermoctl-fleet-agent"
 current = sys.stdin.readline().strip()
