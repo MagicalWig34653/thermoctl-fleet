@@ -9,7 +9,10 @@ Last updated: 2026-12-07.
 - **Open:** (1) Release v0.3.0 hat kein Abbild: die Repository-Variable `THERMOCTL_AGENT_DIGEST`
   fehlt. (2) Das Abbild lädt die Container nicht vor, Agent und thermoctl starten nicht.
   (3) Kein Weg im Flash-Werkzeug für den Techniker-CA-Schlüssel und `dtparam=ant2` (externe
-  Antenne). (4) Nichts davon ist an echter Hardware ausprobiert.
+  Antenne). (4) Das Abbild hat
+  WLAN abgeschaltet (`WirelessEnabled=false`, kein Funkland); der Techniker kann es nicht
+  einschalten. (5) `config.txt` setzt für das CM5 erst `dr_mode=host`, danach `peripheral`;
+  am Gerät prüfen. (6) Nichts davon ist an echter Hardware ausprobiert.
 
 
 ## main green again (2026-12-07, card 7711B9B1)

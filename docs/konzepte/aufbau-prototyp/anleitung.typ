@@ -6,6 +6,7 @@
   footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 7.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 10pt, font: "Helvetica Neue", fallback: false)
 #set par(justify: false, leading: 0.55em)
+#show table: it => block(breakable: false, it)
 #show raw: set text(font: "Menlo", size: 8.2pt)
 #show raw.where(block: true): it => block(fill: rgb("#f2f4f6"), inset: 7pt, radius: 3pt, width: 100%, breakable: false, it)
 #show heading.where(level: 1): set text(16pt)
@@ -27,7 +28,7 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
 #kasten(gelb)[
 *Was heute Abend geht:* zusammenbauen, System auf den Speicher schreiben, starten, per USB-Kabel anmelden, Grundprüfung.
 
-*Was noch nicht geht:* thermoctl und der Fleet-Agent laufen auf diesem Abbild noch nicht, weil es die beiden Programmpakete (Container) nicht mitbringt. Das ist ein bekannter offener Punkt im Projekt, kein Fehler von dir. Fleet zeigt das Gerät deshalb noch nicht an.
+*Was noch nicht geht:* thermoctl und der Fleet-Agent laufen auf diesem Abbild noch nicht, weil es die beiden Programmpakete (Container) nicht mitbringt. Das ist ein bekannter offener Punkt im Projekt, kein Fehler von dir. Fleet zeigt das Gerät deshalb noch nicht an. Auch *WLAN ist in diesem Abbild abgeschaltet*: Antenne montieren ja, WLAN testen nein.
 ]
 
 == Heute Abend bereitlegen
@@ -41,7 +42,7 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
   k, [Knopfzelle CR1220], [Hält die Uhr ohne Strom.],
   k, [*USB-C-auf-USB-C-Kabel mit Datenleitungen*], [*Nicht bestellt.* Bestellt war auch kein USB-A-auf-USB-C. Das Ladekabel eines MacBook überträgt Daten und reicht. Reine Ladekabel gehen nicht.],
   k, [Mac mit freiem USB-C-Anschluss, Internet, `brew` und `gh`], [Andere USB-Festplatten vorher abziehen, damit du nicht die falsche überschreibst.],
-  k, [Netzwerkkabel zum Router], [Nur für die Uhrzeit beim ersten Start, nicht Pflicht.],
+  k, [Netzwerkkabel zum Router], [Für Internet und Uhrzeit beim ersten Start, nicht Pflicht.],
   k, [Stift, Ausdruck der letzten Seite, Umschlag], [Für den Notschlüssel.],
   k, [Optional: Fleet-Adresse, Zertifikats-Fingerabdruck, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
 )
@@ -103,13 +104,13 @@ cd usbboot && make INSTALL_PREFIX=/usr/local && cd ..
 cd thermoctl-fleet && python3.13 -m venv .venv && .venv/bin/pip install .
 ```
 
-Findet `make` die Datei `libusb.h` nicht: `export PKG_CONFIG_PATH="$(brew --prefix libusb)/lib/pkgconfig"` und `make` wiederholen (steht so in der Raspberry-Pi-Anleitung). Ist `gh` noch nicht angemeldet: `gh auth login`.
+Findet `make` die Datei `libusb.h` nicht (Weg aus der Raspberry-Pi-Anleitung): `export PKG_CONFIG_PATH="$(brew --prefix libusb)/lib/pkgconfig"`, dann `make INSTALL_PREFIX=/usr/local && cd ..` und die letzte Zeile von oben noch einmal. Ist `gh` noch nicht angemeldet: `gh auth login`.
 
 #erfolg[In `~/thermoctl-aufbau/usbboot` liegt eine Datei `rpiboot`, und `pip` endet mit „Successfully installed“.]
 
 === 3b Abbild herunterladen
 
-Am Release v0.3.0 hängt *kein* Abbild: Der automatische Bau ist an einer fehlenden Einstellung gescheitert. Das Abbild für heute stammt aus einem von Hand gestarteten Bau desselben Standes (v0.3.0 = main `a590f1f`).
+Am Release v0.3.0 hängt *kein* Abbild: Der automatische Bau ist an einer fehlenden Einstellung gescheitert. Das Abbild für heute stammt aus einem von Hand gestarteten Bau desselben Standes (v0.3.0 = main `a590f1f`). Es bleibt 90 Tage bei GitHub liegen.
 
 ```sh
 gh run download 47882910985 --repo MagicalWig34653/thermoctl-fleet --name thermoctl-base-station-pi --dir ~/thermoctl-aufbau/abbild
@@ -141,7 +142,7 @@ FP=sha256:0000000000000000000000000000000000000000000000000000000000000000
 CODE=ohne-fleet
 ```
 
-Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Wohnung anlegen, „Registrierungscode erzeugen“, wird nur einmal angezeigt), `FP` aus dieser Zeile (Servername statt `fleet.meine-domain.de`), davor `sha256:` setzen:
+Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt), `FP` aus dieser Zeile (Servername statt `fleet.meine-domain.de`), davor `sha256:` setzen:
 
 ```sh
 openssl s_client -connect fleet.meine-domain.de:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f'
@@ -189,7 +190,7 @@ cd ~/thermoctl-aufbau/thermoctl-fleet
 
 Zur Bestätigung den Plattennamen genau abtippen (`/dev/diskN`), dann fragt `sudo` nach dem Mac-Passwort. Schreiben und Zurücklesen dauern mehrere Minuten.
 
-Soll das Gerät ins WLAN, hänge an den Befehl `--wifi-ssid "Name" --wifi-password "Passwort"` an. Meldet das Programm `Operation not permitted`: in den Systemeinstellungen unter Datenschutz & Sicherheit dem Terminal „Festplattenvollzugriff“ geben und Terminal neu öffnen.
+WLAN-Daten brauchst du nicht mitzugeben (WLAN ist in diesem Abbild abgeschaltet). Meldet das Programm `Operation not permitted`: in den Systemeinstellungen unter Datenschutz & Sicherheit dem Terminal „Festplattenvollzugriff“ geben und Terminal neu öffnen.
 
 #erfolg[Es erscheinen `verification OK` und `done, boot partition at /Volumes/bootfs`, darunter der Notschlüssel aus sechs Vierergruppen. *Sofort auf den Ausdruck schreiben*, mit Bindestrichen. Terminal danach nicht weitergeben.]
 
@@ -197,7 +198,7 @@ Soll das Gerät ins WLAN, hänge an den Befehl `--wifi-ssid "Name" --wifi-passwo
 
 Beides passiert, solange die eMMC noch am Mac hängt, *vor dem ersten Start*.
 
-*6a Externe Antenne.* Ohne diese Zeile benutzt das Modul seine winzige eingebaute Antenne.
+*6a Externe Antenne.* Ohne diese Zeile benutzt das Modul später seine winzige eingebaute Antenne.
 
 ```sh
 printf 'dtparam=ant2\n' >> /Volumes/bootfs/config.txt
@@ -249,7 +250,7 @@ ls /dev/cu.usbmodem*
 screen /dev/cu.usbmodem* 115200
 ```
 
-Einmal Enter drücken. Benutzer `techniker`, Passwort = Notschlüssel samt Bindestrichen (beim Tippen unsichtbar). Konsole verlassen: `Ctrl-A`, dann `K`, dann `y`.
+Einmal Enter drücken. Benutzer `techniker`, Passwort = Notschlüssel samt Bindestrichen (beim Tippen unsichtbar). Konsole verlassen: im Menü erst `q` (Abmelden), dann `Ctrl-A`, `K`, `y`.
 
 #erfolg[Nach der Anmeldung erscheint ein nummeriertes Menü (Status, Netzwerk, …). Beide Wege führen in dasselbe Menü.]
 
@@ -261,6 +262,7 @@ Im Menü `1` (Status) wählen und die Werte mit dieser Tabelle vergleichen.
   kopf[Was][So ist es richtig][Dein Ergebnis],
   [Ping auf 192.168.7.1], [3 von 3], [],
   [SSH-Anmeldung], [Menü erscheint], [],
+  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:09b9c0b0`], [],
   [Konsole mit Notschlüssel], [Menü erscheint], [],
   [Disk (Zeile `/`)], [Größe ungefähr 55 bis 60 GB], [],
   [Temperature], [unter 70 C], [],
@@ -270,9 +272,9 @@ Im Menü `1` (Status) wählen und die Werte mit dieser Tabelle vergleichen.
   [Watchdog], [notieren, ohne Container kann er nichts starten], [],
 )
 
-*WLAN-Antenne prüfen* (nur wenn du WLAN mitgegeben hast): im Status steht `wlan0` als `connected`. Sonst im Menü `2` (Netzwerk) WLAN eintragen.
+*WLAN:* steht im Status als nicht verbunden oder nicht verfügbar. Das ist heute richtig so.
 
-Ausschalten: im Menü `8` (Power off), 20 Sekunden warten, dann Kabel ziehen.
+Ausschalten: im Menü `8` (Power off), auf die Rückfrage `yes` eintippen, 20 Sekunden warten, dann Kabel ziehen.
 
 == Messen und notieren (offene Punkte am Muster)
 
@@ -308,6 +310,8 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
   kopf[Problem][Was tun],
   [`rpiboot` wartet ewig], [BOOT auf ON? Kabel mit Datenleitungen? Kabel erst *nach* dem Start von `rpiboot` einstecken.],
   [Platte erscheint, Flash-Programm lehnt sie ab], [`.venv/bin/python -m tools.flash_image list-disks` zeigt, welche Namen erlaubt sind (nur externe Platten).],
+  [Kein Netzwerkgerät am Mac, auch nach 10 Minuten], [Schritt 4 wiederholen (BOOT ON, `rpiboot`). In `/Volumes/bootfs/config.txt` die Zeile `dtoverlay=dwc2,dr_mode=host` unter `[cm5]` mit `#` davor abschalten, auswerfen, BOOT OFF. Und Bescheid geben.],
+  [SSH: `REMOTE HOST IDENTIFICATION HAS CHANGED` nach neuem Schreiben], [Normal, das Gerät hat neue Schlüssel: `ssh-keygen -R 192.168.7.1`, dann neu anmelden.],
   [SSH: `Permission denied`], [Schritt 6b prüfen (Schritt 4 wiederholen, dann `stat`). Beglaubigung abgelaufen? Dritte Zeile aus 3c erneut.],
   [Konsole: Passwort falsch], [Bindestriche mittippen. Sonst Schritt 4 bis 6 wiederholen, das gibt einen neuen Notschlüssel.],
   [Alles neu aufsetzen], [Schritt 4 bis 6 wiederholen. Du kannst nichts kaputtmachen, was ein neues Schreiben nicht behebt.],
@@ -319,6 +323,7 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
 - `rpiboot` auf dem Mac und beim CM5: `github.com/raspberrypi/usbboot`, README („macOS“, „Compute Module 5“). Auf diesem Rechner *nicht probegebaut*.
 - BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
 - Flashen, Notschlüssel, Zugang, Menü: Projekt thermoctl-fleet, `tools/flash_image.py`, `image/common/technician/`, `image/common/console/`.
+- Am fertigen Abbild (als Datei) geprüft: Prüfsumme, Bootpartition `bootfs`, Schritt 6b, USB-Konsole eingeschaltet, WLAN aus.
 - Noch nie an echter Hardware ausprobiert: der ganze Ablauf. Notiere, wo er von der Wirklichkeit abweicht.
 
 #pagebreak()
