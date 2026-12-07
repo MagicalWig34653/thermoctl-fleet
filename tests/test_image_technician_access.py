@@ -16,6 +16,7 @@ does not know fails here and not on a device.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import shutil
@@ -135,6 +136,8 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
             continue
         if rule.startswith(f'iifname "{GADGET_IFACE}" '):
             continue
+        if rule.startswith('iifname "wl*" '):
+            continue  # Matter/mDNS, pinned by the test below and tests/test_firewall_e2e.py
         # Neighbour discovery and DHCP replies keep the gateway's own
         # *outgoing* connectivity working on Ethernet/Wi-Fi; they open no
         # service. Anything else must be bound to the gadget.
@@ -146,7 +149,98 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
     ssh_rules = [rule for rule in accepts if "dport 22" in rule]
     assert ssh_rules == [f'iifname "{GADGET_IFACE}" tcp dport 22 accept']
     assert not any(re.search(r'"(eth|en)', rule) for rule in accepts)
-    assert not any("fe80" in rule for rule in accepts)
+    # Link-local only where the owner allowed it: Wi-Fi MLD queries (card 79C4B820).
+    assert not any("fe80" in rule for rule in accepts if not rule.startswith('iifname "wl*" '))
+
+
+def _named_set(ruleset: str, name: str) -> list[str]:
+    match = re.search(r"set " + name + r" \{.*?elements = \{(.*?)\}", ruleset, flags=re.S)
+    assert match, f"set {name} missing"
+    return [element.strip() for element in match.group(1).split(",") if element.strip()]
+
+
+# The local network of the tenant as the owner decided it: IPv4 private and
+# link-local, IPv6 link-local and ULA. A set may be narrower, never wider.
+# (`ipaddress.is_private` is no substitute: it calls 2001::/32, Teredo and
+# reachable from the internet, "private".)
+LOCAL_NETWORKS = [
+    ipaddress.ip_network(net)
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
+                "fe80::/10", "fc00::/7")
+]
+
+
+def _within_local(net: str) -> bool:
+    network = ipaddress.ip_network(net)
+    return any(
+        network.version == local.version and network.subnet_of(local)  # type: ignore[arg-type]
+        for local in LOCAL_NETWORKS
+    )
+
+
+def test_local_network_check_rejects_internet_prefixes() -> None:
+    assert _within_local("192.168.178.0/24") and _within_local("fd12:3456::/48")
+    for internet in ("2001::/32", "2000::/3", "0.0.0.0/0", "100.64.0.0/10", "::/0",
+                     "198.51.100.0/24", "10.0.0.0/7"):
+        assert not _within_local(internet), internet
+
+
+def test_wifi_exception_is_only_matter_and_mdns_from_the_local_network(installed: Path) -> None:
+    # Owner decision 2026-12-04 (question 7DECB3D1, card 79C4B820): Matter and
+    # mDNS only, only on Wi-Fi, only from the local network. The packets
+    # themselves are proven in tests/test_firewall_e2e.py; this pins what a
+    # later edit must not widen without anyone noticing.
+    ruleset = (installed / RULESET).read_text()
+    input_rules = _rules(_chain(ruleset, "input"))
+    wifi = [rule for rule in input_rules if '"wl*"' in rule]
+    assert wifi, "no Matter/mDNS exception on Wi-Fi"
+    services = []
+    for rule in wifi:
+        # No jump/goto into a chain this test would not see.
+        assert rule.startswith('iifname "wl*" ') and rule.endswith(" accept"), rule
+        assert "tcp" not in rule, rule
+        if "udp dport" not in rule:
+            # Multicast membership only: the router's IGMP/MLD queries, so a
+            # Wi-Fi access point with multicast snooping keeps sending mDNS
+            # to the gateway. Kernel-handled, no service behind it.
+            assert rule in {
+                'iifname "wl*" ip saddr @tenant_local4 igmp type membership-query accept',
+                'iifname "wl*" ip6 saddr fe80::/10 icmpv6 type mld-listener-query accept',
+            }, rule
+            continue
+        services.append(rule)
+        # UDP only, and only the two ports.
+        ports = re.search(r"udp dport (\{[^}]*\}|\d+) accept$", rule)
+        assert ports, rule
+        assert set(re.findall(r"\d+", ports.group(1))) <= {"5353", "5540"}, rule
+        # Every service rule is bound to a local source set.
+        assert ("ip saddr @tenant_local4" in rule) != ("ip6 saddr @tenant_local6" in rule), rule
+        # Port 5540 only to the gateway's own unicast address, never to a
+        # multicast group or broadcast.
+        if "5540" in rule:
+            assert "fib daddr . iif type local" in rule, rule
+            assert "pkttype" not in rule, rule
+        else:
+            assert "ip daddr 224.0.0.251" in rule or "ip6 daddr ff02::fb" in rule, rule
+    assert services
+    # Without answering the router's queries, a snooping access point drops
+    # the gateway from 224.0.0.251/ff02::fb after a few minutes (cross review).
+    assert {
+        'iifname "wl*" ip saddr @tenant_local4 igmp type membership-query accept',
+        'iifname "wl*" ip6 saddr fe80::/10 icmpv6 type mld-listener-query accept',
+    } <= set(wifi)
+    # No other interface gets the exception.
+    assert not any(re.search(r"dport[^;]*\b(5353|5540)\b", rule) for rule in input_rules
+                   if not rule.startswith('iifname "wl*" '))
+
+    local4 = _named_set(ruleset, "tenant_local4")
+    local6 = _named_set(ruleset, "tenant_local6")
+    assert local4 and local6
+    for net in local4 + local6:
+        assert _within_local(net), net
+    assert all(ipaddress.ip_network(net).version == 4 for net in local4)
+    assert all(ipaddress.ip_network(net).version == 6 for net in local6)
+    assert "fe80::/10" in local6 and "fc00::/7" in local6
 
 
 def test_firewall_blocks_new_inbound_forwarding_from_every_uplink(installed: Path) -> None:

@@ -369,8 +369,8 @@ Diese Punkte weichen ab oder sind durch spätere Entscheidungen offen:
 mit der heutigen Firewall nicht. Sie verwirft jede eingehende Verbindung außer über
 USB-C, also auch die Gerätesuche (mDNS) und Matter im WLAN. Matter im WLAN braucht eine Ausnahme. **Entschieden (Lino, 4.12., Frage
 7DECB3D1):** Ausnahme nur für Matter und die Gerätesuche (mDNS), nur im WLAN, nur aus dem
-lokalen Netz. Umsetzung auf eigener Karte 79C4B820 mit Sicherheitsprüfung, nicht Teil
-dieses Konzepts.
+lokalen Netz. Im System-Image umgesetzt (Karte 79C4B820), Sicherheitsprüfung in
+Abschnitt 13.
 
 Sollte die lokale Spezifikation nachgezogen werden, sind das die Stellen.
 
@@ -388,7 +388,7 @@ eigene Frage 4b.
 | **3. Plattform für die weiteren Wohnungen** – entschieden 4.12. | **Gewählt:** IO-WIRELESS-BASE wie im Muster, Antennenlöcher bohren. Eine Plattform, schon bestellt, günstiger. | CM5-HMI-BOX-A ab der zweiten Wohnung: fertige Antennenlöcher und Clip, ca. 29 € mehr je Wohnung, zweite Gerätedatei im Image. |
 | **4. Fehlendes Zubehör für den ersten Aufbau** | Nachbestellen: USB-A-auf-USB-C-Kabel (Flashen), DIN-Clip, 12-V-Leitung mit Aderendhülsen, zusammen ca. 15 €. Ohne Kabel kann der erste Aufbau („CM5 flashen, RAUC A/B“, Karte BAC55EB3) nicht starten. | Vorhandenes nutzen: geht, wenn passende Teile da sind. |
 | **4b. Netzteil und Kühler bestätigen** – entschieden 4.12. | **Gewählt:** wie in der Bestellliste, Mean Well HDR-30-12 und Waveshare CM5-FAN-3007-B-5V. Stückliste (Abschnitt 4) und Strombilanz (Abschnitt 9) rechnen damit. | Anderes Netzteil oder anderer Kühler: Modell nennen, Strombilanz und Platz (Abschnitt 2) werden nachgerechnet. |
-| **5. Matter im Mieter-WLAN** – entschieden 4.12. | **Gewählt:** Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umsetzung auf Karte 79C4B820 mit Rücklesen in der Hauptsitzung. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
+| **5. Matter im Mieter-WLAN** – entschieden 4.12. | **Gewählt:** Firewall-Ausnahme nur für mDNS (UDP 5353) und Matter (Port 5540), nur auf dem WLAN-Anschluss, nur aus dem lokalen Netz. Umgesetzt auf Karte 79C4B820 (nur UDP), Sicherheitsprüfung in Abschnitt 13. | Kein Matter über das Mieter-WLAN: Firewall bleibt dicht, aber Apple Home und andere Matter-Steuerungen der Mieter sehen das Gateway nicht. |
 | **6. Thread im Muster** – entschieden 4.12. | **Gewählt:** Muster nur mit Zigbee aufbauen; den zweiten Dongle Max für Thread erst kaufen, wenn eine Wohnung Thread-Geräte bekommt. Der Pilot ist ohnehin Zigbee (Abschnitt 3). | Zweiten Stick gleich mitbestellen (42,91 €): Thread lässt sich früh am Muster prüfen, kostet aber Geld und Zeit für eine Option. MultiPAN auf dem einen Stick testen: spart den Stick, Firmware experimentell. |
 
 ## 12. Nächste Schritte (Pilotkarten)
@@ -403,6 +403,107 @@ eigene Frage 4b.
 
 Erst nach diesen Messungen werden Strom, Datenvolumen und RAM in diesem Dokument von
 Planwerten auf Messwerte umgestellt.
+
+## 13. Sicherheitsprüfung: Matter und mDNS im Mieter-WLAN (Karte 79C4B820)
+
+Stand 5.12.2026. Geprüft wurde die Ausnahme in `image/common/technician/nftables.conf`
+gegen Linos Entscheidung vom 4.12. (Frage 7DECB3D1) und gegen die Sicherheitsgrundsätze
+der `CLAUDE.md`. **Ergebnis: vertretbar.** Die Ausnahme öffnet zwei UDP-Ports und die
+Multicast-Abfragen des Routers, nur für das Netz, in dem die Mietpartei ohnehin wohnt. Drei Punkte sind erst am Muster
+prüfbar (unten „Offen“).
+
+**Was die Regel öffnet.** Die Ausnahme steht in der input-Kette, denn die Matter-Bridge läuft im
+Host-Netz. Ein Docker-Bridge-Netz leitet mDNS-Multicast nicht weiter
+(`thermoctl/docker/compose.beispiel.yml`).
+
+| Regel | Schnittstelle | Quelle | Ziel |
+| --- | --- | --- | --- |
+| mDNS, UDP 5353 | nur `wl*` | `tenant_local4` / `tenant_local6` | Gruppe 224.0.0.251 bzw. ff02::fb oder eigene Adresse |
+| Matter, UDP 5540 | nur `wl*` | `tenant_local4` / `tenant_local6` | nur eigene Adresse dieser Schnittstelle (`fib daddr . iif type local`), keine Gruppe, kein Broadcast |
+| IGMP-Abfragen / MLD-Abfragen (ICMPv6 130) | nur `wl*` | `tenant_local4` / nur fe80::/10 | beantwortet der Kernel, kein Dienst dahinter |
+
+`tenant_local4` umfasst 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 und 169.254.0.0/16,
+`tenant_local6` umfasst fe80::/10 (Link-Local) und fc00::/7 (ULA). Alles andere bleibt wie
+bisher verworfen: Ethernet, LTE, TCP (auch TCP 5540), SSH außerhalb von USB-C und jeder
+weitere Port. Die forward-Kette bleibt unverändert, neue Verbindungen von `wl*` werden
+dort weiter verworfen. IGMP und MLD kamen erst im Kreuzreview dazu, als Voraussetzung für
+die Gerätesuche. Viele WLAN-Zugangspunkte leiten Multicast nur an Geräte weiter, die auf
+die Abfragen des Routers antworten (Multicast-Snooping). Ohne diese Antworten fiele das
+Gateway nach einigen Minuten aus der mDNS-Gruppe, und Apple Home fände es nicht mehr.
+
+**Rücklesen 6.12.: IGMP/MLD bleibt.** Es ist eine Abweichung vom Wortlaut „nur mDNS und
+Matter“, aber kein Dienst und kein Port. MLD ist nötig, weil ff02::fb beim Snooping wie jede
+andere Gruppe gefiltert wird (RFC 4541, Abschnitt 3; nur ff02::1 ist ausgenommen). Für IPv4
+verlangt RFC 4541, 224.0.0.x immer an alle Ports zu geben; die IGMP-Regel ist deshalb nur
+die Absicherung gegen Zugangspunkte, die sich nicht daran halten. Enger ginge nur ohne sie.
+
+**Nachweis.** `tests/test_firewall_e2e.py` lädt die ausgelieferte Datei mit dem echten
+`nft` in einen eigenen Netz-Namespace (Debian 13, privilegierter Container; CI-Job
+`firewall-e2e`). Von `wlan0`, `eth0` und `wwan0` aus schickt der Test je Quelle, Ziel und
+Port ein echtes Paket, insgesamt 204 Proben. Darunter ist je Anschluss eine IGMP- und eine
+MLD-Abfrage, auf die das Gateway für die mDNS-Gruppe antworten muss. Jeder der beiden
+Durchgänge läuft in frischen Namespaces. Jede Probe läuft zuerst ohne Regelwerk und
+muss dort ankommen. Ein „verworfen“ mit Regelwerk liegt damit an der Firewall und nicht am
+Testaufbau. `tests/test_image_technician_access.py` hält zusätzlich fest, dass jede
+WLAN-Regel nur UDP 5353/5540 nennt und an eine der beiden Quellmengen gebunden ist. Jedes
+Netz in den beiden Mengen muss in einem der sechs entschiedenen Bereiche liegen; enger geht,
+weiter nicht. Pythons `is_private` reicht dafür nicht, es nennt zum Beispiel 2001::/32
+(Teredo, aus dem Internet erreichbar) „privat“.
+
+| Angriffsweg | Antwort der Regel | Beleg |
+| --- | --- | --- |
+| Internet über Portweiterleitung oder DMZ des Mieter-Routers (IPv4) | Quelle ist öffentlich, also verworfen, auch auf `wl*` | E2E, Quelle 198.51.100.x |
+| Internet über eine offene IPv6-Firewall des Mieter-Routers | Globale Quelle, also verworfen | E2E, Quelle 2001:db8::/32 |
+| Ethernet-Port im Kasten, LTE-Netz des Anbieters | Keine Ausnahme, alles verworfen wie bisher | E2E `eth0`, `wwan0` |
+| Gerät im Mieter-WLAN auf anderen Ports (thermoctl 8000, SSH 22, TCP 5540) | Verworfen. Mit Host-Netz hängt auch thermoctls Port 8000 am WLAN; die Firewall hält ihn zu | E2E, Port 8000, TCP 22/5540 |
+| Broadcast oder Multicast an den Matter-Port | Verworfen: die Ziel-IP muss eine Adresse des Gateways sein, auch wenn der Rahmen an dessen MAC geht (Rücklesen 6.12.) | E2E, Ziele `l2uni-*` |
+| Quelle, die der Mieter-Router selbst auf eine lokale Adresse umschreibt (VPN ins Heimnetz, Portweiterleitung mit Quell-NAT) | Kommt durch, wie jedes Gerät im WLAN | Entscheidung der Mietpartei über ihr eigenes Netz |
+| Weiterleitung in Container über `wl*` | Verworfen (forward-Kette unverändert) | `test_firewall_blocks_new_inbound_forwarding_from_every_uplink` |
+| Reboot, Docker-Neustart, Paket-Update | Eigene Tabelle, eigene Unit wie bisher, `nftables.service` maskiert | `test_firewall_unit_manages_only_its_own_table` |
+
+**Was ein Gerät im Mieter-WLAN jetzt erreicht.** Ein Gerät im WLAN der Mietpartei kann
+die Bridge finden und mit ihr sprechen. Das kann ein Gast sein, ein unsicheres
+IoT-Gerät oder jemand mit dem WLAN-Passwort. Steuern kann es ohne Kopplung nichts:
+Matter koppelt nur mit dem Kopplungscode (PASE). Gekoppelte Steuerungen sprechen nur mit
+ihrem Betriebszertifikat (CASE). Die Bridge zeigt nur, was die Mietpartei in ihrer
+Wohnung ohnehin bedienen darf. Sie ist kein Weg zu Fleet, zu Schlüsseln oder zu anderen
+Wohnungen. Übrig bleibt die Angriffsfläche der Software selbst, also der UDP-Teil der
+Bridge und der mDNS-Responder. Das ist der Preis der Entscheidung, und er bleibt auf das
+lokale Netz der Mietpartei beschränkt.
+
+**Bewusste Vereinfachungen.**
+
+- **Feste private Bereiche statt des Subnetzes, das DHCP gerade vergibt.** Das
+  WLAN-Subnetz ist beim Bau des Images unbekannt und kann sich ändern. Eine Menge, die ein
+  NetworkManager-Skript bei jedem Verbindungswechsel nachführt, wäre ein weiteres
+  bewegliches Teil an der Sicherheitsgrenze. Die Folge: Ein anderes privates Netz der
+  Mietpartei hinter demselben Router (zum Beispiel ein Gast-VLAN mit Routing) erreicht die
+  Bridge auch. Das ist immer noch das Netz der Mietpartei und nicht das Internet.
+- **Nur UDP.** Matter verlangt UDP. TCP auf 5540 ist in Matter optional und bleibt zu,
+  obwohl die Bridge laut thermoctl-Doku auch TCP annimmt. Braucht eine Steuerung TCP,
+  ist das eine eigene Entscheidung und kein Nachtrag „nebenbei“.
+
+**Offen (am Muster, Karte BAC55EB3).** Am Muster auch prüfen, dass das Gateway nach mehr als
+fünf Minuten im WLAN noch in Apple Home auftaucht (Multicast-Snooping, siehe oben). Manche
+Zugangspunkte fragen mit Absender 0.0.0.0; die IGMP-Regel nimmt das nicht an, das zeigt
+sich dann genau dort.
+
+1. **Globale IPv6-Adressen.** Wählt eine Steuerung für die Verbindung die globale
+   IPv6-Adresse des Gateways, schickt sie von ihrer eigenen globalen Adresse, und die
+   Regel verwirft das. Link-Local und ULA gehen. Das lässt sich nur mit Apple Home am Muster
+   prüfen. Scheitert die Kopplung daran, ist die nachgeführte Menge (oben) der Weg; das
+   wäre eine eigene Entscheidung.
+2. **Wer auf 5353 antwortet.** Raspberry Pi OS Lite bringt `avahi-daemon` mit. Er
+   antwortet über dieselbe Ausnahme und nennt Hostnamen und Adressen. Am Muster mit
+   `ss -lunp 'sport = :5353'` prüfen, wer auf 5353 lauscht. Von einem Laptop im WLAN mit
+   `avahi-browse -art` (oder `dns-sd -B` auf dem Mac) prüfen, dass Hostname und
+   Bridge-Name keine Mieter- oder Raumnamen tragen.
+3. **Bridge im Gateway noch nicht eingeschaltet.** In
+   `image/common/agent-compose.yml` läuft thermoctl heute im Projektnetz mit
+   `127.0.0.1:8000`. Für Matter braucht es Host-Netz und `THERMOCTL_BIND_HOST=127.0.0.1`
+   als zweite Sicherung neben der Firewall. Das gehört auf eine eigene Karte. Die
+   Abnahme am Gerät (Kopplung aus Apple Home im WLAN, Portscan von Ethernet und LTE ohne
+   Treffer) folgt danach.
 
 ## Quellen
 

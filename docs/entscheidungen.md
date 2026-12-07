@@ -48,6 +48,7 @@ Inline-Code, weil Fleet kein `--self-update` hat (der Deploy-Checkout enthält `
 Liste, steht ein Hinweis da und das Update läuft weiter. Grund: der Betreiber sieht vor dem Ausrollen,
 was sich ändert, ohne zweiten Netzweg und ohne Doppelcode in zwei Skripten.
 
+
 ## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
 Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
 die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
@@ -55,6 +56,37 @@ Eingabefenster. Statt `diff -u` zeigt `settings.sh` „Name: alt → neu“. Bei
 Verlassen mit Eingaben (`confirm_discard`). Die Stack-/Volume-Prüfung (`stack_problem`) gilt für
 Menü und Flag-Aufruf. Grund: Wer das Menü zum ersten Mal sieht, soll es ohne Doku verstehen, und
 Eingaben dürfen nicht stillschweigend verloren gehen.
+
+## 2026-12-06: „Eigene Adresse“ heißt Ziel-IP (`fib`), IGMP/MLD-Abfragen bleiben (Rücklesen, Karte 79C4B820)
+Entscheidung: Die Unicast-Regeln der WLAN-Ausnahme prüfen `fib daddr . iif type local` statt
+`meta pkttype host`. IGMP- und MLD-Abfragen auf `wl*` bleiben erlaubt. Grund: `pkttype` sieht nur die
+Ziel-MAC; eine Broadcast- oder Gruppen-IP in einem Rahmen an das Gateway kam an Port 5540 durch. MLD
+ist für ff02::fb bei Multicast-Snooping nötig (RFC 4541), IGMP sichert Zugangspunkte ab, die 224.0.0.x
+entgegen RFC 4541 filtern; beides beantwortet der Kernel, kein Dienst dahinter.
+
+## 2026-12-05: Matter/mDNS-Ausnahme mit festen privaten Bereichen, nur UDP (Karte 79C4B820)
+Entscheidung: Die WLAN-Ausnahme in `image/common/technician/nftables.conf` lässt UDP 5353 (mDNS-Gruppe
+oder eigene Adresse) und UDP 5540 (nur eigene Adresse) auf `wl*` aus festen Mengen durch: privates und
+Link-Local-IPv4, Link-Local- und ULA-IPv6. TCP 5540 bleibt zu. Grund: Das WLAN-Subnetz ist beim Bau
+unbekannt; eine von NetworkManager nachgeführte Menge wäre ein weiteres bewegliches Teil an der
+Sicherheitsgrenze. Feste Bereiche halten Internet-Quellen (Portweiterleitung, offene IPv6-Firewall) sicher
+draußen. Matter verlangt nur UDP. Dazu IGMP-Abfragen (lokales IPv4) und MLD-Abfragen (fe80::/10)
+auf `wl*` (Kreuzreview): ohne Antwort darauf filtern WLAN-Zugangspunkte mit Multicast-Snooping mDNS weg. Prüfung und offene Punkte am Muster: `docs/konzept-wohnungs-gateway.md`
+Abschnitt 13.
+
+## 2026-12-05: Externe Instanz: Variante B für alle sechs Bildschirme (Lino, Review 0418F826, Karte 6ADE9278)
+
+- **Entscheidung (Lino, 5.12.):** „Variante B gewählt: B: Alternativen (S. 17–18)“. Gilt im
+  Kurzkonzept ab Fassung 6: Kopplung mit Adresse und Code zum Abtippen statt Link, ein
+  Schalter „Fleet darf überwachen und sichern“ statt drei Freigaben, „Backup prüfen“ im
+  Add-on mit dem Schlüssel der Instanz statt im Browser, eigener Umzugsassistent ab der
+  Instanz statt Quelle im Gerätetausch, Notfallblatt scannen oder abtippen statt
+  Schlüsseldatei, Umzugsbericht als eine Liste mit Offenem zuerst.
+- **Folge:** Ersetzt den Link aus Frage 1 und die Browser-Prüfung aus Frage 3 (Einträge vom
+  4.12. darunter) sowie den Vorschlag „Umzug nutzt den Gerätetausch“. Der Assistent nutzt
+  darunter dieselbe Schlüsselweitergabe und dasselbe Wiederherstellungsprogramm wie der
+  Gerätetausch (Grundsatz 5 bleibt beim Gateway); U4 bleibt sicherheitsrelevant.
+  Schlüssel entsteht weiter in der Instanz, Fleet bekommt ihn nie.
 
 ## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
 Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
@@ -70,12 +102,72 @@ Kartenvorschläge für denselben Code.
 - **Grund:** Actions-Budget bei 90 %. Ein Entwurf wird oft mehrfach nachgeschoben; die
   volle CI braucht erst der fertige PR. `tests/test_workflows.py` hält die Regel fest.
 
+
 ## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
 Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
 letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
 Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
 Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
 Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
+
+## 2026-12-04: Externe Instanz: Kopplung per Link, Backup-Schlüssel als Datei beim Besitzer (Lino, Karte 6ADE9278, Frage 1)
+
+- **Entscheidung (Lino, 4.12. 16:30, Frage 1):** „Vielleicht kann man das so machen, dass der
+  Mieter einfach einen Link bekommt, den er bei der thermoctl Instanz einträgt. Darüber
+  handelt die Instanz dann alles selber aus. Der Mieter kann dann den Backupschlüssel in Form
+  einer Zertifikatsdatei, PDF oder irgendwas anderes runter laden.“
+- **Umsetzung im Konzept (Fassung 3):**
+  - Fleet zeigt nach „Instanz registrieren“ einen Kopplungslink
+    (`https://<fleet>/koppeln#<code>`). Der Code steht hinter `#` und landet so in keinem
+    Server-Protokoll. Er gilt weiter 24 h und einmal. Am Protokoll (`/v1/external/pair`)
+    ändert sich nichts, der Link verpackt nur Adresse und Code. Code zum Abtippen bleibt
+    Rückfall.
+  - Die Instanz erzeugt den Backup-Schlüssel selbst und behält ihn. Der Besitzer lädt ihn als
+    Schlüsseldatei und Notfallblatt (PDF mit QR-Code) herunter, jederzeit erneut. „Backups
+    senden“ lässt sich erst einschalten, wenn er bestätigt hat, dass er ihn außerhalb der
+    HA-Installation gespeichert hat. Fleet bekommt ihn nie (Grundsatz 3).
+  - „Backup prüfen“ und der Schritt „Schlüssel“ im Umzug nehmen die Schlüsseldatei
+    (Notfallblatt scannen oder abtippen als Rückfall).
+  - Scheitert die Kopplung (Link abgelaufen oder benutzt, Fleet nicht erreichbar, Link
+    unvollständig), sendet und ändert das Add-on nichts und nennt den Weg weiter. Fleet zeigt
+    abgelaufene Links in der Liste mit „Neuen Link erzeugen“ (Fassung 4).
+  - Der Dienst heißt überall „Fleet“, nicht „Flotte“ (ein Ding, ein Wort); auch der Untertitel
+    der Fleet-Seite „Externe Instanzen“ wird bei U1 angeglichen (Fassung 5).
+  - Die Fleet-Liste behält Spalten, Farben und „Trennen“; „Code abgelaufen“ heißt dann
+    „Link abgelaufen“ (Fassung 5).
+- **Grund:** Linos Antwort. Dass die Instanz den Schlüssel behält statt ihn nur einmal zu
+  zeigen, folgt aus „kann dann runterladen“ und schadet nicht: Er liegt nur auf dem System des
+  Besitzers.
+
+## 2026-12-04: Externe Instanz: Zigbee2MQTT, Backup-Prüfung, MariaDB, Schlüssel im Pilot (Lino, Karte 6ADE9278)
+
+- **Entscheidung (Lino, 4.12., Fragen 2, 3, 4, 5, 6):**
+  - Zigbee2MQTT wird nur mitgesichert, wenn es im selben System wie thermoctl läuft. Läuft es
+    getrennt (z. B. eigenes HA-Add-on), kommt es nicht ins Backup, und Add-on, Fleet und
+    „Backup prüfen“ weisen darauf hin. Beim Umzug heißt das: Zigbee-Geräte neu koppeln.
+  - „Wiederherstellen testen“ ist „Backup prüfen“ im Browser (Schlüssel bleibt lokal),
+    Erinnerung alle 90 Tage.
+  - MariaDB-Instanzen werden von Anfang an unterstützt: Das Gateway überträgt den Dump beim
+    Einspielen in SQLite (Zeilenzahlen und `integrity_check` geprüft, sonst Abbruch).
+  - Fleet zeigt von den Räumen einer Instanz nur die Zahl, wie gebaut. Namen können
+    Mieterdaten enthalten.
+  - Kein eigener Schlüsselweg für fremde Besitzer: Im Pilot ist Lino einziger Betreiber und
+    Pilotnutzer, Mieter bekommen später gleich ein Gateway.
+- **Grund:** Linos Antworten auf der Karte. Frage 1 steht im Eintrag darüber.
+
+## 2026-12-04: Umzug einer externen Instanz nutzt den Gerätetausch, kein eigener Weg (Karte 6ADE9278, Vorschlag, am 5.12. durch Variante B ersetzt)
+
+- **Entscheidung (Vorschlag im Kurzkonzept, Lino entscheidet):** Der Umzug einer externen
+  Instanz aufs Gateway ist eine zweite Datenquelle im vorhandenen Gerätetausch
+  (Spezifikation 15.3: Schlüssel im Browser für das Gerät verschlüsselt, Einspielen nur in
+  ein leeres Gateway). Das Backup der Instanz ist der vorhandene thermoctl-Datenpunkt,
+  verschlüsselt mit `age`. Konzeptquellen liegen als Typst unter `docs/konzepte/<thema>/`,
+  das PDF hängt an der Karte.
+- **Grund:** Registrierung (Schritt 1) und Backups (Schritt 2) sind gebaut, Datenpunkt und
+  Wiederherstellungsprogramm gibt es schon. Ein eigener Umzugs- oder Backupweg wäre eine
+  zweite Lösung für ein gelöstes Problem.
+- **Folge:** Neu sind nur Add-on-Seite, „Backup prüfen“ im Browser, die Quelle „externe
+  Instanz“ mit Vorprüfungen und der Umzugsbericht. Fragen 1 bis 6 stehen auf der Karte.
 
 ## 2026-12-04: Stellprobe als eigene Freigabeart mit Klasse `fix`, höchstens 1 Stunde (Karte E5305D78)
 Entscheidung: Die Stellprobe (Linos Entscheidung 10) ist das Werkzeug `control_probe` der

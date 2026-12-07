@@ -114,6 +114,22 @@ jobs:
         if: failure()
         run: sudo journalctl --no-pager -u 'thermoctl-shell*' -n 200 || true
 
+  # The gateway firewall with real packets (card 79C4B820): the shipped
+  # nftables.conf in its own network namespace of a privileged Debian 13
+  # container; Matter/mDNS only on Wi-Fi from the local network, Ethernet and
+  # LTE closed. Every probe is first sent without the ruleset as a control.
+  firewall-e2e:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: THERMOCTL_FIREWALL_E2E=1 pytest --no-cov -v -rs tests/test_firewall_e2e.py
+
   check-mariadb:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest

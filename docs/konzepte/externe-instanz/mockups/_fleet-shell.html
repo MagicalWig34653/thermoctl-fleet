@@ -1,0 +1,205 @@
+<!DOCTYPE html><html lang="de" class="js"><head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Externe Instanzen – thermoctl-fleet</title>
+    
+    <link rel="icon" type="image/svg+xml" href="/ui/static/favicon.svg">
+    <link rel="apple-touch-icon" href="/ui/static/apple-touch-icon.png">
+    <script src="/ui/static/theme.js"></script>
+    <link rel="stylesheet" href="/ui/static/thermoctl-ui.css">
+    <link rel="stylesheet" href="/ui/static/fleet-theme.css">
+    <link rel="stylesheet" href="/ui/static/legacy.css">
+    <link rel="stylesheet" href="/ui/static/fleet-ui.css">
+    <script src="/ui/static/shell.js"></script>
+    <script type="module" src="/ui/static/thermoctl-ui.js"></script>
+</head>
+<body>
+
+<a class="skip" href="#main">Zum Inhalt springen</a>
+
+
+
+
+
+
+
+<aside class="sidebar" id="sidebar" aria-label="Seitenleiste">
+    <a class="icon-button sidebar-close" href="#main" data-action="menu-close" aria-label="Menü schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"></path></svg></a>
+    <a class="brand" href="/ui/" aria-label="thermoctl fleet, Übersicht">
+        <span class="brandmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9h6v11M14 20V4h6v16M7 12v1m0 3v1m10-9v1m0 3v1m0 3v1"></path></svg></span>
+        <span class="brandword">thermoctl<small>FLEET</small></span>
+    </a>
+    <div class="workspace">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V7l8-4 8 4v14M8 9h1m6 0h1M8 13h1m6 0h1M9 21v-4h6v4M2 21h20"></path></svg>
+        <span>Meine Liegenschaften<small>Portfolio · 3 Gebäude</small></span>
+    </div>
+    <div class="eyebrow nav-caption">Verwaltung</div>
+    
+    <nav id="nav" aria-label="Hauptnavigation" data-active-area="extern" data-ui-view="[{&quot;area&quot;: &quot;uebersicht&quot;, &quot;count&quot;: 0, &quot;href&quot;: &quot;/ui/&quot;, &quot;icon&quot;: &quot;grid&quot;, &quot;label&quot;: &quot;\u00dcbersicht&quot;}, {&quot;area&quot;: &quot;wohnungen&quot;, &quot;count&quot;: 0, &quot;href&quot;: &quot;/ui/apartments&quot;, &quot;icon&quot;: &quot;home&quot;, &quot;label&quot;: &quot;Wohnungen&quot;}, {&quot;area&quot;: &quot;aufgaben&quot;, &quot;count&quot;: 8, &quot;href&quot;: &quot;/ui/tasks&quot;, &quot;icon&quot;: &quot;tasks&quot;, &quot;label&quot;: &quot;Aufgaben&quot;}, {&quot;area&quot;: &quot;funk&quot;, &quot;count&quot;: 1, &quot;href&quot;: &quot;/ui/funk&quot;, &quot;icon&quot;: &quot;network&quot;, &quot;label&quot;: &quot;Zigbee-Netz&quot;}, {&quot;area&quot;: &quot;einrichtung&quot;, &quot;count&quot;: 0, &quot;href&quot;: &quot;/ui/inventory&quot;, &quot;icon&quot;: &quot;box&quot;, &quot;label&quot;: &quot;Einrichtung&quot;}, {&quot;area&quot;: &quot;extern&quot;, &quot;count&quot;: 0, &quot;href&quot;: &quot;/ui/external&quot;, &quot;icon&quot;: &quot;wifi&quot;, &quot;label&quot;: &quot;Externe Instanzen&quot;}, {&quot;area&quot;: &quot;updates&quot;, &quot;count&quot;: 1, &quot;href&quot;: &quot;/ui/rollouts&quot;, &quot;icon&quot;: &quot;update&quot;, &quot;label&quot;: &quot;Updates&quot;}, {&quot;area&quot;: &quot;wartung&quot;, &quot;count&quot;: 0, &quot;href&quot;: &quot;/ui/maintenance&quot;, &quot;icon&quot;: &quot;key&quot;, &quot;label&quot;: &quot;Wartungszugang&quot;}, {&quot;area&quot;: &quot;nutzer&quot;, &quot;count&quot;: 0, &quot;href&quot;: &quot;/ui/users&quot;, &quot;icon&quot;: &quot;key&quot;, &quot;label&quot;: &quot;Nutzer und Rollen&quot;}]"><div><div data-fleet-navigation=""><a class="nav-link" href="/ui/"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><rect width="7" height="7" x="3" y="3" rx="1"></rect><!----><rect width="7" height="7" x="14" y="3" rx="1"></rect><!----><rect width="7" height="7" x="14" y="14" rx="1"></rect><!----><rect width="7" height="7" x="3" y="14" rx="1"></rect><!----><!----></svg><!----> <span>Übersicht</span> <!----></a><a class="nav-link" href="/ui/apartments"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house lucide-home lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><!----><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><!----><!----></svg><!----> <span>Wohnungen</span> <!----></a><a class="nav-link" href="/ui/tasks"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-clipboard-list lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><!----><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><!----><path d="M12 11h4"></path><!----><path d="M12 16h4"></path><!----><path d="M8 11h.01"></path><!----><path d="M8 16h.01"></path><!----><!----></svg><!----> <span>Aufgaben</span> <span class="count">8<span class="visually-hidden">offen</span></span><!----></a><a class="nav-link" href="/ui/funk"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-network lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><rect x="16" y="16" width="6" height="6" rx="1"></rect><!----><rect x="2" y="16" width="6" height="6" rx="1"></rect><!----><rect x="9" y="2" width="6" height="6" rx="1"></rect><!----><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"></path><!----><path d="M12 12V8"></path><!----><!----></svg><!----> <span>Zigbee-Netz</span> <span class="count">1<span class="visually-hidden">offen</span></span><!----></a><a class="nav-link" href="/ui/inventory"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-box lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><!----><path d="m3.3 7 8.7 5 8.7-5"></path><!----><path d="M12 22V12"></path><!----><!----></svg><!----> <span>Einrichtung</span> <!----></a><a class="nav-link active" aria-current="page" href="/ui/external"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-wifi lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><path d="M12 20h.01"></path><!----><path d="M2 8.82a15 15 0 0 1 20 0"></path><!----><path d="M5 12.859a10 10 0 0 1 14 0"></path><!----><path d="M8.5 16.429a5 5 0 0 1 7 0"></path><!----><!----></svg><!----> <span>Externe Instanzen</span> <!----></a><a class="nav-link" href="/ui/rollouts"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><!----><path d="M21 3v5h-5"></path><!----><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><!----><path d="M8 16H3v5"></path><!----><!----></svg><!----> <span>Updates</span> <span class="count">1<span class="visually-hidden">offen</span></span><!----></a><a class="nav-link" href="/ui/maintenance"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-key-round lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><!----><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle><!----><!----></svg><!----> <span>Wartungszugang</span> <!----></a><a class="nav-link" href="/ui/users"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-key-round lucide-icon size-[18px] text-muted-foreground" aria-hidden="true"><!----><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path><!----><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"></circle><!----><!----></svg><!----> <span>Nutzer und Rollen</span> <!----></a></div></div></nav>
+    <div class="sidebar-bottom">
+        <div class="service-note"><span class="dot"></span>Fleet-Dienst erreichbar<br><span class="service-stand">Letzter Stand · heute, 16:42</span></div>
+        <div class="account-wrap">
+            <a class="account" href="/ui/account/webauthn">
+                <span class="avatar" aria-hidden="true">DE</span>
+                <span class="account-text"><span>demo</span><small>Konto &amp; Passkeys</small></span>
+            </a>
+            <form class="logout-form" method="post" action="/ui/logout">
+                <input type="hidden" name="csrf_token" value="" style="">
+                <button class="logout-button" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5V3h4m7 5 4 4-4 4m4-4H9"></path></svg>Abmelden</button>
+            </form>
+        </div>
+    </div>
+</aside>
+<a class="menu-shade" href="#main" data-action="menu-close" aria-label="Menü schließen" tabindex="-1"></a>
+<div class="shell">
+    <header class="topbar">
+        <a class="icon-button mobile-menu" href="#sidebar" data-action="menu" aria-label="Menü öffnen" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></a>
+        <div class="breadcrumb"><span>Arbeitsbereich <span class="crumb-sep">/</span></span><b>Externe Instanzen</b></div>
+        <div class="top-actions">
+            <div id="fleet-appearance"><!----><!----><button data-slot="button" class="focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&amp;_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground size-10" type="button" aria-label="Darstellung ändern"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-palette lucide-icon" aria-hidden="true"><!----><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"></path><!----><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><!----><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><!----><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><!----><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><!----><!----></svg><!----></button><!----> <dialog class="appearance-dialog" aria-labelledby="appearance-heading"><h2 id="appearance-heading">Darstellung</h2> <label for="fleet-color-scheme">Farbschema</label> <select id="fleet-color-scheme"><option value="system">System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select> <form method="dialog"><!----><button data-slot="button" class="focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&amp;_svg:not([class*='size-'])]:size-4 group/button inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border-border bg-background hover:bg-muted hover:text-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 aria-expanded:bg-muted aria-expanded:text-foreground h-10 gap-2 px-4 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2" type="submit">Schließen<!----></button><!----></form></dialog></div>
+            <a class="icon-button bell-dot" href="/ui/tasks" aria-label="Offene Aufgaben (8)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9m7 12h-2"></path></svg></a>
+            <a href="/ui/account/webauthn" class="avatar" aria-label="Konto öffnen">DE</a>
+        </div>
+    </header>
+
+    <main id="main" tabindex="-1" class="main">
+    
+<div class="page-heading"><div><div class="eyebrow">Einrichtung</div><h1>Externe Instanzen.</h1><p class="subtitle">thermoctl-Installationen außerhalb Ihrer Wohnungen, zum Beispiel als Home-Assistant-Add-on. Die Instanz meldet sich von sich aus; hier sehen Sie Version, Zustand, Zahl der Räume und das letzte Backup. Die Flotte ändert an der Instanz nichts.</p></div></div>
+
+
+
+<div class="stack external-page">
+<section class="panel" aria-labelledby="external-heading">
+    <h2 id="external-heading">Registrierte Instanzen</h2>
+    
+    <div class="table-wrap external-table"><table>
+        <thead><tr><th>Name</th><th>Zustand</th><th>Version und Räume</th><th>Letzte Meldung</th><th>Backup</th><th>Aktionen</th></tr></thead>
+        <tbody>
+        
+        <tr id="instance-1">
+            <td><strong>Home Assistant Zuhause</strong></td>
+            <td data-label="Zustand"><span class="badge ">In Ordnung</span></td>
+            <td data-label="Version und Räume">2.4.2<span class="tiny muted">Home Assistant · 5 Räume</span></td>
+            <td data-label="Letzte Meldung">vor 3 Min.</td>
+            <td data-label="Backup"><span class="badge ">vor 9 Std.</span><div class="tiny"><a href="/ui/external/1/backups">Ansehen</a></div></td>
+            
+            <td data-label="Aktionen">
+                
+                <details><summary>Trennen</summary>
+                    <form method="post" action="/ui/external/1/revoke">
+                        <input type="hidden" name="csrf_token" value="" style="">
+                        <p class="tiny muted">Der Zugang von Home Assistant Zuhause und alle gespeicherten Backups werden gelöscht. Die Instanz selbst bleibt unverändert und kann sich nur mit einem neuen Code wieder verbinden.</p>
+                        <button class="button button--danger small" type="submit">Verbindung beenden</button>
+                    </form>
+                </details>
+                
+            </td>
+            
+        </tr>
+        
+        <tr id="instance-2">
+            <td><strong>Ferienhaus</strong></td>
+            <td data-label="Zustand"><span class="badge warn">Eingeschränkt</span></td>
+            <td data-label="Version und Räume">2.4.2<span class="tiny muted">Home Assistant · 3 Räume</span></td>
+            <td data-label="Letzte Meldung">vor 2 Min.</td>
+            <td data-label="Backup"><span class="badge warn">Backup angefordert</span><div class="tiny"><a href="/ui/external/2/backups">Ansehen</a></div></td>
+            
+            <td data-label="Aktionen">
+                
+                <details><summary>Trennen</summary>
+                    <form method="post" action="/ui/external/2/revoke">
+                        <input type="hidden" name="csrf_token" value="" style="">
+                        <p class="tiny muted">Der Zugang von Ferienhaus und alle gespeicherten Backups werden gelöscht. Die Instanz selbst bleibt unverändert und kann sich nur mit einem neuen Code wieder verbinden.</p>
+                        <button class="button button--danger small" type="submit">Verbindung beenden</button>
+                    </form>
+                </details>
+                
+            </td>
+            
+        </tr>
+        
+        <tr id="instance-3">
+            <td><strong>Testinstanz Werkstatt</strong></td>
+            <td data-label="Zustand"><span class="badge warn">Keine Meldung seit 5 Std.</span></td>
+            <td data-label="Version und Räume">2.4.2<span class="tiny muted">Home Assistant · 1 Raum</span></td>
+            <td data-label="Letzte Meldung">vor 5 Std.</td>
+            <td data-label="Backup"><span class="badge gray">Noch kein Backup</span><div class="tiny"><a href="/ui/external/3/backups">Ansehen</a></div></td>
+            
+            <td data-label="Aktionen">
+                
+                <details><summary>Trennen</summary>
+                    <form method="post" action="/ui/external/3/revoke">
+                        <input type="hidden" name="csrf_token" value="" style="">
+                        <p class="tiny muted">Der Zugang von Testinstanz Werkstatt und alle gespeicherten Backups werden gelöscht. Die Instanz selbst bleibt unverändert und kann sich nur mit einem neuen Code wieder verbinden.</p>
+                        <button class="button button--danger small" type="submit">Verbindung beenden</button>
+                    </form>
+                </details>
+                
+            </td>
+            
+        </tr>
+        
+        <tr id="instance-4">
+            <td><strong>Neue Instanz Büro</strong></td>
+            <td data-label="Zustand"><span class="badge warn">Wartet auf Kopplung</span><div class="tiny muted">Code gültig bis 05.12.2026, 12:42 Uhr</div></td>
+            <td data-label="Version und Räume">–</td>
+            <td data-label="Letzte Meldung">–</td>
+            <td data-label="Backup"><span class="muted">–</span></td>
+            
+            <td data-label="Aktionen">
+                
+                <details><summary>Trennen</summary>
+                    <form method="post" action="/ui/external/4/revoke">
+                        <input type="hidden" name="csrf_token" value="" style="">
+                        <p class="tiny muted">Der Zugang von Neue Instanz Büro und alle gespeicherten Backups werden gelöscht. Die Instanz selbst bleibt unverändert und kann sich nur mit einem neuen Code wieder verbinden.</p>
+                        <button class="button button--danger small" type="submit">Verbindung beenden</button>
+                    </form>
+                </details>
+                
+            </td>
+            
+        </tr>
+        
+        <tr id="instance-5">
+            <td><strong>Alte Installation</strong></td>
+            <td data-label="Zustand"><span class="badge gray">Getrennt</span><div class="tiny muted">Vom Besitzer getrennt am 03.12.2026, 16:42 Uhr</div></td>
+            <td data-label="Version und Räume">2.1.0<span class="tiny muted">Home Assistant</span></td>
+            <td data-label="Letzte Meldung">vor 9 Tagen</td>
+            <td data-label="Backup"><span class="muted">–</span></td>
+            
+            <td data-label="Aktionen">
+                <span class="muted">–</span>
+            </td>
+            
+        </tr>
+        
+        </tbody>
+    </table></div>
+    
+</section>
+
+
+<section class="panel" aria-labelledby="register-heading">
+    <h2 id="register-heading">Instanz registrieren</h2>
+    <p class="subtitle">Sie erhalten einen Kopplungscode, den der Besitzer der Instanz in seinem Add-on einträgt. Der Code gilt 24 Stunden und nur einmal. Bitte keine Mieternamen oder Kontaktdaten im Namen angeben.</p>
+    <form class="ui-form" method="post" action="/ui/external">
+        <input type="hidden" name="csrf_token" value="" style="">
+        <label for="external-name"><span class="field-label-text">Name der Instanz</span>
+            <input type="text" id="external-name" name="name" maxlength="100" required="" autocomplete="off" value="" placeholder="z. B. Home Assistant Zuhause" style="">
+        </label>
+        <button class="button primary" type="submit">Instanz registrieren</button>
+    </form>
+</section>
+
+</div>
+
+    
+    <div class="footer"><span>thermoctl fleet &nbsp;·&nbsp; Mit Ruhe verwalten.</span><span>Stand · heute, 16:42</span></div>
+    
+    </main>
+
+</div>
+
+
+
+</body></html>

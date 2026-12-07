@@ -12,7 +12,7 @@ import os
 import secrets
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -25,7 +25,7 @@ _SEED = """
 from datetime import UTC, datetime
 from decimal import Decimal
 from sqlalchemy import select
-from thermoctl.auth.tokens import issue_token
+from thermoctl.domain.credentials.tokens import issue_token
 from thermoctl.config import Settings
 from thermoctl.db.engine import create_engine_from_settings, session_factory, session_scope
 from thermoctl.db.models.lookup import OperatingMode
@@ -53,10 +53,10 @@ with session_scope(factory) as session:
 """
 
 
-@contextmanager
-def running_thermoctl(tmp_path: Path) -> Iterator[tuple[str, str]]:
-    """Yields `(base_url, token)`. Skips without a thermoctl checkout -- CI sets
-    both variables, and `THERMOCTL_E2E_REQUIRED` turns the skip into a failure."""
+def migrated_thermoctl(tmp_path: Path) -> tuple[str, str, dict[str, str], Callable[..., str]]:
+    """A fresh, migrated thermoctl database as `(python, source, env, run)`. Skips
+    without a thermoctl checkout -- CI sets both variables, and
+    `THERMOCTL_E2E_REQUIRED` turns the skip into a failure."""
 
     source = os.environ.get("THERMOCTL_E2E_SOURCE")
     python = os.environ.get("THERMOCTL_E2E_PYTHON")
@@ -69,15 +69,30 @@ def running_thermoctl(tmp_path: Path) -> Iterator[tuple[str, str]]:
     env["PYTHONPATH"] = source
     env["THERMOCTL_SECRET_KEY"] = secrets.token_hex(32)
 
-    def _run(*args: str) -> str:
+    def run(*args: str, stdin: str = "") -> str:
         done = subprocess.run(  # noqa: S603
-            [python, *args], cwd=source, env=env, capture_output=True, text=True, check=False
+            [python, *args], cwd=source, env=env, input=stdin,
+            capture_output=True, text=True, check=False,
         )
         assert done.returncode == 0, done.stderr[-4000:]
         return done.stdout
 
-    _run("-m", "alembic", "upgrade", "head")
-    token = _run("-c", _SEED).split("TOKEN=", 1)[1].split()[0]
+    run("-m", "alembic", "upgrade", "head")
+    return python, source, env, run
+
+
+def seed(run: Callable[..., str]) -> str:
+    """thermoctl's own setup plus one zone; returns a `health.read` token."""
+
+    return run("-c", _SEED).split("TOKEN=", 1)[1].split()[0]
+
+
+@contextmanager
+def running_thermoctl(tmp_path: Path) -> Iterator[tuple[str, str]]:
+    """Yields `(base_url, token)`."""
+
+    python, source, env, run = migrated_thermoctl(tmp_path)
+    token = seed(run)
     port = _free_port()
     log = (tmp_path / "thermoctl.log").open("w")
     process = subprocess.Popen(  # noqa: S603

@@ -3,6 +3,14 @@
 Last updated: 2026-12-06.
 
 
+## main green again (2026-12-07, card 7711B9B1)
+
+- thermoctl moved `auth.{tokens,passwords}` to `domain.credentials`. The gateway's token
+  script imports the new path and falls back to the old one (gateways on an older image,
+  `gateway-e2e` pin); new E2E test runs the shipped script code against thermoctl `main`.
+- "Deploy branch" was red since `scripts/image-changes.sh` was missing from the export list;
+  now listed, and a test runs `scripts/check-deploy.py` on the real checkout.
+
 ## Dongle Max in der Spezifikation (2026-12-07, thermoctl-Karte 71B7A377)
 
 Spezifikation 19.3 nach Linos Wahl vom 5.12.2026: Der Dongle hängt per Ethernet (Zigbee per TCP
@@ -37,6 +45,29 @@ The Node-ID is the manager that holds the data volume, not a setting. `settings.
 reason and no input field; a mismatching `./.env` reports both IDs and says to run the script on the
 manager named there (`docker node ls`). Decision with Lino's wording: `docs/entscheidungen.md`. The list marks it "(nur Anzeige)" and the header says so (acceptance f-6452b15b B6).
 
+## Gateway firewall: Matter and mDNS on tenant Wi-Fi (2026-12-05, card 79C4B820)
+
+- `image/common/technician/nftables.conf`: input accepts on `wl*` only UDP 5353 (to 224.0.0.251 /
+  ff02::fb or the gateway's own address) and UDP 5540 (own address only), only from the sets
+  `tenant_local4` (RFC 1918, 169.254/16) and `tenant_local6` (fe80::/10, fc00::/7). Ethernet, LTE,
+  TCP, forward unchanged and closed. Plus IGMP queries (local IPv4) and MLD queries (fe80::/10)
+  on `wl*`, so access points with multicast snooping keep sending mDNS (cross review).
+- `tests/test_firewall_e2e.py` + `tests/firewall_probe.py`: the real ruleset with real `nft` in a
+  network namespace of a privileged Debian 13 container, 204 probes from `wlan0`/`eth0`/`wwan0`
+  (incl. IGMPv2/MLDv1 queries the gateway must answer), each first sent in fresh namespaces
+  without the ruleset as control. CI job `firewall-e2e`
+  (`THERMOCTL_FIREWALL_E2E=1`). Red before the rule, green after.
+- Read-back (2026-12-06): "own address" was checked with `meta pkttype host` (destination MAC
+  only); a broadcast/group IP in a unicast frame reached 5540. Now `fib daddr . iif type local`
+  (kernel module `nft_fib_inet`, `=m` in the Raspberry Pi kernel configs and in Debian 13's `6.12.121+deb13-amd64`, checked
+  2026-12-07; confirm at the
+  prototype that `thermoctl-firewall.service` is active -- a ruleset that fails to load filters nothing).
+- Security review: `docs/konzept-wohnungs-gateway.md` section 13. Open at the prototype
+  (BAC55EB3): global IPv6 sources, who answers on 5353 (avahi), bridge not yet switched on in
+  `agent-compose.yml` (needs host network, own card).
+- `tests/sim/test_rewind.py`: the "process is running" case pins `alive`; with the real check a
+  foreign pid 4242 on the CI runner made the test flaky (check-mariadb on PR #53).
+
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 
 `deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu
@@ -64,6 +95,29 @@ rank and limits). No code changed.
 
 Second pass the same day (f-dd419e51), appended to the same report: the three proposals still
 hold; one minor new finding (two thermoctl access paths in `agent/`), no new card.
+
+## Kurzkonzept externe Instanz: Backups und Umzug aufs Gateway (2026-12-04, Karte 6ADE9278)
+
+Nur Konzept, keine Umsetzung. Quelle `docs/konzepte/externe-instanz/konzept-externe-instanz.typ`
+(PDF mit `typst compile` im selben Ordner, hängt an der Karte), Diagramme in `bilder/*.svg`,
+Mockups in `mockups/` (`render.py` rendert sie in die echte Fleet-Hülle, hell/dunkel, 1280/390 px).
+Inhalt (Stand Fassung 6): Ist-Stand von Schritt 1 und 2, Freigabe im Add-on, Backup =
+thermoctl-Datenpunkt mit `age`, „Backup prüfen“ im Add-on, eigener Umzugsassistent ab der
+Instanz (darunter Schlüsselweitergabe und Wiederherstellung des Gerätetauschs, 15.3) mit
+Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
+Alle sechs Fragen hat Lino am 4.12. entschieden. Fassung 3 (Nachforderung der Abnahme):
+Kopplung per Link, Backup-Schlüssel entsteht in der Instanz und wird als Datei und
+Notfallblatt heruntergeladen (Frage 1), neue Mockups für „noch nicht verbunden“, „Schlüssel
+sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Abwägung eigener
+Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
+`render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Fassung 4 (Abnahme Runde 2): Fleet-Ansicht
+mit Kopplungslink, Fehlerfälle der Kopplung im Add-on, Häkchenfelder und Auswahlkreise mit
+mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Fassung 5 (Abnahme Runde 3): Liste in der
+Fleet-Ansicht mit den Spalten der echten Seite, Bildunterschriften passend zu den Ausschnitten,
+Demodaten stimmig (5 Räume). Fassung 6 (5.12.): Lino hat im Review 0418F826 Variante B für alle
+sechs Bildschirme gewählt; B ist Hauptweg (Code abtippen, ein Schalter, Prüfen im Add-on, eigener
+Umzugsassistent, Notfallblatt scannen, flache Liste), A steht nur noch zum Vergleich im PDF.
+`m10-fleet-link.html` heißt jetzt `m10-fleet-code.html`. Umsetzung danach als Karten U1–U6.
 
 ## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
 
