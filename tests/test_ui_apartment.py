@@ -1681,10 +1681,13 @@ def test_technik_tab_shows_the_storage_wear_panel(
     report = StorageReport.model_validate(storage_field) if storage_field else None
     # Without a storage report this is an agent from before protocol 14.
     version = PROTOCOL_VERSION if report else 13
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+    # Not RECENT_TIME: that is fixed at import, and a suite crossing Berlin
+    # midnight would turn it into a finished day with a history.
+    now = datetime.now(UTC)
+    heartbeat = _make_heartbeat(APARTMENT, now, protocol_version=version).model_copy(
         update={"storage": report}
     )
-    storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
+    storage.save_heartbeat(APARTMENT, heartbeat, now)
     _login(client, password, totp_secret)
 
     technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")

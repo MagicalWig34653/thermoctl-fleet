@@ -99,8 +99,9 @@ the watchdog's preset state file (`install.sh --agent-digest`). Set the
 environment variable `THERMOCTL_AGENT_DIGEST` for `01-thermoctl/00-run.sh`
 (usage: `THERMOCTL_AGENT_DIGEST=sha256:... ./build-docker.sh`), or place it in
 `01-thermoctl/files/agent-digest` (what `.github/workflows/image.yml` does,
-from its `agent_digest` dispatch input or the `THERMOCTL_AGENT_DIGEST`
-repository variable). There is no default: if it is unset, a tag such as
+from its `agent_digest` dispatch input, else the `THERMOCTL_AGENT_DIGEST`
+repository variable, else the agent image built from the same commit:
+`image/common/resolve-agent-digest.sh`). The build scripts have no default: if it is unset, a tag such as
 `latest`, or not exactly `sha256:` plus 64 lowercase hex characters, the
 build fails before anything is copied. No digest is stored in this
 repository.

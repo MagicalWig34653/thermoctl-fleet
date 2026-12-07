@@ -52,8 +52,10 @@ environment variable when calling mkosi (usage:
 `THERMOCTL_AGENT_DIGEST=sha256:... mkosi build`; `mkosi.conf` forwards it with
 `Environment=THERMOCTL_AGENT_DIGEST`), or stage it as
 `mkosi.extra/opt/thermoctl-build/agent-digest` (what
-`.github/workflows/image.yml` does, from its `agent_digest` dispatch input or
-the `THERMOCTL_AGENT_DIGEST` repository variable). There is no default: if it
+`.github/workflows/image.yml` does, from its `agent_digest` dispatch input,
+else the `THERMOCTL_AGENT_DIGEST` repository variable, else the agent image
+built from the same commit: `image/common/resolve-agent-digest.sh`). The build
+scripts have no default: if it
 is unset, a tag such as `latest`, or not exactly `sha256:` plus 64 lowercase
 hex characters, `mkosi.postinst.chroot` fails the build. No digest is stored
 in this repository.

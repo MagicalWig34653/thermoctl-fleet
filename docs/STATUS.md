@@ -1280,6 +1280,16 @@ create-user` creates Administrators for now. Not yet done: invitations
 
 ## Image builds supply the agent digest (2026-10-16)
 
+Update 2026-12-07 (card 7027B5AC): the "tag build without that variable fails"
+part no longer holds. Hand start 47920684943 had neither input nor variable and
+both image jobs failed after half an hour (`00-run.sh` /
+`mkosi.postinst.chroot`: `THERMOCTL_AGENT_DIGEST is not set`), as the v0.3.0 tag
+build did. A new job `agent-digest` now settles the value first
+(`image/common/resolve-agent-digest.sh`): input, else variable, else the digest
+of `thermoctl-agent:sha-<short>` for the built commit. No such image: that job
+fails in seconds. Build scripts, `install.sh`, agent and watchdog unchanged.
+Tests: `tests/test_image_agent_digest_resolve.py`.
+
 Closes the F41 open point. `image/pi/pi-gen-stage/01-thermoctl/00-run.sh` and
 `image/x86/mkosi.postinst.chroot` read the build input
 `THERMOCTL_AGENT_DIGEST` (pi: also `files/agent-digest`; x86: also
