@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-07: Token-Skript importiert thermoctls neuen Pfad mit Rückfall auf den alten (Karte 7711B9B1)
+Entscheidung: `thermoctl-agent-token.sh` versucht `thermoctl.domain.credentials.tokens` und fällt auf
+`thermoctl.auth.tokens` zurück. Grund: thermoctl hat die Funktionen am 4.12. verschoben, Gateways
+und `gateway-e2e` (per Digest gepinnt) laufen aber noch mit dem älteren Image. Der Rückfall kann
+weg, wenn kein Gateway mehr ein thermoctl von vor dem 4.12. hat. `scripts/image-changes.sh` steht
+in der Export-Liste des Deploy-Branches, wie jede Datei unter `scripts/`.
+
 ## 2026-12-07: Dongle Max in Spezifikation 19.3 mit Panel-Netz /28 (PR #19, Karte 7711B9B1)
 Entscheidung: PR #19 wird gemergt, weil Lino am 5.12. „Dongle-WLAN, Zigbee übers Netzwerkkabel“
 gewählt hat (Frage 76556C5D, thermoctl PR #40) und die Spezifikation das noch nicht sagte.
