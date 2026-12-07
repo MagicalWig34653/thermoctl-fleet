@@ -2,6 +2,13 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-07 – Aufbau-Anleitung: eigene Platinenskizze statt Herstellerfoto (Abnahme f-f2f879c1)
+
+Das Foto des geschlossenen Gehäuses half beim Einbau nicht. Das Bauteilbild auf
+docs.waveshare.com hat keine Lizenz zur Weitergabe, darum liegt eine eigene Skizze
+(`platine.svg`) im Repository. Befehlszeilen in der Anleitung bleiben bei höchstens 80 Zeichen
+(Test), weil ein Umbruch im PDF wie ein zweiter Befehl aussieht.
+
 ## 2026-12-07: Aufbau-Anleitung für den Prototyp, CA-Schlüssel per `debugfs` (Karte 522A13B8)
 Entscheidung: Die Anleitung liegt als Typst unter `docs/konzepte/aufbau-prototyp/`;
 `tests/test_aufbau_anleitung.py` führt ihre Befehle gegen den Code aus. Den öffentlichen

@@ -30,6 +30,13 @@ def _commands() -> list[str]:
     ]
 
 
+def test_no_command_line_wraps_in_the_pdf() -> None:
+    """A wrapped line has no continuation mark and reads as two commands. The
+    code block holds about 95 Menlo characters; 80 leaves a safe margin."""
+    blocks = re.findall(r"```sh\n(.*?)```", GUIDE.read_text("utf-8"), re.DOTALL)
+    assert [line for block in blocks for line in block.splitlines() if len(line) > 80] == []
+
+
 def _variables() -> dict[str, str]:
     pairs = (re.fullmatch(r"([A-Z]+)=(\S+)(?:\s+#.*)?", line) for line in _commands())
     return {m[1]: m[2] for m in pairs if m}
@@ -87,9 +94,10 @@ def test_documented_debugfs_command_deposits_the_ca_key(tmp_path: Path) -> None:
     key = tmp_path / "ca.pub"
     key.write_text("ssh-ed25519 AAAAexample thermoctl-technician-ca\n")
     key.chmod(0o644)
-    (command,) = [c for c in _commands() if "debugfs" in c and '"write ' in c]
+    assert _variables()["CA"] == "$HOME/.ssh/thermoctl-technician-ca.pub"
+    (command,) = [c for c in _commands() if '-R "write ' in c]
     request = command.split('-R "', 1)[1].split('"', 1)[0]
-    request = re.sub(r"\$HOME/\S+", str(key), request)
+    request = request.replace("$CA", str(key))
     subprocess.run([debugfs, "-w", "-R", request, str(filesystem)], check=True)  # noqa: S603
 
     target = request.split()[-1]

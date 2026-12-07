@@ -40,16 +40,18 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
   k, [Kühler CM5-FAN-3007-B-5V], [Kommt auf das Modul.],
   k, [Antennenkit Raspberry Pi (WLAN/Bluetooth)], [Kurzes Kabel mit winzigem Stecker plus Stabantenne.],
   k, [Knopfzelle CR1220], [Hält die Uhr ohne Strom.],
-  k, [*USB-C-auf-USB-C-Kabel mit Datenleitungen*], [*Nicht bestellt.* Bestellt war auch kein USB-A-auf-USB-C. Das Ladekabel eines MacBook überträgt Daten und reicht. Reine Ladekabel gehen nicht.],
+  k, [*USB-C-auf-USB-C-Kabel mit Datenleitungen*], [*Nicht bestellt.* Bestellt war auch kein USB-A-auf-USB-C. Das USB-C-auf-USB-C-Ladekabel eines iPhone (ab 15), iPad oder MacBook überträgt Daten und reicht. *Ein MagSafe-Kabel passt nicht ans Board.* Reine Ladekabel ohne Datenleitungen gehen auch nicht.],
   k, [Mac mit freiem USB-C-Anschluss, Internet, `brew` und `gh`], [Andere USB-Festplatten vorher abziehen, damit du nicht die falsche überschreibst.],
   k, [Netzwerkkabel zum Router], [Für Internet und Uhrzeit beim ersten Start, nicht Pflicht.],
   k, [Stift, Ausdruck der letzten Seite, Umschlag], [Für den Notschlüssel.],
   k, [Optional: Fleet-Adresse, Zertifikats-Fingerabdruck, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
+  k, [Nur für Messung M1: USB-Seriell-Adapter *3,3 V* mit zwei Steckkabeln], [Nicht Teil der Bestellung. Ohne Adapter: M1 nur halb (Aufdruck ablesen).],
+  k, [Nur für Messung M2: USB-Hub oder USB-C-Strommessgerät, 12-V-Netzteil, Elektrofachkraft], [Fehlt etwas davon: M2 weglassen.],
 )
 
-*Brauchst du nicht:* einen Boot-Jumper (dieses Board hat dafür einen kleinen Schalter *BOOT*), das 12-V-Netzteil, den Sonoff Dongle Max, die LTE-Antenne und ein LTE-Modul (nicht bestellt).
+*Brauchst du nicht:* einen Boot-Jumper (dieses Board hat dafür einen kleinen Schalter *BOOT*), das 12-V-Netzteil (nur für Messung M2), den Sonoff Dongle Max, die LTE-Antenne und ein LTE-Modul (nicht bestellt).
 
-*Fehlt noch für später:* USB-A-auf-USB-C-Kabel (Dongle), Hutschienen-Clip, 12-V-Leitung mit Aderendhülsen, zwei Löcher 6,5 mm im Gehäuse für die Antennen.
+*Fehlt noch für später:* USB-A-auf-USB-C-Kabel (Dongle), Hutschienen-Clip, 12-V-Leitung mit Aderendhülsen, zwei Löcher 6,5 mm im Gehäuse für die Antennen, und falls du keine hast: USB-Seriell-Adapter 3,3 V (M1), USB-Hub oder USB-C-Strommessgerät (M2).
 
 #kasten(rot)[
 *Strom, bitte lesen*
@@ -61,11 +63,11 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
 
 == Übersicht: wo was ist
 
-#figure(image("board-waveshare.jpg", width: 80%), caption: [Dein Board im Gehäuse. Oben hinten: *TYPE-C* (links), PSW, STAT, DC, ETH, USB. Vorne die grünen Klemmen. Foto: Waveshare, Repository CM5-IO-WIRELESS-BASE (Apache-2.0).])
+#figure(image("platine.svg", width: 92%, alt: "Platine von oben: TYPE-C und Schalter BOOT oben links, Batteriehalter links, Platz fürs CM5 rechts mit Antennenbuchse rechts unten, darunter die Buchse FAN, Klemmen unten"), caption: [Die offene Platine von oben, Buchsen hinten. Eigene Skizze, nicht maßstäblich; Lage der Teile nach dem Bauteilbild von Waveshare (`docs.waveshare.com/CM5-IO-WIRELESS-BASE`). Der Aufdruck auf deiner Platine gilt.])
 
 == Schritt 1: Prüfen, dass es das richtige Modul ist
 
-Lies den Aufdruck auf dem Modul oder auf seiner Schachtel: *CM5102064*.
+Die Nummer *CM5102064* steht auf der Schachtel. Auf dem Modul selbst findest du oben, in einer Ecke, ein kleines Feld *MEMORY / eMMC*: Dort muss die Markierung bei *2G* (Arbeitsspeicher) und bei *64G* (eMMC) sitzen.
 
 #table(columns: (auto, auto, auto, auto),
   kopf[CM5][1][02][064],
@@ -78,10 +80,10 @@ Steht am Ende *000* (zum Beispiel CM5102000), ist es die „Lite“ ohne Speiche
 
 Strom ist ab. Vorher einmal an die Heizung oder anderes geerdetes Metall fassen. Gehäuse aufschrauben und vor dem Zumachen ein Foto machen.
 
-#figure(image("stecken.svg", width: 100%), caption: [Skizze, nicht maßstäblich. Die genaue Lage steht als Umriss auf der Platine.])
+#figure(image("stecken.svg", width: 100%, alt: "Antennenkabel ans Modul, Modul auf die zwei Steckerleisten, darauf Wärmeleitpad und Kühler"), caption: [Ablauf von links nach rechts, nicht maßstäblich. Antennenbuchse und Funk-Kappe rechts unten, beim Funk-Zeichen ((•.])
 
 + *Antennenkabel zuerst:* den winzigen runden Stecker senkrecht auf die Buchse am Modul drücken, bis er klickt. Später kommt man schlecht heran.
-+ *Modul stecken:* so drehen, dass die vier Löcher im Modul genau über den vier Löchern des Umrisses liegen und das Modul nicht über den Umriss hinaussteht. Auf beiden Steckerleisten gleichmäßig drücken, bis es flach sitzt. Nicht verkanten. Passt der Umriss nicht eindeutig: nicht einschalten, Foto schicken.
++ *Modul stecken:* Richtung beachten. Die Modulseite mit der Antennenbuchse und der silbernen Funk-Kappe (FCC, CE) zeigt zum Funk-Zeichen *((•* am rechten Rand des Umrisses, also zur Buchse FAN. Falsch herum passen die Löcher auch, das kann das Modul zerstören. Die vier Löcher liegen über den vier Löchern des Umrisses, nichts steht über. Auf beiden Steckerleisten gleichmäßig drücken, bis es flach sitzt. Nicht verkanten. Waveshare beschreibt die Richtung nicht in Worten, sie folgt aus dem Platinenaufdruck. Siehst du kein Funk-Zeichen oder bist du unsicher: nicht einschalten, Foto schicken.
 + *Kühler:* Wärmeleitpad zwischen Kühler und Modul, festschrauben, Lüfterstecker in die 4-polige Buchse *FAN*.
 + *Batterie* CR1220 in den Halter (Plus-Seite wie am Halter markiert).
 + Das andere Ende des Antennenkabels (SMA, mit Gewinde) nach außen führen und die Stabantenne aufschrauben. Ohne Bohrung heute einfach aus der offenen Seite hängen lassen.
@@ -95,16 +97,49 @@ Alle Befehle im Programm *Terminal*, alle im selben Fenster, in dieser Reihenfol
 
 === 3a Werkzeuge
 
+Eine Zeile, die mit `\` endet, geht in der nächsten weiter: beide zusammen kopieren.
+
 ```sh
 brew install libusb pkgconf e2fsprogs python@3.13 gh
 mkdir -p ~/thermoctl-aufbau && cd ~/thermoctl-aufbau
 git clone --branch v0.3.0 https://github.com/MagicalWig34653/thermoctl-fleet
-git clone --recurse-submodules --shallow-submodules --depth=1 https://github.com/raspberrypi/usbboot
-cd usbboot && make INSTALL_PREFIX=/usr/local && cd ..
-cd thermoctl-fleet && python3.13 -m venv .venv && .venv/bin/pip install .
+git clone --recurse-submodules --shallow-submodules --depth=1 \
+  https://github.com/raspberrypi/usbboot
 ```
 
-Findet `make` die Datei `libusb.h` nicht (Weg aus der Raspberry-Pi-Anleitung): `export PKG_CONFIG_PATH="$(brew --prefix libusb)/lib/pkgconfig"`, dann `make INSTALL_PREFIX=/usr/local && cd ..` und die letzte Zeile von oben noch einmal. Ist `gh` noch nicht angemeldet: `gh auth login`.
+Dann `rpiboot` bauen:
+
+```sh
+cd ~/thermoctl-aufbau/usbboot && make INSTALL_PREFIX=/usr/local
+```
+
+Dann das Flash-Programm einrichten:
+
+```sh
+cd ~/thermoctl-aufbau/thermoctl-fleet
+python3.13 -m venv .venv && .venv/bin/pip install .
+```
+
+*Bricht `make` ab,* hilft einer der zwei Wege aus der Raspberry-Pi-Anleitung. Danach den `make`-Block wiederholen und weitermachen.
+
+Fehler „`libusb.h` nicht gefunden“:
+
+```sh
+export PKG_CONFIG_PATH="$(brew --prefix libusb)/lib/pkgconfig"
+```
+
+Fehler mit „`found architecture 'x86_64', required architecture 'arm64'`“ (eine alte Intel-Fassung von libusb liegt im Weg): libusb selbst bauen.
+
+```sh
+cd ~/thermoctl-aufbau
+curl -OL \
+https://github.com/libusb/libusb/releases/download/v1.0.27/libusb-1.0.27.tar.bz2
+tar -xf libusb-1.0.27.tar.bz2 && cd libusb-1.0.27
+./configure && make && make check
+sudo make INSTALL_PREFIX=/usr/local install
+```
+
+Ist `gh` noch nicht angemeldet: `gh auth login`.
 
 #erfolg[In `~/thermoctl-aufbau/usbboot` liegt eine Datei `rpiboot`, und `pip` endet mit „Successfully installed“.]
 
@@ -113,7 +148,10 @@ Findet `make` die Datei `libusb.h` nicht (Weg aus der Raspberry-Pi-Anleitung): `
 Am Release v0.3.0 hängt *kein* Abbild: Der automatische Bau ist an einer fehlenden Einstellung gescheitert. Das Abbild für heute stammt aus einem von Hand gestarteten Bau desselben Standes (v0.3.0 = main `a590f1f`). Es bleibt 90 Tage bei GitHub liegen.
 
 ```sh
-gh run download 47882910985 --repo MagicalWig34653/thermoctl-fleet --name thermoctl-base-station-pi --dir ~/thermoctl-aufbau/abbild
+gh run download 47882910985 \
+  --repo MagicalWig34653/thermoctl-fleet \
+  --name thermoctl-base-station-pi \
+  --dir ~/thermoctl-aufbau/abbild
 cd ~/thermoctl-aufbau/abbild && shasum -a 256 -c SHA256SUMS
 IMG="$(ls ~/thermoctl-aufbau/abbild/*.img.xz)"
 ```
@@ -125,12 +163,16 @@ IMG="$(ls ~/thermoctl-aufbau/abbild/*.img.xz)"
 Damit meldest du dich später per SSH an. Die *CA* ist der Stempel, mit dem du deinen eigenen Schlüssel beglaubigst. Nur ihr öffentlicher Teil (`.pub`) kommt auf das Gerät. Beide Fragen nach einem Passwort mit einem Passwort beantworten und im Passwortmanager ablegen.
 
 ```sh
-ssh-keygen -t ed25519 -f ~/.ssh/thermoctl-technician-ca -C thermoctl-technician-ca
+ssh-keygen -t ed25519 -f ~/.ssh/thermoctl-technician-ca \
+  -C thermoctl-technician-ca
 ssh-keygen -t ed25519 -f ~/.ssh/thermoctl-techniker -C thermoctl-techniker
-ssh-keygen -s ~/.ssh/thermoctl-technician-ca -I lino -n techniker -V +8h ~/.ssh/thermoctl-techniker.pub
+ssh-keygen -s ~/.ssh/thermoctl-technician-ca -I lino -n techniker -V +8h \
+  ~/.ssh/thermoctl-techniker.pub
 ```
 
-Gibt es die Dateien schon, nicht überschreiben (Frage mit `n` beantworten), nur die dritte Zeile ausführen. Die Beglaubigung gilt 8 Stunden; ist sie abgelaufen, einfach die dritte Zeile erneut.
+Gibt es die Dateien schon, nicht überschreiben (Frage mit `n` beantworten), nur den dritten Befehl (die letzten zwei Zeilen) ausführen. Die Beglaubigung gilt 8 Stunden; ist sie abgelaufen, den dritten Befehl erneut.
+
+#erfolg[Der dritte Befehl meldet `Signed user key`, und es gibt jetzt die Datei `~/.ssh/thermoctl-techniker-cert.pub`.]
 
 === 3d Fleet-Werte
 
@@ -145,12 +187,22 @@ CODE=ohne-fleet
 Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt), `FP` aus dieser Zeile (Servername statt `fleet.meine-domain.de`), davor `sha256:` setzen:
 
 ```sh
-openssl s_client -connect fleet.meine-domain.de:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f'
+openssl s_client -connect fleet.meine-domain.de:443 </dev/null 2>/dev/null \
+  | openssl x509 -noout -fingerprint -sha256 \
+  | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f'
 ```
+
+Kontrolle, mit Platzhaltern wie mit echten Werten:
+
+```sh
+echo "$FLEET $FP $CODE"
+```
+
+#erfolg[Es erscheinen drei Werte: die Adresse, `sha256:` mit 64 Zeichen dahinter und der Code. Nichts fehlt.]
 
 == Schritt 4: Den eingebauten Speicher am Mac sichtbar machen
 
-#figure(image("flashen.svg", width: 100%), caption: [Für Schritt 4 bis 6 genau so verkabeln. Sonst nichts anstecken (Waveshare: sonst reicht der Strom nicht).])
+#figure(image("flashen.svg", width: 100%, alt: "Mac mit rpiboot, USB-C-Datenkabel zum Board an TYPE-C, Schalter BOOT auf ON"), caption: [Für Schritt 4 bis 6 genau so verkabeln. Sonst nichts anstecken (Waveshare: sonst reicht der Strom nicht).])
 
 + USB-C-Kabel ist am Board *noch nicht* eingesteckt.
 + Schalter *BOOT* auf *ON* (das ist der nRPIBOOT-Jumper anderer Boards).
@@ -208,9 +260,11 @@ tail -n 4 /Volumes/bootfs/config.txt
 *6b Öffentlichen CA-Schlüssel auf das Gerät.* Das Flash-Programm kann das noch nicht, und macOS kann das Systemlaufwerk (Linux-Format) nicht selbst öffnen. `debugfs` aus `e2fsprogs` legt genau diese eine Datei ab.
 
 ```sh
+DEBUGFS=/opt/homebrew/opt/e2fsprogs/sbin/debugfs
+CA=$HOME/.ssh/thermoctl-technician-ca.pub
 diskutil unmountDisk "$DISK"
-sudo /opt/homebrew/opt/e2fsprogs/sbin/debugfs -w -R "write $HOME/.ssh/thermoctl-technician-ca.pub /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
-sudo /opt/homebrew/opt/e2fsprogs/sbin/debugfs -R "stat /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
+sudo $DEBUGFS -w -R "write $CA /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
+sudo $DEBUGFS -R "stat /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
 diskutil eject "$DISK"
 ```
 
@@ -228,6 +282,8 @@ Danach: USB-C-Kabel ziehen, Schalter *BOOT zurück auf OFF* (entspricht „Jumpe
 ```sh
 ping -c 3 192.168.7.1
 ```
+
+#kasten(gelb)[Die Adressen `192.168.7.x` gelten für *dieses* Abbild (v0.3.0). Geplant ist, den Technikerzugang auf ein *172.x-Netz* umzustellen (Karte 702DF515). Bei einem neueren Abbild vorher die Adresse nachsehen.]
 
 #erfolg[Drei Antworten, `0.0% packet loss`. Die Status-LED *STAT* leuchtet oder blinkt, der Lüfter darf anlaufen.]
 
@@ -247,7 +303,12 @@ Beim ersten Mal die Frage nach dem Fingerabdruck mit `yes` beantworten.
 
 ```sh
 ls /dev/cu.usbmodem*
-screen /dev/cu.usbmodem* 115200
+```
+
+Den angezeigten Namen statt `NAME` einsetzen. Stehen mehrere da, andere Adapter abziehen und `ls` wiederholen.
+
+```sh
+screen /dev/cu.usbmodemNAME 115200
 ```
 
 Einmal Enter drücken. Benutzer `techniker`, Passwort = Notschlüssel samt Bindestrichen (beim Tippen unsichtbar). Konsole verlassen: im Menü erst `q` (Abmelden), dann `Ctrl-A`, `K`, `y`.
@@ -285,7 +346,7 @@ Beide Punkte stehen im Projekt als offen. Heute reicht M1. *M2 nur, wenn eine El
 Vorwissen aus Aufdruck und Schaltplan: Die Klemmen heißen *27, 26, 22, 18, 17, 7*. Die serielle Konsole (GPIO 14 und 15) geht laut Schaltplan auf Steckbrücken auf der Platine, nicht auf die Klemmen. Erwartung: *nein*.
 
 + Aufdruck an den Klemmen auf deinem Board ablesen: #linie
-+ Nur mit einem 3,3-V-USB-Seriell-Adapter (nie 5 V, das zerstört das Modul): GND an die Erdungsklemme neben VIN, Adapter-Eingang nacheinander an jede der sechs Klemmen, `screen` mit 115200, Board neu starten. Erscheint irgendwo Starttext? #linie
++ Nur mit einem 3,3-V-USB-Seriell-Adapter (nie 5 V, das zerstört das Modul): GND an die Klemme *−* links neben der 27, Adapter-Eingang nacheinander an jede der sechs Klemmen, `screen` mit 115200, Board neu starten. Erscheint irgendwo Starttext? #linie
 
 Ergebnis (Datum, ja/nein, welche Klemme): #linie
 
@@ -295,7 +356,7 @@ Ergebnis (Datum, ja/nein, welche Klemme): #linie
 
 #table(columns: (1.7fr, 1fr),
   kopf[Ablauf][Beobachtet],
-  [1. Nur 12 V an die Klemmen VIN und Erde (Plus an VIN). Startet das Board? STAT?], [],
+  [1. Nur 12 V an die Klemmen *DC 7–36 V* (Plus an *+*). Startet das Board? STAT?], [],
   [2. USB-C über Hub oder Messgerät dazustecken. Läuft es weiter? Wird etwas warm? Meldet der Mac etwas?], [],
   [3. Strommessgerät: Spannung und Richtung des Stroms am USB-C], [],
   [4. Erscheint das Netzwerkgerät, antwortet `ping -c 3 192.168.7.1`?], [],
@@ -309,10 +370,10 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
 #table(columns: (1fr, 2fr),
   kopf[Problem][Was tun],
   [`rpiboot` wartet ewig], [BOOT auf ON? Kabel mit Datenleitungen? Kabel erst *nach* dem Start von `rpiboot` einstecken.],
-  [Platte erscheint, Flash-Programm lehnt sie ab], [`.venv/bin/python -m tools.flash_image list-disks` zeigt, welche Namen erlaubt sind (nur externe Platten).],
+  [Platte erscheint, Flash-Programm lehnt sie ab], [Im Ordner `thermoctl-fleet`: \ `.venv/bin/python -m tools.flash_image list-disks` \ zeigt, welche Namen erlaubt sind (nur externe Platten).],
   [Kein Netzwerkgerät am Mac, auch nach 10 Minuten], [Schritt 4 wiederholen (BOOT ON, `rpiboot`). In `/Volumes/bootfs/config.txt` die Zeile `dtoverlay=dwc2,dr_mode=host` unter `[cm5]` mit `#` davor abschalten, auswerfen, BOOT OFF. Und Bescheid geben.],
   [SSH: `REMOTE HOST IDENTIFICATION HAS CHANGED` nach neuem Schreiben], [Normal, das Gerät hat neue Schlüssel: `ssh-keygen -R 192.168.7.1`, dann neu anmelden.],
-  [SSH: `Permission denied`], [Schritt 6b prüfen (Schritt 4 wiederholen, dann `stat`). Beglaubigung abgelaufen? Dritte Zeile aus 3c erneut.],
+  [SSH: `Permission denied`], [Schritt 6b prüfen (Schritt 4 wiederholen, dann `stat`). Beglaubigung abgelaufen? Dritten Befehl aus 3c erneut.],
   [Konsole: Passwort falsch], [Bindestriche mittippen. Sonst Schritt 4 bis 6 wiederholen, das gibt einen neuen Notschlüssel.],
   [Alles neu aufsetzen], [Schritt 4 bis 6 wiederholen. Du kannst nichts kaputtmachen, was ein neues Schreiben nicht behebt.],
 )
@@ -321,7 +382,8 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
 
 - Modulnummern, Antennen-Einstellung: Raspberry Pi, „Compute Module 5 datasheet“, Abschnitte 6.2 und 2.1.
 - `rpiboot` auf dem Mac und beim CM5: `github.com/raspberrypi/usbboot`, README („macOS“, „Compute Module 5“). Auf diesem Rechner *nicht probegebaut*.
-- BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
+- Feld MEMORY/eMMC und Lage der Antennenbuchse am Modul: dasselbe Datenblatt, Abbildungen 1 und 4. Einbaurichtung: daraus und aus dem Funk-Zeichen auf der Platine abgeleitet.
+- Lage der Teile, BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
 - Flashen, Notschlüssel, Zugang, Menü: Projekt thermoctl-fleet, `tools/flash_image.py`, `image/common/technician/`, `image/common/console/`.
 - Am fertigen Abbild (als Datei) geprüft: Prüfsumme, Bootpartition `bootfs`, Schritt 6b, USB-Konsole eingeschaltet, WLAN aus.
 - Noch nie an echter Hardware ausprobiert: der ganze Ablauf. Notiere, wo er von der Wirklichkeit abweicht.

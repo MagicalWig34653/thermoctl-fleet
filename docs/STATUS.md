@@ -12,7 +12,9 @@ Last updated: 2026-12-07.
   Antenne). (4) Das Abbild hat
   WLAN abgeschaltet (`WirelessEnabled=false`, kein Funkland); der Techniker kann es nicht
   einschalten. (5) `config.txt` setzt für das CM5 erst `dr_mode=host`, danach `peripheral`;
-  am Gerät prüfen. (6) Nichts davon ist an echter Hardware ausprobiert.
+  am Gerät prüfen. (6) Nichts davon ist an echter Hardware ausprobiert. (7) Die Einbaurichtung
+  des CM5 auf der Platine ist aus Funk-Zeichen und Datenblatt abgeleitet, Waveshare beschreibt
+  sie nicht.
 
 
 ## main green again (2026-12-07, card 7711B9B1)
