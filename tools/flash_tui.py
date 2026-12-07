@@ -16,6 +16,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import VerticalScroll
 from textual.screen import Screen
+from textual.timer import Timer
 from textual.widgets import Button, Footer, Header, Input, Label, ProgressBar, Select, Static
 
 from tools.flash.core import (
@@ -190,6 +191,10 @@ def emmc_steps(platform: str) -> str:
     return steps
 
 
+def volume_names(disk: RemovableDisk) -> str:
+    return ", ".join(v[0] for v in disk.volumes) or "keine Volumes"
+
+
 class DiskScreen(WizardScreen):
     def fields(self) -> ComposeResult:
         yield Label("2/5 · Karte oder eMMC wählen · r = neu")
@@ -219,7 +224,7 @@ class DiskScreen(WizardScreen):
         app.disks = {d.device: d for d in disks}
         labels = []
         for disk in disks:
-            volumes = ", ".join(v[0] for v in disk.volumes) or "keine Volumes"
+            volumes = volume_names(disk)
             reason = " · über 256 GB: gesperrt" if disk.size_bytes > 256_000_000_000 else ""
             labels.append(
                 (
@@ -262,17 +267,20 @@ class DiskScreen(WizardScreen):
 class EmmcScreen(WizardScreen):
     """Guide through rpiboot and wait for the eMMC to appear as a new disk.
 
-    "New" means: not there at the first successful scan. The gadget's media
-    name differs between hosts and versions, so it is not matched on.
+    "New" means: no disk with this name, size and identifier at the first
+    successful scan. The device path is left out, a replugged stick gets a new
+    one. The gadget's media name differs between hosts and versions, so it is
+    not matched on.
     """
 
     poll_seconds = 2.0
 
     def __init__(self) -> None:
         super().__init__()
-        self.before: set[tuple[str, str, int, str]] | None = None
+        self.before: set[tuple[str, int, str]] | None = None
         self.found: RemovableDisk | None = None
         self.scanning = False
+        self.timer: Timer | None = None
 
     def fields(self) -> ComposeResult:
         yield Label("2/5 · CM5-eMMC anschließen · r = suchen")
@@ -283,7 +291,15 @@ class EmmcScreen(WizardScreen):
 
     def on_mount(self) -> None:
         self.scan()
-        self.set_interval(self.poll_seconds, self.scan)
+        self.timer = self.set_interval(self.poll_seconds, self.scan)
+
+    def on_screen_suspend(self) -> None:
+        if self.timer:
+            self.timer.pause()
+
+    def on_screen_resume(self) -> None:
+        if self.timer:
+            self.timer.resume()
 
     def scan(self) -> None:
         if not self.scanning:
@@ -305,19 +321,19 @@ class EmmcScreen(WizardScreen):
             return
         self.found = None
         if disks is not None:
-            keys = {d: (d.device, d.name, d.size_bytes, d.stable_id) for d in disks}
             if self.before is None:
-                self.before = set(keys.values())
+                self.before = {(d.name, d.size_bytes, d.stable_id) for d in disks}
             new = [
                 d
-                for d, key in keys.items()
-                if key not in self.before and d.size_bytes <= 256_000_000_000
+                for d in disks
+                if (d.name, d.size_bytes, d.stable_id) not in self.before
+                and d.size_bytes <= 256_000_000_000
             ]
             if len(new) == 1:
                 self.found = new[0]
                 error = (
                     f"eMMC erkannt: {self.found.device} · {self.found.name} · "
-                    f"{self.found.size_human}"
+                    f"{self.found.size_human} · {volume_names(self.found)}"
                 )
             elif new:
                 error = "Mehrere neue Datenträger. Andere Sticks und Karten abziehen."

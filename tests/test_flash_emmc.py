@@ -10,6 +10,7 @@ import asyncio
 import lzma
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -93,7 +94,8 @@ def test_only_a_newly_appearing_disk_counts_as_the_emmc() -> None:
                 assert app.screen.query_one("#next-emmc", Button).disabled
 
                 disks[:] = [STICK, HUGE]  # too large to be a CM5 eMMC
-                await pilot.pause(0.2)
+                seen = backend.list_removable_disks.call_count
+                await _until(pilot, lambda: backend.list_removable_disks.call_count >= seen + 2)
                 assert app.screen.query_one("#next-emmc", Button).disabled
 
                 disks[:] = [STICK, EMMC, OTHER]
@@ -109,6 +111,54 @@ def test_only_a_newly_appearing_disk_counts_as_the_emmc() -> None:
                 await _until(pilot, lambda: "Warte" in _text(app, "#emmc-status"))
                 assert app.screen.query_one("#next-emmc", Button).disabled
                 assert app.disk is None
+
+    asyncio.run(run())
+
+
+def test_a_known_disk_under_a_new_device_name_is_not_the_emmc() -> None:
+    async def run() -> None:
+        backend = MagicMock()
+        backend.__name__ = "tools.flash.macos"
+        disks = [STICK]
+        backend.list_removable_disks.side_effect = lambda: list(disks)
+        with patch("tools.flash_tui._backend", return_value=backend):
+            app = FlashApp()
+            async with app.run_test(size=(100, 40)) as pilot:
+                await _open_emmc(app, pilot)
+                await _until(pilot, lambda: "Warte" in _text(app, "#emmc-status"))
+                # replug or sleep: same stick, now /dev/disk8
+                disks[:] = [replace(STICK, device="/dev/disk8", raw_device="/dev/rdisk8")]
+                seen = backend.list_removable_disks.call_count
+                await _until(pilot, lambda: backend.list_removable_disks.call_count >= seen + 2)
+                assert "Warte" in _text(app, "#emmc-status")
+                assert app.screen.query_one("#next-emmc", Button).disabled
+
+                disks.append(replace(EMMC, volumes=(("bootfs", 1024),)))
+                await _until(pilot, lambda: "eMMC erkannt" in _text(app, "#emmc-status"))
+                assert "bootfs" in _text(app, "#emmc-status")
+
+    asyncio.run(run())
+
+
+def test_search_stops_once_the_wizard_has_moved_on() -> None:
+    async def run() -> None:
+        backend = MagicMock()
+        backend.__name__ = "tools.flash.macos"
+        disks: list[RemovableDisk] = []
+        backend.list_removable_disks.side_effect = lambda: list(disks)
+        with patch("tools.flash_tui._backend", return_value=backend):
+            app = FlashApp()
+            async with app.run_test(size=(100, 40)) as pilot:
+                await _open_emmc(app, pilot)
+                await _until(pilot, lambda: "Warte" in _text(app, "#emmc-status"))
+                disks.append(EMMC)
+                await _until(pilot, lambda: "eMMC erkannt" in _text(app, "#emmc-status"))
+                await _press(pilot, "#next-emmc")
+                assert isinstance(app.screen, SettingsScreen)
+                await pilot.pause(0.2)  # let a scan that was already running finish
+                seen = backend.list_removable_disks.call_count
+                await pilot.pause(0.5)
+                assert backend.list_removable_disks.call_count == seen
 
     asyncio.run(run())
 
@@ -226,5 +276,9 @@ def test_e2e_emmc_appears_and_runs_through_to_the_dry_run(
                 await _press(pilot, "#start")
                 await _until(pilot, lambda: isinstance(app.screen, ResultScreen))
                 assert "Probelauf abgeschlossen" in _text(app, "#result")
+                # Textual's Header raises if the app exits while its title
+                # callbacks for the just-pushed screen are still queued.
+                await app.workers.wait_for_complete()
+                await pilot.pause(0.5)
 
     asyncio.run(run())

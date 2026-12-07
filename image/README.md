@@ -305,7 +305,7 @@ Oberfläche meldet selbst, sobald die eMMC da ist:
 5. Meldet macOS „nicht lesbar“: **Ignorieren**, nicht initialisieren.
 
 Als „erkannt“ gilt genau ein Datenträger bis 256 GB, der erst nach dem Öffnen
-des Schirms erschienen ist. War die eMMC schon vorher angeschlossen, steht sie
+des Schirms erschienen ist (ein nur neu eingesteckter, schon bekannter zählt nicht). War die eMMC schon vorher angeschlossen, steht sie
 in der normalen Liste.
 
 **Danach:** `diskutil eject /dev/diskN`, USB-C abziehen, BOOT zurück auf OFF
