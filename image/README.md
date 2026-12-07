@@ -271,6 +271,53 @@ physische ganze Datenträger und schließen System-/Boot-Datenträger aus.
 Datenträger über 256 GB sind in der TUI gesperrt. Registrierungscode und
 WLAN-Passwort werden nicht in den Fortschrittsmeldungen angezeigt.
 
+### CM5 mit eMMC: zuerst `rpiboot`
+
+Ein CM5 mit eMMC (z. B. CM5102064) hat keine Karte zum Herausnehmen. Es muss erst
+per USB als Datenträger erscheinen, danach läuft das Schreiben wie oben.
+
+**Einmalig auf dem Mac einrichten** (Quelle:
+[raspberrypi/usbboot](https://github.com/raspberrypi/usbboot)):
+
+```
+brew install libusb pkg-config
+git clone --recurse-submodules --shallow-submodules --depth=1 https://github.com/raspberrypi/usbboot
+cd usbboot
+make INSTALL_PREFIX=/usr/local
+```
+
+Unter Linux vorher `sudo apt install git libusb-1.0-0-dev pkg-config build-essential`,
+dann `make`.
+
+**Je Gerät:** In der Terminal-Oberfläche auf dem Datenträger-Schirm
+**„CM5 mit eMMC anschließen“** wählen. Dort stehen die Schritte, und die
+Oberfläche meldet selbst, sobald die eMMC da ist:
+
+1. Board stromlos, nicht benötigte USB-Sticks und Karten abziehen.
+2. Waveshare CM5-IO-WIRELESS-BASE: Schalter **BOOT auf ON**
+   ([Waveshare-Doku](https://docs.waveshare.com/CM5-IO-WIRELESS-BASE)).
+   Offizielles Raspberry-Pi-IO-Board: Jumper **nRPIBOOT** an J2.
+3. Zweites Terminal, im Ordner `usbboot`:
+   `sudo ./rpiboot -d mass-storage-gadget64` (wartet auf das Board).
+4. Board per **USB-C** an den Rechner (Waveshare: Buchse „PWR & USB“, versorgt
+   das Board mit; IO-Board: J11). Sonst nichts anstecken. Das Kabel muss Daten
+   übertragen.
+5. Meldet macOS „nicht lesbar“: **Ignorieren**, nicht initialisieren.
+
+Als „erkannt“ gilt genau ein Datenträger bis 256 GB, der erst nach dem Öffnen
+des Schirms erschienen ist (ein nur neu eingesteckter, schon bekannter zählt nicht). War die eMMC schon vorher angeschlossen, steht sie
+in der normalen Liste.
+
+**Danach:** `diskutil eject /dev/diskN`, USB-C abziehen, BOOT zurück auf OFF
+(Jumper entfernen), Board normal mit Strom versorgen.
+
+Auf dem Mac ruft das Werkzeug `dd` mit `sudo` auf. Starten Sie die Oberfläche
+deshalb mit `sudo python -m tools.flash_tui` (Python aus der Projektumgebung),
+sonst erscheint die Passwortabfrage mitten in der Anzeige.
+
+Mit der CLI: Schritte 1–5, dann `list-disks` und die neue Kennung bei `flash --disk`
+angeben. Die Abläufe sind bisher nicht an echter Hardware erprobt.
+
 ### 2. CLI als Alternative (`tools/flash_image.py`)
 
 ```

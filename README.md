@@ -192,7 +192,9 @@ TLS cannot be switched off; usually a reverse proxy terminates it.
 ### Flash a base station
 
 Terminal UI (German interface; guides through image, disk, settings,
-confirmation, writing, read-back, and boot files):
+confirmation, writing, read-back, and boot files). For a CM5 with eMMC it
+also leads through `rpiboot` and waits for the eMMC to appear as a disk
+([steps](image/README.md#cm5-mit-emmc-zuerst-rpiboot)):
 
 ```bash
 python -m tools.flash_tui
