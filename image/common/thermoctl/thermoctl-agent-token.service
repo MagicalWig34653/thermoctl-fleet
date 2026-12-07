@@ -1,0 +1,11 @@
+# Gives the agent its thermoctl token with `health.read` (card 8ACFE50A), see
+# thermoctl-agent-token.sh. Started by thermoctl-agent-token.timer.
+[Unit]
+Description=thermoctl token for the fleet agent
+Requires=docker.service
+After=docker.service thermoctl.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/thermoctl-agent-token
+TimeoutStartSec=120

@@ -1,6 +1,48 @@
 # Status
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.
+
+
+## Image builds run again (2026-12-06, card 55B19ABA)
+
+`image.yml` was red in release v0.2.0: `ubuntu-latest` had moved to Ubuntu 26.04, where
+`qemu-user-static` has no install candidate (Pi image) and `systemd-repart` is missing (x86
+image). Both build jobs now run on the pinned `ubuntu-24.04`; test in `tests/test_workflows.py`.
+
+## "Was ist neu" in update.sh (2026-12-06, card 4B3FA1A8)
+
+`deploy/swarm/update.sh` and `deploy/compose/update.sh` print the entries between the running and
+the new image before they change anything (`scripts/changes.sh`). The CI writes the list into the
+image label `org.thermoctl-fleet.changes` (`scripts/image-changes.sh --label`, checkout depth 250).
+Both scripts read it from the already pulled local image, no registry call. No list (older image):
+hint, the update goes on. `scripts/changes.sh` is part of the deploy branch export.
+Tests: `tests/test_was_ist_neu.py`, `tests/test_swarm_scripts.py`. Not covered: a first run
+against a real GHCR image (the label appears with the first image built after this change).
+
+## Node-ID in settings.sh read-only (2026-12-06, card CA7EB431)
+
+The Node-ID is the manager that holds the data volume, not a setting. `settings.sh` now shows it with the
+reason and no input field; a mismatching `./.env` reports both IDs and says to run the script on the
+manager named there (`docker node ls`). Decision with Lino's wording: `docs/entscheidungen.md`. The list marks it "(nur Anzeige)" and the header says so (acceptance f-6452b15b B6).
+
+## Swarm settings menu (2026-12-05, card CA7EB431)
+
+`deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu
+(`deploy/swarm/menu.sh`, line prompts without a terminal): all values with their state,
+hidden input for new alerts/database secrets, diff before saving, `update.sh` only after
+confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged.
+`settings.sh` no longer opens `$EDITOR`.
+Follow-up 2026-12-06 (acceptance f-fd998763): German short names in the overview, "alt → neu"
+instead of a diff, discard question in both menus, stack/volume check inside the setup menu.
+Follow-up 2026-12-06 (card CA7EB431, comment C30039C9): the main menu has "Suchen …" and five
+categories; every setting has a description in its edit dialog and in the search; the Node-ID
+shows the local manager (ID, hostname) and warns on a mismatch (read-only in `setup.sh`).
+
+## CI noise (2026-12-05, card 94D12E76)
+
+Draft PRs start no CI job; marking a PR "Ready for review" starts the run. One concurrency
+group per PR (decision 2026-12-04) cancels superseded PR runs. No schedules, no macOS runners;
+`tests/test_workflows.py` enforces all three.
 
 ## Maintenance round (2026-12-05, card 27F2AC0A)
 
@@ -8,13 +50,17 @@ Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): thre
 card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
 rank and limits). No code changed.
 
+Second pass the same day (f-dd419e51), appended to the same report: the three proposals still
+hold; one minor new finding (two thermoctl access paths in `agent/`), no new card.
+
 ## Kurzkonzept externe Instanz: Backups und Umzug aufs Gateway (2026-12-04, Karte 6ADE9278)
 
 Nur Konzept, keine Umsetzung. Quelle `docs/konzepte/externe-instanz/konzept-externe-instanz.typ`
 (PDF mit `typst compile` im selben Ordner, hängt an der Karte), Diagramme in `bilder/*.svg`,
 Mockups in `mockups/` (`render.py` rendert sie in die echte Fleet-Hülle, hell/dunkel, 1280/390 px).
-Inhalt: Ist-Stand von Schritt 1 und 2, Freigaben im Add-on, Backup = thermoctl-Datenpunkt mit
-`age`, „Backup prüfen“ im Browser, Umzug als zweite Quelle im Gerätetausch (15.3) mit
+Inhalt (Stand Fassung 6): Ist-Stand von Schritt 1 und 2, Freigabe im Add-on, Backup =
+thermoctl-Datenpunkt mit `age`, „Backup prüfen“ im Add-on, eigener Umzugsassistent ab der
+Instanz (darunter Schlüsselweitergabe und Wiederherstellung des Gerätetauschs, 15.3) mit
 Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
 Alle sechs Fragen hat Lino am 4.12. entschieden. Fassung 3 (Nachforderung der Abnahme):
 Kopplung per Link, Backup-Schlüssel entsteht in der Instanz und wird als Datei und
@@ -51,6 +97,37 @@ Umzugsassistent, Notfallblatt scannen, flache Liste), A steht nur noch zum Vergl
   class `fix`. Revoke probe grants before a rollback.
 - **Tests:** `tests/test_agent_maintenance_probe.py`, probe section of
   `tests/test_fleet_maintenance.py`.
+
+## Gateway: network path agent → thermoctl and token file (2026-12-04, card 8ACFE50A)
+
+- **thermoctl in the image's compose file:** `image/common/agent-compose.yml` has a second
+  service `thermoctl` (`thermoctl:current`, `pull_policy: never`, data in
+  `/var/lib/thermoctl`, port only `127.0.0.1:8000`). The agent gets
+  `THERMOCTL_URL=http://thermoctl:8000` and reaches it over the shared project network.
+- **Start:** `thermoctl.service` → `thermoctl-start`: secret key once per device
+  (`/etc/thermoctl-agent/thermoctl.env`, root:docker 0640: the watchdog, group docker, runs
+  `compose up agent` from the same file and compose reads every service's env file), then `docker compose up -d --pull never
+  --no-recreate thermoctl` (a digest the agent swapped survives the next boot).
+- **Token:** `thermoctl-agent-token.timer` (every 10 min) → `thermoctl-agent-token`: after
+  thermoctl's first setup it issues a token with only `health.read` for the first active user
+  holding that right (audit source `system`) and writes
+  `/var/lib/thermoctl-agent/thermoctl-token` (0600, uid 10002). A revoked or invalid token is
+  replaced on the next run; before the setup it does nothing. The old token is read with the
+  agent's uid (`setpriv`), the new one written via a temp file in root's `/var/lib` (no
+  symlink in the agent's directory can redirect root). Known limits: any working token with
+  `health.read` is kept; old tokens are revoked by name `thermoctl-fleet-agent`.
+- **Tests:** `tests/test_gateway_thermoctl_e2e.py` (real thermoctl and agent images, the shipped
+  compose file and scripts, heartbeat from inside the agent service reports `reachable=true`,
+  also after the token was revoked; CI job `gateway-e2e`, root on the runner),
+  `tests/test_image_thermoctl_units.py`, `tests/test_image_config.py` (compose check),
+  `tests/test_image_install_sh.py`.
+- **Open:** (1) preloading `thermoctl:current` at image build, like the agent image (already
+  open). (2) **Found on the way:** the shipped agent service has no `command:`, so the image's
+  default `python -m agent` only prints usage and exits; `tools/mac-test-vm.agent-compose.local.yml`
+  sets `["python", "-m", "agent", "run"]`. Until fixed a real gateway sends no heartbeat at all
+  -- needs its own card (registration on first boot belongs to it).
+- **Deploy note:** still no rollout to real gateways (the deploy note of 0DC50CB8 stands until
+  the image with these units is flashed).
 
 ## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
 
@@ -148,10 +225,7 @@ Umzugsassistent, Notfallblatt scannen, flache Liste), A steht nur noch zum Vergl
 - House tile, apartment chip, overview inbox and apartment list say "thermoctl nicht
   erreichbar", never "In Ordnung"; the status follows the latest heartbeat.
 - "unbekannt" values name the reason and the next step (`fleet/templates/ui/_unknown_hint.html`).
-- **Still open, needs a follow-up card:** the agent container has no network path to
-  thermoctl and nothing creates the token file. How thermoctl itself runs on the gateway is
-  not defined in this repository, so this cannot be built and tested without that decision.
-  Until then every real gateway raises this alarm.
+- Network path and token file: done with card 8ACFE50A (entry above).
 
 ## Entflechten L3: ein Testzertifikat-Erzeuger statt vier (2026-12-04, Karte 4912AE25)
 
@@ -248,9 +322,8 @@ Umzugsassistent, Notfallblatt scannen, flache Liste), A steht nur noch zum Vergl
   unknown (`null`); Fleet shows "unbekannt". Upgrade Fleet before the agents.
 - **Tests:** `tests/test_agent_heartbeat_run_e2e.py`,
   `tests/test_agent_thermoctl_reader.py` (real thermoctl; CI job `thermoctl-e2e`).
-- **Open:** (1) the agent container in `image/common/agent-compose.yml` has no defined
-  network path to thermoctl, and nothing creates the token file on the gateway;
-  until then a real gateway reports `reachable=false`. (2) LED `fault`/`control` are still `unknown`.
+- **Open:** (1) network path and token file: done with card 8ACFE50A. (2) LED
+  `fault`/`control` are still `unknown`.
 
 ## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
 

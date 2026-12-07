@@ -20,12 +20,16 @@ TLS-Reverse-Proxy, eine Firewall vor den Swarm-Knoten und Zugriff auf GHCR. Bei 
 ```bash
 git clone --branch deploy --single-branch https://github.com/MagicalWig34653/thermoctl-fleet.git
 cd thermoctl-fleet
-./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet
-./deploy/swarm/settings.sh
-./deploy/swarm/update.sh
+./deploy/swarm/setup.sh
+./deploy/swarm/update.sh   # entfällt, wenn schon im Menü bestätigt
 ./deploy/swarm/healthcheck.sh
 ./deploy/swarm/admin.sh exec python -m fleet.admin create-user '<BENUTZERNAME>'
 ```
+
+`update.sh` zeigt vor jeder Änderung unter „Was ist neu:“ die Einträge zwischen dem
+laufenden und dem neuen Image (je Commit eine Zeile, ohne Tests, CI und Doku). Die Liste
+steckt im Image-Label `org.thermoctl-fleet.changes`; fehlt sie (ältere Images), steht ein
+Hinweis da und das Update läuft weiter.
 
 Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über
 das Swarm-Routing-Mesh (`mode: ingress`): Jeder Knoten nimmt auf
@@ -42,6 +46,42 @@ Todolino und Timetrack) aus dem Swarm-Block von `.env.example`, mit Modus
 0600, das Datenvolume, die initiale Datenbank und zwei Docker-Secrets.
 Die CLI fragt das Passwort interaktiv ab. Übernimm ihre TOTP-Daten in
 deine Authenticator-App und melde dich unter `/ui/login` per HTTPS an.
+
+### Menü: setup.sh und settings.sh
+
+`./deploy/swarm/setup.sh` (Erstinstallation) und `./deploy/swarm/settings.sh`
+(spätere Änderungen) öffnen ein Hauptmenü mit **Suchen …** und fünf Bereichen (Grunddaten,
+Netz und Adresse, Anmeldung (Passkey), Alarm-Mails und Webhooks, Datenbank und
+Secrets), jeweils mit der Zahl der Werte und der noch fehlenden Pflichtwerte. Ein Bereich
+zeigt seine Werte mit aktuellem Stand; man wählt einen und ändert ihn. Im Terminal erscheint das Menü mit `whiptail` oder `dialog`
+(`apt install whiptail`), sonst eine nummerierte Zeilenabfrage (`s`
+speichern, `i` installieren, `q` abbrechen, `-` löscht einen Wert);
+`FLEET_PLAIN_PROMPT=1` erzwingt die Zeilenabfrage. In einem Bereich führt
+Abbrechen („Zurück“, in der Zeilenabfrage `q`) ins Hauptmenü.
+
+- **Suche:** sucht ohne Beachtung der Groß-/Kleinschreibung in Kurzname,
+  Beschreibung und Variablenname (`firewall` findet den veröffentlichten Port,
+  `smtp_to` den Alarm-Empfänger) und listet die Treffer zum direkten Ändern.
+- **Beschreibung:** das Eingabefenster nennt zuerst, wofür der Wert da ist,
+  dann das erwartete Format und die Variable in `./.env`.
+- **Node-ID:** unter „Grunddaten“; das Fenster nennt den lokalen Manager
+  (ID und Hostname) und warnt, wenn `./.env` einen anderen Wert enthält. Sie ist
+  die Kennung des Managers, dessen lokales Volume die Daten hält, und in beiden
+  Skripten nur zu sehen: `setup.sh` übernimmt sie selbst. Weicht sie ab, die
+  Skripte auf dem Manager mit der Node-ID aus `./.env` ausführen (`docker node ls`).
+
+- Die Übersicht nennt jeden Wert mit deutschem Kurznamen; der Variablenname
+  steht im Eingabefenster.
+- Geschrieben wird erst nach Bestätigung. `settings.sh` zeigt vorher jede
+  Änderung als „Name: alt → neu“, prüft wie `update.sh` und behält Kommentare in `./.env`.
+- Wer das Menü nach Eingaben verlässt, wird gefragt „Änderungen verwerfen?“.
+- `update.sh` läuft nur nach einer zweiten Bestätigung (Vorgabe: nein).
+- „SMTP-Zugang/Webhooks“ und „Externe Datenbank-URL“ fragen verdeckt ab und legen beim Speichern
+  ein neues Docker-Secret `<STACK>_alerts_vN` bzw. `<STACK>_database_vN` an.
+  Ein neues Alerts-Secret ersetzt das alte vollständig. Eine externe
+  Datenbank muss weiterhin von Hand migriert werden („Externe MariaDB“).
+- Ohne Menü (CI, Automatisierung): `setup.sh '<IMAGE_REF>' <STACK>` und
+  `settings.sh --check` fragen nichts.
 
 ### Docker-Secrets
 

@@ -71,6 +71,7 @@ jobs:
               "deploy/swarm/entrypoint.sh": "deploy/swarm/entrypoint.sh",
               "deploy/swarm/healthcheck.sh": "deploy/swarm/healthcheck.sh",
               "deploy/swarm/lib.sh": "deploy/swarm/lib.sh",
+              "deploy/swarm/menu.sh": "deploy/swarm/menu.sh",
               "deploy/swarm/override.example.yaml": "deploy/swarm/override.example.yaml",
               "deploy/swarm/settings.sh": "deploy/swarm/settings.sh",
               "deploy/swarm/setup.sh": "deploy/swarm/setup.sh",
@@ -80,6 +81,7 @@ jobs:
               "scripts/backup-db.sh": "scripts/backup-db.sh",
               "scripts/restore-db.sh": "scripts/restore-db.sh",
               "scripts/db-common.sh": "scripts/db-common.sh",
+              "scripts/changes.sh": "scripts/changes.sh",
               "scripts/check-deploy.py": "scripts/check-deploy.py",
           }
           for source, target in files.items():

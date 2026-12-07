@@ -87,3 +87,42 @@ def test_every_main_push_tags_sha_and_latest() -> None:
     on_main = "${{ github.ref == 'refs/heads/main' }}"
     assert rules["sha:sha-"] == on_main
     assert rules["raw:latest"] == on_main
+
+
+# Draft PRs get no CI (card 94D12E76): every job a PR can start skips while the PR is a
+# draft, and "Ready for review" starts the run. Jobs that only run on tags or by hand
+# never run on a PR anyway.
+DRAFT_GUARD = "github.event.pull_request.draft != true"
+RELEASE_ONLY = "startsWith(github.ref, 'refs/tags/v')"
+
+
+@pytest.mark.parametrize("name", PR_WORKFLOWS)
+def test_a_draft_pr_starts_no_job_and_ready_for_review_starts_them(name: str) -> None:
+    workflow = _load(name)
+    pull_request = _triggers(workflow)["pull_request"]
+    assert isinstance(pull_request, dict)
+    assert "ready_for_review" in pull_request.get("types", []), pull_request
+    jobs = workflow["jobs"]
+    assert isinstance(jobs, dict)
+    for job_name, job in jobs.items():
+        condition = str(job.get("if", ""))
+        assert DRAFT_GUARD in condition or RELEASE_ONLY in condition, (name, job_name)
+
+
+@pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
+def test_no_schedule_and_no_macos_runner(path: Path) -> None:
+    workflow = _load(path.name)
+    assert "schedule" not in _triggers(workflow)
+    jobs = workflow["jobs"]
+    assert isinstance(jobs, dict)
+    assert "macos" not in yaml.safe_dump(jobs), path.name
+
+
+def test_image_build_jobs_run_on_a_pinned_runner_image() -> None:
+    # `ubuntu-latest` moved to 26.04 on 2026-12: there `qemu-user-static` has no install
+    # candidate and `systemd-repart` is split out, so both image builds went red (card 55B19ABA).
+    # The builds need exact apt packages, so the runner image is pinned, not floating.
+    jobs = _load("image.yml")["jobs"]
+    assert isinstance(jobs, dict)
+    for job in ("build-pi-image", "build-x86-image"):
+        assert jobs[job]["runs-on"] == "ubuntu-24.04", job

@@ -75,9 +75,21 @@ load_settings() {
     ! [[ "$PUBLISHED_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PUBLISHED_PORT" -le 65535 ]]; then
     fail 'PUBLISHED_PORT muss eine Portnummer von 1 bis 65535 sein.'
   fi
-  [[ "$(local_node)" == "$FLEET_NODE_ID" ]] || fail 'Befehl auf dem konfigurierten Daten-Manager ausführen.'
+  local here
+  here=$(local_node)
+  [[ "$here" == "$FLEET_NODE_ID" ]] ||
+    fail "Dieser Rechner ist der Manager $here, die Daten liegen auf dem Manager $FLEET_NODE_ID. Skript dort ausführen; docker node ls zeigt die Manager."
   service="${FLEET_STACK}_fleet"
   volume="${FLEET_STACK}_data"
+}
+
+# Why a first installation of this stack must not go ahead (empty = it may).
+stack_problem() {
+  if docker service inspect "${1}_fleet" >/dev/null 2>&1; then
+    echo 'Der Stack läuft bereits. Die zugehörige ./.env im Projektordner wiederherstellen.'
+  elif ! docker secret inspect "${1}_totp_v1" >/dev/null 2>&1 && docker volume inspect "${1}_data" >/dev/null 2>&1; then
+    echo "Zum bestehenden Volume fehlt das TOTP-Secret ${1}_totp_v1. Originalschlüssel wiederherstellen."
+  fi
 }
 
 # Optional external MariaDB (docs/SWARM.md, "Externe MariaDB"): the Docker
@@ -93,7 +105,7 @@ require_sqlite() {
 resolve_image() {
   local requested=$1 repository=ghcr.io/magicalwig34653/thermoctl-fleet output digest
   if [[ "${FLEET_SWARM_LOCAL_IMAGES:-0}" == 1 ]]; then
-    docker image inspect "$requested" >/dev/null
+    docker image inspect "$requested" >/dev/null || return
     printf '%s\n' "$requested"
     return
   fi
@@ -101,7 +113,7 @@ resolve_image() {
     requested="$repository:$requested"
   fi
   if [[ "$requested" == "$repository"@sha256:* && "${requested#*@sha256:}" =~ ^[0-9a-f]{64}$ ]]; then
-    docker pull "$requested" >&2
+    docker pull "$requested" >&2 || return
     printf '%s\n' "$requested"
     return
   fi

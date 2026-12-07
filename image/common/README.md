@@ -15,6 +15,7 @@ twice, "take a finished Debian, apply this to it".
 | `unattended-upgrades/` | Security updates automatically, reboot only within the maintenance window |
 | `agent-registration.empty.json` | Template for the boot partition (sections 15.3, 19.5) -- the fields from `protocol.registration.AgentRegistrationFile`, empty, until the preparation tool fills them when writing the image |
 | `agent-compose.yml` | Fixed run configuration for the agent container (P5.6, cross-review R5; volumes corrected to directory mounts by the P5.7 hot-fix, see `docs/STATUS.md`) -- shipped at `/etc/thermoctl-agent/compose.yml`, **owner/mode `root:root 0644`** (`install -m 0644 image/common/agent-compose.yml /etc/thermoctl-agent/compose.yml`), the watchdog's `-runtime-compose` default; the watchdog only tags a digest and re-applies this file, never edits or generates one (section 13's "no arbitrary compose files" is about what the cloud may hand the agent, not about this fixed, locally shipped one). Readable by the watchdog user (group `docker`, per `watchdog/thermoctl-watchdog.service`'s own `User=`/`Group=`) and by `docker compose` itself (invoked as root or via the `docker` group, per the container runtime); writable by nobody but root, the same as any other file this image ships that only ever changes with an image update. Since P5.5a, also bind-mounts (all three **read-only**) the boot-partition backup-recipients file's directory, thermoctl's data directory, and Zigbee2MQTT's data directory -- see below. |
+| `thermoctl/` | thermoctl on the gateway (card 8ACFE50A): `thermoctl.service` runs `thermoctl-start` at every boot (secret key once per device into `/etc/thermoctl-agent/thermoctl.env`, 0600 root; then `docker compose up -d --pull never --no-recreate thermoctl` from the same `compose.yml`). `thermoctl-agent-token.timer` runs `thermoctl-agent-token` every 10 min: after thermoctl's first setup it issues a token with only `health.read` and writes `/var/lib/thermoctl-agent/thermoctl-token` (0600, uid 10002); a revoked or invalid token is replaced on the next run. See the section below. |
 | `tmpfiles.d/thermoctl-agent.conf` | `systemd-tmpfiles` snippet (P5.7 hot-fix) recreating `/run/thermoctl-agent` on every boot, installed as `/etc/tmpfiles.d/thermoctl-agent.conf` -- `agent-compose.yml`'s bind mount for that directory needs it to exist before the container starts |
 
 ## Second fleet address (card B307C101)
@@ -55,12 +56,30 @@ of truth this README intentionally does not repeat verbatim.
 Zigbee2MQTT's own data directories, **read-only** into the agent
 container -- `/var/lib/thermoctl` (thermoctl's SQLite database) and
 `/var/lib/zigbee2mqtt` (Zigbee2MQTT's `database.db`/
-`coordinator_backup.json`) are this repository's own chosen convention
-(no compose file for thermoctl/Zigbee2MQTT themselves exists yet in this
-repository -- section 13's four containers are reconciled by the agent,
-not shipped by this image, see `docs/STATUS.md`'s P5.4/P5.6 open points),
+`coordinator_backup.json`) are this repository's own chosen convention,
 overridable per deployment via `python -m agent run`'s own
-`--thermoctl-db-file`/`--zigbee2mqtt-dir` CLI arguments.
+`--thermoctl-db-file`/`--zigbee2mqtt-dir` CLI arguments. thermoctl itself
+writes there (see below); a compose service for Zigbee2MQTT does not exist
+yet.
+
+## thermoctl on the gateway (card 8ACFE50A)
+
+- **One compose file, two services.** `agent-compose.yml` also carries
+  `thermoctl`, so both share the project network and the agent reads
+  `http://thermoctl:8000` (`THERMOCTL_URL`). No host network for the agent,
+  thermoctl's port only on loopback (`127.0.0.1:8000`, setup page over the
+  USB-C tunnel). The watchdog still names only `agent`.
+- **Data** in `/var/lib/thermoctl` (thermoctl's `/data`, SQLite
+  `thermoctl.db`), the directory the agent's backup reads read-only.
+- **Token order:** image flashed, thermoctl starts empty, the technician
+  runs thermoctl's setup (first administrator). At most 10 minutes later the
+  timer issues the agent's token; until then the heartbeat reports
+  `reachable=false` ("thermoctl nicht erreichbar"). Owner of the token is
+  the first active user holding `health.read`; thermoctl's audit log shows
+  "Token 'thermoctl-fleet-agent' für den Fleet-Agenten ausgestellt"
+  (source `system`).
+- **Still open:** preloading `thermoctl:current` at image build (same open
+  point as the agent image below).
 
 Restore (section 15.2 step 4, "the landlord enters the decryption key once
 in the fleet UI") is **P5.5b**, not yet built -- see `docs/STATUS.md`.
@@ -142,7 +161,8 @@ file but needs a real build step (see `docs/STATUS.md`):
 
 - Container runtime and hardware watchdog **enabled** (not just installed).
 - Agent image already preloaded (`docker pull`/`docker load` during the
-  build, not at runtime).
+  build, not at runtime), and thermoctl's image the same way, tagged
+  `thermoctl:current` (card 8ACFE50A, `agent-compose.yml`).
 - WireGuard **installed but not configured** (section 14).
 - No SSH password access; keys are deposited during preparation or not at
   all (section 19.3). Implemented as technician access over the USB-C

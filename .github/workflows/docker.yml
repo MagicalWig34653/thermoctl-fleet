@@ -4,6 +4,7 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # One run per PR: a newer commit cancels the older run (card D837E75D). Runs
 # outside a PR (main, tags, by hand) each get their own group via run_id, so a
@@ -14,6 +15,7 @@ concurrency:
 
 jobs:
   swarm:
+    if: github.event.pull_request.draft != true
     name: Fleet Swarm (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -35,6 +37,7 @@ jobs:
   # Two images from one repository (README.md, "One repository, two
   # images") -- a matrix instead of two nearly identical jobs.
   build:
+    if: github.event.pull_request.draft != true
     needs: swarm
     runs-on: ubuntu-latest
     permissions:
@@ -49,6 +52,12 @@ jobs:
             dockerfile: docker/Dockerfile.agent
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 250 # history for the change list (image-changes.sh looks at the newest 200 commits)
+      # deploy/swarm/update.sh and deploy/compose/update.sh show the part between the running and the new revision
+      # before they change anything (scripts/changes.sh). Tested in tests/test_was_ist_neu.py.
+      - name: Change list for the image label org.thermoctl-fleet.changes
+        run: echo "IMAGE_CHANGES=$(scripts/image-changes.sh --max 200 --label)" >> "$GITHUB_ENV"
       # For linux/arm64 on the amd64 runner: buildx alone only builds for the
       # runner's architecture, QEMU emulates the foreign architecture while building.
       - uses: docker/setup-qemu-action@v3
@@ -86,4 +95,6 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.tags.outputs.tags }}
-          labels: ${{ steps.tags.outputs.labels }}
+          labels: |
+            ${{ steps.tags.outputs.labels }}
+            org.thermoctl-fleet.changes=${{ env.IMAGE_CHANGES }}

@@ -1,0 +1,11 @@
+# Every 10 minutes: before thermoctl's first setup there is no token to issue
+# yet, and a token revoked in thermoctl's UI is replaced on the next run.
+[Unit]
+Description=thermoctl token for the fleet agent (every 10 minutes)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

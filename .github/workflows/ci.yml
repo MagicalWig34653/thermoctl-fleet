@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # One run per PR: a newer commit cancels the older run (card D837E75D). Runs
@@ -27,6 +28,7 @@ jobs:
   # is measured by `check` only (--no-cov). Server jobs run with pytest-xdist:
   # each test creates and drops its own server database.
   check:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -51,6 +53,7 @@ jobs:
   # Card 0DC50CB8: the agent reads a real thermoctl (`GET /api/v1/health`) and
   # `run` delivers heartbeats. thermoctl gets its own environment.
   thermoctl-e2e:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     env:
       THERMOCTL_E2E_SOURCE: ${{ github.workspace }}/.thermoctl
@@ -72,10 +75,32 @@ jobs:
       - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl "opentelemetry-api<1.46"
       - run: pytest --no-cov -v tests/test_agent_thermoctl_reader.py tests/test_agent_heartbeat_run_e2e.py
 
+  # thermoctl on the gateway image (card 8ACFE50A): the shipped compose file, the
+  # start and token scripts, and a heartbeat built inside the shipped agent
+  # service reporting thermoctl reachable. Root on the throwaway runner, because
+  # it writes the gateway's real paths. thermoctl pinned by digest (main 89bf411,
+  # the first release with `health.read`).
+  gateway-e2e:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    env:
+      THERMOCTL_IMAGE: ghcr.io/magicalwig34653/thermoctl@sha256:8d3d05b6ba5c156b9f1f30db81ef42980955b8613a7f0f632f6b98a4203036af
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: docker pull "$THERMOCTL_IMAGE" && docker tag "$THERMOCTL_IMAGE" thermoctl:current
+      - run: docker build -f docker/Dockerfile.agent -t thermoctl-agent:current .
+      - run: sudo -E env "PATH=$PATH" THERMOCTL_GATEWAY_E2E=1 "$(which python)" -m pytest --no-cov -v -rs tests/test_gateway_thermoctl_e2e.py
+
   # The restricted maintenance shell (card 068303EB) on a real systemd host: installs
   # account, units and sudo rule as root on the throwaway runner and proves that
   # database, keys, Wi-Fi profile and journal are not readable and every command ends.
   shell-e2e:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +115,7 @@ jobs:
         run: sudo journalctl --no-pager -u 'thermoctl-shell*' -n 200 || true
 
   check-mariadb:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     services:
       mariadb:
@@ -112,6 +138,7 @@ jobs:
       - run: pytest --no-cov -n auto
 
   check-postgresql:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -142,6 +169,7 @@ jobs:
   # (tools/n_minus_1_check.py). A skip counts as a failure: without the release
   # tag the run would be green and prove nothing.
   n-minus-1:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -177,6 +205,7 @@ jobs:
           ! grep -E "[0-9]+ skipped" n1-mariadb.log
 
   browser:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -197,6 +226,7 @@ jobs:
       - run: pytest -q --no-cov tests/test_ui_theme_browser.py
 
   docker-build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

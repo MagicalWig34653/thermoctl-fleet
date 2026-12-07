@@ -47,6 +47,7 @@ def operation_files():
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
         "scripts/db-common.sh",
+        "scripts/changes.sh",
         str(CHECKER),
         *(str(path.relative_to(ROOT)) for path in (ROOT / "deploy").rglob("*") if path.is_file()),
     }
@@ -569,7 +570,7 @@ def test_update_reports_health_result(local_deployment, exit_status):
         with pytest.raises(subprocess.CalledProcessError) as failure:
             run(*command, cwd=directory, env=env)
         assert "Fleet failed to start or pass /healthz" in failure.value.stderr
-    steps = ["pull", "config", "stop", "run", "run", "up"]
+    steps = ["config", "pull", "stop", "run", "run", "up"]
     assert log.read_text().splitlines() == steps + (["ps"] if exit_status == "1" else [])
 
 
