@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from textual.pilot import Pilot
-from textual.widgets import Button, Input, Select, Static
+from textual.widgets import Button, Input, Label, Select, Static
 
 from tools.flash import macos
 from tools.flash.core import FlashError, RemovableDisk
@@ -29,6 +29,7 @@ from tools.flash_tui import (
     SettingsScreen,
     SummaryScreen,
     emmc_steps,
+    friendly_error,
 )
 
 STICK = RemovableDisk("/dev/disk4", "/dev/rdisk4", "USB stick", 16_000_000_000)
@@ -282,3 +283,89 @@ def test_e2e_emmc_appears_and_runs_through_to_the_dry_run(
                 await pilot.pause(0.5)
 
     asyncio.run(run())
+
+
+# Abnahme f-f5657218: B2-B8.
+
+
+def test_query_error_names_the_failed_command_and_keeps_rpiboot_running() -> None:
+    async def run() -> None:
+        backend = MagicMock()
+        backend.__name__ = "tools.flash.macos"
+        backend.list_removable_disks.side_effect = FlashError("diskutil list failed")
+        with patch("tools.flash_tui._backend", return_value=backend):
+            app = FlashApp()
+            async with app.run_test(size=(100, 40)) as pilot:
+                await _open_emmc(app, pilot)
+                await _until(pilot, lambda: "fehlgeschlagen" in _text(app, "#emmc-status"))
+                status = _text(app, "#emmc-status")
+                assert "Befehl diskutil" in status
+                assert "rpiboot offen lassen" in status
+                assert "automatisch erneut" in status
+                assert "Werkzeug" not in status
+
+    asyncio.run(run())
+
+
+def test_steps_name_the_board_and_the_one_time_setup() -> None:
+    steps = emmc_steps("darwin")
+    assert "1. Waveshare-Board: Schalter BOOT auf ON" in steps
+    assert "vorher einmal einrichten: image/README.md" in steps
+
+
+def test_several_new_disks_are_named() -> None:
+    async def run() -> None:
+        backend = MagicMock()
+        backend.__name__ = "tools.flash.macos"
+        disks: list[RemovableDisk] = []
+        backend.list_removable_disks.side_effect = lambda: list(disks)
+        with patch("tools.flash_tui._backend", return_value=backend):
+            app = FlashApp()
+            async with app.run_test(size=(100, 40)) as pilot:
+                await _open_emmc(app, pilot)
+                await _until(pilot, lambda: "Warte" in _text(app, "#emmc-status"))
+                disks[:] = [EMMC, OTHER]
+                await _until(pilot, lambda: "Mehrere neue" in _text(app, "#emmc-status"))
+                status = _text(app, "#emmc-status")
+                for disk in (EMMC, OTHER):
+                    assert disk.device in status and disk.name in status
+
+    asyncio.run(run())
+
+
+def test_write_errors_do_not_speak_of_a_card() -> None:
+    for detail in ("disk identity changed", "verification FAILED", "image is larger than target"):
+        assert "Karte" not in friendly_error(FlashError(detail))
+
+
+def test_r_has_one_name_and_the_footer_fits_a_narrow_window() -> None:
+    async def run() -> None:
+        backend = MagicMock()
+        backend.__name__ = "tools.flash.macos"
+        backend.list_removable_disks.return_value = []
+        with patch("tools.flash_tui._backend", return_value=backend):
+            app = FlashApp()
+            async with app.run_test(size=(48, 40)) as pilot:
+                app.push_screen(DiskScreen())
+                await pilot.pause()
+                for screen in (DiskScreen, EmmcScreen):
+                    assert isinstance(app.screen, screen)
+                    heading = str(app.screen.query_one(Label).content)
+                    assert heading.endswith("r = aktualisieren") and len(heading) <= 46
+                    keys = list(app.screen.query("FooterKey"))
+                    assert [key.key for key in keys] == ["d", "r", "t", "q"]
+                    assert max(key.region.right for key in keys) <= 48
+                    if screen is DiskScreen:
+                        await _press(pilot, "#emmc")
+                await app.workers.wait_for_complete()
+                await pilot.pause(0.3)
+
+    asyncio.run(run())
+
+
+def test_a_failed_unmount_or_missing_command_is_not_called_a_failed_query() -> None:
+    for detail in ("diskutil unmountDisk failed (exit 1).", "could not unmount /dev/sda1"):
+        message = friendly_error(FlashError(detail))
+        assert "nicht aushängen" in message and "Abfrage" not in message
+    message = friendly_error(FlashError("diskutil not found -- this tool only runs on macOS."))
+    assert "diskutil nicht gefunden" in message and "neu starten" not in message

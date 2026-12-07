@@ -46,7 +46,7 @@ def image_choices(folders: Iterable[Path] | None = None) -> list[tuple[str, str]
     return [(str(path), str(path)) for path in sorted(found)]
 
 
-def friendly_error(error: Exception) -> str:
+def friendly_error(error: Exception, retry: str = "Erneut versuchen.") -> str:
     """Give the operator a short next step without echoing credentials."""
     detail = str(error).lower()
     if "root required" in detail:
@@ -57,20 +57,31 @@ def friendly_error(error: Exception) -> str:
         return "Administratorrechte fehlen. Starten Sie das Terminal als Administrator."
     if "identity" in detail or "changed" in detail or "disappeared" in detail:
         return (
-            "Datenträger wurde geändert oder entfernt. "
-            "Karte neu einstecken und Auswahl aktualisieren."
+            "Datenträger wurde geändert oder entfernt. Neu anschließen und Auswahl aktualisieren."
         )
     if "verification" in detail or "readback" in detail:
         return (
-            "Prüfung fehlgeschlagen. Verwenden Sie diese Karte nicht; "
-            "wählen Sie einen anderen Datenträger."
+            "Prüfung fehlgeschlagen. Verwenden Sie diesen Datenträger so nicht; "
+            "schreiben Sie erneut oder wählen Sie einen anderen."
         )
     if "sha256sums" in detail:
         return "Prüfsumme stimmt nicht. Laden Sie das Image erneut herunter."
     if "larger than target" in detail or "exceeds 256" in detail:
-        return "Image oder Datenträgergröße ist nicht zulässig. Wählen Sie eine passende Karte."
-    if "lsblk" in detail or "diskutil" in detail or "powershell" in detail:
-        return "Datenträger-Abfrage fehlgeschlagen. Werkzeug prüfen und erneut suchen."
+        return "Image oder Größe ist nicht zulässig. Wählen Sie einen passenden Datenträger."
+    if "unmount" in detail:
+        return (
+            "Datenträger ließ sich nicht aushängen. Fenster und Programme, die darauf "
+            "zugreifen, schließen und erneut versuchen."
+        )
+    for command in ("lsblk", "diskutil", "powershell", "udisksctl"):
+        if f"{command} not found" in detail:
+            return f"Befehl {command} nicht gefunden. Bitte installieren und erneut versuchen."
+    for command in ("lsblk", "diskutil", "powershell"):
+        if command in detail:
+            return (
+                f"Datenträger-Abfrage fehlgeschlagen (Befehl {command}). {retry} "
+                "Bleibt die Meldung, den Rechner neu starten."
+            )
     return "Vorgang fehlgeschlagen. Image und Datenträger prüfen und erneut versuchen."
 
 
@@ -107,7 +118,7 @@ class WizardScreen(Screen[None]):
         yield Header()
         with VerticalScroll(id="body"):
             yield from self.fields()
-        yield Footer()
+        yield Footer(compact=True)
 
     def fields(self) -> ComposeResult:
         raise NotImplementedError
@@ -177,11 +188,12 @@ def emmc_steps(platform: str) -> str:
         "Im Startmenü „rpiboot - Mass Storage Gadget“ starten (Windows ungetestet)."
         if platform == "win32"
         else "In einem zweiten Terminal im Ordner usbboot starten und offen lassen "
-        "(Einrichtung: image/README.md):\n     sudo ./rpiboot -d mass-storage-gadget64"
+        "(vorher einmal einrichten: image/README.md):\n     sudo ./rpiboot -d mass-storage-gadget64"
     )
     steps = (
         "Board stromlos machen und nicht benötigte USB-Sticks und Karten abziehen.\n\n"
-        "1. Schalter BOOT auf ON stellen (Raspberry-Pi-IO-Board: Jumper nRPIBOOT an J2).\n"
+        "1. Waveshare-Board: Schalter BOOT auf ON stellen "
+        "(Raspberry-Pi-IO-Board: Jumper nRPIBOOT an J2).\n"
         f"2. {start}\n"
         "3. Board per USB-C mit diesem Rechner verbinden (Waveshare: Buchse „PWR & USB“, "
         "Raspberry-Pi-IO-Board: J11). Sonst nichts am Board anstecken."
@@ -197,7 +209,7 @@ def volume_names(disk: RemovableDisk) -> str:
 
 class DiskScreen(WizardScreen):
     def fields(self) -> ComposeResult:
-        yield Label("2/5 · Karte oder eMMC wählen · r = neu")
+        yield Label("2/5 · Karte oder eMMC · r = aktualisieren")
         yield Static("Datenträger werden gesucht …", id="disk-info")
         yield Select([], prompt="Datenträger wählen", id="disks")
         yield Button("Weiter", id="next-disk", variant="primary")
@@ -283,7 +295,7 @@ class EmmcScreen(WizardScreen):
         self.timer: Timer | None = None
 
     def fields(self) -> ComposeResult:
-        yield Label("2/5 · CM5-eMMC anschließen · r = suchen")
+        yield Label("2/5 · eMMC anschließen · r = aktualisieren")
         yield Static(emmc_steps(sys.platform), id="emmc-steps")
         yield Static("Datenträger werden gesucht …", id="emmc-status")
         yield Button("Weiter", id="next-emmc", variant="primary", disabled=True)
@@ -311,7 +323,8 @@ class EmmcScreen(WizardScreen):
         try:
             disks = _backend().list_removable_disks()
         except (FlashError, OSError) as exc:
-            self.app.call_from_thread(self._show, None, friendly_error(exc))
+            retry = "rpiboot offen lassen, es wird automatisch erneut gesucht."
+            self.app.call_from_thread(self._show, None, friendly_error(exc, retry))
             return
         self.app.call_from_thread(self._show, disks, "")
 
@@ -336,7 +349,8 @@ class EmmcScreen(WizardScreen):
                     f"{self.found.size_human} · {volume_names(self.found)}"
                 )
             elif new:
-                error = "Mehrere neue Datenträger. Andere Sticks und Karten abziehen."
+                listed = "".join(f"\n{d.device} · {d.name} · {d.size_human}" for d in new)
+                error = f"Mehrere neue Datenträger. Alles außer der eMMC abziehen:{listed}"
             else:
                 error = (
                     "Warte auf die eMMC … Schon vor dem Öffnen dieser Seite angeschlossen? "
@@ -570,6 +584,9 @@ class ResultScreen(WizardScreen):
 class FlashApp(App[None]):
     """Image writer. Windows support is ungetestet on real hardware."""
 
+    # English, and with it the footer does not fit a narrow window.
+    ENABLE_COMMAND_PALETTE = False
+
     CSS = (
         "#body { padding: 0 1; } Input, Select { width: 100%; } "
         "#emmc-status { margin: 1 0; text-style: bold; }"
@@ -577,7 +594,7 @@ class FlashApp(App[None]):
     BINDINGS = [
         ("d", "toggle_dry", "Probelauf"),
         ("r", "refresh_disks", "Aktualisieren"),
-        ("t", "toggle_dark", "Hell/Dunkel"),
+        ("t", "toggle_dark", "Farbe"),
         ("q", "quit", "Beenden"),
     ]
 
