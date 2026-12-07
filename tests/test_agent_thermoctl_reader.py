@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from agent.thermoctl_reader import read_system_state, read_thermoctl
-from tests.thermoctl_instance import running_thermoctl
+from tests.thermoctl_instance import migrated_thermoctl, running_thermoctl, seed
 
 HEALTH = {
     "version": "0.30.0",
@@ -148,3 +148,18 @@ def test_reads_a_real_thermoctl_instance(tmp_path: Path) -> None:
 
     # thermoctl gone: same URL, nothing listening.
     assert read_thermoctl(base_url, token_file).thermoctl.reachable is False
+
+
+def test_shipped_token_script_works_against_a_real_thermoctl(tmp_path: Path) -> None:
+    """The Python that `thermoctl-agent-token.sh` runs inside the thermoctl
+    container, run unchanged against a real thermoctl: it imports thermoctl
+    internals, so a moved module only shows up like this."""
+
+    script = Path("image/common/thermoctl/thermoctl-agent-token.sh").read_text()
+    code = script.split("python -c '\n", 1)[1].split("\n')\"", 1)[0]
+    *_, run = migrated_thermoctl(tmp_path)
+    assert run("-c", code).strip() == "NOSETUP"
+    seed(run)
+    answer = run("-c", code).strip()
+    assert answer.startswith("NEW tctl_"), answer
+    assert run("-c", code, stdin=answer.removeprefix("NEW ") + "\n").strip() == "KEEP"

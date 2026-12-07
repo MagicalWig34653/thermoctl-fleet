@@ -19,10 +19,10 @@ import sys
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
-from thermoctl.auth.passwords import hash_password
 from thermoctl.db.base import utcnow
 from thermoctl.db.models.identity import User
 from thermoctl.domain.absence import end_absence, running_absences
+from thermoctl.domain.credentials.passwords import hash_password
 
 from tools.screenshot_seed import seed_demo
 

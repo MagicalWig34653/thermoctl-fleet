@@ -145,7 +145,9 @@ def test_refused_while_a_runner_is_active(world):
     with pytest.raises(RewindRefused, match="4242"):
         call(world, 1, apply=True, alive=lambda pid: pid == 4242)
     with pytest.raises(RewindRefused, match="process is running"):
-        call(world, 1, apply=True, process_running=lambda: True)
+        # alive pinned: with the real check, any process that happens to have
+        # pid 4242 on the machine (it did on a CI runner) wins first.
+        call(world, 1, apply=True, alive=lambda pid: False, process_running=lambda: True)
     assert call(world, 1, apply=False, alive=lambda pid: False).to_week == 1  # stale pid file
 
 
