@@ -48,6 +48,7 @@ def operation_files():
         "scripts/restore-db.sh",
         "scripts/db-common.sh",
         "scripts/changes.sh",
+        "scripts/image-changes.sh",
         str(CHECKER),
         *(str(path.relative_to(ROOT)) for path in (ROOT / "deploy").rglob("*") if path.is_file()),
     }
@@ -74,6 +75,12 @@ def test_workflow_triggers_and_permissions():
     assert "python3 scripts/check-deploy.py" in script
     assert "--force" not in script
     assert "push origin HEAD:refs/heads/deploy" in script
+
+
+def test_checker_passes_on_this_checkout():
+    # The workflow runs exactly this first. The other tests build their own file
+    # list, so a new script missing from the allowlist only turned main red.
+    run(sys.executable, str(CHECKER))
 
 
 def test_export_contents_in_temporary_git_repo(tmp_path):
