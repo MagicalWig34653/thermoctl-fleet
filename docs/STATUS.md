@@ -3,6 +3,14 @@
 Last updated: 2026-12-07.
 
 
+## eMMC flash TUI: acceptance findings (2026-12-07, card 7D4C674A, f-f5657218)
+
+A failed disk query names the command (`diskutil`/`lsblk`/`powershell`) instead of
+"Werkzeug", and on the eMMC screen says to keep `rpiboot` running. Also: step 1 names the
+Waveshare board, several new disks are listed, write errors no longer say "card", `r` has
+one name, and the footer fits 48 columns (command palette off, `t` labelled "Farbe").
+Tests at the end of `tests/test_flash_emmc.py` (5 red before).
+
 ## Technician net 172.30.7.0/28 with DHCP (2026-12-07, card 702DF515)
 
 The gateway is `172.30.7.1/28` on `tcgadget0` (before: a `/24` in `192.168.x`, laptop set by
