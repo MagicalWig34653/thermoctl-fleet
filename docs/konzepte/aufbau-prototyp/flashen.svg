@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 170" font-family="Helvetica Neue" font-size="15" fill="#111">
+  <rect x="1" y="1" width="758" height="168" rx="6" fill="#fff" stroke="#b8c0c8"/>
+  <rect x="30" y="45" width="170" height="90" rx="8" fill="#eef4fb" stroke="#1f4e79" stroke-width="2"/>
+  <text x="115" y="86" text-anchor="middle" font-weight="bold">Mac</text>
+  <text x="115" y="108" text-anchor="middle">rpiboot läuft</text>
+  <path d="M200 90 H 470" stroke="#111" stroke-width="5"/>
+  <text x="335" y="78" text-anchor="middle">USB-C-Datenkabel (auch Strom)</text>
+  <rect x="470" y="30" width="260" height="120" rx="8" fill="#dcefe0" stroke="#2f6b3d" stroke-width="2"/>
+  <rect x="470" y="78" width="14" height="24" fill="#111"/>
+  <text x="494" y="95">TYPE-C</text>
+  <text x="600" y="55" text-anchor="middle" font-weight="bold">Board mit CM5</text>
+  <rect x="610" y="108" width="90" height="26" rx="13" fill="#c0392b"/>
+  <circle cx="687" cy="121" r="11" fill="#fff"/>
+  <text x="636" y="126" text-anchor="middle" fill="#fff">ON</text>
+  <text x="560" y="126" text-anchor="middle">BOOT</text>
+  <text x="335" y="118" text-anchor="middle" fill="#c0392b">kein 12-V-Netzteil, kein Dongle</text>
+</svg>

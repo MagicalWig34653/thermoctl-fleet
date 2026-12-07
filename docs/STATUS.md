@@ -2,6 +2,15 @@
 
 Last updated: 2026-12-07.
 
+## Aufbau-Anleitung Prototyp (2026-12-07, Karte 522A13B8)
+
+- `docs/konzepte/aufbau-prototyp/anleitung.typ` (PDF an der Karte): Teile, Zusammenbau, eMMC per
+  `rpiboot`, Flashen, CA-Schlüssel, erster Start über USB-C, Smoke-Check, Messschritte.
+- **Open:** (1) Release v0.3.0 hat kein Abbild: die Repository-Variable `THERMOCTL_AGENT_DIGEST`
+  fehlt. (2) Das Abbild lädt die Container nicht vor, Agent und thermoctl starten nicht.
+  (3) Kein Weg im Flash-Werkzeug für den Techniker-CA-Schlüssel und `dtparam=ant2` (externe
+  Antenne). (4) Nichts davon ist an echter Hardware ausprobiert.
+
 
 ## main green again (2026-12-07, card 7711B9B1)
 
