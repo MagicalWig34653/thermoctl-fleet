@@ -1,5 +1,9 @@
 # Entscheidungen
 
+## 2026-12-07: Abbild-Bau nimmt den Agent-Digest des gebauten Commits (Karte 7027B5AC)
+- Entscheidung: `image.yml` ermittelt den Digest vorab im Job `agent-digest`: Eingabe `agent_digest`, sonst Repo-Variable, sonst `thermoctl-agent:sha-<kurz>` desselben Commits. Nie `latest`; ohne Image bricht der Lauf in Sekunden ab. Ersetzt „Tag-Bau ohne Variable scheitert absichtlich" (STATUS, 16.10.).
+- Grund: Handstart und v0.3.0-Tag liefen ohne Wert in die Bau-Skripte und waren rot. Eine fest hinterlegte Variable veraltet und würde neue Abbilder mit altem Agent vorbelegen.
+
 ## 2026-12-07: Technikernetz am USB-C ist 172.30.7.0/28 mit DHCP nur auf `tcgadget0` (Karte 702DF515)
 
 Entscheidung: Gateway `.1`, Laptop per DHCP `.2`–`.14`, ohne Gateway und DNS; `dnsmasq-base` mit
