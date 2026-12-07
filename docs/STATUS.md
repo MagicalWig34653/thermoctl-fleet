@@ -3,6 +3,16 @@
 Last updated: 2026-12-07.
 
 
+## CM5 eMMC via rpiboot in the flash TUI (2026-12-07, card 7D4C674A)
+
+The disk screen of `tools/flash_tui.py` offers "CM5 mit eMMC anschließen": steps for the
+BOOT switch, `rpiboot -d mass-storage-gadget64` and USB-C, then it polls the platform
+backend until exactly one new disk appears and continues with the normal flow. The result
+screen says how to switch back to eMMC boot. Tests: `tests/test_flash_emmc.py` (red before:
+`EmmcScreen` missing), including an E2E run with the real macOS backend against a
+`diskutil` stand-in. **Not tried on real hardware** (no device access); the Waveshare
+BOOT switch wording comes from its documentation page. Steps: `image/README.md`.
+
 ## main green again (2026-12-07, card 7711B9B1)
 
 - thermoctl moved `auth.{tokens,passwords}` to `domain.credentials`. The gateway's token
