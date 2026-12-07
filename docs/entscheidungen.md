@@ -2,6 +2,46 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-06: Node-ID ist in settings.sh nur Anzeige, keine Einstellung (Karte CA7EB431, Abnahme f-1e7d2f2a B4)
+Linos Wortlaut (Kommentar C30039C9): „Bei Settings fehlen mir Features wie suche oder Kategorien und
+Beschreibungen je Setting. Und wozu ist die Node ID?“
+Antwort: Die Node-ID ist die Kennung des Swarm-Managers, auf dem Fleet läuft und dessen lokales Volume die
+Datenbank hält (`placement`-Bedingung im Stack). Sie ist keine Einstellung, die man wählt: `setup.sh` liest
+sie vom lokalen Manager, alle Skripte prüfen, dass sie auf diesem Manager laufen. Entscheidung: `settings.sh`
+zeigt sie wie `setup.sh` nur an (mit Erklärung, `docker node ls`), das Feld ist nicht änderbar. Ein anderer Wert
+ließe sich nie speichern und wäre ein toter Pfad. Weicht der Wert in `./.env` vom lokalen Manager ab (kopierte
+`.env`), nennt die Meldung beide IDs und den Weg: auf dem Manager mit der Node-ID aus `./.env` ausführen.
+Ein Umzug der Daten auf einen anderen Manager wäre eine Wartungsaufgabe, keine Einstellung. Ersetzt die Annahme vom 6.12. (Wortlaut lag nicht vor).
+
+## 2026-12-06: Swarm-Menü mit Suche und fünf Bereichen statt einer langen Liste (Karte CA7EB431, Kommentar C30039C9)
+Entscheidung: Das Hauptmenü zeigt „Suchen …“ und die Bereiche Grunddaten, Netz und Adresse, Anmeldung
+(Passkey), Alarm-Mails und Webhooks, Datenbank und Secrets (je mit Zahl der Werte und fehlenden Pflichtwerten);
+die Werte liegen im Bereich. Jeder Wert hat eine Beschreibung (`field_help`), die das Eingabefenster zeigt und die
+die Suche mit Kurzname und Variablenname durchsucht. Die Node-ID zeigt den lokalen Manager (ID, Hostname) und warnt
+bei Abweichung. Ein Menü, ein Skript (`menu.sh`), keine zweite Oberfläche. Grund: 19 Werte
+in einer Liste sind ohne Doku schwer zu überblicken. Die Frage zur Node-ID ist im Eintrag unten beantwortet.
+
+## 2026-12-06: „Was ist neu“ in beiden update.sh, Liste aus dem lokalen Image (Karte 4B3FA1A8)
+Entscheidung: `deploy/swarm/update.sh` und `deploy/compose/update.sh` zeigen vor jeder Änderung die
+Einträge zwischen laufendem und neuem Image. Die CI schreibt die Liste (`scripts/image-changes.sh
+--label`, `fetch-depth: 250`) ins Label `org.thermoctl-fleet.changes`; beide Skripte lesen sie aus
+dem schon lokal vorhandenen neuen Image (`resolve_image` bzw. `compose pull` haben es geholt) und
+die laufende Revision aus `org.opencontainers.image.revision` des laufenden Images, gemeinsam in
+`scripts/changes.sh`. Abweichung von der Vorlage (Timetrack PR #30): kein eigener Registry-Weg
+(curl, Token), weil Fleet nur Digest-Referenzen kennt und das Image ohnehin gepullt ist; kein
+Inline-Code, weil Fleet kein `--self-update` hat (der Deploy-Checkout enthält `scripts/`). Fehlt die
+Liste, steht ein Hinweis da und das Update läuft weiter. Grund: der Betreiber sieht vor dem Ausrollen,
+was sich ändert, ohne zweiten Netzweg und ohne Doppelcode in zwei Skripten.
+
+
+## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
+Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
+die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
+Eingabefenster. Statt `diff -u` zeigt `settings.sh` „Name: alt → neu“. Beide Menüs fragen beim
+Verlassen mit Eingaben (`confirm_discard`). Die Stack-/Volume-Prüfung (`stack_problem`) gilt für
+Menü und Flag-Aufruf. Grund: Wer das Menü zum ersten Mal sieht, soll es ohne Doku verstehen, und
+Eingaben dürfen nicht stillschweigend verloren gehen.
+
 ## 2026-12-06: „Eigene Adresse“ heißt Ziel-IP (`fib`), IGMP/MLD-Abfragen bleiben (Rücklesen, Karte 79C4B820)
 Entscheidung: Die Unicast-Regeln der WLAN-Ausnahme prüfen `fib daddr . iif type local` statt
 `meta pkttype host`. IGMP- und MLD-Abfragen auf `wl*` bleiben erlaubt. Grund: `pkttype` sieht nur die
@@ -18,14 +58,6 @@ Sicherheitsgrenze. Feste Bereiche halten Internet-Quellen (Portweiterleitung, of
 draußen. Matter verlangt nur UDP. Dazu IGMP-Abfragen (lokales IPv4) und MLD-Abfragen (fe80::/10)
 auf `wl*` (Kreuzreview): ohne Antwort darauf filtern WLAN-Zugangspunkte mit Multicast-Snooping mDNS weg. Prüfung und offene Punkte am Muster: `docs/konzept-wohnungs-gateway.md`
 Abschnitt 13.
-
-## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
-Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
-die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
-Eingabefenster. Statt `diff -u` zeigt `settings.sh` „Name: alt → neu“. Beide Menüs fragen beim
-Verlassen mit Eingaben (`confirm_discard`). Die Stack-/Volume-Prüfung (`stack_problem`) gilt für
-Menü und Flag-Aufruf. Grund: Wer das Menü zum ersten Mal sieht, soll es ohne Doku verstehen, und
-Eingaben dürfen nicht stillschweigend verloren gehen.
 
 ## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
 Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
@@ -286,3 +318,7 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-05: Swarm-Einstellungen über ein Menü, Flags ohne Rückfragen (Karte CA7EB431)
 - Entscheidung: `setup.sh`/`settings.sh` ohne Argument öffnen das gemeinsame Menü `deploy/swarm/menu.sh` (Muster aus dem Formular-Backend: whiptail/dialog, sonst Zeilenabfrage); `setup.sh IMAGE_REF STACK` und `settings.sh --check` bleiben ohne Rückfrage. Der Editor-Aufruf in `settings.sh` entfällt. Geheimnisse werden nur zu neuen Docker-Secrets, nie in `./.env`. `update.sh` nur nach Bestätigung.
 - Grund: Wunsch des Eigentümers (5.12.), ein Weg zum Ändern statt zwei; CI und Smoke bleiben unverändert.
+
+## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
+Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
+Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.

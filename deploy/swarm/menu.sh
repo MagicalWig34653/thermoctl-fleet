@@ -21,8 +21,11 @@ ALL_KEYS=(FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID FLEET_PUBLIC_URL FLEET_UI_TR
   FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT
   FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE FLEET_TOTP_SECRET
   FLEET_ALERTS_SECRET FLEET_DATABASE_SECRET)
-# setup.sh derives these three itself.
-DERIVED_KEYS=' FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET '
+# setup.sh derives these itself: the secret names stay out of its menu, the Node-ID
+# is shown but fixed (setup_menu sets both).
+HIDDEN_KEYS=''
+FIXED_KEYS=''
+FIXED_NOTE=''
 REQUIRED_KEYS=' FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID FLEET_PUBLIC_URL FLEET_UI_TRUSTED_PROXIES FLEET_TOTP_SECRET FLEET_ALERTS_SECRET '
 
 # Hidden values; they only ever reach `docker secret create` through stdin.
@@ -82,6 +85,75 @@ field_name() {
   esac
 }
 
+# What each setting is for (shown in the edit dialog and searched).
+field_help() {
+  case "$1" in
+    FLEET_IMAGE_REF) echo 'Welche Fleet-Version läuft. Nur feste Versionen: sha-Tag, Versionsnummer oder GHCR-Digest, nie „latest“.' ;;
+    FLEET_STACK) echo 'Name des Docker-Stacks. Service, Datenvolume und Secrets heißen danach; nach der Installation nicht mehr ändern.' ;;
+    FLEET_NODE_ID) echo 'Der Swarm-Manager, auf dem Fleet läuft und dessen lokales Volume die Daten hält. Die Skripte laufen nur dort.' ;;
+    FLEET_PUBLIC_URL) echo 'Unter dieser HTTPS-Adresse erreicht man Fleet im Browser. Sie steht in Links und Alarm-Mails.' ;;
+    FLEET_UI_TRUSTED_PROXIES) echo 'Adressen der Proxys direkt vor Fleet, aus Sicht von Fleet: über den veröffentlichten Port das ingress-Subnetz, über das Overlay dessen Subnetz.' ;;
+    PUBLISHED_PORT) echo 'Port, auf dem Swarm Fleet an jedem Node veröffentlicht (Standard 28000). Per Firewall nur für den Reverse Proxy erreichbar machen.' ;;
+    FLEET_PROXY_NETWORK) echo 'Vorhandenes Docker-Overlay, über das ein Proxy Fleet intern erreicht. Nur zusammen mit override.yaml; leer = kein Overlay.' ;;
+    FLEET_CERT_FINGERPRINT) echo 'Optional: SHA-256-Fingerabdruck des aktuellen Zertifikats der öffentlichen Adresse.' ;;
+    FLEET_WEBAUTHN_ORIGIN) echo 'Optional, für Passkeys: die Adresse, unter der der Browser Fleet öffnet (https://host, ohne Pfad).' ;;
+    FLEET_WEBAUTHN_RP_ID) echo 'Optional, für Passkeys: Domain, an die der Passkey gebunden ist (nur Hostname). Ein späterer Wechsel macht Passkeys ungültig.' ;;
+    FLEET_WEBAUTHN_RP_NAME) echo 'Optional, für Passkeys: Name, den der Browser beim Anlegen und Anmelden anzeigt.' ;;
+    FLEET_ALERT_SMTP_HOST) echo 'Optional: Mailserver, über den Fleet Alarme verschickt. Benutzer und Passwort stehen im Alarm-Secret.' ;;
+    FLEET_ALERT_SMTP_PORT) echo 'Port des Mailservers, meist 587 (starttls) oder 465 (implicit).' ;;
+    FLEET_ALERT_SMTP_FROM) echo 'Absenderadresse der Alarm-Mails.' ;;
+    FLEET_ALERT_SMTP_TO) echo 'Wer die Alarm-Mails bekommt, mehrere Adressen mit Komma trennen.' ;;
+    FLEET_ALERT_SMTP_TLS_MODE) echo 'Wie die Verbindung zum Mailserver verschlüsselt wird: starttls (Standard) oder implicit.' ;;
+    FLEET_TOTP_SECRET) echo 'Name des Docker-Secrets mit dem TOTP-Schlüssel für die Anmeldung. Legt setup.sh an.' ;;
+    FLEET_ALERTS_SECRET) echo 'Name des Docker-Secrets mit SMTP-Zugang und Webhook-Adressen. Ein Secret lässt sich nicht ändern, darum entsteht bei Änderungen ein neues.' ;;
+    FLEET_DATABASE_SECRET) echo 'Optional: Name des Docker-Secrets mit der URL einer externen MariaDB. Leer = SQLite im Datenvolume.' ;;
+    ALERTS) echo 'SMTP-Benutzer, SMTP-Passwort und Webhook-Adressen. Sie landen in einem neuen Docker-Secret und sind danach nie lesbar.' ;;
+    DATABASE_URL) echo 'Vollständige Verbindungs-URL einer externen MariaDB. Sie landet in einem neuen Docker-Secret, nie in ./.env.' ;;
+  esac
+}
+# Categories of the main menu; ALERTS and DATABASE_URL are entries like settings.
+CATEGORIES=(GRUND NETZ PASSKEY ALARM DATEN)
+category_name() {
+  case "$1" in
+    GRUND) echo 'Grunddaten' ;;
+    NETZ) echo 'Netz und Adresse' ;;
+    PASSKEY) echo 'Anmeldung (Passkey)' ;;
+    ALARM) echo 'Alarm-Mails und Webhooks' ;;
+    DATEN) echo 'Datenbank und Secrets' ;;
+  esac
+}
+category_entries() {
+  case "$1" in
+    GRUND) echo FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID ;;
+    NETZ) echo FLEET_PUBLIC_URL FLEET_UI_TRUSTED_PROXIES PUBLISHED_PORT FLEET_PROXY_NETWORK FLEET_CERT_FINGERPRINT ;;
+    PASSKEY) echo FLEET_WEBAUTHN_ORIGIN FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME ;;
+    ALARM) echo FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE ALERTS ;;
+    DATEN) echo FLEET_TOTP_SECRET FLEET_ALERTS_SECRET FLEET_DATABASE_SECRET DATABASE_URL ;;
+  esac
+}
+category_of() {
+  local cat
+  for cat in "${CATEGORIES[@]}"; do
+    [[ " $(category_entries "$cat") " != *" $1 "* ]] || { echo "$cat"; return; }
+  done
+}
+visible_entries() { # category -> its entries without the hidden ones
+  local key
+  for key in $(category_entries "$1"); do [[ "$HIDDEN_KEYS" == *" $key "* ]] || echo "$key"; done
+}
+# The Node-ID is the one value nobody knows by heart: show the local manager.
+node_hint() { # key -> what the local manager is (FLEET_NODE_ID only)
+  [[ "$1" == FLEET_NODE_ID ]] || return 0
+  local manager id host
+  # shellcheck disable=SC2034 # same format as local_node in lib.sh
+  read -r manager id <<< "$(docker info --format '{{.Swarm.ControlAvailable}} {{.Swarm.NodeID}}' 2>/dev/null || true)"
+  [[ -n "${id:-}" ]] || return 0
+  host=$(docker node inspect self --format '{{.Description.Hostname}}' 2>/dev/null || true)
+  host=${host:+ ($host)}
+  echo "Dieser Manager: $id$host"
+  [[ -z "${FLEET_NODE_ID-}" || "$FLEET_NODE_ID" == "$id" ]] ||
+    echo "Achtung: Der Wert in ./.env weicht vom lokalen Manager $id$host ab. Die Skripte auf dem Manager mit der Node-ID $FLEET_NODE_ID ausführen (docker node ls)."
+}
 # name value, in two columns (padded by characters, not bytes: umlauts).
 entry_line() { printf '%s%*s%s' "$1" $((27 - ${#1})) '' "$2"; }
 
@@ -119,7 +191,7 @@ field_ok() {
 
 # ---- UI: whiptail/dialog or plain lines. ----
 ui_run() { # whiptail/dialog call; the answer lands in UI_OUT
-  local rows cols cancel=Abbrechen
+  local rows cols cancel=${UI_CANCEL:-Abbrechen}
   local -a buttons
   rows=$(stty size 2>/dev/null | awk '{print $1}' || true)
   cols=$(stty size 2>/dev/null | awk '{print $2}' || true)
@@ -136,7 +208,7 @@ ui_run() { # whiptail/dialog call; the answer lands in UI_OUT
   shift 3
   local -a size=("$UI_H" "$UI_W") extra=()
   case "$kind" in
-    --inputbox|--passwordbox) size=(12 "$UI_W") ;;
+    --inputbox|--passwordbox) size=(15 "$UI_W") ;;
     --menu)
       extra=($((UI_H - 8)))
       # The tags are internal; the list shows the German names only.
@@ -179,14 +251,19 @@ ui_hidden() { # label -> UI_OUT, never echoed
 }
 
 edit_field() { # key; invalid = ask again, cancel = unchanged
-  local key=$1 value=${!1-} error=''
+  local key=$1 value=${!1-} error='' info hint
+  info=$(field_help "$key")
+  hint=$(node_hint "$key")
+  [[ -z "$hint" ]] || info+=$'\n'$hint
   while :; do
     if [[ -n "$MENU_TOOL" ]]; then
-      ui_run --inputbox "$(field_name "$key")" "$(field_label "$key")
+      ui_run --inputbox "$(field_name "$key")" "$info
+Eingabe: $(field_label "$key")
 In ./.env: $key${error:+
 Eingabe ungültig: $error}" "$value" || return 0
     else
-      printf '%s\n%s [%s] (leer = behalten, - = löschen): ' "$(field_label "$key")" "$(field_name "$key")" "$value"
+      printf '\n%s\nEingabe: %s\nIn ./.env: %s\n%s [%s] (leer = behalten, - = löschen): ' \
+        "$info" "$(field_label "$key")" "$key" "$(field_name "$key")" "$value"
       read_line
       [[ -n "$UI_OUT" ]] || UI_OUT=$value
       [[ "$UI_OUT" != - ]] || UI_OUT=''
@@ -199,7 +276,6 @@ Eingabe ungültig: $error}" "$value" || return 0
   [[ "$UI_OUT" == "${!key-}" ]] || changed=1
   printf -v "$key" '%s' "$UI_OUT"
 }
-
 edit_alerts() {
   local lines='' name label
   ui_msg 'Benachrichtigungen' 'Legt ein neues Docker-Secret an, das das bisherige vollständig ersetzt. Alte Werte sind nicht lesbar: alle benötigten neu eingeben, leer = weglassen.'
@@ -295,7 +371,7 @@ menu_pick() {
   local title=$1 text=$2 i n=0
   shift 2
   if [[ -n "$MENU_TOOL" ]]; then
-    UI_DEFAULT=${MENU_SEL:-} ui_run --menu "$title" "$text" "$@" || return 1
+    UI_DEFAULT=${MENU_SEL:-} UI_CANCEL=${MENU_BACK:+Zurück} ui_run --menu "$title" "$text" "$@" || return 1
     MENU_SEL=$UI_OUT
     return 0
   fi
@@ -307,10 +383,11 @@ menu_pick() {
     local next=$((i + 1))
     printf '%2d) %s\n' "$n" "${!next}"
   done
-  local hint='s = speichern'
-  [[ " ${tags[*]} " != *' INSTALL '* ]] || hint='i = installieren'
+  local hint='s = speichern, q = abbrechen'
+  [[ " ${tags[*]} " != *' INSTALL '* ]] || hint='i = installieren, q = abbrechen'
+  [[ -z "${MENU_BACK:-}" ]] || hint='q = zurück'
   while :; do
-    printf 'Nummer (%s, q = abbrechen): ' "$hint"
+    printf 'Nummer (%s): ' "$hint"
     read_line
     case "$UI_OUT" in
       q) return 1 ;;
@@ -325,22 +402,109 @@ menu_pick() {
   done
 }
 
+item_state() { # key -> what the list shows
+  case "$1" in
+    ALERTS) hidden_state "$new_alerts" 'neu setzen (verdeckt)' ;;
+    DATABASE_URL) hidden_state "$new_database_url" 'neu setzen (verdeckt)' ;;
+    *)
+      if [[ "$FIXED_KEYS" == *" $1 "* ]]; then echo "$(state_of "$1") (nur Anzeige)"; else state_of "$1"; fi ;;
+  esac
+}
 menu_items() { # keys... -> ITEMS
   local key
   ITEMS=()
-  for key in "$@"; do ITEMS+=("$key" "$(entry_line "$(field_name "$key")" "$(state_of "$key")")"); done
-  ITEMS+=(ALERTS "$(entry_line "$(field_name ALERTS)" "$(hidden_state "$new_alerts" 'neu setzen (verdeckt)')")")
-  ITEMS+=(DATABASE_URL "$(entry_line "$(field_name DATABASE_URL)" "$(hidden_state "$new_database_url" 'neu setzen (verdeckt)')")")
+  for key in "$@"; do ITEMS+=("$key" "$(entry_line "$(field_name "$key")" "$(item_state "$key")")"); done
 }
-
+# Main menu: search, then one line per category with its open required values.
+main_items() {
+  local cat key n missing text
+  local -a keys
+  ITEMS=(SEARCH 'Suchen … (Name, Beschreibung oder Variable)')
+  for cat in "${CATEGORIES[@]}"; do
+    # shellcheck disable=SC2207 # entry names never contain blanks or globs
+    keys=($(visible_entries "$cat"))
+    n=${#keys[@]}
+    missing=0
+    for key in "${keys[@]}"; do
+      [[ "$REQUIRED_KEYS" != *" $key "* || -n "${!key-}" ]] || missing=$((missing + 1))
+    done
+    text="$n Werte"
+    (( n != 1 )) || text='1 Wert'
+    if (( missing == 1 )); then text+=', 1 Pflichtwert fehlt'
+    elif (( missing > 1 )); then text+=", $missing Pflichtwerte fehlen"; fi
+    ITEMS+=("$cat" "$(entry_line "$(category_name "$cat")" "$text")")
+  done
+}
 edit_entry() {
+  if [[ "$FIXED_KEYS" == *" $1 "* ]]; then
+    local hint
+    hint=$(node_hint "$1")
+    ui_msg "$(field_name "$1")" "$(field_help "$1")${hint:+
+$hint}
+
+
+$FIXED_NOTE"
+    return 0
+  fi
   case "$1" in
     ALERTS) edit_alerts ;;
     DATABASE_URL) edit_database_url ;;
     *) edit_field "$1" ;;
   esac
 }
-
+category_menu() { # category: edit entries until "back"
+  local MENU_SEL='' MENU_BACK=1 # local: the main menu keeps its own selection
+  local -a keys
+  # shellcheck disable=SC2207 # entry names never contain blanks or globs
+  keys=($(visible_entries "$1"))
+  while :; do
+    menu_items "${keys[@]}"
+    menu_pick "$(category_name "$1")" "Wert wählen, um ihn zu ändern${FIXED_KEYS:+ (Node-ID nur Anzeige)}; Zurück führt ins Hauptmenü." "${ITEMS[@]}" || return 0
+    edit_entry "$MENU_SEL"
+  done
+}
+# Case-insensitive match of the term in name, description, label and variable.
+search_matches() { # term -> entries, one per line
+  local term cat key text
+  term=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  for cat in "${CATEGORIES[@]}"; do
+    for key in $(visible_entries "$cat"); do
+      text=$(printf '%s %s %s %s' "$key" "$(field_name "$key")" "$(field_help "$key")" "$(field_label "$key")" |
+        tr '[:upper:]' '[:lower:]')
+      [[ "$text" != *"$term"* ]] || echo "$key"
+    done
+  done
+}
+search_menu() {
+  local MENU_SEL='' MENU_BACK=1 term
+  local -a keys
+  if [[ -n "$MENU_TOOL" ]]; then
+    ui_run --inputbox 'Suche' 'Name, Beschreibung oder Variable. Leer lassen oder Abbrechen führt zurück.' '' || return 0
+  else
+    printf '\nSuche in Name, Beschreibung und Variable (leer = zurück): '
+    read_line
+  fi
+  term=$UI_OUT
+  [[ -n "${term//[[:space:]]/}" ]] || return 0
+  while :; do
+    # shellcheck disable=SC2207 # entry names never contain blanks or globs
+    keys=($(search_matches "$term"))
+    if (( ${#keys[@]} == 0 )); then
+      # shellcheck disable=SC1111 # German quotation marks on purpose
+      ui_msg 'Keine Treffer' "Keine Treffer für „$term“."
+      return 0
+    fi
+    menu_items "${keys[@]}"
+    menu_pick "Suche: $term" "${#keys[@]} Treffer. Wert wählen, um ihn zu ändern." "${ITEMS[@]}" || return 0
+    edit_entry "$MENU_SEL"
+  done
+}
+open_main_entry() { # SEARCH or a category
+  case "$1" in
+    SEARCH) search_menu ;;
+    *) category_menu "$1" ;;
+  esac
+}
 missing_required() { # keys... -> one line per empty required value
   local key
   for key in "$@"; do
@@ -393,13 +557,16 @@ settings_menu() {
   local candidate problems summary note
   menu_saved=0
   load_values "$env_file"
+  # Not a setting but where the data volume lives: shown, never edited here.
+  FIXED_KEYS=' FLEET_NODE_ID '
+  FIXED_NOTE='Die Node-ID ist keine Einstellung und lässt sich nicht ändern. Weicht sie vom lokalen Manager ab, das Skript auf dem Manager mit dieser Node-ID ausführen; docker node ls zeigt die Kennungen der Manager.'
   candidate=$(umask 077 && mktemp "$env_file.XXXXXX")
   # shellcheck disable=SC2064 # expand now: candidate is local
   trap "rm -f -- '$candidate'" EXIT
   while :; do
-    menu_items "${ALL_KEYS[@]}"
+    main_items
     ITEMS+=(SAVE 'Speichern: Änderungen prüfen')
-    if ! menu_pick 'Einstellungen' "$env_file: Wert wählen, um ihn zu ändern." "${ITEMS[@]}"; then
+    if ! menu_pick 'Einstellungen' "$env_file: Bereich wählen oder suchen." "${ITEMS[@]}"; then
       if confirm_discard; then
         echo 'Nichts geändert.'
         return 0
@@ -407,7 +574,7 @@ settings_menu() {
       continue
     fi
     if [[ "$MENU_SEL" != SAVE ]]; then
-      edit_entry "$MENU_SEL"
+      open_main_entry "$MENU_SEL"
       continue
     fi
     name_new_secrets
@@ -455,18 +622,22 @@ setup_menu() {
   local -a keys=()
   unset "${ALL_KEYS[@]}"
   FLEET_STACK=thermoctl-fleet
+  FLEET_NODE_ID=${node:?setup.sh liest die Node-ID vor dem Menü}
+  HIDDEN_KEYS=' FLEET_TOTP_SECRET FLEET_ALERTS_SECRET '
+  FIXED_KEYS=' FLEET_NODE_ID '
+  FIXED_NOTE='Die Node-ID wird von setup.sh automatisch vom lokalen Manager übernommen und lässt sich hier nicht ändern.'
   for key in "${ALL_KEYS[@]}"; do
-    [[ "$DERIVED_KEYS" == *" $key "* ]] || keys+=("$key")
+    [[ "$HIDDEN_KEYS" == *" $key "* ]] || keys+=("$key")
   done
   while :; do
-    menu_items "${keys[@]}"
+    main_items
     ITEMS+=(INSTALL 'Jetzt installieren')
-    if ! menu_pick 'Erstinstallation' 'Wert wählen, um ihn zu ändern. Nichts wird vor „Jetzt installieren“ angelegt.' "${ITEMS[@]}"; then
+    if ! menu_pick 'Erstinstallation' 'Bereich wählen oder suchen. Angelegt wird erst beim Installieren.' "${ITEMS[@]}"; then
       ! confirm_discard || fail 'Einrichtung abgebrochen; nichts geändert.'
       continue
     fi
     if [[ "$MENU_SEL" != INSTALL ]]; then
-      edit_entry "$MENU_SEL"
+      open_main_entry "$MENU_SEL"
       continue
     fi
     problems=$(for key in "${keys[@]}"; do field_ok "$key" "${!key-}" || echo "$(field_name "$key"): $FIELD_ERR"; done)

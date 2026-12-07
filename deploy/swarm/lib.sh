@@ -75,7 +75,10 @@ load_settings() {
     ! [[ "$PUBLISHED_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PUBLISHED_PORT" -le 65535 ]]; then
     fail 'PUBLISHED_PORT muss eine Portnummer von 1 bis 65535 sein.'
   fi
-  [[ "$(local_node)" == "$FLEET_NODE_ID" ]] || fail 'Befehl auf dem konfigurierten Daten-Manager ausführen.'
+  local here
+  here=$(local_node)
+  [[ "$here" == "$FLEET_NODE_ID" ]] ||
+    fail "Dieser Rechner ist der Manager $here, die Daten liegen auf dem Manager $FLEET_NODE_ID. Skript dort ausführen; docker node ls zeigt die Manager."
   service="${FLEET_STACK}_fleet"
   volume="${FLEET_STACK}_data"
 }

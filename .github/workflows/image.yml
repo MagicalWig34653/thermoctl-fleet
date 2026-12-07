@@ -121,7 +121,7 @@ jobs:
   # image/pi/README.md already documents. pi-gen itself runs inside Docker
   # with QEMU user-mode emulation (its own build-docker.sh) and needs
   # privileged containers for loop-device/mount access -- both of which a
-  # standard ubuntu-latest GitHub-hosted runner provides.
+  # standard ubuntu-24.04 GitHub-hosted runner provides.
   #
   # **Not run in this sandbox** (no privileged loop-device mounts available
   # here, see this task's own report) -- syntax-checked with actionlint and
@@ -133,7 +133,7 @@ jobs:
   build-pi-image:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: build-watchdog-binaries
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -258,7 +258,7 @@ jobs:
   build-x86-image:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: build-watchdog-binaries
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:

@@ -1,6 +1,29 @@
 # Status
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.
+
+
+## Image builds run again (2026-12-06, card 55B19ABA)
+
+`image.yml` was red in release v0.2.0: `ubuntu-latest` had moved to Ubuntu 26.04, where
+`qemu-user-static` has no install candidate (Pi image) and `systemd-repart` is missing (x86
+image). Both build jobs now run on the pinned `ubuntu-24.04`; test in `tests/test_workflows.py`.
+
+## "Was ist neu" in update.sh (2026-12-06, card 4B3FA1A8)
+
+`deploy/swarm/update.sh` and `deploy/compose/update.sh` print the entries between the running and
+the new image before they change anything (`scripts/changes.sh`). The CI writes the list into the
+image label `org.thermoctl-fleet.changes` (`scripts/image-changes.sh --label`, checkout depth 250).
+Both scripts read it from the already pulled local image, no registry call. No list (older image):
+hint, the update goes on. `scripts/changes.sh` is part of the deploy branch export.
+Tests: `tests/test_was_ist_neu.py`, `tests/test_swarm_scripts.py`. Not covered: a first run
+against a real GHCR image (the label appears with the first image built after this change).
+
+## Node-ID in settings.sh read-only (2026-12-06, card CA7EB431)
+
+The Node-ID is the manager that holds the data volume, not a setting. `settings.sh` now shows it with the
+reason and no input field; a mismatching `./.env` reports both IDs and says to run the script on the
+manager named there (`docker node ls`). Decision with Lino's wording: `docs/entscheidungen.md`. The list marks it "(nur Anzeige)" and the header says so (acceptance f-6452b15b B6).
 
 ## Gateway firewall: Matter and mDNS on tenant Wi-Fi (2026-12-05, card 79C4B820)
 
@@ -16,7 +39,8 @@ Last updated: 2026-12-05.
   (`THERMOCTL_FIREWALL_E2E=1`). Red before the rule, green after.
 - Read-back (2026-12-06): "own address" was checked with `meta pkttype host` (destination MAC
   only); a broadcast/group IP in a unicast frame reached 5540. Now `fib daddr . iif type local`
-  (kernel module `nft_fib_inet`, `=m` in the Raspberry Pi kernel configs; confirm at the
+  (kernel module `nft_fib_inet`, `=m` in the Raspberry Pi kernel configs and in Debian 13's `6.12.121+deb13-amd64`, checked
+  2026-12-07; confirm at the
   prototype that `thermoctl-firewall.service` is active -- a ruleset that fails to load filters nothing).
 - Security review: `docs/konzept-wohnungs-gateway.md` section 13. Open at the prototype
   (BAC55EB3): global IPv6 sources, who answers on 5353 (avahi), bridge not yet switched on in
@@ -33,6 +57,9 @@ confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged
 `settings.sh` no longer opens `$EDITOR`.
 Follow-up 2026-12-06 (acceptance f-fd998763): German short names in the overview, "alt → neu"
 instead of a diff, discard question in both menus, stack/volume check inside the setup menu.
+Follow-up 2026-12-06 (card CA7EB431, comment C30039C9): the main menu has "Suchen …" and five
+categories; every setting has a description in its edit dialog and in the search; the Node-ID
+shows the local manager (ID, hostname) and warns on a mismatch (read-only in `setup.sh`).
 
 ## CI noise (2026-12-05, card 94D12E76)
 
