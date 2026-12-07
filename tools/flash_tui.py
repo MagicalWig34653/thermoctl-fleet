@@ -68,6 +68,14 @@ def friendly_error(error: Exception, retry: str = "Erneut versuchen.") -> str:
         return "Prüfsumme stimmt nicht. Laden Sie das Image erneut herunter."
     if "larger than target" in detail or "exceeds 256" in detail:
         return "Image oder Größe ist nicht zulässig. Wählen Sie einen passenden Datenträger."
+    if "unmount" in detail:
+        return (
+            "Datenträger ließ sich nicht aushängen. Fenster und Programme, die darauf "
+            "zugreifen, schließen und erneut versuchen."
+        )
+    for command in ("lsblk", "diskutil", "powershell", "udisksctl"):
+        if f"{command} not found" in detail:
+            return f"Befehl {command} nicht gefunden. Bitte installieren und erneut versuchen."
     for command in ("lsblk", "diskutil", "powershell"):
         if command in detail:
             return (

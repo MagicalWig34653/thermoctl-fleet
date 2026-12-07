@@ -361,3 +361,11 @@ def test_r_has_one_name_and_the_footer_fits_a_narrow_window() -> None:
                 await pilot.pause(0.3)
 
     asyncio.run(run())
+
+
+def test_a_failed_unmount_or_missing_command_is_not_called_a_failed_query() -> None:
+    for detail in ("diskutil unmountDisk failed (exit 1).", "could not unmount /dev/sda1"):
+        message = friendly_error(FlashError(detail))
+        assert "nicht aushängen" in message and "Abfrage" not in message
+    message = friendly_error(FlashError("diskutil not found -- this tool only runs on macOS."))
+    assert "diskutil nicht gefunden" in message and "neu starten" not in message
