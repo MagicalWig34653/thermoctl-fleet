@@ -3,6 +3,14 @@
 Last updated: 2026-12-06.
 
 
+## main green again (2026-12-07, card 7711B9B1)
+
+- thermoctl moved `auth.{tokens,passwords}` to `domain.credentials`. The gateway's token
+  script imports the new path and falls back to the old one (gateways on an older image,
+  `gateway-e2e` pin); new E2E test runs the shipped script code against thermoctl `main`.
+- "Deploy branch" was red since `scripts/image-changes.sh` was missing from the export list;
+  now listed, and a test runs `scripts/check-deploy.py` on the real checkout.
+
 ## Image builds run again (2026-12-06, card 55B19ABA)
 
 `image.yml` was red in release v0.2.0: `ubuntu-latest` had moved to Ubuntu 26.04, where
