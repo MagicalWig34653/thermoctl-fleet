@@ -24,6 +24,7 @@ BASE_FILES = {
     "scripts/backup-db.sh",
     "scripts/restore-db.sh",
     "scripts/db-common.sh",
+    "scripts/changes.sh",
     "scripts/check-deploy.py",
     *RENAMED,
 }
