@@ -80,11 +80,12 @@ here, and no event `titel`/`text` is read at all (not stored since P1.3).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from fleet.storage import ApartmentOverview, Storage
 from fleet.storage_wear import WearLight, wear_light
+from fleet.ui_format import naive_utc, relative_duration
 from fleet.ui_house import FAULT_KIND_LABELS
 from fleet.ui_storage_wear import wear_task_summary, wear_task_title
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
@@ -121,34 +122,6 @@ def classify_signal(worst_signal_quality: int) -> str:
     return "good"
 
 
-def _naive_utc(value: datetime) -> datetime:
-    """Mirrors `fleet.storage._naive_utc`/`fleet.ui_house._naive_utc` -- see
-    either original for the reasoning (a small, private duplicate rather
-    than importing a leading-underscore helper across module boundaries)."""
-
-    if value.tzinfo is not None:
-        return value.astimezone(UTC).replace(tzinfo=None)
-    return value
-
-
-def _relative_duration(now: datetime, moment: datetime) -> str:
-    """Mirrors `fleet.ui_house._relative_duration` (same private-duplicate
-    reasoning as `_naive_utc` above) -- `"< 1 Min."`, `"3 Min."`, `"2 Std."`,
-    or `"5 Tagen"`, clamped to zero for a clock that moved backwards."""
-
-    seconds = max((_naive_utc(now) - _naive_utc(moment)).total_seconds(), 0.0)
-    minutes = int(seconds // 60)
-    if minutes < 1:
-        return "< 1 Min."
-    if minutes < 60:
-        return f"{minutes} Min."
-    hours = int(seconds // 3600)
-    if hours < 24:
-        return f"{hours} Std."
-    days = int(seconds // 86400)
-    return f"{days} Tag{'en' if days != 1 else ''}"
-
-
 @dataclass(frozen=True)
 class BatteryTask:
     apartment_id: str
@@ -179,7 +152,7 @@ class UpdateTask:
     apartment_id: str
     apartment_href: str
     agent_version: str
-    thermoctl_version: str
+    thermoctl_version: str | None
     stale: bool
     stale_hint: str | None
 
@@ -250,8 +223,8 @@ def _stale_hint(now: datetime, overview: ApartmentOverview) -> str | None:
     if overview.open_alarm is None:
         return None
     assert overview.latest is not None  # _eligible already checked this
-    heartbeat_age = _relative_duration(now, overview.latest.received_at)
-    alarm_age = _relative_duration(now, overview.open_alarm.raised_at)
+    heartbeat_age = relative_duration(now, overview.latest.received_at)
+    alarm_age = relative_duration(now, overview.open_alarm.raised_at)
     return (
         f"Wohnung meldet sich nicht (seit {alarm_age}) – "
         f"Stand der letzten Meldung vor {heartbeat_age}"
@@ -260,14 +233,15 @@ def _stale_hint(now: datetime, overview: ApartmentOverview) -> str | None:
 
 def _battery_task(overview: ApartmentOverview, now: datetime) -> BatteryTask | None:
     assert overview.latest is not None  # _eligible already checked this
-    battery_percent = overview.latest.heartbeat.devices.weakest_battery_percent
-    if battery_percent >= BATTERY_LOW_PERCENT:
+    devices = overview.latest.heartbeat.devices
+    battery_percent = devices.weakest_battery_percent if devices else None
+    if battery_percent is None or battery_percent >= BATTERY_LOW_PERCENT:
         return None
     return BatteryTask(
         apartment_id=overview.apartment_id,
         apartment_href=_apartment_href(overview.apartment_id),
         battery_percent=battery_percent,
-        last_contact_text=f"vor {_relative_duration(now, overview.latest.received_at)}",
+        last_contact_text=f"vor {relative_duration(now, overview.latest.received_at)}",
         stale=overview.open_alarm is not None,
         stale_hint=_stale_hint(now, overview),
     )
@@ -286,7 +260,7 @@ def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalT
             apartment_id=overview.apartment_id,
             apartment_href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
             worst_signal_quality=round(lqi * 100 / 255) if lqi_weak and lqi is not None else 0,
-            last_contact_text=f"vor {_relative_duration(now, topology.taken_at)}",
+            last_contact_text=f"vor {relative_duration(now, topology.taken_at)}",
             stale=stale,
             stale_hint="Netzkarte ist veraltet" if stale else None,
             worst_lqi=lqi,
@@ -295,14 +269,15 @@ def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalT
         )
     if not _eligible(overview) or overview.latest is None:
         return None
-    worst = overview.latest.heartbeat.devices.worst_signal_quality
-    if classify_signal(worst) != "weak":
+    devices = overview.latest.heartbeat.devices
+    worst = devices.worst_signal_quality if devices else None
+    if worst is None or classify_signal(worst) != "weak":
         return None
     return WeakSignalTask(
         apartment_id=overview.apartment_id,
         apartment_href=_apartment_href(overview.apartment_id),
         worst_signal_quality=worst,
-        last_contact_text=f"vor {_relative_duration(now, overview.latest.received_at)}",
+        last_contact_text=f"vor {relative_duration(now, overview.latest.received_at)}",
         stale=overview.open_alarm is not None,
         stale_hint=_stale_hint(now, overview),
     )
@@ -344,7 +319,7 @@ def _storage_wear_task(overview: ApartmentOverview, now: datetime) -> StorageWea
 
 
 def _fault_overdue(fault: OpenFault, now: datetime) -> bool:
-    age = _naive_utc(now) - _naive_utc(fault.since)
+    age = naive_utc(now) - naive_utc(fault.since)
     return age > FAULT_OPEN_THRESHOLD
 
 
@@ -365,7 +340,7 @@ def _is_acknowledged(
         overview.apartment_id,
         str(fault.kind),
         fault.zone,
-        _naive_utc(fault.since),
+        naive_utc(fault.since),
     ) in acknowledged_keys
 
 
@@ -391,7 +366,7 @@ def _fault_task(overview: ApartmentOverview, fault: OpenFault, now: datetime) ->
         apartment_href=_apartment_href(overview.apartment_id),
         kind_label=FAULT_KIND_LABELS[fault.kind],
         zone=fault.zone,
-        since_text=f"seit {_relative_duration(now, fault.since)}",
+        since_text=f"seit {relative_duration(now, fault.since)}",
         stale=overview.open_alarm is not None,
         stale_hint=_stale_hint(now, overview),
     )
@@ -427,7 +402,7 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
         # here read as "longest overdue" rather than "most faults". Sorted
         # on the actual `since` timestamp, not the rendered text (a string
         # like "3 Std." does not sort correctly against "50 Min.").
-        key=lambda pair: (_naive_utc(pair[1].since), pair[0].apartment_id, pair[1].zone),
+        key=lambda pair: (naive_utc(pair[1].since), pair[0].apartment_id, pair[1].zone),
     )
     unconfirmed_faults = [
         _fault_task(overview, fault, now) for overview, fault in overdue_faults

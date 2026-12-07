@@ -7,7 +7,7 @@ Pure logic over `Storage`, no HTTP. The unauthenticated invitation pages
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from fleet.permissions import Permission
 from fleet.storage import AdminOutcome, Storage, UiInvitationRecord, UiUserRecord, hash_token
@@ -18,6 +18,7 @@ from fleet.ui_auth import (
     totp_key,
     verify_totp,
 )
+from fleet.ui_format import naive_utc
 
 INVITATION_LIFETIME = timedelta(hours=24)
 
@@ -108,14 +109,6 @@ def outcome_message(outcome: AdminOutcome, *, role_edit: bool = False) -> str | 
     return _OUTCOME_TEXT[outcome]
 
 
-def _naive_utc(value: datetime) -> datetime:
-    """Storage keeps naive UTC datetimes."""
-
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
-
-
 def create_invitation(
     storage: Storage, username: str, role_id: int, created_by: int | None, now: datetime
 ) -> str:
@@ -151,7 +144,7 @@ def get_open_invitation(
     if invitation is None or invitation.used_at is not None:
         return None
     # Boundary: valid up to and including `expires_at`, expired after it.
-    if invitation.expires_at < _naive_utc(now):
+    if invitation.expires_at < naive_utc(now):
         return None
     return invitation
 

@@ -61,6 +61,7 @@ from protocol.desired_state import (
     ServiceState,
     UpdateWindow,
 )
+from tests.conftest import running_clock_from
 from tests.docker_api_support import run_fake_docker_api_with_app
 
 _VALID_DIGEST = "sha256:" + "a" * 64
@@ -976,7 +977,9 @@ def test_reconciler_attempt_real_docker_no_health_persists_failed_rollback_and_d
             socket_path=socket_path,
             health_deadline_s=0.1,
             poll_interval_s=0.02,
-            # A real, advancing clock -- not a frozen constant: the
+            # A real, advancing clock (started at noon, not the wall clock:
+            # between 23:59 and midnight UTC the update window is closed and
+            # no swap would happen, card D837E75D) -- not a frozen constant: the
             # health-deadline wait below anchors its own deadline to
             # `now().timestamp()` at swap time and polls `now()` again on
             # every iteration to decide whether the deadline has passed
@@ -984,7 +987,7 @@ def test_reconciler_attempt_real_docker_no_health_persists_failed_rollback_and_d
             # health_deadline_s` check) -- a frozen `now` would never
             # advance past that deadline and this call would hang forever
             # waiting for a health check that is never going to arrive.
-            now=lambda: datetime.now(UTC),
+            now=running_clock_from(datetime(2026, 9, 28, 12, 0, tzinfo=UTC)),
         )
 
         reconciler.attempt()

@@ -9,6 +9,7 @@ name: Deploy branch
       - docs/BETRIEB.md
       - docs/SWARM.md
       - LICENSE
+      - .env.example
       - .github/workflows/deploy-branch.yml
   workflow_dispatch:
 
@@ -57,11 +58,11 @@ jobs:
           # Explicit allowlist of source and destination paths.
           files = {
               "LICENSE": "LICENSE",
+              ".env.example": ".env.example",
               "docs/BETRIEB.md": "docs/BETRIEB.md",
               "docs/SWARM.md": "docs/SWARM.md",
               "deploy/branch/README.md": "README.md",
               "deploy/branch/.gitignore": ".gitignore",
-              "deploy/compose/.env.example": "deploy/compose/.env.example",
               "deploy/compose/compose.yaml": "deploy/compose/compose.yaml",
               "deploy/compose/setup.sh": "deploy/compose/setup.sh",
               "deploy/compose/settings.sh": "deploy/compose/settings.sh",
@@ -70,15 +71,17 @@ jobs:
               "deploy/swarm/entrypoint.sh": "deploy/swarm/entrypoint.sh",
               "deploy/swarm/healthcheck.sh": "deploy/swarm/healthcheck.sh",
               "deploy/swarm/lib.sh": "deploy/swarm/lib.sh",
+              "deploy/swarm/menu.sh": "deploy/swarm/menu.sh",
+              "deploy/swarm/override.example.yaml": "deploy/swarm/override.example.yaml",
               "deploy/swarm/settings.sh": "deploy/swarm/settings.sh",
               "deploy/swarm/setup.sh": "deploy/swarm/setup.sh",
-              "deploy/swarm/stack.env.example": "deploy/swarm/stack.env.example",
               "deploy/swarm/stack.yaml": "deploy/swarm/stack.yaml",
               "deploy/swarm/stack.mariadb.yaml": "deploy/swarm/stack.mariadb.yaml",
               "deploy/swarm/update.sh": "deploy/swarm/update.sh",
               "scripts/backup-db.sh": "scripts/backup-db.sh",
               "scripts/restore-db.sh": "scripts/restore-db.sh",
               "scripts/db-common.sh": "scripts/db-common.sh",
+              "scripts/changes.sh": "scripts/changes.sh",
               "scripts/check-deploy.py": "scripts/check-deploy.py",
           }
           for source, target in files.items():

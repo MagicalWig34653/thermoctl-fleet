@@ -18,20 +18,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from fleet.storage import Storage
+from fleet.ui_format import format_activity_time
 from fleet.ui_house import FAULT_KIND_LABELS, ApartmentTile, PropertyGroup, place_name, status_tone
 from fleet.ui_rollout import RolloutListEntry
 from protocol.heartbeat import FaultKind
 
-_BERLIN = ZoneInfo("Europe/Berlin")
-
 # A backup counts as "recent" for the metric when it is younger than this.
 RECENT_BACKUP_MAX_AGE = timedelta(hours=24)
 
-# Tile statuses (fleet.ui_house) the base station is not reachable for.
-_UNREACHABLE_STATUSES = frozenset({"alarm", "never_reported"})
+# Tile statuses (fleet.ui_house) an apartment does not count as "Erreichbar" for.
+_UNREACHABLE_STATUSES = frozenset({"alarm", "unreachable", "never_reported"})
 
 _MAX_WINDOWS_PER_ROW = 4
 _HOUSE_VARIANTS = ("", "two", "three")
@@ -142,13 +140,15 @@ def build_building_cards(groups: list[PropertyGroup]) -> list[BuildingCard]:
 # -- metrics -------------------------------------------------------------------
 
 _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
-    "alarm": ("nicht erreichbar", "nicht erreichbar"),
+    "alarm": ("meldet sich nicht", "melden sich nicht"),
+    "unreachable": ("thermoctl nicht erreichbar", "thermoctl nicht erreichbar"),
     "fault": ("Störung", "Störungen"),
     "battery": ("Batterie", "Batterien"),
     "weak_signal": ("schwacher Empfang", "schwacher Empfang"),
     "update": ("veraltete Version", "veraltete Versionen"),
     "never_reported": ("ohne Meldung", "ohne Meldung"),
     "rollout": ("Rollout wartet", "Rollouts warten"),
+    "storage_wear": ("Datenträger", "Datenträger"),
 }
 
 
@@ -238,35 +238,22 @@ class ActivityEntry:
     time_text: str
 
 
-def format_activity_time(moment: datetime, now: datetime) -> str:
-    """`"14:28 Uhr"` for today, `"gestern, 14:28 Uhr"`, else `"04.10., 14:28 Uhr"`
-    (Europe/Berlin, like every absolute time in this UI)."""
-
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    local = aware.astimezone(_BERLIN)
-    local_now = aware_now.astimezone(_BERLIN)
-    clock = local.strftime("%H:%M") + " Uhr"
-    days = (local_now.date() - local.date()).days
-    if days == 0:
-        return clock
-    if days == 1:
-        return f"gestern, {clock}"
-    return local.strftime("%d.%m.") + f", {clock}"
-
-
-def format_stand(now: datetime) -> str:
-    """`"heute, 14:32"` -- the "Letzter Stand" line of the sidebar footer."""
-
-    aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    return "heute, " + aware_now.astimezone(_BERLIN).strftime("%H:%M")
-
-
 def _location(tiles_by_id: dict[str, ApartmentTile], apartment_id: str) -> str:
     tile = tiles_by_id.get(apartment_id)
     if tile is None:
         return apartment_id
     return place_name(tile)
+
+
+# Alarm kind -> (icon, title when raised, title when cleared).
+_ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
+    "not_reporting": ("offline", "Meldet sich nicht", "Meldet sich wieder"),
+    "thermoctl_unreachable": (
+        "unplug",
+        "thermoctl nicht erreichbar",
+        "thermoctl wieder erreichbar",
+    ),
+}
 
 
 def build_activity(
@@ -291,24 +278,14 @@ def build_activity(
     for apartment_id, backup in storage.list_recent_backups(limit):
         add(backup.created_at, "check", "", "Sicherung erfolgreich", apartment_id)
     for alarm in storage.list_recent_alarm_changes(limit):
-        if alarm.kind != "not_reporting":
+        texts = _ACTIVITY_ALARMS.get(alarm.kind)
+        if texts is None:
             continue
+        raised_icon, raised, cleared = texts
         if alarm.cleared_at is not None:
-            add(
-                alarm.cleared_at,
-                "wifi",
-                "",
-                "Basisstation wieder erreichbar",
-                alarm.apartment_id,
-            )
+            add(alarm.cleared_at, "wifi", "", cleared, alarm.apartment_id)
         else:
-            add(
-                alarm.raised_at,
-                "offline",
-                "error",
-                "Basisstation nicht erreichbar",
-                alarm.apartment_id,
-            )
+            add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
     for event in storage.list_recent_fault_events(limit):
         if event.fault_kind is None:  # pragma: no cover -- the query only returns mapped kinds
             continue
@@ -386,8 +363,6 @@ __all__ = [
     "build_building_cards",
     "build_metrics",
     "build_rollout_card",
-    "format_activity_time",
-    "format_stand",
     "german_percent",
     "plural",
 ]

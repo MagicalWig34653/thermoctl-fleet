@@ -134,12 +134,15 @@ class StorageWearDisplay:
 
 
 def format_bytes(value: int) -> str:
-    """Decimal units like a datasheet ("1,2 GB"), one decimal, German comma."""
+    """Decimal units like a datasheet ("1,2 GB"), one decimal, German comma.
+
+    A no-break space joins number and unit, so a narrow column never wraps
+    between "2" and "GB" (acceptance check round 4, B1)."""
 
     unit, divisor = ("GB", 1e9) if value >= 1e9 else ("MB", 1e6)
     number = round(value / divisor, 1)
     text = f"{number:.1f}".replace(".", ",").removesuffix(",0")
-    return f"{text} {unit}"
+    return f"{text}\u00a0{unit}"
 
 
 def level_text(level: int | None) -> str:
@@ -231,16 +234,23 @@ def _month(value: date) -> str:
     return f"{_MONTHS[value.month - 1]} {value.year}"
 
 
+def _too_short_text(days_observed: int) -> str:
+    """No-break spaces keep "(0 von 14 Tagen)" together: a narrow value
+    column wrapped it after "(0" (acceptance check round 5, B3)."""
+
+    return f"noch zu wenig Verlauf ({days_observed}\u00a0von {MIN_PROJECTION_DAYS}\u00a0Tagen)"
+
+
 def _projection_text(report: StorageReport, days: Sequence[WearDay]) -> str:
     if report.life_time_a is None and report.life_time_b is None:
         return "nicht möglich, das Modul meldet keine Stufen"
     projection = project_level_80(days)
     if projection is None:
-        return f"noch zu wenig Verlauf (0 von {MIN_PROJECTION_DAYS} Tagen)"
+        return _too_short_text(0)
     if projection.reached:
         return _REACHED
     if projection.insufficient or projection.earliest is None:
-        return f"noch zu wenig Verlauf ({projection.days_observed} von {MIN_PROJECTION_DAYS} Tagen)"
+        return _too_short_text(projection.days_observed)
     if projection.latest is not None and _month(projection.latest) == _month(projection.earliest):
         return f"voraussichtlich {_month(projection.earliest)}"
     if projection.latest is not None:
@@ -300,6 +310,11 @@ def _gray_state(report: StorageReport) -> WearLight:
     return WearLight.NOT_EMMC if report.medium is not StorageMedium.EMMC else WearLight.NO_VALUES
 
 
+# `Heartbeat.storage` exists since protocol 14; an agent of that version or newer
+# is current, so "update the agent" would be the wrong advice.
+_STORAGE_PROTOCOL_VERSION = 14
+
+
 def build_storage_wear_display(
     report: StorageReport | None,
     days: Sequence[WearDay],
@@ -307,6 +322,7 @@ def build_storage_wear_display(
     *,
     reported_at: datetime | None = None,
     stale: bool = False,
+    protocol_version: int | None = None,
 ) -> StorageWearDisplay:
     """The panel for the latest heartbeat's `storage` field and the stored
     wear days of the gateway. `reported_at` is when Fleet received that
@@ -314,6 +330,8 @@ def build_storage_wear_display(
 
     light, badge, label, explanation = _headline(report)
     if report is None:
+        if protocol_version is not None and protocol_version >= _STORAGE_PROTOCOL_VERSION:
+            explanation = "Diese Meldung enthält keine Speicherwerte."
         return StorageWearDisplay(
             light=light.value, badge=badge, state_label=label, explanation=explanation
         )

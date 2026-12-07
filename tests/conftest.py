@@ -18,8 +18,9 @@ import base64
 import os
 import re
 import secrets
+import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pyotp
@@ -85,6 +86,17 @@ def database_backend() -> str:
 @pytest.fixture(autouse=True, scope="session")
 def _fleet_totp_key_env() -> None:
     os.environ.setdefault("FLEET_TOTP_KEY", _TEST_TOTP_KEY)
+
+
+def running_clock_from(start: datetime) -> Callable[[], datetime]:
+    """A clock that advances in real time from `start` instead of from the wall clock.
+
+    For code that waits on its own `now()` (a health deadline): a frozen clock would never
+    reach the deadline, the wall clock makes the test depend on the time of day (outside
+    an update window between 23:59 and midnight, card D837E75D)."""
+
+    started = time.monotonic()
+    return lambda: start + timedelta(seconds=time.monotonic() - started)
 
 
 def store_encrypted_totp_secret(storage: Storage, user_id: int, secret: str) -> None:

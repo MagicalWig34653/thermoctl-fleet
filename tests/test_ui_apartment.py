@@ -147,6 +147,45 @@ def test_unknown_apartment_returns_none(storage: Storage) -> None:
     assert build_apartment_detail(storage, "no-such-apartment", BASE_TIME, None) is None
 
 
+@pytest.mark.parametrize(
+    ("before_midnight", "now"),
+    [
+        # Winter: 23:50 Berlin time is 22:50 UTC, "now" is 00:20 the next day.
+        (datetime(2026, 12, 3, 22, 50, tzinfo=UTC), datetime(2026, 12, 3, 23, 20, tzinfo=UTC)),
+        # Summer: the same local times, two hours ahead of UTC.
+        (datetime(2026, 7, 1, 21, 50, tzinfo=UTC), datetime(2026, 7, 1, 22, 20, tzinfo=UTC)),
+    ],
+)
+def test_today_in_the_write_history_is_the_day_in_berlin(
+    storage: Storage, before_midnight: datetime, now: datetime
+) -> None:
+    """Acceptance check round 5, B1: shortly after midnight the history
+    called yesterday "heute, bisher", because it counted days in UTC while
+    "Stand" reads Berlin time."""
+
+    from protocol.heartbeat import StorageMedium, StorageReport
+
+    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    for sent, counter in (
+        (before_midnight - timedelta(minutes=10), 1_000_000_000),
+        (before_midnight, 1_400_000_000),
+        (now - timedelta(minutes=5), 2_000_000_000),
+    ):
+        report = StorageReport(medium=StorageMedium.SD, written_bytes_since_boot=counter)
+        heartbeat = _make_heartbeat(APARTMENT, sent).model_copy(update={"storage": report})
+        storage.save_heartbeat(APARTMENT, heartbeat, sent)
+
+    detail = build_apartment_detail(storage, APARTMENT, now, None)
+
+    assert detail is not None
+    assert detail.storage_wear is not None
+    *_, yesterday, today = detail.storage_wear.history
+    assert (today.label, today.text) == ("heute, bisher", "600\u00a0MB")
+    weekday = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")[before_midnight.weekday()]
+    assert yesterday.label == f"{weekday} {before_midnight:%d.%m.}"
+    assert yesterday.text == "400\u00a0MB"
+
+
 def test_never_reported_apartment_has_no_data_but_is_not_none(storage: Storage) -> None:
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
 
@@ -618,7 +657,7 @@ def test_battery_signal_version_system_and_control_fields(storage: Storage) -> N
     assert detail.memory_free_percent == 41
     assert detail.disk_free_percent == 68
     assert detail.clock_drift_s == 0.4
-    assert detail.mode == "armed"
+    assert detail.mode == "Scharf geschaltet (schaltet die Heizung)"
     assert detail.thermoctl_reachable is True
     assert detail.zones == 6
     assert detail.zones_without_reading == 0
@@ -1640,7 +1679,11 @@ def test_technik_tab_shows_the_storage_wear_panel(
 
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport.model_validate(storage_field) if storage_field else None
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1679,7 +1722,11 @@ def test_disk_free_row_only_without_the_data_area(
 
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=data_free)
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1712,7 +1759,7 @@ def test_daily_write_values_are_readable_without_hovering(
     technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
 
     assert "Tageswerte anzeigen" in technik.text
-    assert "1,5 GB</span>" in technik.text
+    assert "1,5\u00a0GB</span>" in technik.text
     # Round 3, B3: the folded list must look clickable -- a chevron in the summary.
     summary = technik.text.split('<details class="wear-days">')[1].split("</summary>")[0]
     assert "<svg" in summary
@@ -1735,7 +1782,11 @@ def test_apartments_list_shows_the_storage_light_in_its_own_cell(
 
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(medium=StorageMedium.EMMC, life_time_a=10, life_time_b=1, pre_eol=1)
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1770,7 +1821,11 @@ def test_panel_marks_the_rows_of_its_findings_and_an_old_state(
     report = StorageReport(
         medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=3, fs_errors=2
     )
-    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME).model_copy(update={"storage": report})
+    # Without a storage report this is an agent from before protocol 14.
+    version = PROTOCOL_VERSION if report else 13
+    heartbeat = _make_heartbeat(APARTMENT, RECENT_TIME, protocol_version=version).model_copy(
+        update={"storage": report}
+    )
     storage.save_heartbeat(APARTMENT, heartbeat, RECENT_TIME)
     _login(client, password, totp_secret)
 

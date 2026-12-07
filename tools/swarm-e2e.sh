@@ -20,12 +20,14 @@ if [[ "$mode" == smoke && $# != 2 ]] || [[ "$mode" == update && $# != 4 ]]; then
 fi
 
 work=$(mktemp -d)
-export FLEET_SWARM_ENV="$work/stack.env"
+export FLEET_SWARM_ENV="$work/.env"
+export FLEET_SWARM_OVERRIDE="$work/override.yaml"
 export FLEET_SWARM_LOCAL_IMAGES=1
 swarm="$root/deploy/swarm"
 stack="fleet-e2e-$(basename "$work" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 network="${stack}-proxy"
 proxy="${stack}-tls"
+port=${FLEET_E2E_PORT:-28000}
 cleanup() {
   result=$?
   if (( result != 0 )); then
@@ -45,18 +47,22 @@ cleanup() {
 trap cleanup EXIT
 
 base=$2
-docker network create --driver overlay --attachable "$network" >/dev/null
-"$swarm/setup.sh" "$base" "$stack" "$network"
-subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' "$network")
+# Default like Timetrack/Todolino: no overlay, the port is published through
+# the routing mesh and the proxy reaches it on the node. Fleet sees the
+# ingress network as the TCP peer.
+"$swarm/setup.sh" "$base" "$stack"
+subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress)
 sed -e 's|^FLEET_PUBLIC_URL=.*|FLEET_PUBLIC_URL=https://fleet.test|' \
   -e "s|^FLEET_UI_TRUSTED_PROXIES=.*|FLEET_UI_TRUSTED_PROXIES=$subnet|" \
+  -e "s|^PUBLISHED_PORT=.*|PUBLISHED_PORT=$port|" \
   "$FLEET_SWARM_ENV" > "$work/configured"
 cat "$work/configured" > "$FLEET_SWARM_ENV"
 "$swarm/settings.sh" --check
 "$swarm/update.sh"
 "$swarm/healthcheck.sh"
 
-# Terminate TLS in a separate proxy connected to the attachable test overlay.
+# Terminate TLS in a separate proxy on the default bridge; it reaches Fleet
+# through the published port of this node (host gateway).
 openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=fleet.test' \
   -addext 'subjectAltName=DNS:fleet.test' -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
 cat > "$work/nginx.conf" <<CONF
@@ -68,7 +74,7 @@ http {
     ssl_certificate /etc/nginx/tls.crt;
     ssl_certificate_key /etc/nginx/tls.key;
     location / {
-      proxy_pass http://$stack:8000;
+      proxy_pass http://fleet-node:$port;
       proxy_http_version 1.1;
       proxy_buffering off;
       proxy_set_header Host \$host;
@@ -78,11 +84,12 @@ http {
   }
 }
 CONF
-docker create --name "$proxy" --network "$network" --network-alias fleet.test nginx:stable-alpine >/dev/null
+docker create --name "$proxy" --add-host fleet-node:host-gateway nginx:stable-alpine >/dev/null
 for file in nginx.conf tls.crt tls.key; do
   docker cp "$work/$file" "$proxy:/etc/nginx/$file"
 done
 docker start "$proxy" >/dev/null
+proxy_ip=$(docker inspect --format '{{.NetworkSettings.IPAddress}}' "$proxy")
 smoke_password=$(openssl rand -hex 24)
 provisioning_uri=$(
   printf '%s\n%s\n' "$smoke_password" "$smoke_password" |
@@ -90,7 +97,7 @@ provisioning_uri=$(
   awk '/^otpauth:\/\//'
 )
 printf '%s\n%s\n' "$smoke_password" "$provisioning_uri" |
-  docker run --rm -i --pull never --network "$network" "$base" python -c '
+  docker run --rm -i --pull never --add-host "fleet.test:$proxy_ip" "$base" python -c '
 import re, ssl, sys, time
 import httpx
 import pyotp
@@ -125,7 +132,9 @@ with httpx.Client(base_url="https://fleet.test", verify=tls) as client:
     assert """value="https://fleet.test/ui/invite/""" in invite.text
 ' "$(cat "$work/tls.crt")"
 
-[[ "$(docker service inspect --format '{{json .Endpoint.Spec.Ports}}' "${stack}_fleet")" == null ]]
+ports=$(docker service inspect --format \
+  '{{range .Endpoint.Spec.Ports}}{{.TargetPort}}/{{.PublishedPort}}/{{.PublishMode}} {{end}}' "${stack}_fleet")
+[[ "$ports" == "8000/$port/ingress " ]] || { echo "Veröffentlichter Port falsch: $ports" >&2; exit 1; }
 
 # A real command inside the running task checks volume access and the key
 # loaded from the Swarm secret without displaying any secret contents.
@@ -153,6 +162,32 @@ with sqlite3.connect("/data/fleet.sqlite3") as db:
     assert db.execute("SELECT value FROM swarm_smoke").fetchall() == [("persists",)]
 '
 }
+verify_row
+
+# Way back for installations from before the published port: the proxy stays
+# on its dedicated overlay through override.yaml (docs/SWARM.md, "Rückweg").
+docker network create --driver overlay --attachable "$network" >/dev/null
+sed "s|^FLEET_PROXY_NETWORK=.*|FLEET_PROXY_NETWORK=$network|" "$FLEET_SWARM_ENV" > "$work/configured"
+cat "$work/configured" > "$FLEET_SWARM_ENV"
+if "$swarm/update.sh"; then
+  echo 'FLEET_PROXY_NETWORK ohne override.yaml wurde akzeptiert' >&2
+  exit 1
+fi
+cp "$swarm/override.example.yaml" "$FLEET_SWARM_OVERRIDE"
+"$swarm/settings.sh" --check
+"$swarm/update.sh"
+docker run --rm --pull never --network "$network" "$base" python -c '
+import sys, time, urllib.request
+for attempt in range(10):
+    try:
+        with urllib.request.urlopen(f"http://{sys.argv[1]}:8000/healthz", timeout=3) as response:
+            assert response.read() == b"{\"status\":\"ok\"}"
+        break
+    except OSError:
+        if attempt == 9:
+            raise
+        time.sleep(1)
+' "$stack"
 verify_row
 
 if [[ "$mode" == update ]]; then

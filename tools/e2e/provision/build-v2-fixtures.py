@@ -6,6 +6,7 @@ health report digest, atomically (temp file + rename, the same P5.7
 pattern the real report_health will use). Used only by the "v2-success"
 fixture image built in tools/e2e/provision/build-v2-fixtures.sh.
 """
+
 import time
 from pathlib import Path
 

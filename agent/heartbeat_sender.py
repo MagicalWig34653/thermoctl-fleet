@@ -1,6 +1,5 @@
 """Heartbeat sending and catch-up buffering (P5.0, docs/specification.md
-section 5; the transport half of P2.3, which itself stays deferred --
-`collect_heartbeat`, reading thermoctl, is not this module's job).
+section 5; transport only -- collecting is `agent.heartbeat_reporter`).
 
 `send_heartbeat(client, heartbeat, apartment=..., buffer_path=...)`:
 
@@ -55,6 +54,7 @@ from pathlib import Path
 import httpx
 from pydantic import TypeAdapter
 
+from agent.safe_io import write_bytes_safe
 from protocol.heartbeat import MAX_CATCH_UP_HEARTBEATS, Heartbeat
 
 logger = logging.getLogger(__name__)
@@ -79,13 +79,16 @@ def _load_buffer(path: Path) -> list[Heartbeat]:
     raw = path.read_text(encoding="utf-8").strip()
     if not raw:
         return []
-    return _HEARTBEAT_LIST_ADAPTER.validate_json(raw)
+    try:
+        return _HEARTBEAT_LIST_ADAPTER.validate_json(raw)
+    except ValueError:
+        # A damaged buffer must not stop every later heartbeat.
+        logger.warning("Heartbeat buffer %s is unreadable; discarding it.", path)
+        return []
 
 
 def _save_buffer(path: Path, heartbeats: list[Heartbeat]) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_bytes(_HEARTBEAT_LIST_ADAPTER.dump_json(heartbeats))
-    temp.replace(path)
+    write_bytes_safe(path, _HEARTBEAT_LIST_ADAPTER.dump_json(heartbeats))
 
 
 def _append_to_buffer(path: Path, heartbeat: Heartbeat) -> None:
@@ -101,8 +104,12 @@ def _is_auth_failure(status_code: int) -> bool:
     return status_code in (401, 403)
 
 
-def _flush_buffer_if_any(client: httpx.Client, buffer_path: Path) -> None:
-    buffer = _load_buffer(buffer_path)
+def _flush_buffer_if_any(client: httpx.Client, buffer_path: Path, apartment: str) -> None:
+    stored = _load_buffer(buffer_path)
+    # Left over from an earlier registration of this device: never sendable.
+    buffer = [entry for entry in stored if entry.apartment == apartment]
+    if len(buffer) != len(stored):
+        _save_buffer(buffer_path, buffer)
     if not buffer:
         return
 
@@ -138,9 +145,10 @@ def send_heartbeat(
     *,
     apartment: str,
     buffer_path: Path,
-) -> None:
+) -> bool:
     """Sends `heartbeat` to the fleet service (section 5), buffering it
-    locally on failure. See the module docstring for the full contract."""
+    locally on failure; `True` only if the fleet accepted it. See the module
+    docstring for the full contract."""
 
     if heartbeat.apartment != apartment:
         raise HeartbeatApartmentMismatch(
@@ -148,14 +156,14 @@ def send_heartbeat(
             f"using the token for {apartment!r}."
         )
 
-    _flush_buffer_if_any(client, buffer_path)
+    _flush_buffer_if_any(client, buffer_path, apartment)
 
     try:
         response = client.post("/v1/heartbeat", json=heartbeat.model_dump(mode="json"))
     except httpx.TransportError as error:
         logger.warning("Sending heartbeat failed (%s); buffering.", error)
         _append_to_buffer(buffer_path, heartbeat)
-        return
+        return False
 
     if _is_auth_failure(response.status_code):
         raise HeartbeatAuthError(
@@ -164,6 +172,7 @@ def send_heartbeat(
     if response.status_code != 204:
         logger.warning("Sending heartbeat failed (%s); buffering.", response.status_code)
         _append_to_buffer(buffer_path, heartbeat)
-        return
+        return False
 
     logger.debug("Heartbeat sent.")
+    return True

@@ -357,6 +357,8 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .notice.warn{background:var(--amberbg);border-color:var(--warning)}
 .notice.warn svg{color:var(--amber)}
 .notice.warn p{color:var(--warning)}
+.notice.success{background:var(--mint);border-color:var(--success)}
+.notice.success svg{color:var(--green)}
 .notice b{font-weight:600}
 .apt-icon-gap{gap:8px}
 @media(max-width:900px){
@@ -451,8 +453,8 @@ dialog::backdrop{background:color-mix(in oklch, var(--foreground) 33%, transpare
 .dialog-content label{display:block;font-size:12px;margin-top:16px}
 .dialog-content input,.dialog-content select{display:block;width:100%;margin-top:6px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
-.ui-form .button--danger,.account-passkeys .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
-.ui-form .button--danger:hover,.account-passkeys .button--danger:hover{background:var(--redbg)}
+.ui-form .button--danger,.account-passkeys .button--danger,.table-wrap .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
+.ui-form .button--danger:hover,.account-passkeys .button--danger:hover,.table-wrap .button--danger:hover{background:var(--redbg)}
 .toast{position:fixed;bottom:25px;left:calc(50% + 100px);transform:translateX(-50%);background:var(--primary);color:var(--primary-foreground);padding:13px 20px;border-radius:9px;font-size:12px;box-shadow:0 5px 25px color-mix(in oklch, var(--foreground) 13%, transparent);z-index:100;max-width:90vw}
 .skip{position:fixed;top:-80px;left:20px;z-index:100;background:var(--background);padding:10px}
 .skip:focus{top:10px}
@@ -640,7 +642,10 @@ body.menu-open .sidebar{transform:translateX(0)}
 .detail-top h1{font-size:26px}
 .tabs{gap:21px}
 .menu-open .menu-shade{display:block;position:fixed;inset:0;background:color-mix(in oklch, var(--foreground) 38%, transparent);z-index:19}
-.toolbar select{flex:1;width:45%}
+.toolbar select{flex:1 1 calc(50% - 5px);width:auto;min-width:0}
+/* The two filters share a row and the button gets its own, so a chosen filter reads in full on 390 px
+   ("Datenträger prüfen", "Alle Liegenschaften"; acceptance check round 5, B2). */
+.toolbar>button{flex:1 1 100%}
 .search{min-width:100%}
 .account-card .list-row{flex-wrap:wrap}
 .panel{padding:18px}
@@ -814,6 +819,14 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .external-table tbody td{padding:3px 0}
 .external-table tbody td:first-child{font-weight:600}
 .external-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+/* Wartungszugang (card 068303EB): every value carries its column name, the
+ * first one too (a bare time or gateway id is ambiguous); empty cells go. */
+.labeled-cards tbody tr,.labeled-cards tbody tr:last-child{display:block}
+.labeled-cards tbody td{padding:3px 0;overflow-wrap:anywhere}
+.labeled-cards tbody td:first-child{font-weight:600}
+.labeled-cards tbody td::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.labeled-cards tbody td:empty{display:none}
+.labeled-cards .shell-command{max-width:none}
 .inventory-subnav{flex-wrap:wrap;gap:0 15px;overflow-x:visible}
 .inventory-apartment-row{flex-wrap:wrap}
 .inventory-apartment-actions{flex-direction:row;flex-wrap:wrap;text-align:left}
@@ -907,6 +920,14 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 .maintenance-subheading{margin:20px 0 4px;font-size:15px}
 .mcp-token{overflow-wrap:anywhere;word-break:break-all}
+.grant-kind{display:grid;gap:8px}
+.grant-kind label{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.grant-kind input{margin-top:3px;flex:none}
+/* Wraps inside its column instead of widening the table past its card. */
+.shell-command{display:inline-block;min-width:16ch;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+/* Results and exit codes in words are longer than the old raw values: they wrap
+   instead of pushing the table past its card (acceptance 068303EB, round 2). */
+.labeled-cards table{white-space:normal}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}
@@ -928,8 +949,13 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .wear-days[open] summary svg{transform:rotate(90deg)}
 .wear-days ul{list-style:none;margin:4px 0 0;padding:0}
 .wear-days li{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--line)}
-.wear-panel .list-row>:first-child{flex:0 0 auto;max-width:55%}
+/* The label takes what the value leaves (at least 8em), so on the desktop the long staging badge
+   stays on one line and only a phone wraps it (acceptance check round 4, B1). */
+.wear-panel .list-row>:first-child{flex:1 1 0;min-width:8em}
 .wear-panel .list-row>:last-child{text-align:right}
 /* Long value badges ("3,4 GB (vorgesehen 2 GB)") wrap inside the value column instead of
    running past the panel on 390 px (acceptance check round 3, B1). */
 .wear-panel .list-row .badge{white-space:normal;flex-shrink:1;min-width:0;text-align:right}
+/* The grant just issued: after the phone cards, whose `tr:last-child` would
+   otherwise paint the (last, new) card white around its marked cells. */
+.table-wrap tbody tr.is-new,.table-wrap tbody tr.is-new td,.table-wrap tbody tr.is-new:hover{background:var(--mint)}

@@ -8,23 +8,46 @@ laufen separat auf den Basisstationen.
 ## Installation im Docker Swarm
 
 Klone den Deploy-Branch auf dem Swarm-Daten-Manager wie unter
-„Betriebsdateien beziehen“ beschrieben. Lege ein Overlay für Fleet und
-den vorhandenen TLS-Proxy an. Verwende als Image einen veröffentlichten
-`sha-…`-Tag oder einen Digest.
+„Betriebsdateien beziehen“ beschrieben. Verwende als Image einen
+veröffentlichten `sha-…`-Tag oder einen Digest.
 
 ```bash
-docker network create --driver overlay fleet-proxy
-./deploy/swarm/setup.sh '<IMAGE_REF>' thermoctl-fleet fleet-proxy
-./deploy/swarm/settings.sh
-./deploy/swarm/update.sh
+./deploy/swarm/setup.sh      # Menü; ohne Menü: setup.sh '<IMAGE_REF>' thermoctl-fleet
+./deploy/swarm/update.sh     # entfällt, wenn schon im Menü bestätigt
 ./deploy/swarm/healthcheck.sh
 ```
 
-Hänge den Proxy an das Overlay und route HTTPS an
-`http://thermoctl-fleet:8000`. Die [Swarm-Anleitung](docs/SWARM.md) führt
-durch die Proxy-Konfiguration, den ersten Administrator, Docker-Secrets,
+Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über das
+Routing-Mesh (`PUBLISHED_PORT`, Standard 28000). Route HTTPS am Proxy an
+`http://<KNOTEN>:28000` und lass den Port per Firewall nur für den Proxy zu.
+Ein Proxy-Overlay ist optional (`deploy/swarm/override.example.yaml`).
+Die [Swarm-Anleitung](docs/SWARM.md) führt durch Port und Firewall, die
+Proxy-Konfiguration, den ersten Administrator, Docker-Secrets,
 Updates und Wiederherstellung. Die folgenden Abschnitte beschreiben
 Docker Compose.
+
+Beide Wege lesen ihre Einstellungen aus `./.env` im Projektordner, also in
+der Wurzel dieses Checkouts (wie Todolino und Timetrack). Die Setup-Skripte
+erzeugen sie aus der [Vorlage](.env.example), jeweils nur mit dem eigenen
+Block. Alle Befehle laufen aus dem Projektordner.
+
+## Umzug einer bestehenden Installation nach ./.env
+
+Ältere Stände legten die Einstellungen in `deploy/swarm/stack.env` (Swarm)
+bzw. `deploy/compose/.env` (Compose) ab. Die Skripte lesen die alte Datei noch
+eine Version lang und melden „bitte nach ./.env umziehen“. Umzug nach dem
+`git pull --ff-only`, bei laufendem Fleet und ohne Neustart:
+
+```bash
+mv deploy/swarm/stack.env .env      # Swarm
+mv deploy/compose/.env .env         # Compose
+```
+
+Liegen beide Dateien, brechen die Skripte ab, bis nur `./.env` übrig ist.
+Rückweg zu einem älteren Checkout: vor dem Zurücksetzen der Betriebsdateien
+die Datei zurückschieben (`mv .env deploy/swarm/stack.env` bzw.
+`mv .env deploy/compose/.env`), sonst finden die alten Skripte keine
+Einstellungen. Die [Swarm-Anleitung](docs/SWARM.md) beschreibt den Rückweg.
 
 ## Voraussetzungen
 
@@ -51,7 +74,7 @@ Die folgenden Skriptbefehle starten im Wurzelverzeichnis dieses Checkouts.
 Suche unter **Packages → thermoctl-fleet** im GitHub-Repository nach einer
 veröffentlichten Image-Version. Der Docker-Workflow veröffentlicht auf
 `main` kurze `sha-…`-Tags und bei semantischen Release-Tags die Version ohne
-führendes `v` sowie den Major.Minor-Tag. `latest` wird bei `v*`-Tags gesetzt.
+führendes `v` sowie den Major.Minor-Tag. `latest` folgt jedem Push auf `main`; für Deploys immer den `sha-…`-Tag oder Digest nehmen.
 Wähle für eine festgelegte Version den vollständigen Versions- oder den
 veröffentlichten `sha-…`-Tag. Wenn du das Image zum Stand der Betriebsdateien
 suchst, zeigt `git log -1 --format=%s` den Quellcommit des Exports. Gleiche
@@ -66,7 +89,7 @@ Start ausgegebenen Digest fest.
 ```
 
 Ersetze `<IMAGE_TAG>` durch den gewählten Tag. Setup erzeugt
-`deploy/compose/.env` mit Modus 0600, den SQLite- und Volume-Pfaden und einem
+`./.env` mit Modus 0600, den SQLite- und Volume-Pfaden und einem
 lokal erzeugten `FLEET_TOTP_KEY`. Eine vorhandene Datei bleibt erhalten.
 Das Einstellungsskript öffnet den Editor aus `VISUAL` oder `EDITOR`
 (standardmäßig `vi`) und prüft anschließend die Compose-Konfiguration.
@@ -92,7 +115,7 @@ ausgestellte Registrierungsdateien. Für Passkeys entspricht die Origin exakt
 der öffentlichen HTTPS-Origin und die RP-ID ihrem Hostnamen.
 Die Konfigurationsvorlage enthält alle weiteren Einstellungen. Bewahre die
 lokale Env-Datei mit ihrem Schlüssel geschützt außerhalb von Git auf.
-[Konfigurationsvorlage](deploy/compose/.env.example)
+[Konfigurationsvorlage](.env.example)
 
 ## TLS-Reverse-Proxy
 
@@ -113,7 +136,7 @@ Lese-Timeout muss länger als das Ping-Intervall
 
 ```bash
 ./deploy/compose/update.sh
-(cd deploy/compose && docker compose exec fleet python -m fleet.admin create-user '<BENUTZERNAME>')
+docker compose --env-file .env -f deploy/compose/compose.yaml exec fleet python -m fleet.admin create-user '<BENUTZERNAME>'
 ```
 
 Das Startskript lädt das Image, gibt dessen Registry-Digest aus, richtet die
@@ -129,7 +152,7 @@ melde dich über die öffentliche HTTPS-Adresse unter `/ui/login` an.
 1. Sichere die DB und die dazugehörige `.env` wie unten beschrieben. Halte den
    bisherigen Image-Tag und Digest für einen Rollback fest.
 2. Aktualisiere die Betriebsdateien mit `git pull --ff-only` und setze den
-   gewünschten `FLEET_IMAGE_TAG` in `deploy/compose/.env`. Für die Auswahl aus
+   gewünschten `FLEET_IMAGE_TAG` in `./.env`. Für die Auswahl aus
    der Datei muss `FLEET_IMAGE_TAG` in der aufrufenden Shell ungesetzt sein.
 3. Führe `./deploy/compose/settings.sh --check` und anschließend
    `./deploy/compose/update.sh` aus. Fleet ist während Migration und Neustart
@@ -138,7 +161,8 @@ melde dich über die öffentliche HTTPS-Adresse unter `/ui/login` an.
 Prüfe bei einem Fehler den Status und die Logs.
 
 ```bash
-(cd deploy/compose && docker compose ps && docker compose logs fleet)
+docker compose --env-file .env -f deploy/compose/compose.yaml ps
+docker compose --env-file .env -f deploy/compose/compose.yaml logs fleet
 ```
 
 ## Rollback
@@ -160,7 +184,7 @@ funktioniert bei laufendem Fleet und schreibt eine Datei mit Modus 0600.
 ./scripts/backup-db.sh /geschuetzt/fleet-vor-update.sqlite3
 ```
 
-Sichere die zugehörige `deploy/compose/.env` mit dem ursprünglichen
+Sichere die zugehörige `./.env` mit dem ursprünglichen
 `FLEET_TOTP_KEY` separat in geschütztem Speicher. Die DB-Sicherung enthält nur
 die Datenbank. Die Wohnungsbackups (`/data/apartment-backups`) und
 Diagnosepakete (`/data/diagnostic-bundles`) im Volume `fleet-data` sicherst du
@@ -168,17 +192,17 @@ zusätzlich als Archiv. Damit DB und Dateien zusammenpassen, hältst du Fleet
 dafür an, sicherst beides und startest es wieder.
 
 ```bash
-(cd deploy/compose && docker compose stop fleet)
+docker compose --env-file .env -f deploy/compose/compose.yaml stop fleet
 ./scripts/backup-db.sh /geschuetzt/fleet-komplett.sqlite3
-(umask 077; cd deploy/compose && docker compose run --rm -T --no-deps fleet \
+(umask 077; docker compose --env-file .env -f deploy/compose/compose.yaml run --rm -T --no-deps fleet \
   tar -C /data --exclude='./fleet.sqlite3*' -cf - . > /geschuetzt/fleet-dateien.tar)
-(cd deploy/compose && docker compose start fleet)
+docker compose --env-file .env -f deploy/compose/compose.yaml start fleet
 ```
 
 Behalte das Volume bei Updates: `docker compose down -v` löscht es samt Daten.
 
 Für die Wiederherstellung lege die zum Snapshot passende `.env` mit Modus
-0600 und einem kompatiblen Image-Tag am vorgesehenen Ort ab. Das Restore-Skript
+0600 und einem kompatiblen Image-Tag im Projektordner ab. Das Restore-Skript
 lädt das Image, stoppt Fleet, prüft den Snapshot und ersetzt die SQLite-DB.
 Fleet bleibt danach gestoppt.
 
@@ -190,8 +214,8 @@ Spiele danach bei gestopptem Fleet das zugehörige Datei-Archiv zurück.
 Vorhandene gleichnamige Dateien werden überschrieben.
 
 ```bash
-(cd deploy/compose && docker compose run --rm -T --no-deps fleet \
-  tar -C /data -xpf - < /geschuetzt/fleet-dateien.tar)
+docker compose --env-file .env -f deploy/compose/compose.yaml run --rm -T --no-deps fleet \
+  tar -C /data -xpf - < /geschuetzt/fleet-dateien.tar
 ```
 
 Starte Fleet dann mit `./deploy/compose/update.sh` und prüfe Healthcheck und

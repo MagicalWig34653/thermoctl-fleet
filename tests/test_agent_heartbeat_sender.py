@@ -382,3 +382,24 @@ def test_private_key_and_raw_token_never_leak_into_logs_or_requests(
     for request in recorded_requests:
         assert token.encode("utf-8") not in request.content
     assert token not in caplog.text
+
+
+def test_buffer_of_another_apartment_is_dropped_not_sent(tmp_path: Path) -> None:
+    """A re-registered device: the fleet would refuse the old apartment's batch
+    with 403 forever and no heartbeat would get through again."""
+
+    buffer_path = tmp_path / "buffer.json"
+    buffer_path.write_text(
+        json.dumps([json.loads(_heartbeat(apartment="house1-a01").model_dump_json())]),
+        encoding="utf-8",
+    )
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(204)
+
+    with httpx.Client(base_url="https://fleet", transport=httpx.MockTransport(handler)) as client:
+        assert send_heartbeat(client, _heartbeat(), apartment=APARTMENT, buffer_path=buffer_path)
+
+    assert paths == ["/v1/heartbeat"]

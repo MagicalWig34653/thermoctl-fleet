@@ -17,11 +17,15 @@ from typing import Any
 import httpx
 import pyotp
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.zigbee_report import read_snapshot, send_snapshot
+from fleet.maintenance import MaintenanceStore
+from fleet.maintenance_signer import sign_grant
 from fleet.permissions import Permission
 from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
+from protocol.maintenance import MaintenanceGrant, SignedGrant
 from protocol.zigbee_topology import ZigbeeTopology
 from tests.test_ui_signal import _heartbeat as signal_heartbeat
 from tests.test_zigbee_topology_e2e import snapshot
@@ -72,6 +76,25 @@ class BrowserDemo:
     rollout_id: str
 
 
+# Shell audit rows for the maintenance page (card 068303EB): short and long
+# commands, every result, with and without exit code.
+_MAINTENANCE_AUDIT = [
+    ("uptime", "no_grant", None),
+    ("df -h /var/lib", "timeout", None),
+    ("journalctl -f", "command_timeout", 124),
+    ("sudo thermoctl-shell-hilfe dienste | grep -v running", "ok", 1),
+    ("systemctl --failed --no-legend", "ok", 0),
+]
+
+
+class _LocalSigner:
+    def __init__(self, key: Ed25519PrivateKey) -> None:
+        self._key = key
+
+    def sign(self, grant: MaintenanceGrant) -> SignedGrant:
+        return sign_grant(self._key, grant)
+
+
 @pytest.fixture(scope="module")
 def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDemo]:
     key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
@@ -91,6 +114,20 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
         )
     storage.create_assignment(
         "demo-assigned", "lindenstr12-w06", now, "Einrichtung im Test", "demo",
+    )
+    audit = MaintenanceStore(storage)
+    for command, status, code in _MAINTENANCE_AUDIT:
+        audit.audit("demo", "lindenstr12-w06", "g", "shell", status, now, command, code)
+    audit.audit("demo", "lindenstr12-w06", "g", "logs", "bad_signature", now)
+    # Control probe (card E5305D78): a refused probe with its reason, and a probe grant.
+    audit.audit(
+        "demo", "lindenstr12-w06", "g", "control_probe", "probe_trockenlauf", now,
+        "Ausgang 17: Bad bleibt kalt, Heizkörper bleibt kalt",
+    )
+    signing_key = Ed25519PrivateKey.generate()
+    audit.create_grant(
+        _LocalSigner(signing_key), apartment_id="lindenstr12-w06", user_id=1,
+        username="demo", reason="Bad bleibt kalt", hours=1, now=now, probe=True,
     )
     storage.engine.dispose()
     with pytest.MonkeyPatch.context() as environment:
@@ -180,14 +217,17 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 if path == "/ui/":
                     expect(page.locator("[data-fleet-metrics]")).to_contain_text("16")
                 if label == "funk":
-                    rows = page.locator(".signal-table tbody tr")
-                    expect(rows).to_have_count(4)  # 18 (weak), then 41, 45, 45 (borderline)
-                    expect(rows.nth(0)).to_contain_text("Schwach")
-                    expect(rows.nth(0)).to_contain_text("18 von 100")
-                    expect(rows.nth(0)).to_contain_text("2 von 3 Geräten")
-                    expect(rows.nth(1)).to_contain_text("41 von 100")
-                    for position in (1, 2, 3):
-                        expect(rows.nth(position)).to_contain_text("Grenzwertig")
+                    # The demo base stations report without a Zigbee map: since round 5
+                    # (card 1E9E3185) they are not graded and no table row, only listed
+                    # under "Ohne Netzkarte" with the earlier value, weakest first, and
+                    # "!" only under the alarm limit of 30 (specification section 8).
+                    expect(page.locator(".signal-table tbody tr")).to_have_count(1)
+                    items = page.locator(".signal-no-map li")
+                    expect(items.nth(0)).to_contain_text("Signal 18 von 100")
+                    expect(items.nth(0).locator(".badge.error")).to_have_count(1)
+                    expect(items.nth(1)).to_contain_text("Signal 41 von 100")
+                    expect(items.nth(1).locator(".badge")).to_have_count(0)
+                    expect(page.locator(".signal-no-map")).not_to_contain_text("Grenzwertig")
                     for tone, surface in (("--red", "--redbg"), ("--amber", "--amberbg")):
                         assert contrast(page, tone, surface) >= 4.5, (theme, tone)
                 if label == "wohnungen":
@@ -346,6 +386,94 @@ def test_storage_panel_values_stay_inside_the_panel_on_a_phone(demo_server: Brow
         browser.close()
 
 
+_STAGING_BADGE_LINES = """() => {
+    const badge = [...document.querySelectorAll('.wear-panel .list-row .badge')]
+        .find(el => el.textContent.includes('vorgesehen'));
+    const lineTops = range => new Set(
+        [...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top))
+    ).size;
+    const whole = document.createRange();
+    whole.selectNodeContents(badge);
+    const split = [];
+    const walker = document.createTreeWalker(badge, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const m of node.data.matchAll(/\\d+(?:,\\d+)?\\s+[GM]B/g)) {
+            const range = document.createRange();
+            range.setStart(node, m.index);
+            range.setEnd(node, m.index + m[0].length);
+            if (lineTops(range) > 1) split.push(m[0]);
+        }
+    }
+    return {lines: lineTops(whole), split};
+}"""
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_staging_badge_never_splits_a_number_from_its_unit(
+    demo_server: BrowserDemo, width: int
+) -> None:
+    # Acceptance check round 4 (card 027AE586, B1): the wrap that fixed 390 px
+    # also broke the badge on the desktop, between "2" and "GB". On the desktop
+    # the badge fits on one line again; on a phone it may wrap, never inside
+    # "3,4 GB" or "2 GB".
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/apartments/gartenweg8-w05?ansicht=technik")
+        expect(page.locator(".wear-panel")).to_contain_text("vorgesehen")
+        result = page.evaluate(_STAGING_BADGE_LINES)
+        assert result["split"] == []
+        if width == 1440:
+            assert result["lines"] == 1
+        browser.close()
+
+
+_CUT_OFF_SELECTS = """() => {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+    document.body.append(probe);
+    const cut = [];
+    for (const select of document.querySelectorAll('form.toolbar select')) {
+        const style = getComputedStyle(select);
+        probe.style.font = style.font;
+        probe.textContent = select.selectedOptions[0].textContent;
+        // Chromium draws the menu arrow in about 20 px inside the padding box.
+        const room = select.clientWidth - parseFloat(style.paddingLeft)
+            - parseFloat(style.paddingRight) - 20;
+        if (probe.getBoundingClientRect().width > room) cut.push(probe.textContent);
+    }
+    probe.remove();
+    return cut;
+}"""
+
+
+def test_the_apartment_filters_show_their_whole_choice_on_a_phone(
+    demo_server: BrowserDemo,
+) -> None:
+    # Acceptance check round 4/5 (card 027AE586): on 390 px the chosen state
+    # read "Datenträger prü…" and the property filter "Alle Liegenschaf…".
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/apartments?state=storage")
+        expect(page.locator("#apartments-state")).to_have_value("storage")
+        assert page.evaluate(_CUT_OFF_SELECTS) == []
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        browser.close()
+
+
 def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -374,7 +502,7 @@ SHOT_WIDTHS = (390, 1280)  # widths that get a picture; 768 is only checked
 # Pictures of the current acceptance round; the other states are only checked.
 REVIEW_SHOTS = {
     "netzkarte", "nie-gemeldet", "keine-karte", "veraltet", "viele-knoten",
-    "funkuebersicht-nie-gemeldet",
+    "funkuebersicht-nie-gemeldet", "funkuebersicht-gut-und-ohne-karte",
 }
 CAPTION_STYLE = {
     "background": "#1d1d1f", "color": "#ffffff", "font": "600 15px/1.35 system-ui, sans-serif",
@@ -475,6 +603,84 @@ def shoot_centre(page: Any, path: Path, caption: str) -> None:
     page.screenshot(path=str(path), clip=clip)
 
 
+# Warnring, Warndreieck and "LQI 40"/"Kein Pfad" of every weak device, each with
+# whether it lies wholly inside the visible part of the scroll frame.
+WEAK_PARTS_JS = """(frame) => {
+    const box = frame.getBoundingClientRect();
+    const left = box.left + frame.clientLeft;
+    const right = left + frame.clientWidth;
+    return [...frame.querySelectorAll('.zigbee-node[data-weak="true"]')].flatMap((node) =>
+        ['.zigbee-weak-ring', '.zigbee-weak-mark', '.zigbee-label'].map((part) => {
+            const r = node.querySelector(part).getBoundingClientRect();
+            return {
+                node: node.querySelector('title').textContent, part,
+                left: r.left - left, right: r.right - left,
+                inside: r.left >= left && r.right <= right
+                    && r.top >= box.top && r.bottom <= box.bottom,
+            };
+        }));
+}"""
+
+
+# Kreuzreview Runde 7, Befund 2: schwache Geräte an zwei Routern (der zweite Zweig liegt
+# rechts neben dem oberen), und sechs schwache Endgeräte an einem von acht Routern -- der
+# Fächer ist dann breiter als der Rahmen auf 390 px.
+WEAK_FANS = {
+    "gateway-acht": [[40] * 3, [40] * 3, [180] * 4, [180] * 4, [180] * 4],
+    "gateway-sieben": [[40] * 6] + [[]] * 7,
+}
+
+
+def weak_fan_report(branches: list[list[int]]) -> ZigbeeTopology:
+    """Coordinator, one router per branch, the branch's end devices with these LQIs."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    links: list[dict[str, Any]] = []
+    for kids in branches:
+        router = len(nodes)
+        nodes.append({"role": "router", "depth": 1, "lqi": 200})
+        links.append({"source": 0, "target": router, "lqi": 200})
+        for lqi in kids:
+            links.append({"source": router, "target": len(nodes), "lqi": lqi})
+            nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    return ZigbeeTopology.model_validate(
+        {"taken_at": datetime.now(UTC).isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+# Where the frame stands and where the weak devices are, in the frame's scroll coordinates.
+WEAK_SPAN_JS = """(frame) => {
+    const box = frame.getBoundingClientRect();
+    const offset = frame.scrollLeft - box.left - frame.clientLeft;
+    const nodes = [...frame.querySelectorAll('.zigbee-node[data-weak="true"]')]
+        .map((n) => n.getBoundingClientRect())
+        .map((r) => [r.left + offset, r.right + offset]);
+    return {
+        scrollLeft: frame.scrollLeft, clientWidth: frame.clientWidth,
+        scrollWidth: frame.scrollWidth, nodes,
+        left: Math.min(...nodes.map((n) => n[0])), right: Math.max(...nodes.map((n) => n[1])),
+    };
+}"""
+
+
+def assert_centred_on_weak(span: dict[str, Any]) -> None:
+    """The visible part of the frame is centred on all weak devices together (as far as
+    the frame can scroll), and shows every weak device whole that fits round that centre."""
+
+    most = span["scrollWidth"] - span["clientWidth"]
+    middle = (span["left"] + span["right"]) / 2
+    expected = max(0.0, min(most, middle - span["clientWidth"] / 2))
+    assert abs(span["scrollLeft"] - expected) <= 1, (span, expected)
+    seen = (span["scrollLeft"], span["scrollLeft"] + span["clientWidth"])
+    whole = [n for n in span["nodes"] if seen[0] - 0.5 <= n[0] and n[1] <= seen[1] + 0.5]
+    if span["right"] - span["left"] <= span["clientWidth"]:
+        assert len(whole) == len(span["nodes"]), (span, whole)
+    else:
+        window = (middle - span["clientWidth"] / 2, middle + span["clientWidth"] / 2)
+        fits = [n for n in span["nodes"] if window[0] <= n[0] and n[1] <= window[1]]
+        assert len(whole) >= len(fits) > 0, (span, whole)
+
+
 def smallest_chart_text_px(page: Any) -> float:
     """Smallest rendered font size inside the Zigbee diagram, in CSS px."""
 
@@ -505,6 +711,20 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     storage.save_heartbeat(
         "gateway-vier", signal_heartbeat("gateway-vier", 80), datetime.now(UTC),
     )
+    # Runde 5, Befund 2: je eine Wohnung mit Netzkarte und gutem bzw. mittlerem Empfang.
+    for apartment, lqi in (("gateway-fuenf", 190), ("gateway-sechs", 100)):
+        storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+        storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate({
+            "taken_at": datetime.now(UTC).isoformat(),
+            "nodes": [
+                {"role": "coordinator", "depth": 0, "lqi": None},
+                {"role": "router", "depth": 1, "lqi": 200},
+                {"role": "end_device", "depth": 2, "lqi": lqi},
+            ],
+            "links": [
+                {"source": 0, "target": 1, "lqi": 200}, {"source": 1, "target": 2, "lqi": lqi},
+            ],
+        }))
     storage.engine.dispose()
 
     monkeypatch.setenv("FLEET_TOTP_KEY", key)
@@ -590,22 +810,70 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             ) as stale_gateway:
                 send_snapshot(stale_gateway, stale)
 
+            # Runde 5, Befund 2: Jede Zahl der Kopfzeile steht darunter, eingestuft wird nur
+            # nach LQI. gateway-fuenf (gut) und gateway-sechs (mittel) haben eine Netzkarte und
+            # stehen in der Tabelle; gateway-vier meldet sich ohne Netzkarte und steht nur
+            # unter „Ohne Netzkarte“, ohne Einstufung, mit dem Rohwert der früheren Messart.
+            capture(
+                "/ui/funk", "funkuebersicht-gut-und-ohne-karte",
+                lambda: page.locator(".signal-table tbody tr", has_text="gateway-fuenf"),
+                "Kopfzeile „2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe“: "
+                "jede Zahl ist darunter abzuzählen, das Bild reicht bis „Keine Angabe“. Die "
+                "Einleitung hat sechs kurze Sätze ohne Semikolon, darunter „Gemessen wird die "
+                "Empfangsstärke (LQI, 0 bis 255): unter 60 schwach, 60 bis 129 mittel, ab 130 "
+                "gut.“ und „Ein Gerät ohne Pfad zur Basisstation zählt als schwach.“ Sie trennt "
+                "„Ohne Netzkarte“ (hat sich gemeldet, "
+                "keine Netzkarte) und „Keine Angabe“ (nie gemeldet, oder Karte zeigt außer "
+                "der Basisstation nichts oder nur verbundene Geräte ohne Empfangswert) und "
+                "sagt, wie sortiert ist (Geräte ohne Pfad, dann LQI). gateway-fuenf (gut, "
+                "mit Netzkarte) steht als letzte Tabellenzeile; "
+                "gateway-vier steht nur unter „Ohne Netzkarte“, ohne „gut“/„mittel“/"
+                "„schwach“, mit „Signal 80 von 100“; gateway-drei unter "
+                "„Keine Angabe“.",
+                # Abnahme Runde 5: Die Kopfzeile verspricht jede Zahl darunter, also rahmt das
+                # Bild jeden Abschnitt bis „Keine Angabe“; der unterste Rahmen verlängert das
+                # Bild (shoot_for_review), statt am Bildrand abzuschneiden. Die Tabelle bekommt
+                # keinen eigenen Rahmen: Er läge 4 px über ihr und striche die Kopfzeile durch.
+                lambda width: [
+                    page.locator(".page-heading .subtitle"), page.locator("#signal-summary"),
+                    page.locator(".signal-no-map"), page.locator(".signal-unknown"),
+                ],
+            )
+            expect(page.locator("#signal-summary")).to_have_text(re.compile(
+                r"^\s*2 schwach · 1 mittel · 1 gut · 1 ohne Netzkarte · 1 keine Angabe\s*$"
+            ))
+            table_rows = page.locator(".signal-table tbody tr")
+            expect(table_rows).to_have_count(4)
+            expect(table_rows.last).to_contain_text("gateway-fuenf")
+            expect(table_rows.last).to_contain_text("Gut · LQI 190")
+            expect(table_rows.nth(2)).to_contain_text("Mittel · LQI 100")
+            expect(page.locator(".signal-table")).not_to_contain_text("gateway-vier")
+            expect(page.locator(".signal-no-map")).to_contain_text(
+                "Signal 80 von 100"
+            )
             # Unter „Keine Angabe“ steht nur gateway-drei, das sich noch nie gemeldet hat:
-            # dieselbe Ursache wie auf der Wohnungsseite, kein Hinweis zum Einschalten.
-            # Den bekommt getrennt nur gateway-vier, das sich meldet, aber keine Karte schickt.
+            # Ursache und nächster Schritt an der Zeile, kein Hinweis zum Einschalten. Den
+            # bekommt getrennt nur gateway-vier, das sich meldet, aber keine Karte schickt.
             capture(
                 "/ui/funk", "funkuebersicht-nie-gemeldet",
                 lambda: page.get_by_role("heading", name="Keine Angabe"),
-                "„Keine Angabe“ listet nur die nie gemeldete Basisstation: „Die Basisstation hat "
-                "sich noch nie gemeldet … Einrichtung der Basisstation prüfen“, ohne Hinweis "
-                "zum Einschalten der Netzkarte. Den gibt es getrennt unter „Ohne Netzkarte“, "
-                "nur für die Basisstation, die sich meldet, aber keine Karte schickt, und "
-                "dort mit Namen (gateway-vier).",
+                "Die kurze Einleitung (sechs Sätze, Grenzen „unter 60 schwach, 60 bis 129 "
+                "mittel, ab 130 gut“ in einem eigenen Satz) steht über der Tabelle, außerhalb "
+                "dieses Ausschnitts, und ist im Bild funkuebersicht-gut-und-ohne-karte zu "
+                "prüfen. "
+                "„Keine Angabe“ beginnt mit einem kurzen Satz; Ursache und nächster Schritt "
+                "stehen an der Zeile: „gateway-drei · hat sich noch nie gemeldet – Einrichtung "
+                "der Basisstation prüfen (Strom, Internet, Registrierung)“, ohne Hinweis zum "
+                "Einschalten der Netzkarte. Den gibt es getrennt unter „Ohne Netzkarte“, nur "
+                "für die Basisstation, die sich meldet, aber keine Karte schickt (gateway-vier).",
                 lambda width: [page.locator(".signal-no-map"), page.locator(".signal-unknown")],
             )
             unknown = page.locator(".signal-unknown")
-            expect(unknown).to_contain_text("Die Basisstation hat sich noch nie gemeldet")
-            expect(unknown).to_contain_text("Einrichtung der Basisstation prüfen")
+            expect(unknown).to_contain_text(
+                "hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen "
+                "(Strom, Internet, Registrierung)"
+            )
+            expect(unknown).not_to_contain_text("dabei:")
             expect(unknown).not_to_contain_text("nicht eingeschaltet")
             expect(unknown).not_to_contain_text("THERMOCTL_FLEET_ZIGBEE_SNAPSHOT")
             expect(page.locator(".signal-no-map")).to_contain_text(
@@ -649,7 +917,24 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             )
             row = page.locator(".signal-table tbody tr", has_text="gateway-eins")
             expect(row).to_contain_text("2 von 3 Geräten schwach")
+            hint = page.locator(".zigbee-scroll-hint")
             expect(row).to_contain_text("kein Pfad")
+
+            def resize_without_reload(width: int, height: int) -> bool:
+                """Abnahme Runde 5: Der Hinweis folgt dem Rahmen auch, wenn nur das Fenster
+                seine Größe ändert. Ein früherer Test lud dazu neu und bewies daher nichts;
+                die Marke auf `window` überlebt nur, solange die Seite nicht neu lädt."""
+
+                page.evaluate("window.__ohneNeuladen = true")
+                page.set_viewport_size({"width": width, "height": height})
+                frame = page.locator(".zigbee-scroll")
+                overflow = bool(frame.evaluate("(e) => e.scrollWidth > e.clientWidth"))
+                if overflow:
+                    expect(hint).to_be_visible()
+                else:
+                    expect(hint).to_be_hidden()
+                assert page.evaluate("window.__ohneNeuladen === true"), "Seite neu geladen"
+                return overflow
 
             page.get_by_role("link", name="gateway-eins").click()
             page.wait_for_url("**/ui/apartments/gateway-eins#zigbee-netz")
@@ -693,6 +978,16 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 lambda width: [page.locator(".zigbee-scroll")]
                 + ([page.locator(".zigbee-legend")] if width >= 1024 else []),
             )
+            # Runde 5, Nit 6: Bei 1280 px passt das kleine Netz in den Rahmen, der
+            # Verschiebe-Hinweis bleibt weg.
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.reload()
+            expect(page.locator(".zigbee-scroll")).to_be_visible()
+            expect(hint).to_be_hidden()
+            # Ohne Neuladen: auf 390 px läuft auch das kleine Netz über (Hinweis da), zurück
+            # auf 1280 px passt es wieder (Hinweis weg).
+            assert resize_without_reload(390, 844)
+            assert not resize_without_reload(1280, 900)
             # Auf 390 px steht das Diagramm im ersten Bildschirm, die Legende folgt.
             page.set_viewport_size({"width": 390, "height": 844})
             page.reload()
@@ -745,20 +1040,45 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                 rich["nodes"].append({"role": "end_device", "depth": 2, "lqi": 60 + i})
                 rich["links"].append({"source": 1, "target": i, "lqi": 60 + i})
             send_snapshot(gateway, ZigbeeTopology.model_validate(rich))
+            def many_caption(width: int) -> str:
+                # Counted like the page: devices without the coordinator (Runde 6, Befund 4).
+                if width >= 1024:
+                    return (
+                        "29 Geräte und Koordinator: die Endgeräte liegen im Fächer um ihren "
+                        "Router, das schwache Gerät 3 oben in der Mitte; keine Linie läuft "
+                        "durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
+                        "„Abstand 1“/„Abstand 2“. Das Diagramm endet unter dem tiefsten Gerät, "
+                        "ohne leeren Ringteil darunter; es passt in den Rahmen, deshalb steht "
+                        "kein Verschiebe-Hinweis darüber."
+                    )
+                return (
+                    "29 Geräte und Koordinator, beim Laden: Beide schwachen Geräte, 3 („LQI "
+                    "40“, oben) und 4 („Kein Pfad“, unten), sind mit Warnzeichen ohne "
+                    "Verschieben zu sehen; zwischen „Abstand 1“ und dem Band keine Leerfläche. "
+                    "Das Netz ist breiter als der Rahmen, deshalb steht der Verschiebe-Hinweis "
+                    "darüber."
+                )
+
             capture(
                 chart_url, "viele-knoten",
-                lambda: page.get_by_role("img", name=re.compile("Netzdiagramm mit 30")),
-                lambda width: (
-                    "30 Geräte: die Endgeräte liegen im Fächer um ihren Router; keine Linie "
-                    "läuft durch das Koordinator-Symbol, über ein fremdes Symbol oder über "
-                    "„Abstand 1“/„Abstand 2“."
-                    if width >= 1024
-                    else "Mitte des 30-Geräte-Netzes (der Rahmen lässt sich waagerecht "
-                    "verschieben): keine Linie läuft durch das Koordinator-Symbol oder über "
-                    "„Abstand 1“."
+                lambda: page.get_by_role(
+                    "img", name=re.compile("Netzdiagramm: Koordinator und 29 anonyme Geräte"),
                 ),
-                lambda width: [page.locator(".zigbee-scroll")],
+                many_caption,
+                # Der Hinweis erscheint nur, wenn der Rahmen überläuft (Runde 5, Nit 6).
+                lambda width: (
+                    [page.locator(".zigbee-scroll-hint")] if width < 1024 else []
+                ) + [page.locator(".zigbee-scroll")],
             )
+            counted = re.search(
+                r"(\d+) von (\d+) Geräten", page.locator("#zigbee-netz").inner_text(),
+            )
+            assert counted is not None
+            for width in SHOT_WIDTHS:
+                # Die ganze Zahl, nicht nur ihr Ende: „9 Geräte“ steckt auch in „29 Geräte“
+                # (Kreuzreview Runde 7, Nit 4).
+                named = re.findall(r"(?<!\d)(\d+) Geräte und Koordinator", many_caption(width))
+                assert named == [counted.group(2)], (named, counted.group(2))
             if shot_dir:
                 for width in SHOT_WIDTHS:
                     for mode in ("light", "dark"):
@@ -790,6 +1110,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             scroll = page.locator(".zigbee-scroll")
             extent = scroll.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
             assert extent[0] <= extent[1], extent
+            expect(hint).to_be_hidden()  # nichts zu verschieben, also kein Hinweis
             outside = scroll.evaluate("""(e) => {
                 const frame = e.getBoundingClientRect();
                 return [...e.querySelectorAll('.zigbee-node')].map((n) => {
@@ -804,8 +1125,79 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             scroll = page.locator(".zigbee-scroll")
             extent = scroll.evaluate("(e) => [e.scrollWidth, e.clientWidth]")
             assert extent[0] > extent[1], extent  # natural size, scrolls in its own frame
+            expect(hint).to_be_visible()
+            expect(hint).to_have_text(
+                "Das Diagramm ist breiter als der Platz hier und lässt sich waagerecht verschieben."
+            )
             assert scroll.evaluate("(e) => e.scrollLeft") > 0  # starts centred on the middle
             assert page.evaluate("document.documentElement.scrollWidth") == 390
+            # Abnahme Runde 6, Befund 4: Beim Laden stehen beide schwachen Geräte (LQI 40
+            # und ohne Pfad) samt Warnzeichen und Beschriftung ganz im sichtbaren Teil des
+            # Rahmens, ohne zu verschieben -- in natürlicher Größe, die kleinste Schrift
+            # im Diagramm bleibt mindestens 11 px.
+            weak_parts = scroll.evaluate(WEAK_PARTS_JS)
+            assert len(weak_parts) == 2 * 3, weak_parts
+            cut = [part for part in weak_parts if not part["inside"]]
+            assert cut == [], cut
+            assert smallest_chart_text_px(page) >= 11
+            # Ohne Neuladen, 30 Geräte: bei 1280 px passt das Netz (kein Hinweis); bei 1024 px
+            # ist es schmaler als der Bildschirm, aber breiter als der Rahmen neben der
+            # Seitenleiste -- deshalb sagt der Hinweis „Platz hier“, nicht „Bildschirm“.
+            assert not resize_without_reload(1280, 900)
+            assert resize_without_reload(1024, 900)
+            drawing = page.locator(".zigbee-topology").evaluate(
+                "(e) => e.getBoundingClientRect().width"
+            )
+            assert drawing < 1024, drawing
+            assert resize_without_reload(390, 844)
+
+            # Kreuzreview Runde 7, Befund 2: Beim Laden auf 390 px steht der sichtbare
+            # Ausschnitt mittig über allen schwachen Geräten zusammen, nicht über der Mitte
+            # des Diagramms; nach einer Größenänderung wieder, bis man selbst verschoben hat.
+            # Die Netze (WEAK_FANS) erst hier angelegt, damit die Übersicht oben ihre
+            # Zahlen behält.
+            later = create_storage(database)
+            for apartment, branches in WEAK_FANS.items():
+                later.set_apartment_token(apartment, secrets.token_urlsafe(32))
+                later.save_zigbee_topology(apartment, weak_fan_report(branches))
+            later.engine.dispose()
+            for apartment in WEAK_FANS:
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.goto(f"{base}/ui/apartments/{apartment}#zigbee-netz")
+                frame = page.locator(".zigbee-scroll")
+                assert frame.evaluate("(e) => e.scrollWidth > e.clientWidth"), apartment
+                expect(hint).to_be_visible()
+                span = frame.evaluate(WEAK_SPAN_JS)
+                assert len(span["nodes"]) == 6, span
+                assert_centred_on_weak(span)
+                if span["right"] - span["left"] <= span["clientWidth"]:
+                    cut = [p for p in frame.evaluate(WEAK_PARTS_JS) if not p["inside"]]
+                    assert cut == [], (apartment, cut)
+                assert not resize_without_reload(1280, 900)
+                assert resize_without_reload(390, 844)
+                assert_centred_on_weak(frame.evaluate(WEAK_SPAN_JS))
+                frame.evaluate("(e) => { e.scrollLeft = 0; }")
+                # Let the scroll event arrive (it fires with the next frame).
+                page.evaluate(
+                    "() => new Promise((r) => requestAnimationFrame(() => "
+                    "requestAnimationFrame(r)))"
+                )
+                assert resize_without_reload(360, 844)
+                assert resize_without_reload(390, 844)
+                assert frame.evaluate("(e) => e.scrollLeft") == 0, "eigenes Verschieben bleibt"
+                # Kreuzreview Runde 7, Nachprüfung B: Passt das Diagramm zwischendurch ganz
+                # in den Rahmen, setzt der Browser die Verschiebung auf 0; beim Schmalerwerden
+                # steht der Ausschnitt dann wieder über den schwachen Geräten, nicht bei 0.
+                frame.evaluate("(e) => { e.scrollLeft = 150; }")
+                page.evaluate(
+                    "() => new Promise((r) => requestAnimationFrame(() => "
+                    "requestAnimationFrame(r)))"
+                )
+                assert frame.evaluate("(e) => e.scrollLeft") > 0
+                assert not resize_without_reload(1280, 900)
+                assert frame.evaluate("(e) => e.scrollLeft") == 0
+                assert resize_without_reload(390, 844)
+                assert_centred_on_weak(frame.evaluate(WEAK_SPAN_JS))
 
             def open_menu(width: int) -> None:
                 if width < 1024:
@@ -840,3 +1232,84 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     finally:
         server.terminate()
         server.wait(timeout=10)
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, width: int) -> None:
+    """Acceptance of card 068303EB, second round: on 1440 px the command column
+    was squeezed to a few letters ("uptim|e") and "Rückgabe" was cut off at the
+    card's edge; on 390 px every value carries its column name."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/maintenance")
+        audit = page.locator("section[aria-labelledby=audit-heading]")
+        expect(audit).to_contain_text("1 · Befehl meldet Fehler")
+        expect(audit).to_contain_text("Von thermoctl abgelehnt: Gateway im Trockenlauf")
+        grants = page.locator("section[aria-labelledby=grants-heading]")
+        expect(grants).to_contain_text("Ansehen, Prüfen und Stellprobe")
+        layout = page.evaluate(
+            """() => {
+                const wrap = document.querySelector('#audit-heading ~ .table-wrap');
+                const edge = wrap.getBoundingClientRect().right;
+                const outside = [...wrap.querySelectorAll('td, td *')]
+                    .filter(el => el.getBoundingClientRect().right > edge + 1)
+                    .map(el => el.textContent.trim());
+                const broken = [...wrap.querySelectorAll('.shell-command')]
+                    .filter(el => !el.textContent.includes(' '))
+                    .filter(el => el.getBoundingClientRect().height
+                        > 2 * parseFloat(getComputedStyle(el).fontSize))
+                    .map(el => el.textContent);
+                const labels = [...wrap.querySelectorAll('tbody td')]
+                    .filter(td => td.textContent.trim())
+                    .map(td => getComputedStyle(td, '::before').content);
+                return {outside, broken, labels, scroll: wrap.scrollWidth - wrap.clientWidth};
+            }"""
+        )
+        assert layout["outside"] == [], layout
+        assert layout["broken"] == [], layout
+        assert layout["scroll"] <= 0, layout
+        if width == 390:
+            labelled = [label.startswith('"') and label != '""' for label in layout["labels"]]
+            assert labelled and all(labelled), layout
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_the_new_grant_row_is_marked_as_a_whole_card(demo_server: BrowserDemo, width: int) -> None:
+    """Acceptance round 2 of card 068303EB: the grant just issued is the last row,
+    and on a phone `tr:last-child` painted its card white around the marked cells."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.goto(demo_server.base + "/ui/maintenance")
+        colours = page.evaluate(
+            """() => {
+                const rows = document.querySelectorAll('#audit-heading ~ .table-wrap tbody tr');
+                const row = rows[rows.length - 1];
+                row.classList.add('is-new');
+                const probe = document.createElement('div');
+                probe.style.background = 'var(--mint)';
+                document.body.append(probe);
+                return {row: getComputedStyle(row).backgroundColor,
+                        cell: getComputedStyle(row.cells[0]).backgroundColor,
+                        mint: getComputedStyle(probe).backgroundColor};
+            }"""
+        )
+        assert colours["row"] == colours["mint"] == colours["cell"], colours
+        browser.close()

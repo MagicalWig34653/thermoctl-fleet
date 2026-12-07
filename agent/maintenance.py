@@ -15,9 +15,28 @@ fleet sends, a tool runs only if, checked here, locally and in this order:
 6. the grant was not revoked (revocations are remembered across restarts);
 7. the tool's class (see/check) is part of the grant, and the tool is in the closed
    list (`protocol.maintenance.MaintenanceTool`, enforced by the model);
-8. for "check" tools: the local log can be written (no audit, no action).
+8. for "check" tools, the shell and the control probe: the local log can be
+   written (no audit, no action);
+9. for the shell: at least one second of the grant is left, and the command is
+   stopped when the grant ends (`SHELL_COMMAND_TIMEOUT_S` at most).
 
-Tool outputs are built field by field from fixed sources into the closed output
+The restricted shell (owner decision 2026-12-03, question 9; card 068303EB) has
+no `pilot_mode` gate -- the owner opened it for every gateway. What protects the
+apartment is the grant (its own, at most one hour, signed outside the fleet web
+service, checked here) and the account the command runs as: no root, none of the
+groups docker/adm/systemd-journal, in a sandbox where tenant data, keys, Wi-Fi
+profiles, the journal and the network do not exist (`image/common/shell/`). The
+command reaches that account through a local socket, never a port. The local log
+keeps command and exit code, never the output.
+
+The control probe (class `fix`, owner decision 10, card E5305D78) has no
+`pilot_mode` gate either: the grant is its own kind (see, check and fix, at most
+one hour), and every rule of the probe itself -- one output, five minutes, back to
+control by itself, refused in the dry run -- is thermoctl's, behind its own
+permission `control.probe` (`agent.control_probe`). The agent passes the output
+number and, from the signed grant, person and grant id; nothing fleet could word.
+
+The other tools' outputs are built field by field from fixed sources into the closed output
 models; nothing is passed through as raw text except log lines that already went
 through `agent.log_filter`'s allowlist. No room or device names, no readings,
 setpoints, schedules, accounts or secrets -- and no raw exception text either: a
@@ -30,6 +49,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import socket
 import ssl
 import time
@@ -37,7 +57,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -51,10 +71,14 @@ from protocol.maintenance import (
     MAX_GRANT_DURATION,
     MAX_LOG_LINE_LENGTH,
     MAX_LOG_LINES,
+    MAX_SHELL_OUTPUT_BYTES,
     SERVICE_NAMES,
+    SHELL_COMMAND_TIMEOUT_S,
     TOOL_CLASSES,
     CheckItem,
     CheckOutput,
+    ControlProbeOutput,
+    ControlProbeStatusOutput,
     LogsOutput,
     MaintenanceGrant,
     MaintenanceOutput,
@@ -66,6 +90,7 @@ from protocol.maintenance import (
     RejectionReason,
     ServicesOutput,
     ServiceState,
+    ShellOutput,
     SystemStatusOutput,
     ToolClass,
     ZigbeeNode,
@@ -103,6 +128,68 @@ _DOCKER_STATUSES = frozenset(
 _DOCKER_HEALTH = frozenset({"starting", "healthy", "unhealthy", "none"})
 
 
+# thermoctl-shell.socket on the host, bind-mounted into the agent container.
+DEFAULT_SHELL_SOCKET = Path("/run/thermoctl-shell/shell.sock")
+_SHELL_TRAILER = re.compile(rb"\0thermoctl-shell-exit=([0-9]{1,3})\n\Z")
+# Grace for connect and for the runner's own `timeout --kill-after`.
+_SHELL_GRACE_S = 5.0
+# How long after its limit a command may still be dying: the runner's
+# `timeout --kill-after=2`, plus one second for the output copier. A command's
+# limit is the time left on the grant minus this, so nothing runs past expiry.
+SHELL_STOP_MARGIN_S = 3
+
+
+def run_shell_via_socket(
+    command: str, timeout_s: int, socket_path: Path = DEFAULT_SHELL_SOCKET
+) -> ShellOutput:
+    """Hands one command to `thermoctl-shell-run` on the host (as the account
+    thermoctl-wartung) and reads its answer: output, then a NUL and the exit code.
+    The trailer counts only as the very last bytes of a stream the runner closed
+    before the deadline -- a command printing its own trailer and then keeping
+    the stream open (or flooding it) gets `exit_code=None`, `timed_out`."""
+
+    started = time.monotonic()
+    deadline = started + timeout_s + _SHELL_GRACE_S
+    received = bytearray()
+    ended = False
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(_SHELL_GRACE_S)
+        connection.connect(str(socket_path))
+        connection.sendall(f"{timeout_s}\n{command}\n".encode())
+        connection.shutdown(socket.SHUT_WR)
+        # Output cap plus the longest trailer; more means the stream is not the runner's.
+        while len(received) <= MAX_SHELL_OUTPUT_BYTES + len(b"\0thermoctl-shell-exit=255\n"):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            connection.settimeout(remaining)
+            try:
+                chunk = connection.recv(65536)
+            except TimeoutError:
+                break
+            if not chunk:
+                ended = True
+                break
+            received += chunk
+    duration_ms = _ms(started)
+    body = bytes(received)
+    exit_code: int | None = None
+    match = _SHELL_TRAILER.search(body) if ended else None
+    if match is not None and int(match.group(1)) <= 255:
+        exit_code = int(match.group(1))
+        body = body[: match.start()]
+    body = body[:MAX_SHELL_OUTPUT_BYTES]
+    # 124/137: `timeout` stopped the command (TERM, then KILL).
+    timed_out = exit_code is None or (exit_code in (124, 137) and duration_ms >= timeout_s * 1000)
+    return ShellOutput(
+        exit_code=exit_code,
+        timed_out=timed_out,
+        truncated=len(body) >= MAX_SHELL_OUTPUT_BYTES,
+        duration_ms=duration_ms,
+        output=body.decode("utf-8", errors="replace").replace("\x00", ""),
+    )
+
+
 def _default_log_reader(container: str, lines: int) -> list[str]:  # pragma: no cover - real Docker
     from agent.loop import read_container_log_lines
 
@@ -115,6 +202,14 @@ def _default_container_state(container: str) -> dict[str, object]:  # pragma: no
     return read_container_state(container)
 
 
+class ProbeClient(Protocol):
+    """thermoctl's control probe endpoint (`agent.control_probe.ThermoctlProbeClient`)."""
+
+    def start(self, output: int, person: str, grant_id: str) -> ControlProbeOutput: ...
+
+    def status(self) -> ControlProbeStatusOutput: ...
+
+
 @dataclass(frozen=True)
 class MaintenanceSources:
     """Where the tools read from -- all overridable, real paths by default."""
@@ -125,6 +220,7 @@ class MaintenanceSources:
     log_reader: Callable[[str, int], list[str]] = _default_log_reader
     container_state_reader: Callable[[str], dict[str, object]] = _default_container_state
     container_names: dict[str, str] = field(default_factory=dict)
+    shell_runner: Callable[[str, int], ShellOutput] = run_shell_via_socket
     sys_class_net: Path = Path("/sys/class/net")
     resolv_conf: Path = Path("/etc/resolv.conf")
     proc_route: Path = Path("/proc/net/route")
@@ -136,6 +232,8 @@ class MaintenanceSources:
     fleet_host: str | None = None
     fleet_port: int = 443
     fleet_ca_file: str | None = None
+    # None: no thermoctl configured -- both probe tools answer `tool_failed`.
+    thermoctl_probe: ProbeClient | None = None
 
 
 def load_maintenance_public_key(path: Path) -> Ed25519PublicKey | None:
@@ -315,15 +413,31 @@ class MaintenanceExecutor:
             return self._reject(request, reason, grant.grant_id)
 
         tool_class = TOOL_CLASSES[request.tool]
+        shell_seconds = int((grant.expires_at - now).total_seconds()) - SHELL_STOP_MARGIN_S
+        if tool_class == ToolClass.SHELL and shell_seconds < 1:
+            # Not even one second plus the stop margin left: it would outlive the grant.
+            return self._reject(request, RejectionReason.EXPIRED, grant.grant_id)
+        command = (
+            f" befehl={json.dumps(request.command, ensure_ascii=False)}"
+            if request.command is not None
+            else ""
+        )
+        if request.output is not None:
+            command = f" ausgang={request.output}"
         logged = self._log(
             f"werkzeug={request.tool} id={request.request_id} freigabe={grant.grant_id} "
-            f"person={grant.person}"
+            f"person={grant.person}{command}"
         )
         if tool_class != ToolClass.SEE and not logged:
             return self._reject(request, RejectionReason.NO_LOCAL_LOG, grant.grant_id)
 
         try:
-            output = self._run(request)
+            if request.command is not None:
+                output: MaintenanceOutput = self._shell(request, shell_seconds)
+            elif request.output is not None:
+                output = self._control_probe(request, request.output, grant)
+            else:
+                output = self._run(request)
         except Exception as error:  # every reader failure, reported by code only
             logger.warning("Maintenance tool %s failed: %r", request.tool, error)
             return self._reject(request, RejectionReason.TOOL_FAILED, grant.grant_id)
@@ -354,6 +468,33 @@ class MaintenanceExecutor:
 
     # -- the tools ----------------------------------------------------------------
 
+    def _shell(self, request: MaintenanceRequest, seconds_left: int) -> ShellOutput:
+        assert request.command is not None  # model invariant: the shell has a command
+        output = self._sources.shell_runner(
+            request.command, min(SHELL_COMMAND_TIMEOUT_S, seconds_left)
+        )
+        code = "zeitueberschreitung" if output.exit_code is None else str(output.exit_code)
+        # Command and exit code are the audit; the output is never written down.
+        self._log(
+            f"shell-ende id={request.request_id} rueckgabe={code} dauer_ms={output.duration_ms}"
+        )
+        return output
+
+    def _probe_client(self) -> ProbeClient:
+        if self._sources.thermoctl_probe is None:
+            raise RuntimeError("no thermoctl configured for the control probe")
+        return self._sources.thermoctl_probe
+
+    def _control_probe(
+        self, request: MaintenanceRequest, output: int, grant: MaintenanceGrant
+    ) -> ControlProbeOutput:
+        answer = self._probe_client().start(output, grant.person, grant.grant_id)
+        self._log(
+            f"stellprobe-ende id={request.request_id} ausgang={output} "
+            f"angenommen={'ja' if answer.accepted else 'nein'} grund={answer.rejection or '-'}"
+        )
+        return answer
+
     def _run(self, request: MaintenanceRequest) -> MaintenanceOutput:
         tool = request.tool
         if tool == MaintenanceTool.SYSTEM_STATUS:
@@ -368,6 +509,8 @@ class MaintenanceExecutor:
             return self._logs(request.lines or DEFAULT_LOG_LINES)
         if tool == MaintenanceTool.CONNECTIVITY_CHECK:
             return self._connectivity_check()
+        if tool == MaintenanceTool.CONTROL_PROBE_STATUS:
+            return self._probe_client().status()
         return self._self_test()
 
     def _read_text(self, path: Path) -> str | None:

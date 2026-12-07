@@ -23,23 +23,32 @@ import pyotp
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
 from fleet.maintenance import MaintenanceStore, get_grant_signer
-from fleet.maintenance_signer import HttpGrantSigner, create_signer_app
+from fleet.maintenance_signer import (
+    DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
+    DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
+    HttpGrantSigner,
+    create_signer_app,
+)
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.maintenance import (
     MCP_SERVER_NAME,
+    SHELL_COMMAND_TIMEOUT_S,
     MaintenanceRequest,
     MaintenanceResult,
     MaintenanceTool,
     RejectionReason,
+    ShellOutput,
+    ToolClass,
 )
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
-from tests.maintenance_fixtures import SEEDED, seeded_sources
+from tests.maintenance_fixtures import SEEDED, RecordingProbe, seeded_sources
 from tests.tls_support import run_tls_fleet_app
 
 USERNAME = "techniker"
@@ -156,17 +165,18 @@ def _csrf(client: TestClient) -> str:
     return _hidden(page.text, "csrf_token")
 
 
-def _grant(client: TestClient, apartment_id: str = APARTMENT, hours: str = "8") -> httpx.Response:
-    return client.post(
-        "/ui/maintenance/grants",
-        data={
-            "apartment_id": apartment_id,
-            "reason": "Zigbee-Netz instabil",
-            "hours": hours,
-            "csrf_token": _csrf(client),
-        },
-        follow_redirects=False,
-    )
+def _grant(
+    client: TestClient, apartment_id: str = APARTMENT, hours: str = "8", kind: str | None = None
+) -> httpx.Response:
+    data = {
+        "apartment_id": apartment_id,
+        "reason": "Zigbee-Netz instabil",
+        "hours": hours,
+        "csrf_token": _csrf(client),
+    }
+    if kind is not None:
+        data["kind"] = kind
+    return client.post("/ui/maintenance/grants", data=data, follow_redirects=False)
 
 
 def _mcp_token(client: TestClient, totp_secret: str) -> str:
@@ -256,14 +266,14 @@ class _FakeAgent:
 
 
 def _executor(
-    tmp_path: Path, key: Ed25519PrivateKey, apartment: str = APARTMENT
+    tmp_path: Path, key: Ed25519PrivateKey, apartment: str = APARTMENT, **overrides: object
 ) -> MaintenanceExecutor:
     return MaintenanceExecutor(
         apartment_id=apartment,
         public_key=key.public_key(),
         state_path=tmp_path / f"{apartment}-maintenance-state.json",
         local_log_path=tmp_path / f"{apartment}-local.log",
-        sources=seeded_sources(tmp_path / apartment),
+        sources=seeded_sources(tmp_path / apartment, **overrides),
     )
 
 
@@ -318,12 +328,17 @@ def test_list_gateways_shows_only_own_active_grants(client: TestClient, ready: s
 # -- every tool through fleet, seeded data stays out ---------------------------
 
 
+_OWN_GRANT = (MaintenanceTool.SHELL, MaintenanceTool.CONTROL_PROBE)
+
+
 def test_every_tool_through_mcp_keeps_seeded_data_out(
     client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
 ) -> None:
     device = _device_token(storage, APARTMENT)
     with _FakeAgent(client, device, _executor(tmp_path, signer_key)):
         for tool in MaintenanceTool:
+            if tool in _OWN_GRANT:  # own grant, own tests below
+                continue
             arguments: dict[str, Any] = {"gateway": APARTMENT}
             if tool == MaintenanceTool.LOGS:
                 arguments["lines"] = 50
@@ -334,7 +349,9 @@ def test_every_tool_through_mcp_keeps_seeded_data_out(
                 assert seeded not in text, f"{seeded!r} leaked through {tool}"
 
     audit = MaintenanceStore(storage).list_audit(APARTMENT)
-    assert {entry.tool for entry in audit} >= {tool.value for tool in MaintenanceTool}
+    assert {entry.tool for entry in audit} >= {
+        tool.value for tool in MaintenanceTool if tool not in _OWN_GRANT
+    }
     assert all(entry.person == USERNAME for entry in audit)
 
 
@@ -670,3 +687,764 @@ def test_temporarily_locked_user_cannot_use_the_mcp(
     assert _rpc(client, ready, "tools/list").status_code == 200
     storage.record_ui_login_failure(user_id, datetime.now(UTC), 1, 3600, 3600)
     assert _rpc(client, ready, "tools/list").status_code == 401
+
+
+# -- the restricted shell (owner decision 2026-12-03, question 9; card 068303EB) ----
+
+
+def _shell_ready(client: TestClient) -> None:
+    assert _grant(client, hours="1", kind="shell").status_code == 303
+
+
+def test_shell_grant_is_its_own_and_lasts_at_most_one_hour(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    too_long = _grant(client, hours="2", kind="shell")
+    assert too_long.status_code == 400
+    assert "1 Stunde" in too_long.text
+    _shell_ready(client)
+    grants = MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+    assert sorted(tuple(g.classes) for g in grants) == [
+        (ToolClass.SEE, ToolClass.CHECK),
+        (ToolClass.SHELL,),
+    ]
+    shell = next(g for g in grants if g.classes == (ToolClass.SHELL,))
+    assert shell.expires_at - datetime.now(UTC) <= timedelta(hours=1)
+    page = client.get("/ui/maintenance").text
+    assert "Eingeschränkte Shell" in page
+
+
+def test_shell_through_mcp_needs_the_shell_grant(client: TestClient, ready: str) -> None:
+    result = _tool(client, ready, "shell", gateway=APARTMENT, command="id")
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"] == "no_grant"
+    missing = _tool(client, ready, "shell", gateway=APARTMENT)
+    assert missing["isError"] is True
+    assert missing["structuredContent"]["error"] == "bad_arguments"
+
+
+def test_shell_output_reaches_the_caller_but_fleet_keeps_only_command_and_exit_code(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _shell_ready(client)
+    marker = "ausgabe-" + secrets.token_hex(8)
+
+    def runner(command: str, timeout_s: int) -> ShellOutput:
+        return ShellOutput(
+            exit_code=2, timed_out=False, truncated=False, duration_ms=5, output=marker
+        )
+
+    device = _device_token(storage, APARTMENT)
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, shell_runner=runner)):
+        result = _tool(client, ready, "shell", gateway=APARTMENT, command="cat /etc/os-release")
+
+    assert result["isError"] is False, result
+    assert result["structuredContent"]["output"]["output"] == marker
+    assert result["structuredContent"]["output"]["exit_code"] == 2
+
+    # Not stored anywhere in fleet: neither the request queue nor the audit.
+    with storage.session() as session:
+        rows = session.execute(text("SELECT result_json FROM maintenance_requests")).all()
+        audit_rows = session.execute(text("SELECT * FROM maintenance_audit")).all()
+    assert rows and all(marker not in (row[0] or "") for row in rows)
+    assert all(marker not in repr(row) for row in audit_rows)
+    shell_audit = [e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "shell"]
+    assert [(e.command, e.exit_code, e.status) for e in shell_audit] == [
+        ("cat /etc/os-release", 2, "ok")
+    ]
+    page = client.get("/ui/maintenance").text
+    assert "cat /etc/os-release" in page and marker not in page
+    # On a phone the table becomes cards without a header row: the exit code
+    # carries its label (CSS, from data-label) and says what it means.
+    assert '<td data-label="Rückgabe">2 · Befehl meldet Fehler</td>' in page
+
+
+def test_shell_rejection_is_audited_with_the_command(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path
+) -> None:
+    _shell_ready(client)
+    device = _device_token(storage, APARTMENT)
+    wrong_key = Ed25519PrivateKey.generate()
+    with _FakeAgent(client, device, _executor(tmp_path, wrong_key)):
+        result = _tool(client, ready, "shell", gateway=APARTMENT, command="uptime")
+    assert result["structuredContent"]["rejection"] == RejectionReason.BAD_SIGNATURE
+    shell_audit = [e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "shell"]
+    assert [(e.command, e.exit_code) for e in shell_audit] == [("uptime", None)]
+
+
+def test_shell_answer_that_comes_too_late_is_not_kept(
+    client: TestClient, storage: Storage, ready: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller gave up before the gateway answered: the late answer is
+    accepted from the device, but its output is dropped, never stored."""
+
+    _shell_ready(client)
+    monkeypatch.setenv("FLEET_MAINTENANCE_MCP_SHELL_WAIT_S", "0.2")
+    result = _tool(client, ready, "shell", gateway=APARTMENT, command="uptime")
+    assert result["structuredContent"]["error"] == "timeout"
+    store = MaintenanceStore(storage)
+    pending = store.pending_requests(APARTMENT, datetime.now(UTC))
+    assert pending == []  # given up: not delivered any more
+    marker = "spaet-" + secrets.token_hex(8)
+    with storage.session() as session:
+        request_id = session.execute(
+            text("SELECT request_id FROM maintenance_requests")
+        ).scalar_one()
+    late = MaintenanceResult(
+        request_id=request_id,
+        ok=True,
+        tool=MaintenanceTool.SHELL,
+        output=ShellOutput(
+            exit_code=0, timed_out=False, truncated=False, duration_ms=1, output=marker
+        ),
+    )
+    assert store.store_result(APARTMENT, late, datetime.now(UTC)) is True
+    with storage.session() as session:
+        stored = session.execute(text("SELECT result_json FROM maintenance_requests")).all()
+    assert all(marker not in (row[0] or "") for row in stored)
+
+
+def test_the_shell_answer_does_not_lose_the_race_against_the_mcp_wait() -> None:
+    """A command at its limit still answers before fleet stops waiting: limit,
+    the runner's stop margin and the agent's grace all fit into the wait."""
+
+    from agent.maintenance import _SHELL_GRACE_S, SHELL_STOP_MARGIN_S
+    from fleet.maintenance_mcp import DEFAULT_SHELL_WAIT_S
+
+    worst_case = SHELL_COMMAND_TIMEOUT_S + SHELL_STOP_MARGIN_S + _SHELL_GRACE_S
+    assert DEFAULT_SHELL_WAIT_S >= worst_case + 10  # plus delivery over the stream
+
+
+def _signer_body(classes: list[str], minutes: int = 60) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return {
+        "grant_id": secrets.token_hex(16),
+        "apartment_id": APARTMENT,
+        "classes": classes,
+        "person": USERNAME,
+        "reason": "x",
+        "not_before": now.isoformat(),
+        "expires_at": (now + timedelta(minutes=minutes)).isoformat(),
+    }
+
+
+def test_the_signer_keeps_a_fleet_wide_budget_for_shell_grants(
+    signer_key: Ed25519PrivateKey, signer_token: str, tmp_path: Path
+) -> None:
+    """A taken-over web service holds the signer token: it may still open the
+    shell on a few gateways per hour, not on all of them at once."""
+
+    audit_log = tmp_path / "signer-audit.jsonl"
+    old = datetime.now(UTC) - timedelta(hours=1, minutes=1)
+    audit_log.write_text(
+        json.dumps({"signed_at": old.isoformat(), "classes": ["shell"]}) + "\n",
+        encoding="utf-8",
+    )  # older than an hour: does not count
+    signer = TestClient(
+        create_signer_app(signer_key, signer_token, audit_log, max_shell_grants_per_hour=2),
+        base_url="http://signer",
+    )
+    headers = {"Authorization": f"Bearer {signer_token}"}
+    for _ in range(2):
+        assert (
+            signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers).status_code
+            == 200
+        )
+    refused = signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers)
+    assert refused.status_code == 429
+    # Maintenance grants are not part of the shell budget.
+    maintenance = _signer_body(["see", "check"], minutes=480)
+    assert signer.post("/v1/sign", json=maintenance, headers=headers).status_code == 200
+    lines = audit_log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 4  # the refused one was not signed, so not logged
+
+    # An unreadable log: no shell grant at all (fail closed).
+    audit_log.write_text("kein json\n", encoding="utf-8")
+    assert signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers).status_code == 503
+
+
+def test_the_ui_says_when_the_signer_refuses_a_shell_grant(
+    client: TestClient, ready: str, signer_key: Ed25519PrivateKey, signer_token: str, tmp_path: Path
+) -> None:
+    for _ in range(DEFAULT_MAX_SHELL_GRANTS_PER_HOUR):
+        assert _grant(client, hours="1", kind="shell").status_code == 303
+    refused = _grant(client, hours="1", kind="shell")
+    assert refused.status_code == 429
+    assert "Signierdienst hat abgelehnt" in refused.text
+
+
+def test_tools_list_describes_the_shell_honestly(client: TestClient, ready: str) -> None:
+    tools = _rpc(client, ready, "tools/list").json()["result"]["tools"]
+    shell = next(tool for tool in tools if tool["name"] == "shell")
+    assert shell["inputSchema"]["required"] == ["gateway", "command"]
+    assert "ohne Root" in shell["description"]
+    assert "15 s" in shell["description"]
+
+
+def test_signer_refuses_a_shell_grant_over_one_hour_or_mixed(
+    signer_app: Any, signer_token: str, tmp_path: Path
+) -> None:
+    signer = TestClient(signer_app, base_url="http://signer")
+    now = datetime.now(UTC)
+    body = {
+        "grant_id": secrets.token_hex(16),
+        "apartment_id": APARTMENT,
+        "classes": ["shell"],
+        "person": USERNAME,
+        "reason": "x",
+        "not_before": now.isoformat(),
+        "expires_at": (now + timedelta(minutes=61)).isoformat(),
+    }
+    headers = {"Authorization": f"Bearer {signer_token}"}
+    assert signer.post("/v1/sign", json=body, headers=headers).status_code == 422
+    mixed = dict(body, classes=["see", "shell"], expires_at=(now + timedelta(hours=1)).isoformat())
+    assert signer.post("/v1/sign", json=mixed, headers=headers).status_code == 422
+    ok = dict(body, expires_at=(now + timedelta(hours=1)).isoformat())
+    assert signer.post("/v1/sign", json=ok, headers=headers).status_code == 200
+    audit = (tmp_path / "signer-audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["classes"] for line in audit] == [["shell"]]
+
+
+# -- acceptance of card 068303EB: the grant form and the audit, as people read them --
+
+
+def _form_section(page: str) -> str:
+    """The "Gateway freigeben" panel: where a refusal has to be corrected."""
+
+    start = page.index('id="grant-heading"')
+    return page[start : page.index('id="tokens-heading"', start)]
+
+
+def _input_value(section: str, name: str) -> str | None:
+    match = re.search(rf'<input[^>]*name="{name}"[^>]*>', section)
+    assert match is not None, name
+    value = re.search(r'value="([^"]*)"', match.group(0))
+    return value.group(1) if value else None
+
+
+@pytest.mark.parametrize(("kind", "hours"), [("shell", 1), ("maintenance", 8)])
+def test_the_form_defaults_issue_a_grant_for_either_kind(
+    client: TestClient, storage: Storage, ready: str, kind: str, hours: int
+) -> None:
+    """Only gateway, kind and reason chosen: the prefilled duration must fit the
+    kind -- a shell grant with the defaults was refused ("höchstens 1 Stunde")."""
+
+    section = _form_section(client.get("/ui/maintenance").text)
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "kind": kind,
+        "reason": "Abnahme",
+        "hours": _input_value(section, "hours") or "",
+        "csrf_token": _csrf(client),
+    }
+    response = client.post("/ui/maintenance/grants", data=data, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    grant = next(
+        g
+        for g in MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+        if g.apartment_id == OTHER_APARTMENT
+    )
+    assert (ToolClass.SHELL in grant.classes) == (kind == "shell")
+    remaining = grant.expires_at - datetime.now(UTC)
+    assert timedelta(hours=hours) - timedelta(minutes=1) < remaining <= timedelta(hours=hours)
+    # Back on the page at the list that now shows (and marks) the new grant.
+    assert response.headers["location"] == (
+        f"/ui/maintenance?erteilt={grant.grant_id}#grants-heading"
+    )
+
+
+def test_fractions_of_an_hour_are_accepted_and_the_field_says_so(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    section = _form_section(client.get("/ui/maintenance").text)
+    hours_input = re.search(r'<input[^>]*name="hours"[^>]*>', section)
+    assert hours_input is not None
+    assert "pattern=" not in hours_input.group(0)
+    assert 'inputmode="decimal"' in hours_input.group(0)
+    half = _grant(client, apartment_id=OTHER_APARTMENT, hours="0,5", kind="shell")
+    assert half.status_code == 303
+
+
+def test_a_refused_grant_keeps_the_form_and_says_why_at_the_field(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "kind": "shell",
+        "reason": "Dienst hängt seit gestern",
+        "hours": "2",
+        "csrf_token": _csrf(client),
+    }
+    refused = client.post("/ui/maintenance/grants", data=data, follow_redirects=False)
+    assert refused.status_code == 400
+    section = _form_section(refused.text)
+    # Nothing silently changed or emptied.
+    assert re.search(rf'<option value="{OTHER_APARTMENT}" selected>', section)
+    assert not re.search(rf'<option value="{APARTMENT}" selected>', section)
+    assert re.search(r'value="shell" checked', section)
+    assert not re.search(r'value="maintenance" checked', section)
+    assert _input_value(section, "reason") == "Dienst hängt seit gestern"
+    assert _input_value(section, "hours") == "2"
+    # The refusal sits in the form, tied to the field to correct ...
+    assert "höchstens 1 Stunde" in section
+    hours_input = re.search(r'<input[^>]*name="hours"[^>]*>', section)
+    assert hours_input is not None
+    assert 'aria-invalid="true"' in hours_input.group(0)
+    assert 'aria-describedby="grant-error' in hours_input.group(0)
+    # ... and the browser lands there, on a phone too, instead of at the top.
+    assert 'action="/ui/maintenance/grants#grant-heading"' in section
+    head = refused.text[: refused.text.index('id="grant-heading"')]
+    assert "Eine Shell-Freigabe dauert" not in head
+    grants = MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+    assert [g.apartment_id for g in grants] == [APARTMENT]
+
+
+def test_a_missing_reason_marks_the_reason_field(client: TestClient, ready: str) -> None:
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "kind": "maintenance",
+        "reason": " ",
+        "hours": "3",
+        "csrf_token": _csrf(client),
+    }
+    section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
+    reason = re.search(r'<input[^>]*name="reason"[^>]*>', section)
+    assert reason is not None and 'aria-invalid="true"' in reason.group(0)
+    assert _input_value(section, "hours") == "3"
+    assert re.search(r'value="maintenance" checked', section)
+
+
+def test_signer_refusals_are_shown_at_the_form(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    from fleet.app import app
+
+    for _ in range(DEFAULT_MAX_SHELL_GRANTS_PER_HOUR):
+        assert _grant(client, hours="1", kind="shell").status_code == 303
+    refused = _grant(client, apartment_id=OTHER_APARTMENT, hours="1", kind="shell")
+    assert refused.status_code == 429
+    section = _form_section(refused.text)
+    assert "Signierdienst hat abgelehnt" in section
+    assert re.search(rf'<option value="{OTHER_APARTMENT}" selected>', section)
+
+    app.dependency_overrides[get_grant_signer] = lambda: None
+    missing = _grant(client, apartment_id=OTHER_APARTMENT, hours="1", kind="shell")
+    assert missing.status_code == 503
+    notice = re.search(r'id="grant-error"[^>]*>(.*?)</div></div>', _form_section(missing.text))
+    assert notice is not None and "nicht eingerichtet" in notice.group(1)
+    assert _form_section(missing.text).count("nicht eingerichtet") == 1  # not twice
+
+
+def _audit_rows(page: str) -> list[dict[str, str]]:
+    """Every audit row as {data-label: visible text} -- what a phone shows."""
+
+    start = page.index('id="audit-heading"')
+    rows = []
+    for row in re.findall(r"<tr>(.*?)</tr>", page[start:], flags=re.S)[1:]:
+        cells = re.findall(r'<td([^>]*)>(.*?)</td>', row, flags=re.S)
+        entry = {}
+        for attrs, content in cells:
+            label = re.search(r'data-label="([^"]+)"', attrs)
+            assert label is not None, f"cell without label: {attrs} {content}"
+            entry[label.group(1)] = re.sub(r"<[^>]+>", "", content).strip()
+        rows.append(entry)
+    return rows
+
+
+def test_the_audit_reads_without_knowing_the_internal_values(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    store = MaintenanceStore(storage)
+    now = datetime.now(UTC)
+    store.audit(USERNAME, APARTMENT, None, "shell", "no_grant", now, command="uptime")
+    store.audit(USERNAME, APARTMENT, "g", "shell", "timeout", now, command="df -h")
+    store.audit(USERNAME, APARTMENT, "g", "shell", "ok", now, command="true", exit_code=0)
+    store.audit(USERNAME, APARTMENT, "g", "shell", "ok", now, command="ls /x", exit_code=2)
+    store.audit(
+        USERNAME, APARTMENT, "g", "shell", "command_timeout", now, command="sleep 99", exit_code=124
+    )
+    store.audit(USERNAME, APARTMENT, "g", "services", "ok", now)
+    store.audit(USERNAME, APARTMENT, "g", "logs", "bad_signature", now)
+    store.audit(USERNAME, APARTMENT, "g", "grant", "revoked", now)
+    store.audit(USERNAME, APARTMENT, "g", "kuenftig", "neuer_wert", now)
+    page = client.get("/ui/maintenance").text
+    rows = _audit_rows(page)
+    seen = {(r["Werkzeug"], r["Befehl"], r["Ergebnis"], r["Rückgabe"]) for r in rows}
+    assert {
+        ("Eingeschränkte Shell", "uptime", "Abgewiesen: keine Freigabe", ""),
+        ("Eingeschränkte Shell", "df -h", "Keine Antwort vom Gateway", ""),
+        ("Eingeschränkte Shell", "true", "Ausgeführt", "0 · ohne Fehler"),
+        ("Eingeschränkte Shell", "ls /x", "Ausgeführt", "2 · Befehl meldet Fehler"),
+        ("Eingeschränkte Shell", "sleep 99", "Abgebrochen: Zeitlimit erreicht", "124 · abgebrochen"),  # noqa: E501
+        ("Dienste", "", "Ausgeführt", ""),
+        ("Systemprotokoll", "", "Vom Gateway abgelehnt: Signatur ungültig", ""),
+        ("Freigabe", "", "Freigabe widerrufen", ""),
+        ("Freigabe", "", "Freigabe erteilt", ""),
+        # A value from a newer release: shown as it is rather than hidden.
+        ("kuenftig", "", "neuer_wert", ""),
+    } <= seen
+    audit = page[page.index('id="audit-heading"') :]
+    for raw in ("no_grant", "timeout<", ">shell<", ">grant<", ">services<", ">created<", ">ok<"):
+        assert raw not in audit, raw
+
+
+def test_maintenance_tables_label_every_value_on_a_phone(client: TestClient, ready: str) -> None:
+    page = client.get("/ui/maintenance").text
+    tables = re.findall(r'<div class="([^"]*table-wrap[^"]*)"><table>(.*?)</table>', page, re.S)
+    assert len(tables) == 3
+    for classes, body in tables:
+        assert "labeled-cards" in classes.split(), classes
+        for cell in re.findall(r"<td([^>]*)>", body.split("<tbody>", 1)[1]):
+            assert "data-label=" in cell, cell
+    css = (Path(__file__).resolve().parent.parent / "fleet/static/ui/fleet-ui.css").read_text()
+    assert ".labeled-cards tbody td::before{content:attr(data-label)" in css
+
+
+def test_a_shell_command_stopped_at_its_limit_is_not_ok_in_the_audit(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _shell_ready(client)
+
+    def runner(command: str, timeout_s: int) -> ShellOutput:
+        return ShellOutput(
+            exit_code=124, timed_out=True, truncated=False, duration_ms=15000, output=""
+        )
+
+    device = _device_token(storage, APARTMENT)
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, shell_runner=runner)):
+        result = _tool(client, ready, "shell", gateway=APARTMENT, command="sleep 99")
+    assert result["structuredContent"]["output"]["timed_out"] is True
+    shell_audit = [e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "shell"]
+    assert [(e.status, e.exit_code) for e in shell_audit] == [("command_timeout", 124)]
+
+
+@pytest.mark.parametrize(
+    ("apartment_id", "hours", "field"),
+    [("does-not-exist", "1", "apartment_id"), (APARTMENT, "eine", "hours")],
+)
+def test_the_refusal_marks_the_field_it_is_about(
+    client: TestClient, ready: str, apartment_id: str, hours: str, field: str
+) -> None:
+    data = {
+        "apartment_id": apartment_id,
+        "kind": "maintenance",
+        "reason": "x",
+        "hours": hours,
+        "csrf_token": _csrf(client),
+    }
+    section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
+    marked = re.findall(r'<(?:input|select)[^>]*aria-invalid="true"[^>]*>', section)
+    assert len(marked) == 1 and f'name="{field}"' in marked[0], marked
+
+
+def test_a_refused_unknown_gateway_is_not_replaced_by_another_one(
+    client: TestClient, ready: str
+) -> None:
+    """Retired between loading and sending: the browser must not silently pick
+    the first gateway of the list for the next attempt."""
+
+    data = {
+        "apartment_id": "stillgelegt-01",
+        "kind": "shell",
+        "reason": "x",
+        "hours": "1",
+        "csrf_token": _csrf(client),
+    }
+    section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
+    assert '<option value="" selected disabled>' in section
+    assert not re.search(r'<option value="[^"]+" selected>', section)
+
+
+def test_values_sent_back_into_the_form_are_escaped(client: TestClient, ready: str) -> None:
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "kind": "shell",
+        "reason": '"><script>alert(1)</script>',
+        "hours": '9"><blink>',
+        "csrf_token": _csrf(client),
+    }
+    section = _form_section(client.post("/ui/maintenance/grants", data=data).text)
+    assert "<script>alert(1)" not in section and "<blink>" not in section
+    assert "&#34;&gt;&lt;script&gt;" in section or "&quot;&gt;&lt;script&gt;" in section
+
+
+def test_without_signer_the_form_says_so_before_anything_else(
+    client: TestClient, ready: str
+) -> None:
+    from fleet.app import app
+
+    app.dependency_overrides[get_grant_signer] = lambda: None
+    response = _grant(client, apartment_id=OTHER_APARTMENT, hours="eine", kind="shell")
+    assert response.status_code == 503
+    assert "nicht eingerichtet" in _form_section(response.text)
+
+
+# -- control probe (card E5305D78, owner decision 10) -------------------------------
+
+
+def _probe_ready(client: TestClient) -> None:
+    assert _grant(client, hours="1", kind="probe").status_code == 303
+
+
+def test_tools_list_describes_the_control_probe(client: TestClient, ready: str) -> None:
+    tools = _rpc(client, ready, "tools/list").json()["result"]["tools"]
+    probe = next(tool for tool in tools if tool["name"] == "control_probe")
+    assert probe["inputSchema"]["required"] == ["gateway", "output", "reason"]
+    assert "5 Minuten" in probe["description"]
+    assert "Stellproben-Freigabe" in probe["description"]
+    status = next(tool for tool in tools if tool["name"] == "control_probe_status")
+    assert status["inputSchema"]["required"] == ["gateway"]
+
+
+def test_a_maintenance_grant_does_not_open_the_control_probe(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    result = _tool(
+        client, ready, "control_probe", gateway=APARTMENT, output=17, reason="Bad bleibt kalt"
+    )
+    assert result["structuredContent"]["error"] == "no_grant"
+    store = MaintenanceStore(storage)
+    assert store.pending_requests(APARTMENT, datetime.now(UTC)) == []
+    entry = store.list_audit(APARTMENT)[0]
+    assert (entry.tool, entry.status) == ("control_probe", "no_grant")
+    assert entry.command == "Ausgang 17: Bad bleibt kalt"
+
+
+def test_the_probe_grant_is_its_own_kind_and_lasts_at_most_one_hour(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    refused = _grant(client, hours="2", kind="probe")
+    assert refused.status_code == 400
+    assert "Stellproben-Freigabe dauert höchstens 1 Stunde" in refused.text
+    # Empty duration: the kind's own default, one hour.
+    assert _grant(client, hours="", kind="probe").status_code == 303
+    probe = [
+        g
+        for g in MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+        if ToolClass.FIX in g.classes
+    ]
+    assert len(probe) == 1
+    assert probe[0].classes == (ToolClass.SEE, ToolClass.CHECK, ToolClass.FIX)
+    assert probe[0].expires_at - datetime.now(UTC) <= timedelta(hours=1)
+    page = client.get("/ui/maintenance").text
+    assert "Ansehen, Prüfen und Stellprobe" in page
+    assert 'name="kind" value="probe"' in page
+    # The intro names the probe, not "no control" outright.
+    assert "eine Stellprobe (ein Ausgang höchstens 5 Minuten an" in page
+    assert "Keine Regelung." not in page
+
+
+def test_control_probe_through_mcp_reaches_thermoctl_once_and_is_audited(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _probe_ready(client)
+    device = _device_token(storage, APARTMENT)
+    probe = RecordingProbe()
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, thermoctl_probe=probe)):
+        result = _tool(
+            client, ready, "control_probe", gateway=APARTMENT, output=17, reason="Bad bleibt kalt"
+        )
+        status = _tool(client, ready, "control_probe_status", gateway=APARTMENT)
+    assert result["isError"] is False, result
+    output = result["structuredContent"]["output"]
+    assert output == {
+        "kind": "control_probe",
+        "accepted": True,
+        "rejection": None,
+        "ends_at": "2026-12-03T12:05:00Z",
+    }
+    grant = next(
+        g
+        for g in MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+        if ToolClass.FIX in g.classes
+    )
+    assert probe.calls == [(17, USERNAME, grant.grant_id)]
+    assert status["structuredContent"]["output"]["outputs"] == [17, 23]
+    entry = next(
+        e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "control_probe"
+    )
+    assert (entry.status, entry.grant_id) == ("ok", grant.grant_id)
+    assert entry.command == "Ausgang 17: Bad bleibt kalt"
+
+
+def test_a_refused_probe_is_audited_with_thermoctls_code(
+    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+) -> None:
+    _probe_ready(client)
+    device = _device_token(storage, APARTMENT)
+    probe = RecordingProbe(rejection="trockenlauf")
+    with _FakeAgent(client, device, _executor(tmp_path, signer_key, thermoctl_probe=probe)):
+        result = _tool(
+            client, ready, "control_probe", gateway=APARTMENT, output=17, reason="Bad bleibt kalt"
+        )
+    assert result["isError"] is False
+    assert result["structuredContent"]["output"]["rejection"] == "trockenlauf"
+    assert "abgelehnt" in result["content"][0]["text"]
+    entry = next(
+        e for e in MaintenanceStore(storage).list_audit(APARTMENT) if e.tool == "control_probe"
+    )
+    assert entry.status == "probe_trockenlauf"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"reason": "Bad bleibt kalt"},
+        {"output": 0, "reason": "Bad bleibt kalt"},
+        {"output": True, "reason": "Bad bleibt kalt"},
+        {"output": "17", "reason": "Bad bleibt kalt"},
+        {"output": 17},
+        {"output": 17, "reason": ""},
+        {"output": 17, "reason": "Zeile eins\nZeile zwei"},
+        {"output": 17, "reason": "x" * 201},
+    ],
+)
+def test_control_probe_arguments_are_checked_before_anything_is_sent(
+    client: TestClient, storage: Storage, ready: str, arguments: dict[str, Any]
+) -> None:
+    _probe_ready(client)
+    result = _tool(client, ready, "control_probe", gateway=APARTMENT, **arguments)
+    assert result["structuredContent"]["error"] == "bad_arguments"
+    assert MaintenanceStore(storage).pending_requests(APARTMENT, datetime.now(UTC)) == []
+
+
+def test_the_signer_limits_probe_grants_to_one_hour_and_a_budget(
+    signer_key: Ed25519PrivateKey, signer_token: str, tmp_path: Path
+) -> None:
+    """A taken-over web service could ask for probe grants on every gateway; the
+    signer lets it switch a few outputs per hour, each one in its own log."""
+
+    audit_log = tmp_path / "signer-audit.jsonl"
+    signer = TestClient(
+        create_signer_app(signer_key, signer_token, audit_log, max_fix_grants_per_hour=2),
+        base_url="http://signer",
+    )
+    headers = {"Authorization": f"Bearer {signer_token}"}
+    fix = ["see", "check", "fix"]
+    assert signer.post("/v1/sign", json=_signer_body(fix, 61), headers=headers).status_code == 422
+    for _ in range(2):
+        assert signer.post("/v1/sign", json=_signer_body(fix), headers=headers).status_code == 200
+    assert signer.post("/v1/sign", json=_signer_body(fix), headers=headers).status_code == 429
+    # The shell keeps its own budget.
+    assert signer.post("/v1/sign", json=_signer_body(["shell"]), headers=headers).status_code == 200
+    assert DEFAULT_MAX_FIX_GRANTS_PER_HOUR == 4
+
+
+def test_the_ui_says_when_the_signer_refuses_a_probe_grant(
+    client: TestClient, ready: str
+) -> None:
+    for _ in range(DEFAULT_MAX_FIX_GRANTS_PER_HOUR):
+        assert _grant(client, hours="1", kind="probe").status_code == 303
+    refused = _grant(client, hours="1", kind="probe")
+    assert refused.status_code == 429
+    assert "Stellproben-Freigaben" in refused.text
+
+
+# -- acceptance round 2 (card 068303EB): say that it worked, and what is still open --
+
+
+def test_after_granting_the_page_says_so_and_marks_the_new_row(
+    client: TestClient, ready: str
+) -> None:
+    response = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(response.headers["location"]).text
+    grants = page[page.index('id="grants-heading"') : page.index('id="grant-heading"')]
+    notice = re.search(
+        r'<div class="notice success"[^>]*role="status"[^>]*>(.*?)</div></div>', grants, re.S
+    )
+    assert notice is not None, grants
+    assert "Freigabe erteilt" in notice.group(1)
+    assert OTHER_APARTMENT in notice.group(1) and "Eingeschränkte Shell" in notice.group(1)
+    assert "gültig bis" in notice.group(1)
+    assert "schon" not in notice.group(1)  # nothing else was active
+    rows = re.findall(r'<tr id="grant-[^"]+"[^>]*>', grants)
+    marked = [row for row in rows if 'class="is-new"' in row]
+    assert len(rows) == 2 and len(marked) == 1  # the fixture's grant stays unmarked
+    new_id = response.headers["location"].split("erteilt=")[1].split("#")[0]
+    assert f'id="grant-{new_id}"' in marked[0]
+    # The plain page (reload, other visitors) shows neither.
+    plain = client.get("/ui/maintenance").text
+    assert "notice success" not in plain and "is-new" not in plain
+
+
+def test_granting_the_same_again_points_at_the_one_already_active(
+    client: TestClient, ready: str
+) -> None:
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="maintenance")
+    again = _grant(client, apartment_id=OTHER_APARTMENT, hours="0,5", kind="shell")
+    page = client.get(again.headers["location"]).text
+    notice = re.search(r'<div class="notice success"[^>]*>(.*?)</div></div>', page, re.S)
+    assert notice is not None
+    text = notice.group(1)
+    # Exactly the other shell grant is meant, not the "Ansehen" one.
+    assert "Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv" in text
+    assert "Widerrufen" in text
+
+
+def _colleague_shell_grant(storage: Storage, signer_app: Any, signer_token: str) -> str:
+    """A shell grant someone else issued for OTHER_APARTMENT."""
+
+    signer = HttpGrantSigner(TestClient(signer_app, base_url="http://signer"), signer_token)
+    # S604: `shell` is the grant kind here, not a subprocess shell.
+    grant = MaintenanceStore(storage).create_grant(  # noqa: S604
+        signer,
+        apartment_id=OTHER_APARTMENT,
+        user_id=4711,
+        username="kollegin",
+        reason="Eigene Suche",
+        hours=1,
+        now=datetime.now(UTC),
+        shell=True,
+    )
+    return grant.grant_id
+
+
+def test_an_unknown_or_someone_elses_grant_is_not_announced_as_mine(
+    client: TestClient, storage: Storage, signer_app: Any, signer_token: str, ready: str
+) -> None:
+    assert "notice success" not in client.get("/ui/maintenance?erteilt=unbekannt").text
+    foreign = _colleague_shell_grant(storage, signer_app, signer_token)
+    page = client.get(f"/ui/maintenance?erteilt={foreign}").text
+    assert "notice success" not in page and "is-new" not in page
+
+
+def test_a_colleagues_equal_grant_is_not_called_superfluous(
+    client: TestClient, storage: Storage, signer_app: Any, signer_token: str, ready: str
+) -> None:
+    _colleague_shell_grant(storage, signer_app, signer_token)
+    mine = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(mine.headers["location"]).text
+    assert "Freigabe erteilt" in page and "weitere gleiche" not in page
+
+
+def test_two_equal_grants_still_active_read_as_plural(client: TestClient, ready: str) -> None:
+    for _ in range(3):
+        last = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
+    page = client.get(last.headers["location"]).text
+    assert "Von Ihnen sind für dieses Gateway schon 2 weitere gleiche Freigaben aktiv" in page
+
+
+def test_a_probe_grant_is_announced_as_such_and_not_as_equal_to_a_viewing_one(
+    client: TestClient, ready: str
+) -> None:
+    _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="maintenance")
+    probe = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="probe")
+    page = client.get(probe.headers["location"]).text
+    notice = re.search(r'<div class="notice success"[^>]*>(.*?)</div></div>', page, re.S)
+    assert notice is not None
+    assert "Ansehen, Prüfen und Stellprobe" in notice.group(1)
+    assert "weitere gleiche" not in notice.group(1)
+
+
+def test_without_signer_the_page_says_who_sets_it_up(client: TestClient, ready: str) -> None:
+    from fleet.app import app
+
+    app.dependency_overrides[get_grant_signer] = lambda: None
+    for page in (
+        client.get("/ui/maintenance").text,
+        _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell").text,
+    ):
+        section = _form_section(page)
+        assert "Wer den Fleet-Server betreibt" in section
+        assert "FLEET_MAINTENANCE_SIGNER_URL" in section

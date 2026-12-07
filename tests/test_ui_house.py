@@ -155,7 +155,7 @@ def test_tile_reflects_the_latest_heartbeat_fields(storage: Storage) -> None:
 
 
 def test_relative_duration_under_a_minute_and_in_hours(storage: Storage) -> None:
-    """Covers `_relative_duration`'s "< 1 Min." and "X Std." branches --
+    """Covers `relative_duration`'s "< 1 Min." and "X Std." branches --
     `test_tile_reflects_the_latest_heartbeat_fields` above already covers
     the "X Min." branch, and the ordering test covers "X Tagen"."""
 

@@ -1,0 +1,320 @@
+# Entscheidungen
+
+Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+
+## 2026-12-07: Dongle Max in Spezifikation 19.3 mit Panel-Netz /28 (PR #19, Karte 7711B9B1)
+Entscheidung: PR #19 wird gemergt, weil Lino am 5.12. „Dongle-WLAN, Zigbee übers Netzwerkkabel“
+gewählt hat (Frage 76556C5D, thermoctl PR #40) und die Spezifikation das noch nicht sagte.
+Nachgezogen nach Linos Anmerkungen (Kommentar 4179FB36): Panel-Netz `/28` statt `/16`, Routing
+für ICMP belegt. Die Strecke Gateway–Dongle bleibt `/16`. Der Wechsel Ethernet/USB ist nicht
+als Befehl freigegeben (geschlossene Befehlsliste). Offen für die nächste Konzeptfassung
+(thermoctl-Karte 71B7A377): WireGuard direkt am Dongle als Option, Panel-Wahl, Messplan; thermoctl
+`docs/konzept-wandtablet.md` nennt noch `/16`.
+Hinweis: Die Strecke zum Dongle braucht Eingang an `eth0` (MQTT 8883, Kiosk 8443, DNS), eine
+Ausnahme von „Ethernet nimmt nichts an“ (1.12.). Folgt aus der Wahl vom 5.12.; das Image ist
+unverändert, die Firewall-Änderung braucht eine eigene sicherheitsrelevante Karte mit Rücklesen.
+Grund: ein PR, eine Quelle für Fleet; Werte, die Lino abgelehnt hat, gehören nicht in die
+verbindliche Spezifikation.
+
+## 2026-12-06: Node-ID ist in settings.sh nur Anzeige, keine Einstellung (Karte CA7EB431, Abnahme f-1e7d2f2a B4)
+Linos Wortlaut (Kommentar C30039C9): „Bei Settings fehlen mir Features wie suche oder Kategorien und
+Beschreibungen je Setting. Und wozu ist die Node ID?“
+Antwort: Die Node-ID ist die Kennung des Swarm-Managers, auf dem Fleet läuft und dessen lokales Volume die
+Datenbank hält (`placement`-Bedingung im Stack). Sie ist keine Einstellung, die man wählt: `setup.sh` liest
+sie vom lokalen Manager, alle Skripte prüfen, dass sie auf diesem Manager laufen. Entscheidung: `settings.sh`
+zeigt sie wie `setup.sh` nur an (mit Erklärung, `docker node ls`), das Feld ist nicht änderbar. Ein anderer Wert
+ließe sich nie speichern und wäre ein toter Pfad. Weicht der Wert in `./.env` vom lokalen Manager ab (kopierte
+`.env`), nennt die Meldung beide IDs und den Weg: auf dem Manager mit der Node-ID aus `./.env` ausführen.
+Ein Umzug der Daten auf einen anderen Manager wäre eine Wartungsaufgabe, keine Einstellung. Ersetzt die Annahme vom 6.12. (Wortlaut lag nicht vor).
+
+## 2026-12-06: Swarm-Menü mit Suche und fünf Bereichen statt einer langen Liste (Karte CA7EB431, Kommentar C30039C9)
+Entscheidung: Das Hauptmenü zeigt „Suchen …“ und die Bereiche Grunddaten, Netz und Adresse, Anmeldung
+(Passkey), Alarm-Mails und Webhooks, Datenbank und Secrets (je mit Zahl der Werte und fehlenden Pflichtwerten);
+die Werte liegen im Bereich. Jeder Wert hat eine Beschreibung (`field_help`), die das Eingabefenster zeigt und die
+die Suche mit Kurzname und Variablenname durchsucht. Die Node-ID zeigt den lokalen Manager (ID, Hostname) und warnt
+bei Abweichung. Ein Menü, ein Skript (`menu.sh`), keine zweite Oberfläche. Grund: 19 Werte
+in einer Liste sind ohne Doku schwer zu überblicken. Die Frage zur Node-ID ist im Eintrag unten beantwortet.
+
+## 2026-12-06: „Was ist neu“ in beiden update.sh, Liste aus dem lokalen Image (Karte 4B3FA1A8)
+Entscheidung: `deploy/swarm/update.sh` und `deploy/compose/update.sh` zeigen vor jeder Änderung die
+Einträge zwischen laufendem und neuem Image. Die CI schreibt die Liste (`scripts/image-changes.sh
+--label`, `fetch-depth: 250`) ins Label `org.thermoctl-fleet.changes`; beide Skripte lesen sie aus
+dem schon lokal vorhandenen neuen Image (`resolve_image` bzw. `compose pull` haben es geholt) und
+die laufende Revision aus `org.opencontainers.image.revision` des laufenden Images, gemeinsam in
+`scripts/changes.sh`. Abweichung von der Vorlage (Timetrack PR #30): kein eigener Registry-Weg
+(curl, Token), weil Fleet nur Digest-Referenzen kennt und das Image ohnehin gepullt ist; kein
+Inline-Code, weil Fleet kein `--self-update` hat (der Deploy-Checkout enthält `scripts/`). Fehlt die
+Liste, steht ein Hinweis da und das Update läuft weiter. Grund: der Betreiber sieht vor dem Ausrollen,
+was sich ändert, ohne zweiten Netzweg und ohne Doppelcode in zwei Skripten.
+
+## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
+Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
+die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
+Eingabefenster. Statt `diff -u` zeigt `settings.sh` „Name: alt → neu“. Beide Menüs fragen beim
+Verlassen mit Eingaben (`confirm_discard`). Die Stack-/Volume-Prüfung (`stack_problem`) gilt für
+Menü und Flag-Aufruf. Grund: Wer das Menü zum ersten Mal sieht, soll es ohne Doku verstehen, und
+Eingaben dürfen nicht stillschweigend verloren gehen.
+
+## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
+Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
+seit dessen Stand und hängt einen Nachtrag an. Grund: kein zweiter Bericht und keine doppelten
+Kartenvorschläge für denselben Code.
+
+## 2026-12-05: Entwurfs-PRs ohne CI, keine Zeitpläne, keine macOS-Runner (Karte 94D12E76)
+
+- **Entscheidung:** Jeder Job in `ci.yml`, `docker.yml`, `go.yml` und `image.yml` hat
+  `if: github.event.pull_request.draft != true` (Jobs nur für Tags/Handstart ausgenommen);
+  `pull_request` lauscht zusätzlich auf `ready_for_review`. Die `concurrency`-Regel vom
+  2026-12-04 bleibt, wie sie ist.
+- **Grund:** Actions-Budget bei 90 %. Ein Entwurf wird oft mehrfach nachgeschoben; die
+  volle CI braucht erst der fertige PR. `tests/test_workflows.py` hält die Regel fest.
+
+## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
+Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die
+letzten vier Zeichen der Kennung. Es werden keine Geräte- oder Raumnamen übertragen. Grund:
+Spezifikation Abschnitt 12 verbietet Gerätenamen (sie enthalten oft Raumnamen). Vom Vermieter in
+Fleet vergebene Namen wären eine eigene Karte (neue Tabelle und Pflegeseite). Die Nummer folgt der
+Reihenfolge der Meldung; die Kennung bleibt der verlässliche Bezug.
+
+## 2026-12-04: Stellprobe als eigene Freigabeart mit Klasse `fix`, höchstens 1 Stunde (Karte E5305D78)
+Entscheidung: Die Stellprobe (Linos Entscheidung 10) ist das Werkzeug `control_probe` der
+neuen Klasse `fix`. Sie steht in einer eigenen Freigabeart „Ansehen, Prüfen und Stellprobe“
+(höchstens 1 Stunde, eigenes Budget im Signierdienst, Vorgabe 4 je Stunde), nicht in der
+Standardfreigabe. Alle Regeln der Probe (ein Ausgang, 5 Minuten, Rückkehr, Trockenlauf,
+Pause) liegen in thermoctl hinter dem Recht `control.probe`; der Agent prüft nur die
+Freigabe und reicht Nummer, Person und Freigabe-Id weiter. Je Aufruf ein Grund, der nur im
+Fleet-Audit steht.
+Grund: Ein Agent vor Protokoll 17 lehnt jede Freigabe ab, die `fix` nennt; in der
+Standardfreigabe hätte das alle Wartungswerkzeuge an alten Gateways gebrochen. Eine Stunde
+und ein Budget wie bei der Shell, weil die Probe physisch wirkt und der Webdienst das
+Signier-Token hält. Der Grund je Aufruf folgt dem Konzept („jeder Aufruf mit Grund im
+Audit“), geht aber nicht ans Gateway: freier Text eines Modells gehört nicht ins
+Mieterprotokoll.
+
+## 2026-12-04: thermoctl im Agent-Compose, Token per Timer (Karte 8ACFE50A)
+Entscheidung: thermoctl ist der zweite Dienst in `image/common/agent-compose.yml`
+(`/etc/thermoctl-agent/compose.yml`), der Agent liest `http://thermoctl:8000` über das
+gemeinsame Projektnetz. `thermoctl.service` startet ihn bei jedem Boot mit
+`--no-recreate --pull never` und legt den Secret-Key je Gerät einmal an
+(`/etc/thermoctl-agent/thermoctl.env`, 0600). `thermoctl-agent-token.timer` stellt nach
+der thermoctl-Einrichtung alle 10 min sicher, dass `/var/lib/thermoctl-agent/thermoctl-token`
+ein gültiges Token nur mit `health.read` hält (sonst widerrufen, neu ausstellen, Audit
+„system“). Grund: Ein gemeinsames Netz braucht weder Host-Netz für den Agenten noch einen
+Port außerhalb von Loopback; eine zweite Compose-Datei hätte ein externes Netz und eine
+Startreihenfolge zwischen Watchdog und thermoctl gebraucht. `--no-recreate`, damit ein vom
+Agenten per Digest getauschtes thermoctl den nächsten Boot übersteht. Ein Token gibt es
+in thermoctl nur mit Besitzer, also erst nach der Einrichtung; der Timer statt eines
+einmaligen Schritts heilt auch ein widerrufenes Token. Kein Eingriff in thermoctl selbst:
+das Skript ruft thermoctls eigene Funktionen (`issue_token`, `resolve_token`,
+`audit.record`) in dessen Container auf.
+
+## 2026-12-04: `.env` im Projektordner, eine Vorlage `.env.example` in der Wurzel (Karte 42E0A609)
+Entscheidung (Regelwerk 3A242B13 ENV-WURZEL/ENV-ORT/COMPOSE, Abschnitt 11 Schritt 1): Swarm- und
+Compose-Skripte lesen `./.env` in der Wurzel des deploy-Checkouts. `deploy/swarm/stack.env.example`
+und `deploy/compose/.env.example` entfallen; die Wurzel-Vorlage hat einen Block `# --- swarm ---`
+und einen Block `# --- compose ---`, jedes `setup.sh` schreibt nur seinen Block. Compose:
+`docker compose --env-file .env -f deploy/compose/compose.yaml`, `env_file` zeigt per
+`${FLEET_ENV_FILE:-../../.env}` auf dieselbe Datei. Eine Version lang lesen die Skripte die alte
+Datei (`deploy/swarm/stack.env` bzw. `deploy/compose/.env`) mit „bitte nach ./.env umziehen“; liegen
+beide, brechen sie ab, `setup.sh` legt dann nichts an. Grund: zwei Blöcke statt einer gemeinsamen
+Schlüsselliste, weil Swarm nur eine Whitelist mit Secret-Namen annimmt, Compose dagegen alles an den
+Container gibt (inkl. `FLEET_TOTP_KEY`); der Rückfall statt hartem Abbruch folgt Abschnitt 11 und hält
+laufende Installationen nach `git pull` funktionsfähig. Die Rückfall-Variable heißt `old_settings`,
+damit der Prüfskript-Treffer (ENV-ORT, „Skript liest stack.env“) nur das Hauptziel meint; der
+Rückfall fällt mit der nächsten Version weg. Die Skriptnamen (setup/settings/update/healthcheck)
+entsprachen schon Todolino/Timetrack. Nicht betroffen: `tools/sim` (Wohnungs-VMs der Simulation,
+kein Server-Deploy). Ersetzt die Zurückstellung „Env-Ort noch nicht umgestellt“ unten.
+
+## 2026-12-04: Image-Tag `:latest` bei jedem Push auf main (Regelwerk F1, Abnahme f-fc0e53eb)
+Entscheidung (Lino, Regelwerk 3A242B13 F1, endgültig C724B1F9; Regel „Image-Push nach grünen
+Smokes“ 17.11.): `docker.yml` setzt `:sha-<kurz>` und `:latest` bei jedem Push auf `main`, erst
+nach dem Swarm-Smoke beider Architekturen (`needs: swarm`). Ersetzt die alte Projektregel
+„`latest` nur bei `v*`-Tags“. Grund: Linos Tag-Schema gilt für alle Server-Projekte. Rückfallpunkt
+bleibt der notierte `sha-…`-Tag bzw. Digest; `deploy/swarm/update.sh` nimmt `latest` gar nicht an.
+
+## 2026-12-04: Env-Ort (`.env` im Projektordner) noch nicht umgestellt, eigene Karte (Regelwerk F5)
+Entscheidung: `deploy/swarm/stack.env` und `deploy/compose/.env.example` bleiben vorerst. Die
+Umstellung auf `.env` in der Wurzel (Regelwerk ENV-WURZEL/ENV-ORT, muss) läuft als eigene Karte
+zusammen mit den übrigen Regelwerk-Abweichungen dieses Projekts (`regelwerk_pruefen.py`: 9 Muss,
+4 Soll, u. a. UPDATE-DRYRUN, UPDATE-RUECKWEG, STATELESS). Grund: Regelwerk F5 sieht das Angleichen
+je Projekt mit eigener Karte vor; auch das Vorbild Timetrack weicht bei ENV-ORT noch ab
+(`deploy/swarm/.env.example`); Lino deployt die Port-Umstellung jetzt, ein Umzug der Env-Datei
+im selben Schritt würde bestehende Installationen zusätzlich migrieren. Folge: Karte
+42E0A609 „thermoctl-fleet ans Server-Regelwerk angleichen“ mit Migrationspfad `stack.env` → `.env`.
+
+## 2026-12-04: Swarm veröffentlicht Port 28000, Proxy-Overlay nur per override.yaml (Karte 5F4E8E9A)
+Entscheidung (Lino, „so wie bei Todolino oder Timetrack“): `deploy/swarm/stack.yaml`
+veröffentlicht Container-Port 8000 über das Routing-Mesh (`PUBLISHED_PORT`, Standard 28000,
+`mode: ingress`). Das Overlay ist optional: `FLEET_PROXY_NETWORK` plus untracktes
+`deploy/swarm/override.yaml` (Vorlage `override.example.yaml`), das `update.sh` anhängt,
+sobald es existiert. `setup.sh` nimmt kein Netz-Argument mehr. Ist `FLEET_PROXY_NETWORK`
+gesetzt und fehlt `override.yaml`, bricht `update.sh` ab. Grund: gleicher Betriebsweg wie die
+anderen Stacks; 28000 kollidiert nicht mit Timetrack (18080) und Todolino (38080); der Abbruch
+verhindert, dass bestehende Overlay-Installationen nach dem Update still unerreichbar werden.
+Folge: Port per Firewall nur für den Proxy; `FLEET_UI_TRUSTED_PROXIES` = `ingress`-Subnetz.
+
+## 2026-12-04: Zeitkonvention gehört `storage`, `ui_format` reicht weiter (Karte 0CE6E3EB, L2)
+
+- **Entscheidung:** `naive_utc`, `BERLIN` und `wear_day` stehen in `fleet/storage.py`.
+  `fleet/ui_format.py` importiert `naive_utc` und `BERLIN` von dort und ist der eine Ort für
+  Zeit- und Dauertexte der UI. Nicht-UI-Module (`alarms`, `rollout`, `maintenance`) holen
+  `naive_utc` aus `storage`.
+- **Grund:** `storage` darf nicht von `ui_*` abhängen, und `storage_wear` wird von `storage`
+  importiert, kann `BERLIN` also nicht von dort holen. Der Test
+  `test_no_fleet_module_keeps_its_own_time_helper_copy` hält das fest.
+
+## 2026-12-04: Matter im Mieter-WLAN über eine enge Firewall-Ausnahme (Lino, Karte 4366C90C)
+Entscheidung: Die Gateway-Firewall bekommt eine Ausnahme nur für Matter und mDNS, nur auf
+dem WLAN-Anschluss, nur aus dem lokalen Netz (Frage 7DECB3D1). Ethernet und LTE bleiben
+dicht. Umsetzung auf Karte 79C4B820, sicherheitsrelevant, Rücklesen in der Hauptsitzung.
+Grund: Ohne Ausnahme sehen Apple Home und andere Matter-Steuerungen der Mieter das Gateway
+nicht; `image/common/technician/nftables.conf` verwirft heute alles außer USB-C.
+
+## 2026-12-04: Gateway-Plattform und Variante „nur Cloud“ (Lino, Karte 4366C90C)
+Entscheidung: Alle Wohnungen bekommen das CM5-IO-WIRELESS-BASE wie das Muster, mit je
+zwei gebohrten Antennenlöchern (ca. 349 € je Wohnung; Frage 62159481). Die Variante
+„nur Cloud“ (nur Dongle Max im Mieter-WLAN) wird nicht weiter verfolgt, auch nicht als
+Laborvergleich (Frage FF3177B8). Grund: eine Plattform, ein Image; „nur Cloud“ ist nicht
+ausfallsicher und widerspricht Spezifikation 1 und 6.
+
+## 2026-12-04: Gateway-Muster mit HDR-30-12 und CM5-FAN-3007-B-5V, nur Zigbee (Karte 4366C90C)
+Entscheidung (Lino, Fragen A8631F18 und 48515A12): Netzteil Mean Well HDR-30-12 und Kühler
+Waveshare CM5-FAN-3007-B-5V wie bestellt. Das Muster läuft nur mit Zigbee; der zweite Dongle Max
+für Thread wird erst gekauft, wenn eine Wohnung Thread-Geräte bekommt.
+Grund: Beide Teile sind bestellt und passen in Strombilanz (ca. 3,5–5,7 W, Spitze unter 24 W)
+und Platz (ca. 10 TE). Der Pilot braucht kein Thread, ein Stick für eine Option kostet nur
+Geld und Zeit. Konzept Fassung 4.2, Abschnitte 3, 4, 9 und 11.
+
+## 2026-12-04: Hardware-Konzept des Wohnungs-Gateways liegt hier (Karte 4366C90C)
+Entscheidung: `docs/konzept-wohnungs-gateway.md` ist der gültige Stand (CM5 2 GB/64 GB
+mit WLAN, CM5-IO-WIRELESS-BASE, Dongle Max, LTE als M.2-Modul, 12 V Hutschiene).
+`thermoctl/docs/konzept-hardware.md` (30.11., CM4 mit Cat-1-HAT) ist damit überholt.
+Grund: Die Bestellung vom 2.12. hat die Plattform festgelegt; ein zweites, älteres
+Hardware-Konzept daneben wäre ein toter Pfad. Abweichungen von der Spezifikation
+(19.6 kein System-A/B, 23.4 WLAN aus) stehen dort in Abschnitt 10.
+
+## 2026-12-04: thermoctl nicht erreichbar ist ein Alarm mit hoher Dringlichkeit
+Entscheidung (Brain): Spezifikation Abschnitt 8 gilt. `thermoctl.reachable=false` löst den
+Alarm `thermoctl_unreachable` aus; Kachel und Chip zeigen "thermoctl nicht erreichbar",
+nie "In Ordnung". Grund: Die Heizungsregelung dieser Wohnung ist dann nicht beobachtbar.
+
+## 2026-12-04: `system.disk_free_percent` misst die Datenpartition
+Entscheidung: freier Anteil des Dateisystems mit `/var/lib/thermoctl`
+(`agent/thermoctl_reader.py`, `read_system_state`). Grund: Dort schreibt die Anlage; läuft
+es voll, steht die Regelung. Spezifikation Abschnitt 5 und 10.3 sind angeglichen.
+
+## 2026-12-04: Ein Testzertifikat-Erzeuger für Tests und Werkzeuge (Karte 4912AE25)
+Entscheidung: Wegwerf-CA und Leaf entstehen nur in `tools/test_tls.generate_ca_and_leaf`.
+Unterschiede (SAN-Liste, Gültigkeit) sind Parameter, keine Kopie. `tests` darf `tools`
+importieren, `tools` nie `tests`; `fleet/`, `agent/`, `protocol/` importieren es nicht.
+Grund: vier Kopien drifteten schon (DNS-Eintrag `127.0.0.1` in `mac-test-vm`).
+
+## 2026-12-04: Protokoll 15, unbekannte Werte bleiben leer
+Entscheidung: Version, Modus, Regelung, Geräte und Systemwerte dürfen fehlen.
+Grund: Ist thermoctl nicht lesbar, wäre jeder Ersatzwert erfunden. Folge: erst Fleet,
+dann Agents aktualisieren.
+
+## 2026-12-04: Der Agent liest nur `GET /api/v1/health`
+Entscheidung: ein Endpunkt, ein Token mit `health.read` (statt der vorhandenen Endpunkte,
+Abschnitt 10 der Spezifikation). Grund: Der Agent braucht keine weiteren Rechte und sieht
+keine Mieterdaten. Adresse und Tokendatei sind nur lokal einstellbar.
+
+## 2026-12-04: Uhrabweichung aus dem `Date`-Header von Fleet
+Entscheidung: `GET /healthz`, Genauigkeit rund 1 s. Grund: keine zweite Zeitquelle nötig,
+die Alarmgrenze liegt bei 60 s.
+
+## 2026-12-04: Spezifikationsplatzhalter gelten in Pflege-Runden nicht als tote Pfade (Karte 3ACB6732)
+
+- **Entscheidung:** Die Stufe-2-Platzhalter in `agent/loop.py` (`factory_reset`,
+  `open_access`, `esim_*` mit `NotImplementedError` und Abschnittsverweis) sind keine
+  Aufräumbefunde. Eine Pflege-Runde schlägt sie nicht zum Löschen vor.
+- **Grund:** Die Spezifikation verlangt sie so. `open_access` ist zudem der Prüfanker für
+  Sicherheitsgrundsatz 5 (Pentest-Check). Sie zu löschen hieße, eine schon getroffene
+  Entscheidung neu aufzurollen.
+- **Folge:** Aufräumkarten zielen zuerst auf doppelte Lösungen
+  (`docs/entflechten-2026-12-04.md`, L1 bis L3).
+
+## 2026-12-04: Budget für Shell-Freigaben im Signierdienst (Karte 068303EB, Kreuzreview)
+
+- **Entscheidung:** Der Signierdienst signiert höchstens 4 Shell-Freigaben je gleitender
+  Stunde für die ganze Flotte (`--max-shell-grants-per-hour`), gezählt aus seinem eigenen
+  Protokoll; ist das Protokoll unlesbar, signiert er keine (fail closed). Die Oberfläche
+  meldet die Ablehnung im Klartext.
+- **Grund:** Der Fleet-Webdienst hält das Token des Signierdienstes. Ein übernommener
+  Webdienst könnte sonst für jedes Gateway stündlich eine Shell-Freigabe holen. Ein zweiter
+  Faktor am Signierdienst wäre stärker, braucht aber eine eigene Anmeldung dort und bleibt
+  eine Frage an den Projektinhaber.
+
+## 2026-12-04: Eingeschränkte Shell als systemd-Einheit je Befehl, nicht im Agent-Container (Karte 068303EB)
+
+- **Entscheidung:** Der Agent startet jeden Shell-Befehl über einen lokalen Socket
+  (`thermoctl-shell.socket`, `Accept=yes`) als eigene Einheit `thermoctl-shell@.service`
+  unter dem Konto `thermoctl-wartung` (ohne Root, ohne Gruppen). Die Einheit sperrt
+  Mieterdaten, Geheimnisse, WLAN-Profile, Journal und Boot-Partition (`InaccessiblePaths`),
+  hängt das System nur lesend ein und verbietet jede IP-Verbindung. Sudo nur für zwei feste
+  Hilfsbefehle.
+- **Grund:** Der Agent-Container läuft in der Gruppe `docker` und hat den Docker-Socket; ein
+  Befehl darin wäre faktisch Root. Ein eigenes Konto auf dem Host mit systemd-Sandbox ist die
+  Grenze, die die Freigabe "ohne Root, ohne Leserecht auf Mieterdaten" verlangt. Keine
+  Abhängigkeit vom Watchdog (Grundsatz 6 bleibt). Eigener Netz-Namensraum (nur `lo`), weil
+  `IPAddressDeny` Netlink nicht sperrt: sonst wären Nachbartabelle (wer ist zu Hause) und
+  WLAN-Name lesbar. Deshalb gibt es keinen Firewall-Hilfsbefehl.
+- **Folge:** `install.sh` Schritt 4c, CI-Job `shell-e2e` prüft die Sperren auf einem echten
+  systemd-Host.
+
+## 2026-12-04: Shell ohne `pilot_mode`-Sperre, Grenze ist die signierte Freigabe (Karte 068303EB)
+
+- **Entscheidung:** Die Shell gilt für alle Gateways. Der Agent prüft die eigene Shell-Freigabe
+  (Klasse `shell` allein, höchstens 1 h) wie jede Wartungsanfrage. `open_access` und seine
+  `pilot_mode`-Prüfung bleiben unverändert als Platzhalter der Stufe 2.
+- **Grund:** Freigabe des Projektinhabers 2026-12-03, Frage 9a ("für alle Gateways"). Die
+  Sicherheit liegt weiter im Agenten (Grundsatz 5): Signatur mit einem Schlüssel außerhalb
+  des Fleet-Webdienstes, Ablauf am Gerät geprüft, Konto ohne Root.
+
+## 2026-12-04: Shell-Ausgabe nur im Speicher von Fleet, 15 s je Befehl (Karte 068303EB)
+
+- **Entscheidung:** Fleet schreibt Befehl und Rückgabewert ins Audit, die Ausgabe nie in die
+  Datenbank. Sie wartet höchstens 2 Minuten im Speicher auf den MCP-Aufruf und wird einmal
+  übergeben. Eine Antwort nach Ablauf der MCP-Wartezeit wird verworfen. Ein Befehl läuft
+  höchstens 15 s und nie über das Ende der Freigabe hinaus.
+- **Grund:** Die Ausgabe kann trotz Sperren Persönliches enthalten (z. B. Dateinamen). Fleet
+  läuft als ein Prozess (Swarm `replicas: 1`), die Übergabe im Speicher reicht. 15 s liegen
+  unter der MCP-Wartezeit von 20 s, damit die Antwort ankommt.
+
+## 2026-12-04: CI läuft auf Feature-Branches nur über den PR (Karte D837E75D)
+
+- **Entscheidung:** `push` startet `ci.yml`, `go.yml`, `image.yml` und `docker.yml` nur auf
+  `main` (plus Tags `v*`, wo veröffentlicht wird). Ein Branch läuft über seinen PR, ohne PR
+  nur per `workflow_dispatch` (`ci.yml`). `concurrency` gruppiert nur PR-Läufe, ein neuer
+  Commit bricht den älteren ab. Läufe außerhalb eines PR sind über `run_id` je eine eigene
+  Gruppe.
+- **Grund:** `push` auf jedem Branch plus `pull_request` ließ jeden PR-Commit doppelt laufen,
+  auch jede Rotmeldung kam doppelt. Eine gemeinsame Gruppe auf `main` würde einen wartenden
+  main-Lauf durch einen neueren ersetzen, auch ohne `cancel-in-progress`. Dann hätte nicht
+  mehr jeder main-Commit ein eigenes Ergebnis.
+- **Folge:** Wer nach grünen Tests einen Branch pusht, sieht CI erst im PR. Für einen
+  Branch ohne PR gibt es `gh workflow run CI --ref <branch>`.
+
+## 2026-12-04: Tests mit Deadline nutzen eine laufende Uhr ab Mittag, nicht die Wanduhr (Karte D837E75D)
+
+- **Entscheidung:** Tests, die auf ihr eigenes `now()` warten (Health-Deadline), bekommen
+  `tests.conftest.running_clock_from(start)`. Die Uhr startet bei einer festen Mittagszeit
+  und läuft in Echtzeit weiter. Prüfungen ohne Wartezeit bekommen eine feste Uhrzeit.
+- **Grund:** Eine eingefrorene Uhr erreicht die Deadline nie. Die Wanduhr liegt zwischen
+  23:59 und Mitternacht außerhalb des Update-Fensters 00:00 bis 23:59, und der Test wird
+  rot. Neue Uhrzeit-Abhängigkeiten findet ein lokaler Lauf der Suite mit der Uhr auf
+  23:59:30 UTC (time-machine). Diesen Lauf vergleicht man mit einem um 12:00. Er gehört
+  nicht in die CI, weil die TLS- und Packaging-Tests unter einer verstellten Uhr auch
+  mittags scheitern.
+
+## 2026-12-04: Zustandsdateien nur über `safe_io.write_bytes_safe` (Karte 596DFD77)
+- Entscheidung: eine gehärtete Schreibfunktion, keine Handkopien; Modus je Datei explizit (0644 für vom Watchdog gelesene Dateien und Registrierungsstatus, sonst 0600), per `fchmod` unabhängig von der umask.
+- Grund: Handkopien folgten einem Symlink auf `<name>.tmp` und riefen kein `fsync` auf.
+
+## 2026-12-05: Swarm-Einstellungen über ein Menü, Flags ohne Rückfragen (Karte CA7EB431)
+- Entscheidung: `setup.sh`/`settings.sh` ohne Argument öffnen das gemeinsame Menü `deploy/swarm/menu.sh` (Muster aus dem Formular-Backend: whiptail/dialog, sonst Zeilenabfrage); `setup.sh IMAGE_REF STACK` und `settings.sh --check` bleiben ohne Rückfrage. Der Editor-Aufruf in `settings.sh` entfällt. Geheimnisse werden nur zu neuen Docker-Secrets, nie in `./.env`. `update.sh` nur nach Bestätigung.
+- Grund: Wunsch des Eigentümers (5.12.), ein Weg zum Ändern statt zwei; CI und Smoke bleiben unverändert.
+
+## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
+Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
+Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.

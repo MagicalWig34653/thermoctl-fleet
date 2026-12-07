@@ -13,7 +13,7 @@ dist/
 !.env.example
 /deploy/swarm/stack.env
 /deploy/swarm/stack.env.*
-!/deploy/swarm/stack.env.example
+/deploy/swarm/override.yaml
 
 # Test / Linting
 .pytest_cache/

@@ -1,6 +1,9 @@
 name: Go
 on:
+  # Branch pushes only on main, a feature branch runs through its PR (card
+  # D837E75D).
   push:
+    branches: [main]
     paths:
       - "watchdog/**"
       - "agent/loop.py"
@@ -9,6 +12,7 @@ on:
       - "protocol/**"
       - ".github/workflows/go.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "watchdog/**"
       - "agent/loop.py"
@@ -19,11 +23,19 @@ on:
   # Manual run for a specific commit, e.g. to confirm a merge commit on main.
   workflow_dispatch:
 
+# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
+# outside a PR (main, tags, by hand) each get their own group via run_id, so a
+# main commit is never cancelled or replaced while waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # Own CI track for the watchdog (section 18.3, conditions): "the existing
 # Python track stays as it is." Therefore runs independently of ci.yml, with
 # its own Go toolchain instead of a Python environment.
 jobs:
   check:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -49,6 +61,7 @@ jobs:
   # in the same module but are not part of the watchdog's own
   # 300-line budget (docs/STATUS.md's P5.7/P5.5c entries).
   build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     needs: check
     strategy:
@@ -113,6 +126,7 @@ jobs:
   # validates and moves it, Python reads its status file back via
   # agent.restore._check_and_report_mover_status.
   contract-test:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     needs: check
     steps:

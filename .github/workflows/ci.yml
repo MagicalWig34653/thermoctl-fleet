@@ -1,7 +1,19 @@
 name: CI
 on:
+  # Branch pushes only on main: a feature branch runs through its PR, not
+  # twice (card D837E75D); by hand for a branch without a PR.
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
+# outside a PR (main, tags, by hand) each get their own group via run_id, so a
+# main commit is never cancelled or replaced while waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -16,6 +28,7 @@ jobs:
   # is measured by `check` only (--no-cov). Server jobs run with pytest-xdist:
   # each test creates and drops its own server database.
   check:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,7 +50,72 @@ jobs:
       # contract, section 18.3) and tests/test_image_config.py (section 19).
       - run: pytest -v
 
+  # Card 0DC50CB8: the agent reads a real thermoctl (`GET /api/v1/health`) and
+  # `run` delivers heartbeats. thermoctl gets its own environment.
+  thermoctl-e2e:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    env:
+      THERMOCTL_E2E_SOURCE: ${{ github.workspace }}/.thermoctl
+      THERMOCTL_E2E_PYTHON: ${{ github.workspace }}/.thermoctl-venv/bin/python
+      THERMOCTL_E2E_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MagicalWig34653/thermoctl
+          path: .thermoctl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      # Same cap as pyproject.toml: thermoctl's fastapi breaks with
+      # opentelemetry-api 1.46.0 (every request 500). Drop together.
+      - run: python -m venv .thermoctl-venv && .thermoctl-venv/bin/pip install ./.thermoctl "opentelemetry-api<1.46"
+      - run: pytest --no-cov -v tests/test_agent_thermoctl_reader.py tests/test_agent_heartbeat_run_e2e.py
+
+  # thermoctl on the gateway image (card 8ACFE50A): the shipped compose file, the
+  # start and token scripts, and a heartbeat built inside the shipped agent
+  # service reporting thermoctl reachable. Root on the throwaway runner, because
+  # it writes the gateway's real paths. thermoctl pinned by digest (main 89bf411,
+  # the first release with `health.read`).
+  gateway-e2e:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    env:
+      THERMOCTL_IMAGE: ghcr.io/magicalwig34653/thermoctl@sha256:8d3d05b6ba5c156b9f1f30db81ef42980955b8613a7f0f632f6b98a4203036af
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: docker pull "$THERMOCTL_IMAGE" && docker tag "$THERMOCTL_IMAGE" thermoctl:current
+      - run: docker build -f docker/Dockerfile.agent -t thermoctl-agent:current .
+      - run: sudo -E env "PATH=$PATH" THERMOCTL_GATEWAY_E2E=1 "$(which python)" -m pytest --no-cov -v -rs tests/test_gateway_thermoctl_e2e.py
+
+  # The restricted maintenance shell (card 068303EB) on a real systemd host: installs
+  # account, units and sudo rule as root on the throwaway runner and proves that
+  # database, keys, Wi-Fi profile and journal are not readable and every command ends.
+  shell-e2e:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,flash]"
+      - run: sudo -E env "PATH=$PATH" THERMOCTL_SHELL_E2E=1 "$(which python)" -m pytest --no-cov -v -rs tests/test_shell_e2e.py
+      - name: Shell unit log on failure
+        if: failure()
+        run: sudo journalctl --no-pager -u 'thermoctl-shell*' -n 200 || true
+
   check-mariadb:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     services:
       mariadb:
@@ -60,6 +138,7 @@ jobs:
       - run: pytest --no-cov -n auto
 
   check-postgresql:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -81,7 +160,52 @@ jobs:
       - run: pip install -e ".[dev,fleet,agent,flash,postgresql]"
       - run: pytest --no-cov -n auto
 
+  # N-1 check for fleet/migrations (card 8A8DB16F, transferred from thermoctl): the
+  # source of the last release before this commit (HEAD^, so on a tag push vX
+  # it is vX-1) runs as a real uvicorn process on a database this state migrated
+  # and filled -- SQLite and MariaDB -- plus the red proof (a renamed column must
+  # fail the check). If the job fails, a migration is not rollback-safe: split it
+  # in two releases (Expand/Contract) or mark it `n_minus_1_ausnahme = "reason"`
+  # (tools/n_minus_1_check.py). A skip counts as a failure: without the release
+  # tag the run would be green and prove nothing.
+  n-minus-1:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: fleettest
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # For `git describe` and `git archive`: history and release tags.
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet]"
+      - name: N-1 check on SQLite
+        run: |
+          set -o pipefail
+          pytest tests/test_n_minus_1_migrations.py --no-cov -v -rsP | tee n1-sqlite.log
+          ! grep -E "[0-9]+ skipped" n1-sqlite.log
+      - name: N-1 check on MariaDB
+        env:
+          FLEET_N1_SERVER_URL: mysql+pymysql://root:fleettest@127.0.0.1:3306/?charset=utf8mb4
+        run: |
+          set -o pipefail
+          pytest tests/test_n_minus_1_migrations.py --no-cov -v -rsP | tee n1-mariadb.log
+          ! grep -E "[0-9]+ skipped" n1-mariadb.log
+
   browser:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,6 +226,7 @@ jobs:
       - run: pytest -q --no-cov tests/test_ui_theme_browser.py
 
   docker-build:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

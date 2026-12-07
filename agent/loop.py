@@ -16,9 +16,10 @@ additive, optional parameter for this package (`on_contact`, cross-review
 finding -- see that module's own docstring): every other P5.1 behaviour
 and test is unaffected.
 
-Only `report_now`'s actual *effect* stays an honest failure for now
-(names the follow-up package that will replace it -- P2.3) -- **never** a
-fake success. `agent_restart` is the one stage-1 command genuinely
+`report_now` sends one heartbeat at once (card 0DC50CB8) through
+`agent.heartbeat_reporter.HeartbeatReporter`, the same object
+`run_heartbeat_loop` uses every 120 s, and fails if it was not delivered.
+`agent_restart` is the one stage-1 command genuinely
 executed since P5.2; **`backup_now` is genuinely executed since P5.5a**
 (`create_backup`, `agent/encryption.py`, `_handle_backup_now`) -- both
 kinds of backup (device configuration, plain JSON; operational data, real
@@ -30,9 +31,12 @@ since P5.3b** (`create_diagnostic_bundle`, `_handle_diagnostic_bundle`) --
 end-to-end encrypted with the exact same mechanism as the operational-data
 backup (`agent/encryption.py`, no second procedure), a snapshot over a
 bounded recent window, never a series (section 21.5's own "Decided
-afterward" paragraph). Every other function below this point
-(`collect_heartbeat`, `send_heartbeat`, `reconcile_desired_state`,
-`factory_reset`, `open_access`, the eSIM stubs) is still a placeholder
+afterward" paragraph). **`collect_heartbeat` and `send_heartbeat` are
+real since card 8FE03FDC** (the heartbeat including the storage wear
+values; the thermoctl values come in as a `ThermoctlSnapshot`, because
+thermoctl has no `/api/v1/health` yet, section 10). Every other function
+below this point (`reconcile_desired_state`, `factory_reset`,
+`open_access`, the eSIM stubs) is still a placeholder
 with `NotImplementedError` and a reference to the relevant section of the
 specification -- **none** of them contains an invented stopgap (such as a
 `print` instead of a real HTTP call), so that a test run immediately and
@@ -83,7 +87,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from datetime import time as time_of_day
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import httpx
 import pydantic
@@ -101,6 +105,7 @@ from agent.commands_channel import flush_outbox as _flush_outbox
 from agent.commands_channel import receive_commands as _receive_commands
 from agent.commands_channel import report_result as _report_result
 from agent.encryption import DEFAULT_RECIPIENTS_FILE, encrypt_stream, load_recipients
+from agent.heartbeat_sender import send_heartbeat as _send_heartbeat
 from agent.log_filter import filter_log_lines
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.restore import (
@@ -108,7 +113,13 @@ from agent.restore import (
     RestoreTargets,
     run_restore_poll_loop,
 )
-from agent.safe_io import UnsafeStateFileError, append_bytes_safe, read_text_safe
+from agent.safe_io import (
+    UnsafeStateFileError,
+    append_bytes_safe,
+    read_text_safe,
+    write_bytes_safe,
+)
+from agent.storage_wear import read_storage_report
 from agent.zigbee_report import report_loop as report_zigbee_loop
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
 from protocol.backups import BackupKind, BackupUploadAccepted
@@ -119,8 +130,23 @@ from protocol.desired_state import (
     Z2mExternalConfig,
 )
 from protocol.diagnostics import DiagnosticBundleUploadAccepted
+from protocol.heartbeat import (
+    ControlState,
+    DeviceState,
+    FleetPathReport,
+    OpenFault,
+    SystemState,
+    ThermoctlState,
+)
+from protocol.version import PROTOCOL_VERSION
+
+if TYPE_CHECKING:  # the reporter imports this module (collect/send)
+    from agent.heartbeat_reporter import HeartbeatReporter
 
 logger = logging.getLogger(__name__)
+
+# Section 3: "heartbeat every 120 s".
+HEARTBEAT_INTERVAL_S = 120.0
 
 
 # Section 7: "the agent remembers the last 200 ids" -- this is P5.2's own
@@ -306,9 +332,7 @@ def save_agent_state(path: Path, state: AgentState) -> None:
     if text:
         text += "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(text, encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, text.encode("utf-8"))
 
 
 def _record_executed(state: AgentState, command_id: str, path: Path) -> None:
@@ -397,7 +421,7 @@ def _as_aware_utc(value: datetime) -> datetime:
     clock either. A naive `Command.expires_at` (never produced by
     `fleet.storage.Storage.create_command`, which always stamps a
     UTC-aware value, but not excluded by the model itself) is assumed to
-    already be UTC, for the same reason `fleet/storage.py::_naive_utc`
+    already be UTC, for the same reason `fleet/storage.py::naive_utc`
     treats naive timestamps as UTC throughout that module.
     """
 
@@ -823,20 +847,12 @@ def _recreate_container_with_image(
     otherwise unchanged -- section 13's own "swap, start the service"
     (step 4), against the Docker Engine API directly.
 
-    **No compose file for thermoctl/zigbee2mqtt/mosquitto exists in this
-    repository yet** (`image/common/README.md`'s own P5.4/P5.6 open
-    point: "no compose file for thermoctl/Zigbee2MQTT themselves exists
-    yet in this repository") -- this function is the documented stand-in
-    the implementation plan explicitly allows for that case ("if nothing
-    exists yet, implement against the Engine API recreate path and
-    document"). Once such compose files are added, the swap step can move
-    to the same `docker compose -f <fixed, locally shipped file> up -d
-    --pull never --force-recreate <service>` pattern `watchdog/runtime.go`
-    already uses for the agent's own self-swap (section 13's own "no
-    arbitrary compose files" is about what the cloud may hand the agent,
-    never about a fixed file shipped with the image) -- **not** done here
-    now, so as not to invent a compose file this repository does not
-    actually ship for these three services yet.
+    thermoctl is first created from the image's fixed compose file
+    (`image/common/agent-compose.yml`, card 8ACFE50A); this function then
+    swaps it in place, keeping name, mounts and network, and
+    `thermoctl.service` starts it with `--no-recreate` so the swapped
+    digest survives the next boot. Zigbee2MQTT and Mosquitto have no
+    compose service yet.
 
     Raises `httpx.HTTPError` on any step's failure. **Not itself a
     rollback**: `reconcile_desired_state`/`_rollback_to_previous` call
@@ -888,7 +904,7 @@ def _rollback_to_previous(
     return True
 
 
-def _read_memory_usage() -> dict[str, int] | None:
+def _read_memory_usage(path: Path = Path("/proc/meminfo")) -> dict[str, int] | None:
     """A best-effort read of `/proc/meminfo` (Linux only -- the base
     station's own OS, section 19.3/19.7) -- `None` if unreadable (a
     non-Linux development machine, a sandboxed test environment, or a
@@ -897,7 +913,7 @@ def _read_memory_usage() -> dict[str, int] | None:
     from a well-known, stable kernel interface."""
 
     try:
-        raw = Path("/proc/meminfo").read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8")
     except OSError:
         return None
     values: dict[str, int] = {}
@@ -1055,6 +1071,8 @@ class ExecutionContext:
         lambda container: read_container_state(container)
     )
     agent_lock: threading.Lock = field(default_factory=threading.Lock)
+    # `report_now`'s sender; `None` where no heartbeat is configured.
+    heartbeat: HeartbeatReporter | None = None
 
 
 @dataclass(frozen=True)
@@ -1087,46 +1105,99 @@ class ExecutionOutcome:
     exit_after_report: bool = False
 
 
-def collect_heartbeat() -> Heartbeat:
-    """Builds the next heartbeat from thermoctl's REST interface (sections 5, 10).
+# Card 8FE03FDC: where thermoctl keeps its data, as the agent container sees
+# it. The compose file (`image/common/agent-compose.yml`) mounts the host's
+# `/var/lib/thermoctl` read-only at the same path; `statvfs` works on a
+# read-only mount, so the agent needs no extra mount for the fill level.
+# Today's image has no separate `data` partition yet, so this measures the
+# root file system (the same quantity as `system.disk_free_percent`); once
+# the A/B layout of thermoctl `docs/konzept-gateway-updates.md` mounts a
+# `data` partition there, the same path measures that partition.
+# There is no staging directory for update bundles yet (thermoctl
+# `docs/konzept-gateway-updates.md`, not built), so its default is "none"
+# and `staging_used_bytes` stays unknown instead of reporting a made-up 0.
+DEFAULT_STORAGE_DATA_PATH = Path("/var/lib/thermoctl")
 
-    Missing: the reading thermoctl client itself (a token with `zone.read`,
-    `device.read`, `audit.read`, eventually `health.read`), assembling the values
-    from `/api/v1/health` and the existing endpoints, and buffering unsent
-    heartbeats for catch-up after an outage (at most 240, section 5).
+
+@dataclass(frozen=True)
+class ThermoctlSnapshot:
+    """What the agent read from thermoctl for one heartbeat (sections 5, 10):
+    version/reachability/mode, the control summary, the Zigbee device
+    summary and the open faults -- exactly the heartbeat parts thermoctl is
+    the source of, nothing from section 6.
+
+    Built by `agent.thermoctl_reader.read_thermoctl`; with thermoctl unreadable
+    `reachable` is `False` and `control`/`devices` are `None` --
+    `collect_heartbeat` never invents the values."""
+
+    thermoctl: ThermoctlState
+    control: ControlState | None = None
+    devices: DeviceState | None = None
+    open_faults: list[OpenFault] = field(default_factory=list)
+
+
+def collect_heartbeat(
+    *,
+    apartment: str,
+    agent_version: str,
+    thermoctl: ThermoctlSnapshot,
+    system: SystemState,
+    now: datetime,
+    sys_root: Path = Path("/sys"),
+    data_path: Path | None = DEFAULT_STORAGE_DATA_PATH,
+    staging_path: Path | None = None,
+    fleet_path: FleetPathReport | None = None,
+) -> Heartbeat:
+    """Builds the next heartbeat (sections 5, 10; card 8FE03FDC).
+
+    The thermoctl parts come in as a `ThermoctlSnapshot`, the system values
+    as a `SystemState`, the active fleet path from
+    `agent.endpoints.FleetConnection.report()`. The agent itself reads the
+    base station's storage wear (`storage`, card 027AE586) from `sys_root`
+    and the fill level of `data_path`/`staging_path` -- best effort, a
+    missing value is `None`, never a failed heartbeat
+    (`agent.storage_wear.read_storage_report`). `protocol_version` is always
+    this agent's own `PROTOCOL_VERSION` (section 18.2).
+
+    `now` must carry a time zone: Fleet reads a naive `sent_at` as UTC, so a
+    local wall-clock time would silently shift the heartbeat (and the wear
+    history's day boundary) by an hour or two.
     """
 
-    raise NotImplementedError(
-        "Collecting a heartbeat via the thermoctl REST interface is missing -- see "
-        "docs/specification.md sections 5 and 10."
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("collect_heartbeat needs a time zone aware `now`.")
+    return Heartbeat(
+        apartment=apartment,
+        sent_at=now,
+        agent=agent_version,
+        protocol_version=PROTOCOL_VERSION,
+        thermoctl=thermoctl.thermoctl,
+        control=thermoctl.control,
+        devices=thermoctl.devices,
+        system=system,
+        open_faults=list(thermoctl.open_faults),
+        fleet_path=fleet_path,
+        storage=read_storage_report(sys_root, data_path=data_path, staging_path=staging_path),
     )
 
 
-def send_heartbeat(heartbeat: Heartbeat) -> None:
+def send_heartbeat(
+    client: httpx.Client,
+    heartbeat: Heartbeat,
+    *,
+    apartment: str,
+    buffer_path: Path,
+) -> bool:
     """Sends `POST /v1/heartbeat` to the cloud (sections 3, 5).
 
-    **P5.0 has already built the transport half of this** -- the pinned,
-    always-verifying HTTPS client (`agent.transport.build_client`, section 4)
-    and the actual send-with-buffering logic, including re-delivering
-    buffered heartbeats after an outage via one `POST /v1/heartbeats` batch
-    call (`agent.heartbeat_sender.send_heartbeat`, section 5). This function
-    itself stays a placeholder, deliberately: wiring it into a real loop
-    needs a client, an apartment id, and a buffer path to hand to
-    `agent.heartbeat_sender.send_heartbeat` -- configuration that in turn
-    depends on `collect_heartbeat` above and the registration this module
-    does not yet perform, both still deferred (project owner, 2026-09-24;
-    `collect_heartbeat` waits on thermoctl's `/api/v1/health`). Once that
-    lands, this function's real body should be a thin call into
-    `agent.heartbeat_sender.send_heartbeat` with the loop's own client/
-    apartment/buffer-path, not a reimplementation.
+    A thin call into `agent.heartbeat_sender.send_heartbeat` (P5.0), as this
+    function's earlier placeholder said it should become: flush the
+    catch-up buffer first (at most 240, section 5), then send, buffer on
+    failure, never buffer a 401/403, and refuse locally a heartbeat for
+    another apartment than `apartment` (the token's).
     """
 
-    raise NotImplementedError(
-        "Sending the heartbeat to the cloud is missing from the main loop -- the "
-        "transport itself is implemented (agent/transport.py, "
-        "agent/heartbeat_sender.py, P5.0); see docs/specification.md sections 3, 4 "
-        "and 5."
-    )
+    return _send_heartbeat(client, heartbeat, apartment=apartment, buffer_path=buffer_path)
 
 
 def receive_commands(
@@ -1159,16 +1230,42 @@ def receive_commands(
     )
 
 
-_HANDLER_MESSAGE_P23 = "Herzschlag-Erfassung noch nicht verfügbar (P2.3)."
+_REPORT_NOW_NOT_CONFIGURED = "Herzschlag-Versand ist auf diesem Gerät nicht eingerichtet."
+_REPORT_NOW_NOT_DELIVERED = "Herzschlag nicht zugestellt; er wird nachgeliefert."
 
 
 def _handle_report_now(command: Command, ctx: ExecutionContext) -> _HandlerResult:
-    """`report_now` (section 7: "send a heartbeat immediately") needs
-    `collect_heartbeat` (reading thermoctl's `/api/v1/health`), which stays
-    deferred until P2.3 -- see that function's own docstring. An **honest**
-    failed result, never a fake success."""
+    """`report_now` (section 7: "send a heartbeat immediately"): reads
+    thermoctl and sends now, through the same `HeartbeatReporter` as the
+    periodic loop. Successful only if the fleet accepted it."""
 
-    return _HandlerResult(successful=False, error_text=_HANDLER_MESSAGE_P23)
+    if ctx.heartbeat is None:
+        return _HandlerResult(successful=False, error_text=_REPORT_NOW_NOT_CONFIGURED)
+    try:
+        delivered = ctx.heartbeat.report()
+    except Exception:  # an honest failed result, never a crashed command loop
+        logger.exception("report_now: building or sending the heartbeat failed.")
+        delivered = False
+    if not delivered:
+        return _HandlerResult(successful=False, error_text=_REPORT_NOW_NOT_DELIVERED)
+    return _HandlerResult(successful=True)
+
+
+def run_heartbeat_loop(
+    reporter: HeartbeatReporter,
+    stop_event: threading.Event,
+    *,
+    interval_s: float = HEARTBEAT_INTERVAL_S,
+) -> None:
+    """Section 3: one heartbeat every 120 s, starting immediately. A failure is
+    logged and the next round tries again; unsent heartbeats are buffered."""
+
+    while not stop_event.is_set():
+        try:
+            reporter.report()
+        except Exception:
+            logger.exception("Heartbeat failed; trying again in %.0f s.", interval_s)
+        stop_event.wait(timeout=interval_s)
 
 
 def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResult:
@@ -1950,9 +2047,7 @@ def report_led_status(
     ]
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
 def _load_held_desired_state(path: Path) -> DesiredStateEvent | None:
@@ -2006,9 +2101,7 @@ def _save_held_desired_state(path: Path, event: DesiredStateEvent) -> None:
     back."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_bytes(event.model_dump_json().encode("utf-8"))
-    temp.replace(path)
+    write_bytes_safe(path, event.model_dump_json().encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -2108,9 +2201,7 @@ def _save_failed_rollback(path: Path, record: _FailedRollback | None) -> None:
         path.unlink(missing_ok=True)
         return
     payload = {"revision": record.revision, "service": record.service, "digest": record.digest}
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(payload), encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, json.dumps(payload).encode("utf-8"))
 
 
 def _report_desired_state_outcome(
@@ -2613,6 +2704,7 @@ def run(
     health_report_interval_s: float = DEFAULT_HEALTH_REPORT_INTERVAL_S,
     zigbee_snapshot_path: Path | None = None,
     maintenance: MaintenanceExecutor | None = None,
+    heartbeat: HeartbeatReporter | None = None,
     exit_fn: Callable[[int], None] = lambda code: sys.exit(code),
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -2739,6 +2831,7 @@ def run(
         local_log_path=local_log_path,
         backup_config=backup_config,
         client=client,
+        heartbeat=heartbeat,
     )
 
     def _on_contact(ok: bool) -> None:
@@ -2888,6 +2981,16 @@ def run(
         desired_state_thread_client,
     )
 
+    # Section 3/5: the periodic heartbeat (card 0DC50CB8). The reporter owns its
+    # client (never the command loop's) and serializes itself with `report_now`.
+    heartbeat_stop_event = threading.Event()
+    if heartbeat is not None:
+        _start_background_thread(
+            "thermoctl-agent-heartbeat",
+            lambda: run_heartbeat_loop(heartbeat, heartbeat_stop_event),
+            None,
+        )
+
     zigbee_stop_event = threading.Event()
     if zigbee_snapshot_path is not None:
         zigbee_client = client_factory() if client_factory is not None else client
@@ -2941,6 +3044,7 @@ def run(
         restore_stop_event.set()
         health_report_stop_event.set()
         zigbee_stop_event.set()
+        heartbeat_stop_event.set()
         desired_state_stop_event.set()
 
 
@@ -3134,9 +3238,7 @@ def _save_pending_swap(path: Path, swap: PendingSwap | None) -> None:
         "new_digest": swap.new_digest,
         "since": swap.since,
     }
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(payload), encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, json.dumps(payload).encode("utf-8"))
 
 
 @dataclass(frozen=True)
@@ -3899,9 +4001,7 @@ def report_watchdog_state(
         if esim_deadline is not None:
             lines.append(f"esim_deadline={esim_deadline}")
 
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
 def report_health(path: Path, digest: str, version: str) -> None:
@@ -3930,9 +4030,7 @@ def report_health(path: Path, digest: str, version: str) -> None:
         f"version={version}",
     ]
 
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temp.replace(path)
+    write_bytes_safe(path, ("\n".join(lines) + "\n").encode("utf-8"), mode=0o644)
 
 
 # Section 17 step 6: "after one hour of fault-free operation, the agent

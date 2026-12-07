@@ -4,10 +4,11 @@ written before the implementation."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from fleet.storage import wear_day
 from fleet.storage_wear import (
     DATA_FREE_RED_BELOW,
     DATA_FREE_YELLOW_BELOW,
@@ -265,3 +266,23 @@ def test_findings_list_every_reason_red_first() -> None:
     ]
     assert storage_findings(_filled(_emmc())) == []
     assert storage_findings(None) == []
+
+
+@pytest.mark.parametrize(
+    ("moment", "day"),
+    [
+        # Winter (CET, UTC+1): 23:59 and 00:00 local time.
+        (datetime(2026, 12, 3, 22, 59), date(2026, 12, 3)),
+        (datetime(2026, 12, 3, 23, 0), date(2026, 12, 4)),
+        # Summer (CEST, UTC+2): 23:59 and 00:00 local time.
+        (datetime(2026, 7, 1, 21, 59), date(2026, 7, 1)),
+        (datetime(2026, 7, 1, 22, 0), date(2026, 7, 2)),
+        # An aware moment counts the same as naive UTC.
+        (datetime(2026, 12, 3, 23, 30, tzinfo=UTC), date(2026, 12, 4)),
+    ],
+)
+def test_wear_day_is_the_calendar_day_in_berlin(moment: datetime, day: date) -> None:
+    # Acceptance check round 5, B1: the history counted days in UTC while
+    # "Stand" reads Berlin time, so between 0 and 1 (summer 2) o'clock
+    # "heute, bisher" meant yesterday.
+    assert wear_day(moment) == day

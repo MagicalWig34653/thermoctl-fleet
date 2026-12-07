@@ -15,6 +15,10 @@
 # digest was just locally tagged. It never edits, generates, or otherwise
 # reasons about compose files.
 #
+# The second service, `thermoctl` (card 8ACFE50A), lives in this file only
+# so both share one network; the watchdog never names it. It is started by
+# thermoctl.service, see its own comment at the end of this file.
+#
 # pull_policy: never (also passed again on the command line, belt and
 # suspenders, cross-review R1): the image must already be present locally,
 # tagged there by the agent after checking its digest against the
@@ -34,6 +38,12 @@ services:
     container_name: thermoctl-agent
     pull_policy: never
     restart: on-failure
+    environment:
+      # thermoctl's address for the heartbeat (card 8ACFE50A): the service
+      # below, by name over this project's network. The token comes from
+      # thermoctl-agent-token (image/common/thermoctl/) at
+      # /var/lib/thermoctl-agent/thermoctl-token, the agent's default.
+      THERMOCTL_URL: http://thermoctl:8000
     # Same root cause as the volumes below, same round-2 hot fix
     # (docs/STATUS.md): the agent runs as uid/gid 10002
     # (docker/Dockerfile.agent), not root, but the host's Docker socket
@@ -126,6 +136,13 @@ services:
       # `group_add` above for why that additionally requires the host's
       # "docker" gid.
       - /var/run/docker.sock:/var/run/docker.sock
+      # The restricted maintenance shell (card 068303EB): the directory of
+      # thermoctl-shell.socket (image/common/shell/), group thermoctl-agent =
+      # this container's gid 10002. A local socket, no port; the agent
+      # connects only after checking a signed shell grant itself
+      # (agent/maintenance.py). Directory, not file: the socket is created
+      # by systemd after this container may already be running.
+      - /run/thermoctl-shell:/run/thermoctl-shell
       # P5.5a (sections 15.1, 15.2, 15.3): the age recipients file the
       # preparation tool writes onto the boot partition when the image is
       # prepared (section 19.5) -- **read-only**, so a compromised agent
@@ -145,11 +162,8 @@ services:
       # online backup API in a read-only-URI connection (never writes
       # through this mount at all), so a read-only bind mount is not just
       # a defensive default here, it matches what the agent code actually
-      # does. This repository's own convention for where thermoctl keeps
-      # its data on the base station (no compose file for thermoctl itself
-      # exists yet in this repository, section 13's own four containers
-      # being reconciled by the agent, not shipped by this image -- see
-      # `docs/STATUS.md`'s P5.4/P5.6 open points).
+      # does. The same directory the `thermoctl` service below writes to
+      # (its /data, card 8ACFE50A).
       - /var/lib/thermoctl:/var/lib/thermoctl:ro
       # P5.5a, section 15.2: Zigbee2MQTT's own data directory (`database
       # .db`, the device table; `coordinator_backup.json`, the radio
@@ -184,3 +198,44 @@ services:
       # its own unprivileged uid (10002) -- the journal file itself stays
       # mode 0600 root-only regardless.
       - /var/lib/thermoctl-restore-mover:/var/lib/thermoctl-restore-mover:ro
+
+  # thermoctl itself (card 8ACFE50A, section 13's first of the four
+  # containers). In this file, not a second one, so both services share
+  # this project's network: the agent reaches thermoctl by its name
+  # (`THERMOCTL_URL` above), without the host network and without a port
+  # on any interface but loopback.
+  #
+  # Who starts it: thermoctl.service (image/common/thermoctl/) at every boot
+  # with `up -d --pull never --no-recreate thermoctl`. The watchdog only ever
+  # names `agent` and never touches this service. --no-recreate matters:
+  # the agent swaps thermoctl to a new digest over the Engine API (section
+  # 13, agent.loop._recreate_container_with_image, keeps name, mounts and
+  # network); a plain `up` at the next boot would put the preloaded version
+  # back.
+  #
+  # `thermoctl:current` is preloaded by the image build like the agent's
+  # image (still open, image/common/README.md); pull_policy: never for the
+  # same reason as above -- a registry is never asked from this file.
+  thermoctl:
+    image: thermoctl:current
+    container_name: thermoctl
+    pull_policy: never
+    restart: unless-stopped
+    # THERMOCTL_SECRET_KEY, generated once per device by thermoctl-start
+    # (0600 root, unreadable for the restricted shell). Optional on purpose:
+    # the watchdog may bring up `agent` from this file before thermoctl.service
+    # wrote it, and a missing required env file would stop the agent as well.
+    env_file:
+      - path: thermoctl.env
+        required: false
+    environment:
+      THERMOCTL_DATABASE_URL: sqlite:////data/thermoctl.db
+    ports:
+      # Loopback only: the technician reaches the setup page over the USB-C
+      # SSH tunnel. The agent does not use this port.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # The agent's backup reads the same directory read-only
+      # (`/var/lib/thermoctl:/var/lib/thermoctl:ro` above,
+      # `--thermoctl-db-file` /var/lib/thermoctl/thermoctl.db).
+      - /var/lib/thermoctl:/data

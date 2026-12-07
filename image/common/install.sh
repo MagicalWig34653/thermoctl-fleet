@@ -211,6 +211,13 @@ install -m 0644 "$WATCHDOG_SRC/cmd/thermoctl-restore-mover/thermoctl-restore-mov
   "$UNIT_DIR/"
 install -m 0755 "$COMMON_DIR/firstboot-wifi.sh" "$BIN_DIR/thermoctl-firstboot-wifi"
 install -m 0644 "$COMMON_DIR/thermoctl-firstboot-wifi.service" "$UNIT_DIR/"
+# thermoctl itself and the agent's thermoctl token (card 8ACFE50A,
+# image/common/thermoctl/).
+install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-start.sh" "$BIN_DIR/thermoctl-start"
+install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-agent-token.sh" "$BIN_DIR/thermoctl-agent-token"
+install -m 0644 "$COMMON_DIR/thermoctl/thermoctl.service" "$UNIT_DIR/"
+install -m 0644 "$COMMON_DIR/thermoctl/thermoctl-agent-token.service" "$UNIT_DIR/"
+install -m 0644 "$COMMON_DIR/thermoctl/thermoctl-agent-token.timer" "$UNIT_DIR/"
 
 # The status-LED unit only applies to the Pi target (image/x86/README.md:
 # "a mini PC has no 40-pin header" -- deliberately not installed there).
@@ -477,6 +484,39 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 4c. Restricted maintenance shell (card 068303EB; project owner,
+#     2026-12-03, question 9; image/common/technician/README.md, "Remote:
+#     restricted shell"). Account without root, local socket for the agent
+#     only, sandboxed unit. Independent of 4b: it opens no inbound port, so a
+#     development VM gets it too.
+# ---------------------------------------------------------------------------
+
+SHELL_SRC="$COMMON_DIR/shell"
+install -m 0644 "$SHELL_SRC/thermoctl-shell.socket" "$UNIT_DIR/thermoctl-shell.socket"
+install -m 0644 "$SHELL_SRC/thermoctl-shell@.service" "$UNIT_DIR/thermoctl-shell@.service"
+enable_unit sockets.target.wants thermoctl-shell.socket /etc/systemd/system/thermoctl-shell.socket
+install -m 0755 "$SHELL_SRC/thermoctl-shell-run" "$BIN_DIR/thermoctl-shell-run"
+install -m 0755 "$SHELL_SRC/thermoctl-shell-hilfe" "$BIN_DIR/thermoctl-shell-hilfe"
+install -d -m 0755 "$(root_path /etc/sudoers.d)"
+install -m 0440 "$SHELL_SRC/thermoctl-shell.sudoers" "$(root_path /etc/sudoers.d)/thermoctl-shell"
+install -m 0644 "$SHELL_SRC/sysusers-thermoctl-shell.conf" \
+  "$(root_path /etc/sysusers.d)/thermoctl-shell.conf"
+install -m 0644 "$SHELL_SRC/tmpfiles-thermoctl-shell.conf" \
+  "$(root_path /etc/tmpfiles.d)/thermoctl-shell.conf"
+# The account now, not only at the next boot -- same guard as the watchdog's
+# account in step 4; the socket directory comes from tmpfiles at boot.
+if [ "$(id -u)" -eq 0 ] && [ "$SKIP_APT" -eq 0 ] && command -v systemd-sysusers >/dev/null 2>&1; then
+  if [ -z "$ROOT" ]; then
+    systemd-sysusers "$(root_path /etc/sysusers.d)/thermoctl-shell.conf"
+    if command -v systemd-tmpfiles >/dev/null 2>&1; then
+      systemd-tmpfiles --create "$(root_path /etc/tmpfiles.d)/thermoctl-shell.conf"
+    fi
+  else
+    systemd-sysusers --root="$ROOT"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # 5. Agent compose file + registration template + backup-recipients dir
 #    (image/common/README.md's table)
 # ---------------------------------------------------------------------------
@@ -520,6 +560,9 @@ else
 fi
 install -d -m 0755 "$(root_path /var/lib/thermoctl-restore-mover)"
 install -d -m 0755 "$(root_path /run/thermoctl-agent)"
+# thermoctl's data directory (its container's /data, card 8ACFE50A). Root
+# here; thermoctl's own entrypoint hands it to its uid 10001 at start.
+install -d -m 0755 "$(root_path /var/lib/thermoctl)"
 
 # Section 22.5's pre-set watchdog state file: the build-time fallback
 # revision (section 17, "Fallback without a proven revision"). The shipped
@@ -576,6 +619,8 @@ if command -v systemctl >/dev/null 2>&1 && [ "$SKIP_APT" -eq 0 ]; then
   systemctl "${SYSTEMCTL_ROOT_ARGS[@]}" enable thermoctl-restore-mover.path
   systemctl "${SYSTEMCTL_ROOT_ARGS[@]}" enable NetworkManager.service
   systemctl "${SYSTEMCTL_ROOT_ARGS[@]}" enable thermoctl-firstboot-wifi.service
+  systemctl "${SYSTEMCTL_ROOT_ARGS[@]}" enable thermoctl.service
+  systemctl "${SYSTEMCTL_ROOT_ARGS[@]}" enable thermoctl-agent-token.timer
   if [ "$ARCH" = "arm64" ] || [ "$SKIP_WATCHDOG_BUILD" -eq 1 ]; then
     systemctl "${SYSTEMCTL_ROOT_ARGS[@]}" enable thermoctl-leds.service || true
   fi

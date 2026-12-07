@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = Path(".github/workflows/deploy-branch.yml")
 COMPOSE = Path("deploy/compose")
 CHECKER = Path("scripts/check-deploy.py")
+TEMPLATE = Path(".env.example")
 BRANCH_FILES = {"deploy/branch/README.md": "README.md", "deploy/branch/.gitignore": ".gitignore"}
 
 
@@ -40,11 +41,13 @@ def export_python():
 def operation_files():
     return {
         "LICENSE",
+        str(TEMPLATE),
         "docs/BETRIEB.md",
         "docs/SWARM.md",
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
         "scripts/db-common.sh",
+        "scripts/changes.sh",
         str(CHECKER),
         *(str(path.relative_to(ROOT)) for path in (ROOT / "deploy").rglob("*") if path.is_file()),
     }
@@ -58,6 +61,7 @@ def test_workflow_triggers_and_permissions():
         "deploy/**",
         "scripts/**",
         "LICENSE",
+        str(TEMPLATE),
         "docs/BETRIEB.md",
         "docs/SWARM.md",
         str(WORKFLOW),
@@ -81,7 +85,13 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
         dest = source / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, dest)
-    for name in ["fleet/app.py", "agent/app.py", "deploy/compose/.env", "backups/snapshot.sqlite3"]:
+    for name in [
+        "fleet/app.py",
+        "agent/app.py",
+        ".env",
+        "deploy/compose/.env",
+        "backups/snapshot.sqlite3",
+    ]:
         path = source / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
@@ -114,14 +124,15 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
     assert names == {BRANCH_FILES.get(name, name) for name in files}
     readme = (target / "README.md").read_text()
     assert readme == (ROOT / "deploy/branch/README.md").read_text()
-    env_example = (target / COMPOSE / ".env.example").read_text()
+    env_example = (target / TEMPLATE).read_text()
     variables = set(re.findall(r"^#?\s*(FLEET_[A-Z0-9_]+)=", env_example, re.M))
     assert set(re.findall(r"\bFLEET_[A-Z0-9_]+\b", readme)) <= variables
 
     links = set(re.findall(r"\[[^\]\n]+\]\(([^)\s]+)\)", readme))
     assert links <= names
     paths = {path.rstrip(".") for path in re.findall(r"(?:deploy|scripts|docs)/[\w./-]+", readme)}
-    generated = {str(COMPOSE / ".env")}
+    # Old settings files, named only in the migration hint (card 42E0A609).
+    generated = {str(COMPOSE / ".env"), "deploy/swarm/stack.env"}
     directories = {str(parent) for name in names for parent in Path(name).parents}
     assert paths - generated <= names | directories
 
@@ -138,6 +149,8 @@ def test_export_contents_in_temporary_git_repo(tmp_path):
     } <= sections
     swarm = Path("deploy/swarm")
     assert str(swarm / "stack.yaml") in names
+    # docs/SWARM.md tells operators to copy it (card 5F4E8E9A).
+    assert str(swarm / "override.example.yaml") in names
     swarm_scripts = ("setup", "settings", "update", "admin", "healthcheck")
     for path in (
         COMPOSE / "setup.sh",
@@ -284,7 +297,7 @@ def test_export_does_not_push_when_validation_fails(export_repos):
 
 
 def test_env_example_covers_fleet_variables_and_contains_only_secret_placeholders():
-    template = (ROOT / COMPOSE / ".env.example").read_text()
+    template = (ROOT / TEMPLATE).read_text()
     names = set(re.findall(r"^#?\s*(\w+)=", template, re.M))
     code = "\n".join(path.read_text() for path in (ROOT / "fleet").rglob("*.py"))
     assert set(re.findall(r"""["'](FLEET_[A-Z0-9_]+)["']""", code)) <= names
@@ -322,9 +335,11 @@ def test_shell_scripts():
 
 @pytest.fixture
 def configured_compose(tmp_path):
-    shutil.copytree(ROOT / COMPOSE, tmp_path, dirs_exist_ok=True)
+    for part in ("deploy", "scripts"):
+        shutil.copytree(ROOT / part, tmp_path / part)
+    shutil.copy2(ROOT / TEMPLATE, tmp_path / TEMPLATE)
     env = {key: value for key, value in os.environ.items() if not key.startswith("FLEET_")}
-    run("bash", "setup.sh", "1.2.3", cwd=tmp_path, env=env)
+    run("bash", str(COMPOSE / "setup.sh"), "1.2.3", cwd=tmp_path, env=env)
     return tmp_path, env
 
 
@@ -342,7 +357,7 @@ def test_setup_generates_valid_key_and_preserves_existing_file(configured_compos
     assert len(base64.b64decode(entries["FLEET_TOTP_KEY"], altchars=b"-_", validate=True)) == 32
     assert all("<" not in value for value in entries.values())
     with pytest.raises(subprocess.CalledProcessError):
-        run("bash", "setup.sh", "1.2.4", cwd=directory, env=env)
+        run("bash", str(COMPOSE / "setup.sh"), "1.2.4", cwd=directory, env=env)
     assert contents == path.read_text()
 
 
@@ -354,7 +369,19 @@ def test_docker_compose_config(configured_compose):
     except subprocess.CalledProcessError:
         pytest.skip("Docker Compose unavailable")
     directory, env = configured_compose
-    run("docker", "compose", "config", "--quiet", cwd=directory, env=env)
+    # Rulebook command (COMPOSE, F4): from the project folder with the root .env.
+    run(
+        "docker",
+        "compose",
+        "--env-file",
+        ".env",
+        "-f",
+        str(COMPOSE / "compose.yaml"),
+        "config",
+        "--quiet",
+        cwd=directory,
+        env=env,
+    )
 
 
 @pytest.mark.parametrize(
@@ -367,7 +394,7 @@ def test_checker_rejects_invalid_export(tmp_path, violation):
         shutil.copy2(ROOT / name, dest)
     shutil.copytree(ROOT / "fleet", tmp_path / "fleet")
     run(sys.executable, str(CHECKER), cwd=tmp_path)
-    template = tmp_path / COMPOSE / ".env.example"
+    template = tmp_path / TEMPLATE
     if violation == "missing":
         (tmp_path / "docs/BETRIEB.md").unlink()
     elif violation == "extra":
@@ -399,7 +426,13 @@ def test_settings_checks_without_opening_editor(configured_compose):
         run("docker", "compose", "version")
     except subprocess.CalledProcessError:
         pytest.skip("Docker Compose unavailable")
-    output = run("bash", "settings.sh", "--check", cwd=directory, env=env | {"EDITOR": "false"})
+    output = run(
+        "bash",
+        str(COMPOSE / "settings.sh"),
+        "--check",
+        cwd=directory,
+        env=env | {"EDITOR": "false"},
+    )
     assert "Compose configuration is valid." in output.stdout
 
 
@@ -537,7 +570,7 @@ def test_update_reports_health_result(local_deployment, exit_status):
         with pytest.raises(subprocess.CalledProcessError) as failure:
             run(*command, cwd=directory, env=env)
         assert "Fleet failed to start or pass /healthz" in failure.value.stderr
-    steps = ["pull", "config", "stop", "run", "run", "up"]
+    steps = ["config", "pull", "stop", "run", "run", "up"]
     assert log.read_text().splitlines() == steps + (["ps"] if exit_status == "1" else [])
 
 

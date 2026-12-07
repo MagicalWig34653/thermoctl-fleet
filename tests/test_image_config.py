@@ -459,6 +459,59 @@ def test_agent_compose_requires_registration_mount(tmp_path: Path) -> None:
         check_agent_compose_file(path)
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        # Card 8ACFE50A: without it the agent asks its own container's 127.0.0.1.
+        "      THERMOCTL_URL: http://thermoctl:8000\n",
+        # The agent swaps thermoctl by this name (agent.loop.DEFAULT_THERMOCTL_CONTAINER).
+        "    container_name: thermoctl\n",
+        # thermoctl's data where the agent's backup mount reads it.
+        "      - /var/lib/thermoctl:/data\n",
+    ],
+)
+def test_agent_compose_requires_the_thermoctl_service(tmp_path: Path, line: str) -> None:
+    content = (IMAGE_DIR / "common" / "agent-compose.yml").read_text(encoding="utf-8")
+    assert line in content
+    path = tmp_path / "agent-compose.yml"
+    path.write_text(content.replace(line, ""), encoding="utf-8")
+    with pytest.raises(ImageError, match="thermoctl"):
+        check_agent_compose_file(path)
+
+
+def test_agent_compose_thermoctl_must_not_pull(tmp_path: Path) -> None:
+    # Both services: the thermoctl image is preloaded like the agent's, a
+    # registry is never asked (security principle 2).
+    content = (IMAGE_DIR / "common" / "agent-compose.yml").read_text(encoding="utf-8")
+    assert content.count("\n    pull_policy: never\n") == 2
+    path = tmp_path / "agent-compose.yml"
+    line = "\n    pull_policy: never\n"
+    path.write_text(content.replace(line, "\n    pull_policy: missing\n", 1), encoding="utf-8")
+    with pytest.raises(ImageError, match="pull_policy"):
+        check_agent_compose_file(path)
+
+
+def test_agent_compose_thermoctl_env_file_is_optional(tmp_path: Path) -> None:
+    # The watchdog brings up `agent` from the same file before thermoctl.service
+    # has written thermoctl.env; a required env file would stop the agent too.
+    content = (IMAGE_DIR / "common" / "agent-compose.yml").read_text(encoding="utf-8")
+    path = tmp_path / "agent-compose.yml"
+    path.write_text(content.replace("required: false", "required: true"), encoding="utf-8")
+    with pytest.raises(ImageError, match="thermoctl.env"):
+        check_agent_compose_file(path)
+
+
+def test_agent_compose_required_false_must_belong_to_thermoctl_env(tmp_path: Path) -> None:
+    # A `required: false` elsewhere in the file must not satisfy the check.
+    content = (IMAGE_DIR / "common" / "agent-compose.yml").read_text(encoding="utf-8")
+    content = content.replace("required: false", "required: true")
+    content += "# required: false\n"
+    path = tmp_path / "agent-compose.yml"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ImageError, match="thermoctl.env"):
+        check_agent_compose_file(path)
+
+
 def test_tmpfiles_entry_missing_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(ImageError):
         check_tmpfiles_entry(tmp_path / "does-not-exist.conf")

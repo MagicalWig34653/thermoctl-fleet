@@ -269,9 +269,7 @@ def validate_settings(
 ) -> None:
     """Validate all boot values before any disk operation."""
     if bool(fallback_fleet_address) != bool(fallback_certificate_fingerprint):
-        raise ValueError(
-            "Ersatzweg: Adresse und Fingerabdruck müssen gemeinsam angegeben werden"
-        )
+        raise ValueError("Ersatzweg: Adresse und Fingerabdruck müssen gemeinsam angegeben werden")
     try:
         AgentRegistrationFile(
             fleet_address=fleet_address,
@@ -297,9 +295,7 @@ def validate_settings(
     if fallback_certificate_fingerprint and not _FINGERPRINT.fullmatch(
         fallback_certificate_fingerprint
     ):
-        raise ValueError(
-            "Ersatzweg: Fingerabdruck muss sha256:<64 Hex-Zeichen, klein> sein"
-        )
+        raise ValueError("Ersatzweg: Fingerabdruck muss sha256:<64 Hex-Zeichen, klein> sein")
     address = urlsplit(fleet_address)
     if address.scheme != "https" or not address.hostname:
         raise ValueError("Fleet-Adresse muss eine https://-Adresse sein")

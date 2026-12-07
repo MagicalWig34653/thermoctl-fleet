@@ -26,8 +26,6 @@ from fleet.ui_portfolio import (
     build_building_cards,
     build_metrics,
     build_rollout_card,
-    format_activity_time,
-    format_stand,
     german_percent,
     plural,
 )
@@ -139,27 +137,6 @@ def test_attention_breakdown_shows_two_largest_groups_and_folds_the_rest() -> No
     assert attention_breakdown({"fault": 2, "battery": 1}) == "2 Störungen · 1 Batterie"
     folded = attention_breakdown({"fault": 3, "battery": 2, "update": 1, "alarm": 1})
     assert folded == "3 Störungen · 2 Batterien · + 2 weitere"
-
-
-def test_format_activity_time_today_yesterday_and_older_in_berlin_time() -> None:
-    now = datetime(2026, 10, 5, 12, 30, tzinfo=UTC)  # 14:30 in Berlin (CEST)
-    assert format_activity_time(datetime(2026, 10, 5, 12, 28, tzinfo=UTC), now) == "14:28 Uhr"
-    assert (
-        format_activity_time(datetime(2026, 10, 4, 12, 28, tzinfo=UTC), now) == "gestern, 14:28 Uhr"
-    )
-    assert format_activity_time(datetime(2026, 10, 1, 12, 28, tzinfo=UTC), now) == (
-        "01.10., 14:28 Uhr"
-    )
-    # A naive (stored) value is read as UTC.
-    assert format_activity_time(datetime(2026, 10, 5, 12, 28), now) == "14:28 Uhr"
-
-
-def test_format_stand_is_local_time_of_now() -> None:
-    assert format_stand(datetime(2026, 10, 5, 12, 32, tzinfo=UTC)) == "heute, 14:32"
-    assert format_stand(datetime(2026, 1, 5, 12, 32, tzinfo=UTC)) == "heute, 13:32"
-
-
-# -- building cards ------------------------------------------------------------
 
 
 def test_building_card_has_one_window_per_apartment_top_floor_first(storage: Storage) -> None:
@@ -407,8 +384,8 @@ def test_activity_feed_merges_sources_newest_first_with_real_wording(storage: St
     assert [entry.title for entry in feed] == [
         "Sicherung erfolgreich",
         "Fensteralarm gemeldet",
-        "Basisstation nicht erreichbar",
-        "Basisstation wieder erreichbar",
+        "Meldet sich nicht",
+        "Meldet sich wieder",
     ]
     assert [entry.tone for entry in feed] == ["", "warn", "error", ""]
     assert [entry.icon for entry in feed] == ["check", "alert", "offline", "wifi"]

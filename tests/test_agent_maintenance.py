@@ -68,7 +68,12 @@ def _assert_rejected(result: MaintenanceResult, reason: RejectionReason) -> None
 # -- every tool, against seeded tenant data -------------------------------------
 
 
-@pytest.mark.parametrize("tool", list(MaintenanceTool))
+# The shell has its own grant and its own tests (tests/test_agent_maintenance_shell.py).
+# The probe has its own grant too (tests/test_agent_maintenance_probe.py).
+@pytest.mark.parametrize(
+    "tool",
+    [t for t in MaintenanceTool if t not in (MaintenanceTool.SHELL, MaintenanceTool.CONTROL_PROBE)],
+)
 def test_every_tool_answers_without_any_seeded_name_value_or_secret(
     tmp_path: Path, key: Ed25519PrivateKey, tool: MaintenanceTool
 ) -> None:
@@ -358,6 +363,8 @@ def _cli_args(tmp_path: Path, apartment_id: str | None) -> argparse.Namespace:
         apartment_id=apartment_id,
         maintenance_public_key=str(tmp_path / "missing.pub"),
         zigbee_snapshot_file=str(tmp_path / "zigbee.json"),
+        thermoctl_url="http://127.0.0.1:8000",
+        thermoctl_token_file=None,
     )
 
 

@@ -1,20 +1,451 @@
 # Status
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.
 
-## Dongle Max in der Spezifikation (2026-12-05, thermoctl-Karte 71B7A377)
 
-Spezifikation 19.3, überarbeitet nach Review 26FC3E4D und Linos Notiz zu Review 4574EB2B
-(5.12.2026): Der Dongle hängt per Ethernet (Zigbee per TCP auf Port 6638, Panel-Netz) und USB-C
-(Strom, Zigbee-Rückfall per Fleet-Befehl) am Gateway, spannt mit der Werksfirmware das WLAN für
-die Wand-Panels auf, sein Funkchip macht nur Zigbee. Beide Netze Klasse B: Strecke
-`172.16.0.0/16` (Gateway `.1`, Dongle `.2`), Panel-Netz Ziel `172.20.0.0/16`; Dockers Adresspool
-außerhalb von `172.16.0.0/12`. Ob der Dongle-AP routet, ist offen (M4). Technikerzugang über
-WireGuard zur Strecke während einer Freigabe, nie zum Zigbee-Port, zum Panel-Netz nur bei
-Routing, je Gateway ein eigenes `/24`-Technikerfenster `T` (`T.2` Konsole des Dongles, `T.128`–`T.254` Panels nur bei Routing, M10). Vor dem ersten Panel müssen M4, M5 und M6
-bestanden sein; fällt M4 oder M5 durch, gilt der USB-WLAN-Stick (a), fällt M6 über Ethernet
-durch, läuft Zigbee über USB. Nur Konzept, nicht gebaut. Grundlage: thermoctl
-`docs/konzept-hardware.md`, Abschnitt „Dongle Max“.
+## Dongle Max in der Spezifikation (2026-12-07, thermoctl-Karte 71B7A377)
+
+Spezifikation 19.3 nach Linos Wahl vom 5.12.2026: Der Dongle hängt per Ethernet (Zigbee per TCP
+auf Port 6638, Panel-Netz) und USB-C (Strom, Zigbee-Rückfall) am Gateway und spannt mit der
+Werksfirmware das WLAN für die Wand-Panels auf; sein Funkchip macht nur Zigbee. Strecke
+`172.16.0.0/16` (Gateway `.1`, Dongle `.2`), Panel-Netz als `/28` (Ziel `172.20.0.0/28`),
+Dockers Adresspool außerhalb von `172.16.0.0/12`. Routing des Dongle-AP: für ICMP gesehen, TCP
+und Firewall offen (M4). Technikerzugang nur während einer Freigabe, nie zum Zigbee-Port, je
+Gateway ein `/24`-Fenster `T` (`T.2` Konsole, `T.16/28` Panels nur bei Routing, M10). Vor dem
+ersten Panel M4, M5, M6; fällt M4 oder M5 durch, gilt der USB-WLAN-Stick, fällt M6 über Ethernet
+durch, läuft Zigbee über USB. Nur Konzept, nicht gebaut.
+
+## Image builds run again (2026-12-06, card 55B19ABA)
+
+`image.yml` was red in release v0.2.0: `ubuntu-latest` had moved to Ubuntu 26.04, where
+`qemu-user-static` has no install candidate (Pi image) and `systemd-repart` is missing (x86
+image). Both build jobs now run on the pinned `ubuntu-24.04`; test in `tests/test_workflows.py`.
+
+## "Was ist neu" in update.sh (2026-12-06, card 4B3FA1A8)
+
+`deploy/swarm/update.sh` and `deploy/compose/update.sh` print the entries between the running and
+the new image before they change anything (`scripts/changes.sh`). The CI writes the list into the
+image label `org.thermoctl-fleet.changes` (`scripts/image-changes.sh --label`, checkout depth 250).
+Both scripts read it from the already pulled local image, no registry call. No list (older image):
+hint, the update goes on. `scripts/changes.sh` is part of the deploy branch export.
+Tests: `tests/test_was_ist_neu.py`, `tests/test_swarm_scripts.py`. Not covered: a first run
+against a real GHCR image (the label appears with the first image built after this change).
+
+## Node-ID in settings.sh read-only (2026-12-06, card CA7EB431)
+
+The Node-ID is the manager that holds the data volume, not a setting. `settings.sh` now shows it with the
+reason and no input field; a mismatching `./.env` reports both IDs and says to run the script on the
+manager named there (`docker node ls`). Decision with Lino's wording: `docs/entscheidungen.md`. The list marks it "(nur Anzeige)" and the header says so (acceptance f-6452b15b B6).
+
+## Swarm settings menu (2026-12-05, card CA7EB431)
+
+`deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu
+(`deploy/swarm/menu.sh`, line prompts without a terminal): all values with their state,
+hidden input for new alerts/database secrets, diff before saving, `update.sh` only after
+confirmation. `setup.sh IMAGE_REF STACK` and `settings.sh --check` are unchanged.
+`settings.sh` no longer opens `$EDITOR`.
+Follow-up 2026-12-06 (acceptance f-fd998763): German short names in the overview, "alt → neu"
+instead of a diff, discard question in both menus, stack/volume check inside the setup menu.
+Follow-up 2026-12-06 (card CA7EB431, comment C30039C9): the main menu has "Suchen …" and five
+categories; every setting has a description in its edit dialog and in the search; the Node-ID
+shows the local manager (ID, hostname) and warns on a mismatch (read-only in `setup.sh`).
+
+## CI noise (2026-12-05, card 94D12E76)
+
+Draft PRs start no CI job; marking a PR "Ready for review" starts the run. One concurrency
+group per PR (decision 2026-12-04) cancels superseded PR runs. No schedules, no macOS runners;
+`tests/test_workflows.py` enforces all three.
+
+## Maintenance round (2026-12-05, card 27F2AC0A)
+
+Read-only review, report in [`pflege/2026-12-05.md`](pflege/2026-12-05.md): three clean-up
+card proposals (Jinja/Svelte duplicate views, dead methods and CSS, one source for status
+rank and limits). No code changed.
+
+Second pass the same day (f-dd419e51), appended to the same report: the three proposals still
+hold; one minor new finding (two thermoctl access paths in `agent/`), no new card.
+
+## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
+
+- **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner
+  decision 10): one ordinary on/off output on for at most 5 minutes, through thermoctl's
+  own `POST /api/v1/control-probe` (thermoctl PR with the same card: rules, return by
+  control, dry run refused, one probe per gateway, 10 minutes pause, audit in the zone).
+  The agent passes output number, person and grant id; answer: admitted or refusal code,
+  no readings (`agent/control_probe.py`).
+- **Grant kind "Ansehen, Prüfen und Stellprobe"** (see, check, fix; at most 1 h; fleet UI,
+  signer and agent each enforce it). Own signer budget, default 4 per rolling hour
+  (`--max-fix-grants-per-hour`).
+- **MCP:** `output` and a one-line `reason` per call; audit "Ausgang N: reason", status
+  `ok` or `probe_<code>`; a call without answer withdraws the request.
+- **Operation:** the agent's thermoctl token needs `control.probe` next to `health.read`
+  (`docs/BETRIEB.md`). Without it, or with an older thermoctl, the probe answers
+  `tool_failed`.
+- **Known:** rolling back fleet while a probe grant is active breaks the old fleet's
+  maintenance page until the grant expires (at most 1 h): the old code does not know the
+  class `fix`. Revoke probe grants before a rollback.
+- **Tests:** `tests/test_agent_maintenance_probe.py`, probe section of
+  `tests/test_fleet_maintenance.py`.
+
+## Gateway: network path agent → thermoctl and token file (2026-12-04, card 8ACFE50A)
+
+- **thermoctl in the image's compose file:** `image/common/agent-compose.yml` has a second
+  service `thermoctl` (`thermoctl:current`, `pull_policy: never`, data in
+  `/var/lib/thermoctl`, port only `127.0.0.1:8000`). The agent gets
+  `THERMOCTL_URL=http://thermoctl:8000` and reaches it over the shared project network.
+- **Start:** `thermoctl.service` → `thermoctl-start`: secret key once per device
+  (`/etc/thermoctl-agent/thermoctl.env`, root:docker 0640: the watchdog, group docker, runs
+  `compose up agent` from the same file and compose reads every service's env file), then `docker compose up -d --pull never
+  --no-recreate thermoctl` (a digest the agent swapped survives the next boot).
+- **Token:** `thermoctl-agent-token.timer` (every 10 min) → `thermoctl-agent-token`: after
+  thermoctl's first setup it issues a token with only `health.read` for the first active user
+  holding that right (audit source `system`) and writes
+  `/var/lib/thermoctl-agent/thermoctl-token` (0600, uid 10002). A revoked or invalid token is
+  replaced on the next run; before the setup it does nothing. The old token is read with the
+  agent's uid (`setpriv`), the new one written via a temp file in root's `/var/lib` (no
+  symlink in the agent's directory can redirect root). Known limits: any working token with
+  `health.read` is kept; old tokens are revoked by name `thermoctl-fleet-agent`.
+- **Tests:** `tests/test_gateway_thermoctl_e2e.py` (real thermoctl and agent images, the shipped
+  compose file and scripts, heartbeat from inside the agent service reports `reachable=true`,
+  also after the token was revoked; CI job `gateway-e2e`, root on the runner),
+  `tests/test_image_thermoctl_units.py`, `tests/test_image_config.py` (compose check),
+  `tests/test_image_install_sh.py`.
+- **Open:** (1) preloading `thermoctl:current` at image build, like the agent image (already
+  open). (2) **Found on the way:** the shipped agent service has no `command:`, so the image's
+  default `python -m agent` only prints usage and exits; `tools/mac-test-vm.agent-compose.local.yml`
+  sets `["python", "-m", "agent", "run"]`. Until fixed a real gateway sends no heartbeat at all
+  -- needs its own card (registration on first boot belongs to it).
+- **Deploy note:** still no rollout to real gateways (the deploy note of 0DC50CB8 stands until
+  the image with these units is flashed).
+
+## `.env` in the project folder like Todolino/Timetrack (2026-12-04, card 42E0A609)
+
+- One template `.env.example` in the repository root (blocks `swarm` and `compose`); the old
+  `deploy/swarm/stack.env.example` and `deploy/compose/.env.example` are gone. Both `setup.sh` write
+  `./.env` (mode 0600) in the root of the deploy checkout, only with their own block.
+- `deploy/swarm/lib.sh` and `scripts/db-common.sh` read `./.env`; for one release they fall back to
+  the old file with "bitte nach ./.env umziehen" and stop when both exist. Compose follows the
+  rulebook command `docker compose --env-file .env -f deploy/compose/compose.yaml`.
+- Deploy export (`deploy-branch.yml`, `scripts/check-deploy.py`) carries `.env.example`.
+- Docs: `docs/SWARM.md` ("Umzug nach ./.env", way back with `mv .env deploy/swarm/stack.env`),
+  `docs/BETRIEB.md`, `deploy/branch/README.md`. Tests: `tests/test_env_location.py`.
+- `regelwerk_pruefen.py`: ENV-WURZEL and ENV-ORT green. Open from the rulebook (own cards):
+  UPDATE-DRYRUN, UPDATE-RUECKWEG, STATELESS (MariaDB in the Swarm), SECRETS, MIGRATION-JOB.
+
+## thermoctl alarm: order, wording, counts (2026-12-04, card 0DC50CB8)
+
+- Apartment overview: the status notice stands above the Zigbee panel; the fault panel
+  does not say "Keine offenen Störungen" while the status is an alarm.
+- "Agent aktualisieren" for missing storage values only for agents before protocol 14.
+- Terms: "Meldet sich nicht" (symbol offline) and "thermoctl nicht erreichbar" (symbol
+  server). "Erreichbar" does not count an apartment with unreachable thermoctl.
+
+## Swarm follow-up after review f-fc0e53eb (2026-12-04, card 5F4E8E9A)
+
+- `docker.yml` tags `:latest` on every push to `main` (rulebook F1), test in `tests/test_workflows.py`.
+- `docs/SWARM.md`: way back to the old operating files for both paths (overlay kept / switched to
+  the port); the old `lib.sh` rejects any `PUBLISHED_PORT` line and needs `FLEET_PROXY_NETWORK`.
+- Env location (`.env` in the project folder, rulebook ENV-WURZEL/ENV-ORT) deferred to its own card 42E0A609
+  (rulebook F5), see `docs/entscheidungen.md`.
+
+## Swarm: published port like Timetrack/Todolino (2026-12-04, card 5F4E8E9A)
+
+- `deploy/swarm/stack.yaml` publishes 8000 through the routing mesh
+  (`${PUBLISHED_PORT:-28000}`, `mode: ingress`), security comment as in Timetrack (firewall
+  only for the proxy, `FLEET_UI_TRUSTED_PROXIES` = ingress subnet).
+- No mandatory overlay: `setup.sh IMAGE_REF STACK`; an existing proxy overlay only via
+  untracked `deploy/swarm/override.yaml` (`override.example.yaml`, exported to `deploy`).
+  `update.sh` stops when `FLEET_PROXY_NETWORK` is set without `override.yaml`.
+- `docs/SWARM.md`: "Port und Firewall", "Proxy-Overlay (optional)", "Rückweg für bestehende
+  Overlay-Installationen". `tools/swarm-e2e.sh` checks the published port end to end and the
+  way back over the overlay.
+- `opentelemetry-api<1.46` in the `fleet` extra: with 1.46.0 (released 2026-12-04) fastapi
+  0.165.1 answered every request with 500 (`get_logger()` signature). Without the cap every
+  freshly built image and the N-1/browser CI jobs break. Lift it once fastapi is fixed.
+
+## Entflechten L2: Zeit- und Dauertexte an einem Ort (2026-12-04, Karte 0CE6E3EB)
+
+- **Eine Quelle:** `fleet.storage` besitzt `naive_utc`, `BERLIN` und `wear_day` (vorher in
+  `storage_wear`, das `BERLIN` wegen des Imports durch `storage` nicht holen kann).
+  `fleet.ui_format` reicht `naive_utc` und `BERLIN` weiter und hält `duration_text`,
+  `relative_duration`, `format_activity_time` und `format_stand` (vorher `ui_portfolio`).
+- **Entfallen:** 8 naive-UTC-Kopien (`ui_apartment`, `ui_house`, `ui_tasks`, `ui_users`,
+  `ui_auth`, `alarms`, `rollout`, `maintenance`) und 3 Inline-Umrechnungen
+  (`maintenance_mcp`, `ui_external`), 3 Dauertexte, 2 weitere `ZoneInfo("Europe/Berlin")`.
+  Richtung: `ui_format` → `storage`, nie umgekehrt; Nicht-UI-Module importieren aus `storage`.
+- **Sichtbares Verhalten:** unverändert, alle UI-Tests unverändert grün.
+- **Tests:** `tests/test_ui_format.py` prüft, dass kein `fleet/*.py` außer `storage`/`ui_format`
+  eine eigene Kopie oder die Berlin-Zone enthält und `storage*.py` kein `fleet.ui_*` importiert.
+
+## Konzept Wohnungs-Gateway, Hardware (2026-12-04, Karte 4366C90C)
+
+- `docs/konzept-wohnungs-gateway.md`: Stand nach der Bestellung vom 2.12. Empfehlung CM5
+  (2 GB, 64 GB eMMC, WLAN) auf CM5-IO-WIRELESS-BASE, Dongle Max, SIM7600G-H-M.2,
+  ca. 349 € je Wohnung ohne Raumgeräte. Vergleich der Kandidaten, Variante „nur Cloud“,
+  LTE-Klassen, Datenvolumen (SSE-Ping und Heartbeat-Verbindung nachgerechnet), Strom.
+- Reines Konzept, kein Code. Offene Entscheidungen als Fragen an der Karte; Messwerte
+  folgen aus den Pilotkarten BAC55EB3, EC15624B, 9AB7690F.
+- Fassung 4 (Nachforderung aus der Abnahme): Thread mit zweitem Stick als spätere Option
+  (Pilot nur Zigbee), Maße und Hutschienenbreite (ca. 10 TE samt Netzteil), RAM-Bedarf
+  je Dienst (ca. 530–1.000 MiB, Grund für den Ausschluss des Pi Zero), Produktfotos nur
+  im PDF, neue Fragen 4b (Netzteil/Kühler) und 6 (Thread im Muster). Das alte
+  CM4-Konzept im thermoctl-Repo trägt einen Hinweis „überholt“.
+- Fassung 4.2 (Antworten vom 4.12.): Netzteil HDR-30-12 und Kühler CM5-FAN-3007-B-5V
+  bestätigt (Frage 4b), Kühler in der Strombilanz (ca. 3,5–5,7 W, Spitze 15–20 W);
+  Muster nur Zigbee, zweiter Stick für Thread erst mit Thread-Geräten (Frage 6).
+  Beide Entscheidungen stehen auch in `docs/entscheidungen.md`.
+
+## Agent state files only via `safe_io.write_bytes_safe` (2026-12-04, card 596DFD77, L1)
+
+- All 12 hand-rolled `.tmp` + `write_text` + `replace` writers (`loop.py` 7, `commands_channel.py` 2,
+  `heartbeat_sender.py`, `reauth_backoff.py`, `registration.py` status file) now use
+  `write_bytes_safe`; the `_atomic_write_text` helpers are gone. Test:
+  `tests/test_agent_state_files_symlink.py` (symlink on `<name>.tmp` never hits the victim).
+- Modes: 0644 for what the watchdog (own user) reads (`state.env`, `health.env`, LED status) and the
+  registration status file, 0600 for the rest. `write_bytes_safe` now `fchmod`s, so the mode no
+  longer depends on the umask. `watchdog/check_contract.sh` green.
+- The analysis named the device private key at `registration.py:246`; that line was only the
+  status file (the key already goes through `_write_private_file`).
+
+## thermoctl not reachable is an alarm (2026-12-04, card 0DC50CB8)
+
+- Alarm `thermoctl_unreachable`, urgency high (specification section 8); all-clear with the
+  first heartbeat that reaches thermoctl again. A silent apartment keeps the alarm open.
+- House tile, apartment chip, overview inbox and apartment list say "thermoctl nicht
+  erreichbar", never "In Ordnung"; the status follows the latest heartbeat.
+- "unbekannt" values name the reason and the next step (`fleet/templates/ui/_unknown_hint.html`).
+- Network path and token file: done with card 8ACFE50A (entry above).
+
+## Entflechten L3: ein Testzertifikat-Erzeuger statt vier (2026-12-04, Karte 4912AE25)
+
+- `tools/test_tls.generate_ca_and_leaf(sans, not_before=, not_after=)` ersetzt die vier
+  Kopien in `tests/tls_support.py`, `tools/e2e/gen_test_ca.py`,
+  `tools/mac_test_vm/fleet_local.py` und `tools/sim/env/tls.py` (Befund B9). `tests`
+  importiert `tools`, nie umgekehrt. Kein Produktcode berührt.
+- `tools/e2e/02_setup_fleet.sh` ruft `python -m tools.e2e.gen_test_ca` aus der
+  Repo-Wurzel auf.
+- `tools/mac-test-vm`: `127.0.0.1` steht jetzt als IP-Eintrag im Zertifikat (vorher ein
+  DNS-Name, der bei Verbindungen auf die IP nie passte).
+- Tests: `tests/test_tools_test_tls.py` (SAN-Liste, `not_before` in der Vergangenheit,
+  Kette, CLI mit echtem Handshake).
+
+## Restricted maintenance shell over thermoctl-fleet-mcp (2026-12-04, card 068303EB)
+
+- **Tool `shell`** (protocol 16): one command line per call, own grant class `shell`
+  (alone, at most 1 h; fleet UI, signer and agent each enforce it), for every gateway,
+  no `pilot_mode` gate. The agent checks the signed grant like every maintenance
+  request and cuts each command to min(15 s, seconds left of the grant minus a 3 s stop margin).
+- **On the gateway** (`image/common/shell/`, `install.sh` step 4c): account
+  `thermoctl-wartung` without root or groups, one systemd unit per command via
+  `/run/thermoctl-shell/shell.sock` (mounted into the agent container), tenant data,
+  secrets, container configs, Wi-Fi profiles, journal, boot partition, system D-Bus
+  inaccessible, own network namespace, sudo only for `thermoctl-shell-hilfe dienste`.
+- **Signer:** fleet-wide budget of 4 shell grants per rolling hour
+  (`--max-shell-grants-per-hour`), because the web service holds the signer token.
+- **Audit:** command and exit code in the agent's local log and in fleet's
+  `maintenance_audit` (migration 0026, adds two nullable columns); the output is never
+  logged or stored -- fleet hands it to the MCP call from memory, a late answer is dropped.
+- **Docs:** specification section 7 ("Restricted shell") and 21.4 ("Decided afterward"),
+  `image/common/technician/README.md`, privacy draft
+  `docs/datenschutz-fernwartung-entwurf.md`, three entries in `docs/entscheidungen.md`.
+- **Tests:** `tests/test_agent_maintenance_shell.py`, `tests/test_fleet_maintenance.py`,
+  `tests/test_image_shell.py`; `tests/test_shell_e2e.py` on a real systemd host (CI job
+  `shell-e2e`, root on the runner).
+- **Maintenance page after review of the screenshots (light/dark, 390 px/1440 px):** the
+  command wraps in its column instead of pushing "Rückgabe" out of the card; on phones the
+  exit code carries its own label; "Widerrufen" in the grants table is the outlined danger
+  button (was dark red on red, from card 727E6FCC).
+- **Grant form and audit after the acceptance review ("Needs changes"):** the duration
+  is empty by default and takes the kind's own default (8 h, shell 1 h), so a shell grant
+  with the defaults is issued instead of refused; fractions like 0,5 are allowed (no
+  integer pattern). A refusal keeps gateway, kind, reason and duration, sits in the form
+  (`#grant-heading`, also on a phone) and marks the field (`aria-invalid`,
+  `GrantError.field`). The audit shows German tool and result names, the exit code with
+  its meaning ("2 · Befehl meldet Fehler"), and a command stopped at its 15 s limit as
+  `command_timeout` instead of `ok`. On phones every value of the three tables carries
+  its column name (`labeled-cards`). Covers card 960F86E4.
+  Cross-review of PR #36 (no high/medium): the signer check comes before the form
+  checks, a gateway gone since loading is not silently replaced by the first one, the
+  limit label names no fixed 15 s (shorter near the grant's end), escaping is tested.
+  Screenshots then showed the desktop audit table 28 px past its card ("uptim|e",
+  "Rückgabe" cut off): the table wraps now and the command keeps 16ch; browser test
+  `test_the_maintenance_audit_stays_inside_its_card` (1440/390 px).
+- **Acceptance round 2 (nits):** after "Freigabe erteilen" the page says so above
+  "Aktive Freigaben" (gateway, kind, valid until) and marks the new row
+  (`?erteilt=<grant id>`, only for the person's own grant); an equal grant of theirs
+  still active for the same gateway is pointed out with the hint to revoke what is no
+  longer needed (a colleague's grant is never counted). Cross-review of PR #45 (no
+  high): own grants only, plural, row mark in the phone cards, one source for the
+  signer text. The screenshots then showed the new row's phone card white around its
+  marked cells (`tr:last-child` came later in the CSS): the rule now sits at the end,
+  browser test `test_the_new_grant_row_is_marked_as_a_whole_card`. "Signierdienst
+  nicht eingerichtet" names who sets it up (whoever runs the fleet server) and the two
+  variables. Not done: a time for "Später erneut versuchen" -- only the signer knows its
+  window.
+- **Open:** (1) not yet run on a real gateway (Pi/amd64 image) -- no device in this card.
+  (2) `open_access` stays the stage-2 placeholder with its `pilot_mode` check; nothing uses
+  it. (3) The privacy draft needs the owner's names, retention period and legal basis.
+
+## Pflege-Runde: Entflechten-Analyse und Ponytail-Audit (2026-12-04, Karte 3ACB6732)
+
+- Nur Analyse, kein Code geändert. Bericht: `docs/entflechten-2026-12-04.md`
+  (14 Befunde, Lösungen L1 bis L9).
+- Drei Aufräumkarten im Backlog, alle gegen doppelte Lösungen:
+  - L1: Zustandsdateien im Agenten nur über `agent.safe_io.write_bytes_safe` (12
+    Handkopien).
+  - L2: Zeit- und Dauertexte der Fleet-UI an einem Ort (`fleet/ui_format.py`).
+  - L3: ein Testzertifikat-Erzeuger statt vier.
+- Rest als „Später“ im Bericht, darunter die Aufteilung von `fleet/storage.py` (8794
+  Zeilen) und die Prüfung, ob `tools/e2e` noch läuft.
+
+## Heartbeat from `run`, reading thermoctl (2026-12-04, card 0DC50CB8)
+
+- **`run` sends a heartbeat every 120 s** (first one at once), buffer of 240;
+  `report_now` sends one at once and fails if it was not delivered.
+- **Reader** `agent/thermoctl_reader.py`: `GET /api/v1/health` (thermoctl, token with
+  `health.read`). Flags `--thermoctl-url` (default `$THERMOCTL_URL`, else
+  `http://127.0.0.1:8000`) and `--thermoctl-token-file` (default
+  `<data-dir>/thermoctl-token`). Not readable: `thermoctl.reachable=false`, `control`
+  and `devices` absent.
+- **Protocol 15:** version, mode, control, devices and the system values may be
+  unknown (`null`); Fleet shows "unbekannt". Upgrade Fleet before the agents.
+- **Tests:** `tests/test_agent_heartbeat_run_e2e.py`,
+  `tests/test_agent_thermoctl_reader.py` (real thermoctl; CI job `thermoctl-e2e`).
+- **Open:** (1) network path and token file: done with card 8ACFE50A. (2) LED
+  `fault`/`control` are still `unknown`.
+
+## CI-Lärm: keine Doppelläufe, keine Uhrzeit-Abhängigkeit (2026-12-04, Karte D837E75D)
+
+- **Trigger:** `ci.yml`, `go.yml` und `image.yml` liefen bei `push` auf jedem Branch und
+  zusätzlich bei `pull_request`, also lief jeder PR-Commit doppelt. Pushes starten sie jetzt
+  nur auf `main` (`image.yml` dazu Tags `v*`). Ein Feature-Branch läuft über seinen PR,
+  ohne PR per `workflow_dispatch` von Hand (`ci.yml`). `docker.yml` filterte schon.
+- **concurrency** in allen vier: eine Gruppe je PR, ein neuer Commit bricht den alten Lauf
+  ab. Außerhalb eines PR hat jeder Lauf über `run_id` eine eigene Gruppe, so verdrängt auf
+  `main` kein Lauf einen anderen. Test: `tests/test_workflows.py` (verlangt auch die
+  `v*`-Tags in `image.yml` und `docker.yml`, Kreuzreview).
+- **Uhrzeit:** Die Suite lief einmal mit der Uhr auf 23:59:30 UTC und einmal auf 12:00
+  (time-machine, nur lokal). Allein um 23:59:30 rot waren der Pentest-Check
+  `agent_rejects_bad_desired_state` (Positivkontrolle im geschlossenen Update-Fenster) und
+  `test_reconciler_attempt_real_docker_no_health_...` (Wanduhr). Der Check rechnet jetzt
+  mit fester Mittagszeit. Die Deadline-Tests nutzen `running_clock_from` (`tests/conftest.py`),
+  eine Uhr ab Mittag, die in Echtzeit läuft. Die Kartenfälle `test_agent_reconcile:717` und
+  `test_ui_zigbee_layout:404` waren schon behoben (ed2e770, a47882f).
+- **Offen:** thermoctl hat dieselben Doppel-Trigger, das ist eine eigene Karte im
+  thermoctl-Projekt.
+
+## Zigbee-Netz, Abnahme-Nit Runde 8 (2026-12-04, Karte 1E9E3185)
+
+- **Einleitung `/ui/funk`** in kurzen Sätzen ohne Semikolon: „Empfang je Wohnung nach der
+  letzten Netzkarte ihrer Basisstation. Gemessen wird die Empfangsstärke (LQI, 0 bis 255):
+  unter 60 schwach, 60 bis 129 mittel, ab 130 gut. Ein Gerät ohne Pfad zur Basisstation
+  zählt als schwach.“ Danach unverändert der Satz zur Sortierung, „Ohne Netzkarte“ und
+  „Keine Angabe“ (Wortlaut siehe Runde 7). Der Test liest die Grenzen aus `WEAK_BELOW` und
+  `GOOD_FROM` (`protocol/zigbee_topology.py`) und lässt höchstens sechs Sätze zu, jeder
+  höchstens 25 Wörter.
+
+## N-1 check for fleet/migrations (2026-12-04, card 8A8DB16F)
+
+Transferred from thermoctl (cards 59CE18DD, PR #15/#16). Rule: a migration
+only adds; removing, renaming, narrowing follow one release later, or the
+migration carries `n_minus_1_ausnahme = "reason"`.
+
+- `tools/n_minus_1_check.py`: exports the last release before HEAD (`git
+  archive`), migrates a fresh database with this state, fills it, then runs
+  the predecessor's own code against it: reads every model, writes (property,
+  apartment) and starts a real `uvicorn` whose `/healthz` must answer.
+  Unlike thermoctl no registry image and no Docker is needed; unlike thermoctl
+  the fleet service does not check the Alembic revision at start, so no
+  revision stamp is required.
+- `tests/test_n_minus_1_migrations.py`: real migrations pass (v0.1.0 vs 0025);
+  red proof: a renamed column and a NOT NULL column without default fail the
+  check; an excepted rename is reported with exit 0.
+- CI job `n-minus-1` (SQLite and MariaDB, skip = failure).
+- Disclosed limit ("exception window"): until the next release one marked
+  migration excuses every further unmarked one; all unknown revisions are named.
+- Open: PostgreSQL is supported by the tool (`--server-url`) but not in CI.
+
+## Zigbee-Netz, Kreuzreview Runde 7 (2026-12-04, Karte 1E9E3185)
+
+- **Schwache Zweige zuerst, ohne neue Linien durch fremde Symbole:** Die Reihenfolge
+  „schwach zuerst“ (oben, mittig im Fächer) gilt nur, wenn sie nicht mehr Linien durch ein
+  fremdes Symbol hat als die Reihenfolge der Meldung; sonst gilt diese (Gleichstand:
+  schwach zuerst). Gezählt wird an der fertigen Zeichnung (ganze Pixel, Kurven wie
+  gezeichnet) mit `foreign_crossings`, demselben Maß wie im Test, nach jeder Linie,
+  Baumkanten eingeschlossen. Dafür wird das Netz zuerst in der Reihenfolge der Meldung
+  ausgelegt, dann „schwach zuerst“, abgebrochen, sobald diese mehr Kreuzungen hat (Netz
+  am Protokolllimit: 1,16 s Rechenzeit, vorher 1,05 s). Geprüft an Zufallsnetzen 1 bis
+  200 und einem Baum mit 307 Geräten. Die zwischenzeitliche
+  Bahnführung (dae6ddb) ist zurückgenommen. Grenze: Linien, für die `_bend` keine freie
+  Kurve findet, laufen weiter gerade durch ein Symbol, wenn das schon in der Reihenfolge
+  der Meldung so ist -- wie auf `main` (z. B. neun Router, Endgerät an Router 4, Verbindung
+  von Router 9; in den Zufallstestnetzen 4 bis 11 Linien je Netz). Nicht Teil dieser Runde.
+- **Schmaler Rahmen:** Beim Laden und nach jeder Größenänderung steht der sichtbare
+  Ausschnitt mittig über allen schwachen Geräten zusammen (auch ohne Pfad), bis man selbst
+  verschoben hat, und wieder, sobald es zwischendurch ganz in den Rahmen gepasst hat;
+  ohne schwache Geräte über der Mitte. Grenze: Sind die schwachen Geräte
+  zusammen breiter als der Rahmen (auf 390 px ab etwa 320 px, z. B. sechs schwache
+  Endgeräte an einem von acht Routern), sind nur die mittleren ganz zu sehen; der
+  Verschiebe-Hinweis steht dann darüber.
+- **Einleitung `/ui/funk`** sagt die echte Reihenfolge („Sortiert ist nach der Zahl der
+  Geräte ohne Pfad, die meisten zuerst, dann nach dem schlechtesten LQI, der niedrigste
+  zuerst.“); „Keine Angabe“ umfasst „ihre Netzkarte zeigt außer ihr selbst nichts oder nur
+  verbundene Geräte ohne Empfangswert“ (auch eine Karte nur mit Koordinator samt LQI).
+- **Tests:** Zweigreihenfolge mit dem schwachen Gerät am dritten Router (scheitert ohne
+  `roots.sort`); Bildunterschrift muss die Gerätezahl der Seite genau nennen; die Seite
+  zeichnet jede Linie genau als `PlacedLink.path`, Kurven eingeschlossen.
+
+## Zigbee-Netz, Abnahme-Nits Runde 6 (2026-12-04, Karte 1E9E3185)
+
+- **Schwache Geräte zuerst sichtbar:** Ein Zweig mit schwachem Gerät steht zuerst um den
+  Koordinator (oben), schwache Kinder in der Mitte des Fächers ihres Routers. Im
+  30-Geräte-Netz (29 Geräte und Koordinator) stehen auf 390 px beim Laden beide schwachen
+  Geräte (LQI 40 oben, ohne Pfad im Band) samt Warnring, Warndreieck und Beschriftung im
+  sichtbaren Teil des Rahmens; natürliche Größe, kleinste Schrift 12 px (Test: mindestens
+  11). Grenze und Ausschnitt: siehe Runde 7.
+- **Keine Leerfläche im Ring:** Das Diagramm endet einen Rand unter dem tiefsten Gerät
+  statt unter dem äußeren Ring (`_bottom_edge`); ein Ring wird nur deutlich (mehr als ein
+  Ringabstand) über seinem Tiefpunkt gekürzt, sonst ganz gezeigt. Ringe enden an der
+  Bandlinie. 30-Geräte-Netz: Höhe 988 → 721 px, höchster leerer Streifen 245 → 32 px
+  (Test: höchstens 104 px, für alle Testnetze); kleine Netze unverändert.
+- **Einleitung `/ui/funk`** ohne doppelte Verneinung (Wortlaut siehe Runden 7 und 8).
+  Test legt jeden Fall aus `fleet/ui_signal.py` an.
+- **Zählung:** Bildunterschriften und Diagrammname zählen wie die Seite („29 Geräte und
+  Koordinator“, `aria-label` „Netzdiagramm: Koordinator und 29 anonyme Geräte, davon 2
+  schwach; …“).
+
+## Zigbee-Netz, Abnahme-Nits Runde 5 (2026-12-04, Karte 1E9E3185)
+
+- **Bild `fleet-funkuebersicht-gut-und-ohne-karte-*`** reicht bis „Keine Angabe“. Einleitung,
+  Kopfzeile, „Ohne Netzkarte“ und „Keine Angabe“ haben je einen Rahmen; die Tabelle ist
+  ganz zu sehen, hat aber keinen eigenen (er lag über der Kopfzeile und strich sie durch).
+- **Verschiebe-Hinweis** über dem Wohnungsdiagramm: Auf aktuellem `main` erschien er im
+  Browser nur bei Überlauf, auch nach Größenänderung ohne Neuladen (geprüft bei 390, 768,
+  1024 und 1280 px, kleines und 30-Geräte-Netz). Text jetzt „Das Diagramm ist breiter als
+  der Platz hier und lässt sich waagerecht verschieben.“; Maßstab ist der Rahmen, nicht der
+  Bildschirm (bei 1024 px ist das 30-Geräte-Netz schmaler als der Bildschirm, aber breiter
+  als der Rahmen). Browsertest prüft Größenänderungen ohne Neuladen (Marke auf `window`).
+
+## Zigbee-Netz, Nachforderung Runde 5 (2026-12-03, Karte 1E9E3185)
+
+**Funkübersicht `/ui/funk`, eine Messart:** Eingestuft (schwach/mittel/gut) wird nur nach
+dem LQI der Netzkarte (schwach unter 60, gut ab 130). Jede eingestufte Wohnung steht in
+der Tabelle, auch die guten (Reihenfolge siehe Runde 7). Eine Wohnung, die
+sich ohne Netzkarte meldet, wird nicht eingestuft: Sie steht nur unter „Ohne Netzkarte“,
+mit dem Rohwert der früheren Messart („Signal 80 von 100 (frühere Messart)“), ein „!“ nur
+unter 30 (Alarmgrenze aus Spezifikation Abschnitt 8; dieser Alarm bleibt im Posteingang
+und im Zähler der Seitenleiste und verlinkt hierher). Die Kopfzeile kommt aus
+`SignalView.summary` und benutzt die Wörter der Abschnitte: „2 schwach · 1 mittel · 1 gut
+· 1 ohne Netzkarte · 1 keine Angabe“; jede Zahl ist eine Zeilenzahl der Tabelle bzw. des
+gleichnamigen Abschnitts. „Keine Angabe“ beginnt mit einem Satz; Ursache und nächster
+Schritt stehen an der Zeile („hat sich noch nie gemeldet – Einrichtung der Basisstation
+prüfen (Strom, Internet, Registrierung)“ bzw. „Netzkarte ohne Empfangswerte – …“). Der
+Verschiebe-Hinweis über dem Wohnungsdiagramm wird verborgen ausgeliefert; `shell.js`
+blendet ihn nur ein, solange der Rahmen waagerecht überläuft (auch bei Größenänderung).
+Tests: `tests/test_ui_signal.py`, `tests/test_ui_zigbee_texts.py`, Browsertest
+`test_gateway_report_reaches_zigbee_overview_and_apartment` (neues Bild
+`fleet-funkuebersicht-gut-und-ohne-karte-*`; Hinweis bei 1280 px verborgen, bei 390 px mit
+30 Geräten sichtbar).
 
 ## Wartungszugang: thermoctl-fleet-mcp, Sehen und Prüfen (2026-12-03, Karte 727E6FCC)
 
@@ -107,12 +538,11 @@ die Variable steht dort nicht. Nur wenn sie sich meldet, aber keine Karte schick
 der Hinweis zum Einschalten, in Alltagssprache; Variable und Pfad stehen abgesetzt unter
 „Für die Einrichtung:“ (`.zigbee-setup`). Auf `/ui/funk` gilt dasselbe: Unter „Keine
 Angabe“ stehen nur Basisstationen ohne jeden Wert, nie gemeldete markiert („hat sich noch
-nie gemeldet“) mit derselben Ursache und Wortwahl wie auf der Wohnungsseite („Die
-Basisstation hat sich noch nie gemeldet … Einrichtung der Basisstation prüfen“), eine
-Karte ohne Empfangswerte mit eigenem Satz. Der Hinweis zum Einschalten samt Variable
+nie gemeldet – Einrichtung der Basisstation prüfen …“, wie die Meldung auf der
+Wohnungsseite), eine Karte ohne Empfangswerte mit eigener Ursache an der Zeile. Der Hinweis zum Einschalten samt Variable
 steht nur unter „Ohne Netzkarte“ (`.signal-no-map`) und nur, wenn sich mindestens eine
-Basisstation meldet, aber keine Karte schickt; eine solche steht mit der früheren Messart
-in der Tabelle oder zählt als gut, nie unter „Keine Angabe“. Der Block nennt die
+Basisstation meldet, aber keine Karte schickt; eine solche steht nur dort, nie unter
+„Keine Angabe“ (Einstufung siehe Runde 5). Der Block nennt die
 betroffenen Basisstationen wie „Keine Angabe“ (Link zur Wohnung, Name oder Kennung,
 Liegenschaft), damit klar ist, wo die Netzkarte einzuschalten ist; der Zähltext bleibt. Handbuch der Basisstation
 entsprechend nachgezogen. Begriff für das Gerät in allen
@@ -158,8 +588,17 @@ heartbeat refused by an older fleet: fleet must be upgraded before agents (cross
 with a captured `mmc extcsd read` as fallback for kernels without the attributes;
 `data_path`/`staging_path` are passed in by the collector (mount layout of the agent
 container); everything best effort (`None`, never an exception). Test fixture: real CM4 output
-(`tests/fixtures/emmc/`). **Open:** `collect_heartbeat` is still the P2.3 stub, so the
-collector has to pass `read_storage_report()` into `Heartbeat.storage` once it exists.
+(`tests/fixtures/emmc/`). **Collector (card 8FE03FDC):** `agent.loop.collect_heartbeat`
+assembles the heartbeat (`protocol_version`, `sent_at` time zone aware only) and fills
+`storage` via `read_storage_report(sys_root, data_path=…, staging_path=…)`;
+`agent.loop.send_heartbeat` is a thin call into `agent.heartbeat_sender` (buffer of
+240, section 5). Mount layout: `data_path` defaults to `/var/lib/thermoctl` (already
+mounted read-only in `image/common/agent-compose.yml`, `statvfs` works read-only; no
+separate `data` partition yet, so today it measures the root file system),
+`staging_path` defaults to none until the update staging directory exists, so
+`staging_used_bytes` stays unknown instead of a made-up 0. E2E
+(`tests/test_agent_collect_heartbeat.py`): collected on a fake eMMC sysfs, sent over
+real TLS to the real fleet app, `storage` and the wear-history row arrive.
 **Fleet:** migration 0024 `storage_wear_days`, one row per gateway and UTC day (last
 levels of the day, `written_bytes` summed from counter differences; reboot = counter
 restarts; a repeated or older heartbeat is skipped, so nothing counts twice; a
@@ -206,17 +645,19 @@ title follows the worst finding ("eMMC verschleißt", "Datenbereich wird knapp",
 and links to `#speicher`. Staging shows its reference size ("1,9 GB von 2 GB").
 Wording: panel "Datenträger" with row "Speichermedium", list column "Datenträger",
 Basisstation panel "Arbeitsspeicher frei" (was "Freier Speicher"); the generic
-`system.disk_free_percent` ("Plattenplatz frei", source not defined by the
-specification) is only shown while the agent does not report the data area. The panel
+`system.disk_free_percent` ("Plattenplatz frei", free share of the file system with thermoctl's data,
+specification section 5) is only shown while the agent does not report the data area. The panel
 says from when its values are ("Stand <Empfangszeit>") and marks them "veraltet" while
 the absence alarm is open. Daily values are a folded, visible list ("Tageswerte
 anzeigen") instead of tooltip only; today's bar is an outline, missing days a stub in
 the muted text color (contrast). The older-agent sentence names the next step (update
 the agent). Demo seed: SD card with 14 days of history, a gateway with the data area at
 4 % and 3.4 GB staging, one with 3 filesystem errors, the not reporting apartment with a
-storage report (stale panel). **Still open:** the agent values reach Fleet only once
-`collect_heartbeat` exists (P2.3 stub, follow-up card); only ext4 errors are counted,
-no mmc I/O errors from the kernel log.
+storage report (stale panel). **Still open:** the collector exists since card
+8FE03FDC and is tested end to end, but nothing calls it in `run` yet, so no
+production gateway sends the values until a thermoctl reader (needs `/api/v1/health`)
+and the periodic sender exist (see above); only ext4 errors are counted, no mmc I/O
+errors from the kernel log.
 **Self-acceptance 3.12.:** the inbox puts red rows before amber ones across kinds
 (stable sort on `InboxItem.warn`, kind order kept within a colour), so "Datenbereich
 fast voll" no longer sits below an amber battery card.
@@ -230,6 +671,26 @@ chevron and the text colour of a control. Wohnungen list: an otherwise fine row 
 "Datenträger prüfen" in the storage tone instead of "✓ In Ordnung" beside a red badge,
 the state filter has "Datenträger prüfen" (every yellow or red storage light, whatever
 the status), and a silent station's storage light reads "… (veraltet)".
+
+**Acceptance check round 4 (3.12., "Needs changes"):** the round-3 wrap also broke the
+badge on the desktop, between "2" and "GB". `format_bytes` now joins number and unit with
+a no-break space, and the panel's label column takes only what the value leaves (at least
+8em), so the staging badge sits on one line at 1440 px and at 390 px. Browser test at both
+widths: no number split from its unit, one line on the desktop (red before the fix).
+
+**Acceptance check round 5 (4.12., "Needs changes"):** the write history counted and
+labelled days in UTC while "Stand" reads Berlin time, so between 0 and 1 o'clock (summer
+2) "heute, bisher" meant yesterday. `fleet.storage_wear.wear_day` gives the Berlin
+calendar day; the heartbeat fold keys its rows by it and the panel takes "today" from it.
+Tests at 23:59/00:00 in winter and summer (helper, fold, panel). The demo seed writes the
+SD card history at 03:00 and 21:00 Berlin time.
+No-break spaces keep "(0 von 14 Tagen)" in the projection text together (B3: on 390 px it
+wrapped after "(0").
+On a phone the two list filters share a row and "Filtern" gets its own, so a chosen filter
+reads in full ("Datenträger prüfen", "Alle Liegenschaften"; B2, browser test at 390 px).
+CI on this round caught an older flake: `test_reconcile_rolls_back_when_no_health_within_deadline`
+read the wall clock and failed when CI ran between 23:59 and midnight UTC (outside the
+00:00-23:59 update window). Its clock now starts at noon and advances in real time.
 
 ## MariaDB as a database option (2026-12-03, card 8EDA97AA)
 
@@ -323,7 +784,7 @@ einer Stunde warten); das Handbuch der Basisstation (`image/common/README.md`,
 „Zigbee-Netzkarte“) sagt dasselbe. Der Agent konfiguriert den
 thermoctl-Container weiterhin nicht um. „Prüfe vor Ort“ ist neutral formuliert,
 „Keine Heartbeats“ heißt „Keine Statusmeldung (Herzschlag)“, „x von 100 (Altwert)“ heißt
-„x von 100 (frühere Messart)“ und ist im Seitenkopf erklärt. Tests:
+„x von 100 (frühere Messart)“ und ist unter „Ohne Netzkarte“ erklärt. Tests:
 `tests/test_ui_zigbee_texts.py`.
 
 **Seitenleiste:** Das Symbol für „Zigbee-Netz“ fehlte, weil die Svelte-Navigation
@@ -335,7 +796,7 @@ und geöffnetes Menü bei 390 px: jedes Symbol gezeichnet, gleiche x-Position).
 
 ## Zigbee-Netz je Gateway und Wohnung (2026-12-02, Karte 1E9E3185)
 
-`/ui/funk` zeigt schwache und mittlere Wohnungen nach Empfangsstärke. Von dort führt
+`/ui/funk` zeigt alle Wohnungen mit Netzkarte nach Empfangsstärke. Von dort führt
 der Link zur anonymen Netzkarte auf der Wohnungsseite. Die Karte und die Textliste
 zeigen Rollen, Abstand zum Koordinator und LQI. Neues Messmaterial nutzt dieselben
 Schwellen wie thermoctl (0–255, schwach unter 60, gut ab 130). Frühere Meldungen behalten
@@ -521,10 +982,10 @@ on the path that answers (`select_initial_path`); `run` also keeps a daemon thre
 for the way back and the 15-minute standby probe.
 Step 5 (done): the technical tab of an apartment shows a "Verbindungsweg" row
 ("Hauptweg" / "Ersatzweg aktiv" plus the state of the other path) from the
-heartbeat's `fleet_path`. **Open:** the agent's heartbeat collector is still the
-`NotImplementedError` stub (`agent.loop.collect_heartbeat`), so nothing fills
-`FleetConnection.report()` into a real heartbeat yet -- whoever builds the
-collector passes it through.
+heartbeat's `fleet_path`. **Open:** `agent.loop.collect_heartbeat` takes
+`fleet_path=` since card 8FE03FDC, but no caller in `run` passes
+`FleetConnection.report()` yet (no periodic sender until thermoctl's
+`/api/v1/health` exists).
 Step 6 (done): `tools/flash_image.py flash` takes `--fallback-fleet-address` and
 `--fallback-certificate-fingerprint`, the flash wizard two optional fields; the
 same validation as the agent's (https, other host, own pin, both or neither)
@@ -13234,3 +13695,12 @@ Simulation, completed: 156-week usage run (3296 raw findings), pentest (43 check
 ## 2026-12-02: Alarm- und Störungslisten mit Hinweis und Seitenwechsel (Karte F67807D5)
 
 Wohnungsseite, Überblick: Die Listen „Alarme“ und „Störungen – Vergangen“ zeigen je 50 Einträge pro Seite (`fleet.ui_apartment.LIST_PAGE_SIZE`). Ab mehr als 50 Einträgen steht darüber „Zeige die letzten 50 von N“ (Gesamtzahl aus der Datenbank: `Storage.count_alarms_for_apartment` / `count_events_for_apartment`, Letzteres im gewählten Zeitraum) plus „Ältere anzeigen“ / „Neuere anzeigen“ (`?alarme_seite=` / `?stoerungen_seite=`, je Liste eigene Seite, Tab und Tage bleiben erhalten; ungültige Werte fallen auf die erste, zu große auf die letzte Seite). Leerzustand unverändert. Der Statuschip fragt offene Alarme über `has_open_alarm_for_apartment` ab, nicht über die sichtbare Seite. Karte 31A8C4A5 (Wartung: „Technische Details“) war auf main schon umgesetzt, keine Änderung.
+
+## Abnahme thermoctl-Zustand, Runde 3 nachgebessert (2026-12-05, Karte 0DC50CB8)
+
+Befunde 2–7 und die Nits der Abnahme f-4b82e4b7: eigenes Symbol für „thermoctl nicht erreichbar“,
+richtiger Grund bei fehlender Geräteliste, „Funkgerät N“ statt Funkadresse, Alarm in „Zuletzt
+passiert“, Modus und Bridge-Zustand deutsch und ohne Widerspruch zur Störung, Dezimalkomma,
+Handlungsbedarf-Aufschlüsselung vollständig, Zigbee-Hinweis ohne Netzkarte unter den Werten.
+Tests: `tests/test_ui_health_abnahme_r4.py`. Offen: die Alarm-Benachrichtigung wird nicht
+wiederholt (wie bei allen Alarmen).

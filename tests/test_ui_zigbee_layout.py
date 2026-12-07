@@ -27,7 +27,13 @@ from typing import Any
 
 import pytest
 
-from fleet.ui_zigbee import PlacedLink, PlacedNode, TopologyView, build_topology_view
+from fleet.ui_zigbee import (
+    PlacedLink,
+    PlacedNode,
+    TopologyView,
+    build_topology_view,
+    foreign_crossings,
+)
 from protocol.zigbee_topology import MAX_LINKS, MAX_NODES, MAX_REPORT_BYTES, ZigbeeTopology
 
 NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
@@ -149,7 +155,67 @@ def _dense_net() -> ZigbeeTopology:
     )
 
 
+def _nine_routers_net(parent: int = 3, other: int = 6, lqi: int = 40) -> ZigbeeTopology:
+    """Kreuzreview Runde 7, Befund 1: Koordinator, neun Router auf Abstand 1, ein
+    Endgerät (Nummer 11, LQI `lqi`) am Router mit Nummer `parent`, dazu eine Verbindung
+    vom Router mit Nummer `other` zu ihm. In der Reihenfolge der Meldung (so auf `main`)
+    läuft keine Linie durch ein fremdes Symbol; „schwache Zweige zuerst“ drehte die Router
+    so, dass die Querverbindung durch einen fremden Router lief und `_bend` keine Kurve
+    fand -- sie wurde gerade gezeichnet."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    nodes += [{"role": "router", "depth": 1, "lqi": 150} for _ in range(9)]
+    nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    links = [{"source": 0, "target": r, "lqi": 150} for r in range(1, 10)]
+    links.append({"source": parent - 1, "target": 10, "lqi": lqi})
+    links.append({"source": other - 1, "target": 10, "lqi": 30})
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+def _random_net(seed: int) -> ZigbeeTopology:
+    """Festes Pseudozufallsnetz: 40 Geräte auf Abstand 0 bis 4 und ohne Pfad, Baum plus
+    Querverbindungen auch über mehrere Ringe und ins Band. Solche Netze haben schon in der
+    Reihenfolge der Meldung Linien durch fremde Symbole (`_bend` findet nicht für jede
+    eine Kurve); geprüft wird nur, dass „schwache Zweige zuerst“ keine hinzufügt."""
+
+    state = seed
+
+    def draw(limit: int) -> int:
+        nonlocal state
+        state = (state * 1103515245 + 12345) % 2**31
+        return (state >> 8) % limit
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    for _ in range(39):
+        depth = None if draw(8) == 0 else 1 + draw(4)
+        role = "router" if depth is not None and depth < 4 and draw(3) == 0 else "end_device"
+        nodes.append({"role": role, "depth": depth, "lqi": 20 + draw(220)})
+    pairs: set[tuple[int, int]] = set()
+    for i, node in enumerate(nodes):
+        if node["depth"]:
+            inner = [j for j, n in enumerate(nodes) if n["depth"] == node["depth"] - 1]
+            if inner:
+                j = inner[draw(len(inner))]
+                pairs.add((min(i, j), max(i, j)))
+    while len(pairs) < 70:
+        a, b = draw(40), draw(40)
+        if a != b:
+            pairs.add((min(a, b), max(a, b)))
+    links = [
+        {"source": a, "target": b, "lqi": 20 + (a * 7 + b * 13) % 220} for a, b in sorted(pairs)
+    ]
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
 NETS = {
+    "neun-router": _nine_routers_net,
+    # Hier hat schon die Reihenfolge der Meldung eine Linie durch Router 5, die
+    # Reihenfolge „schwach zuerst“ keine.
+    "neun-router-schwach": lambda: _nine_routers_net(parent=5, other=9),
     "klein": _small_net,
     "browser-30": _browser_net,
     "30-zwei-router": _many_net,
@@ -229,6 +295,89 @@ def test_no_link_crosses_a_foreign_node(view: TopologyView) -> None:
                 continue
             gap = _distance(points, (node.x, node.y))
             assert gap >= NODE_SYMBOL, (link.source.label, link.target.label, node.label, gap)
+
+
+def _crossing_links(view: TopologyView) -> int:
+    """How many drawn links pass through a symbol that is not one of their ends --
+    counted here without any index or shortcut, every link against every symbol, as a
+    check on `foreign_crossings`, the measure the layout itself uses."""
+
+    count = 0
+    for link in view.links:
+        points = _points(link)
+        for node in view.nodes:
+            if node in (link.source, link.target):
+                continue
+            limit = COORDINATOR_SYMBOL + RIM if node.role == "coordinator" else NODE_SYMBOL
+            if _distance(points, (node.x, node.y)) < limit:
+                count += 1
+                break
+    return count
+
+
+def _random_tree(seed: int, size: int = 307) -> ZigbeeTopology:
+    """Festes Pseudozufallsnetz ohne Querverbindungen: jedes Gerät hängt an einem
+    zufälligen Router (Abstand 1 bis 4), LQI zufällig, also auch schwache."""
+
+    state = seed
+
+    def draw(limit: int) -> int:
+        nonlocal state
+        state = (state * 1103515245 + 12345) % 2**31
+        return (state >> 8) % limit
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    links: list[dict[str, Any]] = []
+    routers = [0]
+    for i in range(1, size):
+        up = routers[draw(len(routers))]
+        depth = nodes[up]["depth"] + 1
+        role = "router" if depth < 4 and draw(4) == 0 else "end_device"
+        lqi = 20 + draw(220)
+        nodes.append({"role": role, "depth": depth, "lqi": lqi})
+        links.append({"source": up, "target": i, "lqi": lqi})
+        if role == "router":
+            routers.append(i)
+    return ZigbeeTopology.model_validate(
+        {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+    )
+
+
+# Kreuzreview Runde 7, Wächter: Seed 22 nahm „schwach zuerst“ mit 15 statt 14 Linien
+# durch fremde Symbole (7-39 durch den Koordinator), weil der Wächter anders zählte als
+# gemessen; im Baum 72 (307 Geräte, nur Baumkanten) prüfte er die Schwelle nie (1 statt 0).
+NO_REGRESSION = {
+    **{f"zufall-{seed}": (lambda seed=seed: _random_net(seed)) for seed in range(1, 201)},
+    "baum-307": lambda: _random_tree(72),
+}
+
+
+@pytest.mark.parametrize("name", sorted(NO_REGRESSION))
+def test_weak_first_adds_no_line_through_a_foreign_symbol(name: str) -> None:
+    """Kreuzreview Runde 7, Befund 1: „Schwache Zweige zuerst“ darf keine Linie durch
+    ein fremdes Symbol hinzufügen, die es in der Reihenfolge der Meldung nicht gab --
+    gemessen an der fertigen Zeichnung. Linien, die schon dort durch ein Symbol laufen
+    (`_bend` findet keine freie Kurve), bestehen auch auf `main` und sind nicht
+    Gegenstand dieser Prüfung."""
+
+    report = NO_REGRESSION[name]()
+    weak_first = foreign_crossings(build_topology_view(report, NOW))
+    plain = foreign_crossings(build_topology_view(report, NOW, weak_first=False))
+    assert weak_first <= plain, (weak_first, plain)
+
+
+@pytest.mark.parametrize(
+    "name", sorted(NETS) + ["zufall-1", "zufall-2", "zufall-3", "zufall-22", "zufall-37"],
+)
+def test_crossing_measure_matches_a_plain_count_on_the_drawing(name: str) -> None:
+    """Der Wächter und der Test oben zählen mit `foreign_crossings`; hier wird dieses
+    Maß gegen eine Zählung ohne Index und Abkürzung geprüft, Linie gegen Symbol, an
+    beiden Reihenfolgen."""
+
+    report = {**NETS, **NO_REGRESSION}[name]()
+    for weak_first in (True, False):
+        view = build_topology_view(report, NOW, weak_first=weak_first)
+        assert foreign_crossings(view) == _crossing_links(view), (name, weak_first)
 
 
 def test_ring_labels_sit_in_a_gap_clear_of_every_link(view: TopologyView) -> None:
@@ -404,3 +553,106 @@ def test_dense_report_at_the_protocol_limit_is_laid_out_quickly() -> None:
     elapsed = time.process_time() - started
     assert len(view.nodes) == MAX_NODES
     assert elapsed < 8.0, f"{elapsed:.2f} s"
+
+
+# Höchste leere Waagerechte im Diagramm: zwei Ringabstände (2 × 52 px). Weniger ist
+# Abstand zwischen Ringen und Rand, mehr ist eine Leerfläche, die man scrollen muss,
+# ohne dass dort etwas steht. Vorher im 30-Geräte-Netz 245 px, ein Viertel der Höhe:
+# der untere Teil von Ring 2, in dem kein Gerät liegt (Abnahme Runde 6, Befund 4).
+EMPTY_STRIP = 2 * 52
+
+
+def _largest_empty_strip(view: TopologyView) -> tuple[float, float, float]:
+    """Höhe, Ober- und Unterkante des höchsten waagerechten Streifens, in dem weder ein
+    Symbol noch eine Beschriftung steht. Ringe zählen nicht: ein Bogen ohne Gerät
+    daran ist genau die Leerfläche."""
+
+    taken = []
+    for node in view.nodes:
+        taken.append((node.y - NODE_SYMBOL, node.y + NODE_SYMBOL))
+        if node.weak:
+            taken.append((node.y + node.label_dy - 12, node.y + node.label_dy + 3))
+    for ring in view.rings:
+        if ring.radius:
+            box = _label_box(ring.label, ring.label_x, ring.label_y)
+            taken.append((box[1], box[3]))
+    if view.no_path_band_y is not None:
+        taken.append((view.no_path_band_y, view.no_path_band_y + 21))
+    gaps = []
+    reach = 0.0
+    for top, bottom in sorted(taken):
+        if top > reach:
+            gaps.append((top - reach, reach, top))
+        reach = max(reach, bottom)
+    gaps.append((view.height - reach, reach, float(view.height)))
+    return max(gaps)
+
+
+def test_no_large_empty_strip_in_the_drawing(view: TopologyView) -> None:
+    """Abnahme Runde 6, Befund 4: Hängen alle Geräte an einem Router oben, bleibt der
+    untere Teil des äußeren Rings leer; die Zeichnung endet dann unter dem tiefsten
+    Gerät, statt den ganzen Kreis zu zeigen. Gilt für jedes Netz, auch die kleinen."""
+
+    height, top, bottom = _largest_empty_strip(view)
+    assert height <= EMPTY_STRIP, (height, top, bottom, view.height)
+
+
+def test_weak_devices_sit_in_the_middle_of_their_routers_fan(view: TopologyView) -> None:
+    """Abnahme Runde 6, Befund 4: Gerät 3 (LQI 40) lag als erstes Kind links außen im
+    Fächer und auf 390 px außerhalb des sichtbaren Ausschnitts. Schwache Kinder stehen
+    jetzt als zusammenhängender Block in der Mitte des Fächers ihres Routers (gleich
+    viele andere links wie rechts, höchstens eins Unterschied)."""
+
+    by_index = {node.index: node for node in view.nodes}
+    centre = (view.center_x, view.center_y)
+    for parent_index, kids in _tree_children(view).items():
+        router = by_index[parent_index]
+        if router.role == "coordinator" or not any(kid.weak for kid in kids):
+            continue
+        outward = math.atan2(router.y - centre[1], router.x - centre[0])
+
+        def turn(kid: PlacedNode, router: PlacedNode = router, outward: float = outward) -> float:
+            angle = math.atan2(kid.y - router.y, kid.x - router.x)
+            return (angle - outward + math.pi) % (2 * math.pi) - math.pi
+
+        row = [kid.weak for kid in sorted(kids, key=turn)]
+        first, last = row.index(True), len(row) - 1 - row[::-1].index(True)
+        assert all(row[first:last + 1]), (router.label, row)
+        assert abs(first - (len(row) - 1 - last)) <= 1, (router.label, row)
+
+
+def test_weak_device_of_the_browser_net_is_on_top_above_the_coordinator() -> None:
+    view = build_topology_view(_browser_net(), NOW)
+    (weak,) = [n for n in view.nodes if n.weak and not n.no_path]
+    (band,) = [n for n in view.nodes if n.no_path]
+    assert weak.y == min(n.y for n in view.nodes)
+    assert abs(weak.x - view.center_x) <= 1 and abs(band.x - view.center_x) <= 1
+
+
+def test_branch_with_the_weak_device_goes_on_top_whatever_its_place_in_the_report() -> None:
+    """Kreuzreview Runde 7, Nit 4: Bisher hing das schwache Gerät in jedem Testnetz am
+    ersten Router der Meldung, oben stand es also auch ohne Umsortieren der Zweige. Hier
+    hängt es am dritten von drei Routern; sein Zweig muss trotzdem oben stehen, und es
+    selbst oben in der Mitte über dem Koordinator."""
+
+    nodes: list[dict[str, Any]] = [{"role": "coordinator", "depth": 0, "lqi": None}]
+    nodes += [{"role": "router", "depth": 1, "lqi": 180} for _ in range(3)]
+    links = [{"source": 0, "target": r, "lqi": 180} for r in (1, 2, 3)]
+    for router, lqi in ((1, 150), (1, 160), (2, 150), (2, 160), (3, 40)):
+        links.append({"source": router, "target": len(nodes), "lqi": lqi})
+        nodes.append({"role": "end_device", "depth": 2, "lqi": lqi})
+    view = build_topology_view(
+        ZigbeeTopology.model_validate(
+            {"taken_at": NOW.isoformat(), "nodes": nodes, "links": links}
+        ),
+        NOW,
+    )
+    (weak,) = [n for n in view.nodes if n.weak]
+    routers = [n for n in view.nodes if n.role == "router"]
+    (top_router,) = [r for r in routers if r.y == min(n.y for n in routers)]
+    assert any(
+        {link.source.index, link.target.index} == {top_router.index, weak.index}
+        for link in view.links
+    ), top_router.label
+    assert weak.y == min(n.y for n in view.nodes)
+    assert abs(weak.x - view.center_x) <= 1

@@ -68,6 +68,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 from alembic import command
 from alembic.config import Config
@@ -1563,7 +1564,7 @@ class ApartmentOverview:
     zigbee_topology: ZigbeeTopology | None = None
 
 
-def _naive_utc(value: datetime) -> datetime:
+def naive_utc(value: datetime) -> datetime:
     """Strips a timezone, converting to UTC first if one is present.
 
     Mirrors thermoctl's own `utcnow()` convention (`thermoctl/db/base.py`):
@@ -1576,6 +1577,24 @@ def _naive_utc(value: datetime) -> datetime:
     if value.tzinfo is not None:
         return value.astimezone(UTC).replace(tzinfo=None)
     return value
+
+
+# The one local zone of the fleet UI (every absolute time a landlord reads,
+# and the calendar day the eMMC write history counts). `fleet.ui_format`
+# re-exports it for the UI modules.
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def wear_day(moment: datetime) -> date:
+    """The calendar day in Berlin that `moment` (naive UTC, or aware) falls
+    on. The write history counts and labels days like the rest of the UI
+    reads time ("Stand" is Berlin time); a UTC day would call yesterday
+    "heute, bisher" between 0 and 1 o'clock, in summer until 2 (acceptance
+    check round 5, B1). Lives here rather than in `fleet.storage_wear`, which
+    `fleet.storage` imports and which therefore cannot import `BERLIN`."""
+
+    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return aware.astimezone(BERLIN).date()
 
 
 def _insert_heartbeats_ignoring_conflicts(
@@ -1681,14 +1700,14 @@ def _apply_storage_wear(
     skipped, so nothing is counted twice and levels never rewind; one dated
     more than `_WEAR_MAX_CLOCK_AHEAD` after `received_at` is skipped too."""
 
-    limit = _naive_utc(received_at) + _WEAR_MAX_CLOCK_AHEAD
+    limit = naive_utc(received_at) + _WEAR_MAX_CLOCK_AHEAD
     reports = sorted(
         (
             heartbeat
             for heartbeat in heartbeats
-            if heartbeat.storage is not None and _naive_utc(heartbeat.sent_at) <= limit
+            if heartbeat.storage is not None and naive_utc(heartbeat.sent_at) <= limit
         ),
-        key=lambda heartbeat: _naive_utc(heartbeat.sent_at),
+        key=lambda heartbeat: naive_utc(heartbeat.sent_at),
     )
     if not reports:
         return
@@ -1702,16 +1721,15 @@ def _apply_storage_wear(
     for heartbeat in reports:
         report = heartbeat.storage
         assert report is not None
-        sent_at = _naive_utc(heartbeat.sent_at)
+        sent_at = naive_utc(heartbeat.sent_at)
         if latest is not None and sent_at <= latest.last_sent_at:
             continue
         delta = written_delta(
             latest.last_counter if latest is not None else None, report.written_bytes_since_boot
         )
-        if latest is None or latest.day != sent_at.date():
-            latest = StorageWearDayRecord(
-                apartment_id=apartment_id, day=sent_at.date(), written_bytes=0
-            )
+        day = wear_day(sent_at)
+        if latest is None or latest.day != day:
+            latest = StorageWearDayRecord(apartment_id=apartment_id, day=day, written_bytes=0)
             session.add(latest)
         latest.medium = report.medium.value
         latest.life_time_a = report.life_time_a
@@ -1884,8 +1902,8 @@ class Storage:
                 [
                     {
                         "apartment_id": apartment_id,
-                        "received_at": _naive_utc(received_at),
-                        "sent_at": _naive_utc(heartbeat.sent_at),
+                        "received_at": naive_utc(received_at),
+                        "sent_at": naive_utc(heartbeat.sent_at),
                         "protocol_version": heartbeat.protocol_version,
                         "payload_json": heartbeat.model_dump_json(),
                     }
@@ -1928,12 +1946,12 @@ class Storage:
         nothing" on the storage side too.
         """
 
-        normalized_received_at = _naive_utc(received_at)
+        normalized_received_at = naive_utc(received_at)
         rows = [
             {
                 "apartment_id": apartment_id,
                 "received_at": normalized_received_at,
-                "sent_at": _naive_utc(heartbeat.sent_at),
+                "sent_at": naive_utc(heartbeat.sent_at),
                 "protocol_version": heartbeat.protocol_version,
                 "payload_json": heartbeat.model_dump_json(),
             }
@@ -2068,7 +2086,7 @@ class Storage:
                     schluessel=event.schluessel,
                     schwere=event.schwere,
                     fault_kind=str(kind) if kind is not None else None,
-                    received_at=_naive_utc(received_at),
+                    received_at=naive_utc(received_at),
                 )
             )
 
@@ -2172,7 +2190,7 @@ class Storage:
                 raise ValueError(f"Apartment {apartment_id!r} is retired.")
 
             command_id = uuid.uuid4().hex
-            created_at = _naive_utc(now)
+            created_at = naive_utc(now)
             expires_at = created_at + COMMAND_EXPIRY
             record = CommandRecord(
                 command_id=command_id,
@@ -2235,7 +2253,7 @@ class Storage:
                 f"{command_type!r}."
             )
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         window_start = normalized_now - DOUBLE_SUBMIT_WINDOW
         command_id = uuid.uuid4().hex
         created_at = normalized_now
@@ -2356,7 +2374,7 @@ class Storage:
                 raise ValueError(f"Unknown apartment {apartment_id!r}.")
 
             backup_id = uuid.uuid4().hex
-            created_at = _naive_utc(now)
+            created_at = naive_utc(now)
             record = BackupRecord(
                 backup_id=backup_id,
                 apartment_id=apartment_id,
@@ -2547,7 +2565,7 @@ class Storage:
             )
         device_id = assignment.device_id
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         expires_at = normalized_now + timedelta(seconds=ttl_s)
         restore_id = uuid.uuid4().hex
 
@@ -2613,7 +2631,7 @@ class Storage:
             row = session.scalar(
                 select(PendingRestoreRecord).where(
                     PendingRestoreRecord.apartment_id == apartment_id,
-                    PendingRestoreRecord.expires_at > _naive_utc(datetime.now(UTC)),
+                    PendingRestoreRecord.expires_at > naive_utc(datetime.now(UTC)),
                 )
             )
             if row is None:
@@ -2670,7 +2688,7 @@ class Storage:
         bytes, still age-encrypted, never decrypted anywhere in this
         package (CLAUDE.md security principle 3)."""
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             guarded_delete = (
                 delete(PendingRestoreRecord)
@@ -2741,7 +2759,7 @@ class Storage:
                 CursorResult[Any],
                 session.execute(
                     delete(PendingRestoreRecord).where(
-                        PendingRestoreRecord.expires_at <= _naive_utc(now)
+                        PendingRestoreRecord.expires_at <= naive_utc(now)
                     )
                 ),
             )
@@ -2957,7 +2975,7 @@ class Storage:
         `wait=0` poll go through, rather than duplicated in both callers.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         # Guarded before it is ever bound as a SQL parameter -- see the
         # docstring above.
         candidate_after_sequence = (
@@ -3059,7 +3077,7 @@ class Storage:
             record.successful = result.successful
             record.duration_s = result.duration_s
             record.error_text = result.error_text
-            record.result_received_at = _naive_utc(now)
+            record.result_received_at = naive_utc(now)
             return RecordCommandResultOutcome.STORED
 
     # -- fleet database epoch (P5.1c, sections 3, 7) -----------------------------
@@ -3112,7 +3130,7 @@ class Storage:
                     FleetEpochRecord(
                         id=_FLEET_EPOCH_ROW_ID,
                         epoch=_generate_epoch(),
-                        created_at=_naive_utc(datetime.now(UTC)),
+                        created_at=naive_utc(datetime.now(UTC)),
                     )
                 )
         except IntegrityError:
@@ -3171,12 +3189,12 @@ class Storage:
             if record is None:
                 session.add(
                     FleetEpochRecord(
-                        id=_FLEET_EPOCH_ROW_ID, epoch=new_epoch, created_at=_naive_utc(now)
+                        id=_FLEET_EPOCH_ROW_ID, epoch=new_epoch, created_at=naive_utc(now)
                     )
                 )
             else:
                 record.epoch = new_epoch
-                record.created_at = _naive_utc(now)
+                record.created_at = naive_utc(now)
         return new_epoch
 
     # -- desired state (P5.4b, section 13) ----------------------------------------
@@ -3289,7 +3307,7 @@ class Storage:
         next_revision = (current_latest or 0) + 1
 
         stamped = desired_state.model_copy(update={"revision": next_revision})
-        created_at = _naive_utc(now)
+        created_at = naive_utc(now)
         record = DesiredStateRecord(
             apartment_id=apartment_id,
             revision=next_revision,
@@ -3398,7 +3416,7 @@ class Storage:
                     successful=report.successful,
                     reason=report.reason,
                     service=report.service,
-                    reported_at=_naive_utc(now),
+                    reported_at=naive_utc(now),
                 )
             )
 
@@ -3599,7 +3617,7 @@ class Storage:
             ]
 
             rollout_id = str(uuid.uuid4())
-            created_at = _naive_utc(now)
+            created_at = naive_utc(now)
             rollout = RolloutRecord(
                 id=rollout_id,
                 service=service,
@@ -3742,7 +3760,7 @@ class Storage:
                 )
             record.status = "in_progress"
             record.revision = revision
-            record.started_at = _naive_utc(now)
+            record.started_at = naive_utc(now)
             record.converged_at = None
             record.last_outcome_reason = None
 
@@ -3810,7 +3828,7 @@ class Storage:
 
             rollout_apartment.status = "in_progress"
             rollout_apartment.revision = desired_record.revision
-            rollout_apartment.started_at = _naive_utc(now)
+            rollout_apartment.started_at = naive_utc(now)
             rollout_apartment.converged_at = None
             rollout_apartment.last_outcome_reason = None
 
@@ -3857,7 +3875,7 @@ class Storage:
         with self.session() as session:
             record = self._get_rollout_apartment(session, rollout_id, apartment_id)
             record.status = "converged"
-            record.converged_at = _naive_utc(now)
+            record.converged_at = naive_utc(now)
 
     def set_rollout_pilot_converged(self, rollout_id: str, now: datetime) -> None:
         """Records when the **last** pilot apartment of `rollout_id`
@@ -3871,7 +3889,7 @@ class Storage:
             if rollout is None:
                 raise ValueError(f"Unknown rollout {rollout_id!r}.")
             if rollout.pilot_converged_at is None:
-                rollout.pilot_converged_at = _naive_utc(now)
+                rollout.pilot_converged_at = naive_utc(now)
 
     def _stop_rollout(
         self, session: Session, rollout: RolloutRecord, *, reason: str, now: datetime
@@ -4113,8 +4131,8 @@ class Storage:
                     lines_json=json.dumps(list(excerpt.lines), ensure_ascii=False),
                     dropped_lines=excerpt.dropped_lines,
                     source=excerpt.source,
-                    captured_at=_naive_utc(excerpt.captured_at),
-                    received_at=_naive_utc(now),
+                    captured_at=naive_utc(excerpt.captured_at),
+                    received_at=naive_utc(now),
                 )
             )
             return StoreLogExcerptOutcome.STORED
@@ -4160,7 +4178,7 @@ class Storage:
         .received_at`'s own docstring for why.
         """
 
-        cutoff = _naive_utc(now) - retention
+        cutoff = naive_utc(now) - retention
         with self.session() as session:
             # `Session.execute` is typed to return the generic `Result[Any]`
             # (no `rowcount`) even for a Core DELETE, which always actually
@@ -4214,7 +4232,7 @@ class Storage:
         deleted (section 12: "90 days", read as "older than", not "at
         least")."""
 
-        normalized_cutoff = _naive_utc(cutoff)
+        normalized_cutoff = naive_utc(cutoff)
         with self.session() as session:
             result = cast(
                 CursorResult[Any],
@@ -4229,7 +4247,7 @@ class Storage:
         `received_at` strictly before `cutoff` -- see
         `delete_heartbeats_older_than` for the exact boundary semantics."""
 
-        normalized_cutoff = _naive_utc(cutoff)
+        normalized_cutoff = naive_utc(cutoff)
         with self.session() as session:
             result = cast(
                 CursorResult[Any],
@@ -4250,7 +4268,7 @@ class Storage:
         separate check. See `delete_heartbeats_older_than` for the exact
         boundary semantics of the age cutoff itself."""
 
-        normalized_cutoff = _naive_utc(cutoff)
+        normalized_cutoff = naive_utc(cutoff)
         with self.session() as session:
             result = cast(
                 CursorResult[Any],
@@ -4320,7 +4338,7 @@ class Storage:
                 return StoreDiagnosticBundleOutcome.ALREADY_EXISTS, None
 
             bundle_id = uuid.uuid4().hex
-            created_at = _naive_utc(now)
+            created_at = naive_utc(now)
             session.add(
                 DiagnosticBundleRecord(
                     bundle_id=bundle_id,
@@ -4431,7 +4449,7 @@ class Storage:
         is no separate agent-side `captured_at` to prefer over it here, a
         diagnostic bundle upload has no equivalent field)."""
 
-        cutoff = _naive_utc(now) - retention
+        cutoff = naive_utc(now) - retention
         with self.session() as session:
             rows = list(
                 session.scalars(
@@ -4499,7 +4517,7 @@ class Storage:
             "apartment_id": apartment_id,
             "kind": kind,
             "urgency": urgency,
-            "raised_at": _naive_utc(raised_at),
+            "raised_at": naive_utc(raised_at),
             "cleared_at": None,
             "snoozed_until": None,
             "raise_notified": False,
@@ -4524,7 +4542,7 @@ class Storage:
         with self.session() as session:
             record = session.get(AlarmRecord, alarm_id)
             if record is not None:
-                record.cleared_at = _naive_utc(cleared_at)
+                record.cleared_at = naive_utc(cleared_at)
                 record.clear_notified = False
 
     def mark_alarm_raise_notified(self, alarm_id: int) -> None:
@@ -4547,7 +4565,7 @@ class Storage:
         with self.session() as session:
             record = session.get(AlarmRecord, alarm_id)
             if record is not None:
-                record.snoozed_until = _naive_utc(until)
+                record.snoozed_until = naive_utc(until)
 
     # -- house overview (P3.1, section 9's first view) ---------------------------
 
@@ -4578,7 +4596,7 @@ class Storage:
 
     def save_zigbee_topology(self, apartment_id: str, topology: ZigbeeTopology) -> None:
         """Keep only the latest report, including when delivery is retried or reordered."""
-        timestamp = topology.taken_at.astimezone(UTC).replace(tzinfo=None)
+        timestamp = naive_utc(topology.taken_at)
         with self.session() as session:
             session.execute(
                 update(ApartmentRecord)
@@ -4694,7 +4712,7 @@ class Storage:
                 select(HeartbeatRecord)
                 .where(
                     HeartbeatRecord.apartment_id == apartment_id,
-                    HeartbeatRecord.sent_at >= _naive_utc(since),
+                    HeartbeatRecord.sent_at >= naive_utc(since),
                 )
                 .order_by(HeartbeatRecord.sent_at)
                 .limit(self._MAX_HEARTBEAT_HISTORY_ROWS)
@@ -4727,7 +4745,7 @@ class Storage:
                 select(EventRecord)
                 .where(
                     EventRecord.apartment_id == apartment_id,
-                    EventRecord.received_at >= _naive_utc(since),
+                    EventRecord.received_at >= naive_utc(since),
                 )
                 .order_by(EventRecord.received_at.desc(), EventRecord.id.desc())
                 .limit(min(limit or self._MAX_EVENT_HISTORY_ROWS, self._MAX_EVENT_HISTORY_ROWS))
@@ -4747,7 +4765,7 @@ class Storage:
                 .select_from(EventRecord)
                 .where(
                     EventRecord.apartment_id == apartment_id,
-                    EventRecord.received_at >= _naive_utc(since),
+                    EventRecord.received_at >= naive_utc(since),
                 )
             ) or 0
 
@@ -4854,14 +4872,14 @@ class Storage:
         key).
         """
 
-        since_naive = _naive_utc(since)
+        since_naive = naive_utc(since)
         values: dict[str, object] = {
             "apartment_id": apartment_id,
             "fault_kind": fault_kind,
             "zone": zone,
             "since": since_naive,
             "acknowledged_by": acknowledged_by,
-            "acknowledged_at": _naive_utc(now),
+            "acknowledged_at": naive_utc(now),
             "note": note,
         }
         with self.session() as session:
@@ -4890,7 +4908,7 @@ class Storage:
                 ["apartment_id", "fault_kind", "zone", "since"],
                 {
                     "acknowledged_by": acknowledged_by,
-                    "acknowledged_at": _naive_utc(now),
+                    "acknowledged_at": naive_utc(now),
                     "note": note,
                 },
             )
@@ -4906,7 +4924,7 @@ class Storage:
                 before=before,
                 after={
                     "acknowledged_by": acknowledged_by,
-                    "acknowledged_at": _naive_utc(now).isoformat(),
+                    "acknowledged_at": naive_utc(now).isoformat(),
                     "note": note,
                 },
             )
@@ -4979,7 +4997,7 @@ class Storage:
 
         session.add(
             InventoryAuditLogRecord(
-                timestamp=_naive_utc(datetime.now(UTC)),
+                timestamp=naive_utc(datetime.now(UTC)),
                 ui_username=ui_username,
                 entity_type=entity_type,
                 entity_id=entity_id,
@@ -5329,7 +5347,7 @@ class Storage:
             record = AssignmentRecord(
                 device_id=device_id,
                 apartment_id=apartment_id,
-                started_at=_naive_utc(started_at),
+                started_at=naive_utc(started_at),
                 ended_at=None,
                 reason=reason,
             )
@@ -5461,7 +5479,7 @@ class Storage:
 
         raw_code = secrets.token_urlsafe(32)
         code_hash = hash_token(raw_code)
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
 
         with self.session() as session:
             device = session.get(DeviceRecord, device_id)
@@ -5586,7 +5604,7 @@ class Storage:
         """
 
         code_hash = hash_token(registration_code)
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             not_decommissioned = ~select(DeviceRecord.id).where(
                 DeviceRecord.id == DeviceRegistrationRecord.device_id,
@@ -5640,7 +5658,7 @@ class Storage:
         a Python read-modify-write.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             row = guarded_update(
                 session,
@@ -5739,7 +5757,7 @@ class Storage:
         if not reason.strip():
             raise ValueError("Ein Grund ist erforderlich.")
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
 
         # Phase 1: read-only validation, plus the verification-code
         # comparison -- see the docstring above for why a wrong code's
@@ -6092,7 +6110,7 @@ class Storage:
         registration to invalidate in the first place.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         result = cast(
             CursorResult[Any],
             session.execute(
@@ -6180,7 +6198,7 @@ class Storage:
         applies unchanged here, only the table and its key differ.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
         new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
         fresh_window_over_threshold = 1 > throttle_threshold
@@ -6302,7 +6320,7 @@ class Storage:
         assumption about being called only there).
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         candidate = secrets.token_urlsafe(24)
         with self.session() as session:
             registration = session.scalar(
@@ -6401,7 +6419,7 @@ class Storage:
         this method promises.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         new_expires_at = normalized_now + timedelta(minutes=self._TOKEN_NONCE_VALID_MINUTES)
         with self.session() as session:
             row = guarded_update(
@@ -6509,7 +6527,7 @@ class Storage:
         if registration is None or registration.apartment_id is None:
             return None
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         nonce_hash = hash_token(nonce)
         device_id = registration.device_id
         apartment_id = registration.apartment_id
@@ -6721,7 +6739,7 @@ class Storage:
             apartment.token_hash = None
             apartment.reauth_old_token_hash = old_token_hash
             # Reject a cached report from before the rotation, even after reauthentication.
-            apartment.zigbee_topology_at = _naive_utc(now)
+            apartment.zigbee_topology_at = naive_utc(now)
             apartment.zigbee_topology_json = None
             # A tenant change always starts a fresh rotation window -- any
             # earlier, still-unconsumed rotation nonce for this apartment
@@ -6815,7 +6833,7 @@ class Storage:
         cannot leave an inconsistent nonce/expiry pair). Returns `None` for
         an unknown apartment or one with no rotation pending."""
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         new_expires_at = normalized_now + timedelta(minutes=self._TOKEN_NONCE_VALID_MINUTES)
         with self.session() as session:
             row = guarded_update(
@@ -6856,7 +6874,7 @@ class Storage:
         the same" reasoning.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         nonce_hash = hash_token(nonce)
         raw_token = f"agent_{apartment_id}_{secrets.token_urlsafe(32)}"
         token_hash = hash_token(raw_token)
@@ -7088,7 +7106,7 @@ class Storage:
         if not reason.strip():
             raise ValueError("A reason is required to remove a device.")
 
-        now_naive = _naive_utc(now)
+        now_naive = naive_utc(now)
 
         with self.session() as session:
             if session.get(ApartmentRecord, apartment_id) is None:
@@ -7233,7 +7251,7 @@ class Storage:
                 failed_attempts=0,
                 locked_until=None,
                 failure_window_started_at=None,
-                created_at=_naive_utc(created_at),
+                created_at=naive_utc(created_at),
                 role_id=role_id,
             )
             session.add(record)
@@ -7247,7 +7265,7 @@ class Storage:
         """Creates a role. `view` is always part of it."""
 
         with self.session() as session:
-            record = UiRoleRecord(name=name, created_at=_naive_utc(datetime.now(UTC)))
+            record = UiRoleRecord(name=name, created_at=naive_utc(datetime.now(UTC)))
             session.add(record)
             session.flush()
             for permission in {*permissions, Permission.VIEW}:
@@ -7406,7 +7424,7 @@ class Storage:
 
     @_busy_outcome
     def change_ui_user_role(self, user_id: int, role_id: int, now: datetime) -> AdminOutcome:
-        moment = _naive_utc(now)
+        moment = naive_utc(now)
         with self.session() as session:
             self._begin_exclusive(session)
             if session.get(UiUserRecord, user_id) is None:
@@ -7428,7 +7446,7 @@ class Storage:
         """Deletes an account and its sessions, unless it is the last usable
         `users.manage` holder."""
 
-        moment = _naive_utc(now)
+        moment = naive_utc(now)
         with self.session() as session:
             self._begin_exclusive(session)
             if session.get(UiUserRecord, user_id) is None:
@@ -7449,7 +7467,7 @@ class Storage:
         time and leaves an active lock untouched, cannot shorten it) and the
         account's sessions are ended. Refused for the last usable holder."""
 
-        moment = _naive_utc(now)
+        moment = naive_utc(now)
         with self.session() as session:
             self._begin_exclusive(session)
             if session.get(UiUserRecord, user_id) is None:
@@ -7479,7 +7497,7 @@ class Storage:
             return AdminOutcome.NAME_EMPTY
         if len(clean) > MAX_ROLE_NAME_LENGTH:
             return AdminOutcome.NAME_TOO_LONG
-        moment = _naive_utc(now)
+        moment = naive_utc(now)
         try:
             with self.session() as session:
                 self._begin_exclusive(session)
@@ -7539,7 +7557,7 @@ class Storage:
         """Unused, unexpired invitations (never exposes a token: only the
         hash is stored, and callers must not show it)."""
 
-        moment = _naive_utc(now)
+        moment = naive_utc(now)
         with self.session() as session:
             records = list(
                 session.scalars(
@@ -7590,8 +7608,8 @@ class Storage:
                 role_id=role_id,
                 token_hash=token_hash,
                 created_by=created_by,
-                created_at=_naive_utc(created_at),
-                expires_at=_naive_utc(expires_at),
+                created_at=naive_utc(created_at),
+                expires_at=naive_utc(expires_at),
                 used_at=None,
             )
             session.add(record)
@@ -7626,7 +7644,7 @@ class Storage:
                     UiInvitationRecord.id == invitation_id,
                     UiInvitationRecord.used_at.is_(None),
                 )
-                .values(used_at=_naive_utc(now))
+                .values(used_at=naive_utc(now))
             ),
         )
         return result.rowcount == 1
@@ -7661,7 +7679,7 @@ class Storage:
                     failed_attempts=0,
                     locked_until=None,
                     failure_window_started_at=None,
-                    created_at=_naive_utc(now),
+                    created_at=naive_utc(now),
                     role_id=invitation.role_id,
                 )
                 session.add(record)
@@ -7792,7 +7810,7 @@ class Storage:
         concurrency tests, unchanged here.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         window_deadline = normalized_now - timedelta(seconds=lockout_window_s)
         new_locked_until = normalized_now + timedelta(seconds=lockout_duration_s)
 
@@ -7943,7 +7961,7 @@ class Storage:
             record = session.get(UiLoginThrottleRecord, ip)
             if record is None or record.blocked_until is None:
                 return False
-            return _naive_utc(now) < record.blocked_until
+            return naive_utc(now) < record.blocked_until
 
     def reserve_ip_login_attempt(
         self,
@@ -8006,7 +8024,7 @@ class Storage:
         way "your account got locked" does.
         """
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
         new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
         # A threshold of 0 (degenerate, "block everything") means even a
@@ -8120,7 +8138,7 @@ class Storage:
         now: datetime,
         absolute_lifetime_s: float,
     ) -> None:
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             session.add(
                 UiSessionRecord(
@@ -8149,7 +8167,7 @@ class Storage:
         with self.session() as session:
             record = session.get(UiSessionRecord, session_id)
             if record is not None:
-                record.last_seen_at = _naive_utc(now)
+                record.last_seen_at = naive_utc(now)
 
     def delete_ui_session(self, token_hash: str) -> None:
         """Logout (P3.0): deletes the session row server-side so the old
@@ -8200,7 +8218,7 @@ class Storage:
                 sign_count=sign_count,
                 transports=transports,
                 label=label,
-                created_at=_naive_utc(created_at),
+                created_at=naive_utc(created_at),
                 last_used_at=None,
             )
             session.add(record)
@@ -8273,7 +8291,7 @@ class Storage:
                 session.execute(
                     update(WebauthnCredentialRecord)
                     .where(condition)
-                    .values(sign_count=new_sign_count, last_used_at=_naive_utc(now))
+                    .values(sign_count=new_sign_count, last_used_at=naive_utc(now))
                 ),
             )
             return bool(result.rowcount and result.rowcount > 0)
@@ -8343,7 +8361,7 @@ class Storage:
         issued." A still-pending, unexpired row (including one created by a
         concurrent request) is never touched."""
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             session.execute(
                 delete(WebauthnChallengeRecord).where(
@@ -8358,8 +8376,8 @@ class Storage:
                 user_id=user_id,
                 challenge=challenge,
                 binding=binding,
-                created_at=_naive_utc(now),
-                expires_at=_naive_utc(now) + timedelta(seconds=lifetime_s),
+                created_at=naive_utc(now),
+                expires_at=naive_utc(now) + timedelta(seconds=lifetime_s),
                 consumed=False,
             )
             session.add(record)
@@ -8381,7 +8399,7 @@ class Storage:
         succeed, since only one `UPDATE` can ever match the still-unconsumed
         row."""
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             row = guarded_update(
                 session,
@@ -8416,9 +8434,9 @@ class Storage:
             record = ExternalInstanceRecord(
                 name=name,
                 pairing_code_hash=pairing_code_hash,
-                pairing_expires_at=_naive_utc(expires_at),
+                pairing_expires_at=naive_utc(expires_at),
                 created_by=created_by,
-                created_at=_naive_utc(created_at),
+                created_at=naive_utc(created_at),
             )
             session.add(record)
             session.flush()
@@ -8454,7 +8472,7 @@ class Storage:
         expired, spent or ended all match nothing), so of two concurrent
         callers exactly one wins. Returns the instance, or `None`."""
 
-        normalized_now = _naive_utc(now)
+        normalized_now = naive_utc(now)
         with self.session() as session:
             result = cast(
                 CursorResult[Any],
@@ -8530,7 +8548,7 @@ class Storage:
                         platform=platform,
                         health=health,
                         room_count=room_count,
-                        last_seen_at=_naive_utc(now),
+                        last_seen_at=naive_utc(now),
                     )
                 ),
             )
@@ -8554,7 +8572,7 @@ class Storage:
                         token_hash=None,
                         pairing_code_hash=None,
                         pairing_expires_at=None,
-                        ended_at=_naive_utc(now),
+                        ended_at=naive_utc(now),
                         ended_by=ended_by,
                     )
                 ),
@@ -8582,7 +8600,7 @@ class Storage:
                 raise ValueError(f"No active external instance {instance_id!r}.")
             instance.backup_requested_at = None
             backup_id = uuid.uuid4().hex
-            created_at = _naive_utc(now)
+            created_at = naive_utc(now)
             session.add(
                 ExternalBackupRecord(
                     backup_id=backup_id,
@@ -8697,7 +8715,7 @@ class Storage:
                         ExternalInstanceRecord.token_hash.is_not(None),
                         ExternalInstanceRecord.ended_at.is_(None),
                     )
-                    .values(backup_requested_at=_naive_utc(now))
+                    .values(backup_requested_at=naive_utc(now))
                 ),
             )
             return result.rowcount == 1

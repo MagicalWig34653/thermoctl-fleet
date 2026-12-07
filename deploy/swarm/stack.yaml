@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Fleet Swarm stack. Rendered and deployed by update.sh (docs/SWARM.md); every
+# value comes from ./.env. override.yaml (untracked, template
+# override.example.yaml) is only for special cases such as attaching an
+# existing proxy overlay; update.sh adds it when it exists.
 version: "3.8"
 
 services:
@@ -31,9 +35,21 @@ services:
       - { source: alerts, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
     configs:
       - { source: entrypoint, target: /fleet-entrypoint.sh }
-    networks:
-      proxy:
-        aliases: ["${FLEET_STACK}"]
+    # The port is published on EVERY node (Swarm routing mesh, mode ingress),
+    # like Timetrack and Todolino: any node IP:PUBLISHED_PORT reaches Fleet.
+    # The TLS reverse proxy connects to it. Default 28000 (Timetrack 18080,
+    # Todolino 38080).
+    # SECURITY, MANDATORY: firewall this port so that ONLY the reverse proxy
+    # can reach it. Behind the routing mesh Fleet sees the ingress network as
+    # the TCP peer, so FLEET_UI_TRUSTED_PROXIES must contain the ingress
+    # subnet (docker network inspect ingress) for X-Forwarded-For to count.
+    # Then EVERY connection that reaches the port can forge X-Forwarded-For
+    # and bypass the address-based login limits. If anybody else can reach
+    # the port, do not trust the ingress subnet (all clients then share one
+    # address-based limit, the safer failure). Plain HTTP on this port never
+    # replaces TLS at the proxy. Check: docs/SWARM.md, "Port und Firewall".
+    ports:
+      - { target: 8000, published: "${PUBLISHED_PORT:-28000}", protocol: tcp, mode: ingress }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
       interval: 5s
@@ -60,8 +76,6 @@ services:
 
 volumes:
   data: { external: true, name: "${FLEET_STACK}_data" }
-networks:
-  proxy: { external: true, name: "${FLEET_PROXY_NETWORK}" }
 secrets:
   totp: { external: true, name: "${FLEET_TOTP_SECRET}" }
   alerts: { external: true, name: "${FLEET_ALERTS_SECRET}" }

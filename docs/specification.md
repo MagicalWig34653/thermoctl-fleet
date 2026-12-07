@@ -140,6 +140,12 @@ open connection, within 60 s in fallback mode.
 }
 ```
 
+`system.disk_free_percent` is the free share (0-100, rounded) of the file system that
+holds thermoctl's data (`/var/lib/thermoctl`, mounted read-only into the agent
+container). It is the value the "Disk full" alarm of section 8 is about. Without a
+separate data partition this is the root file system, and it equals
+`storage.data_free_percent`; Fleet then shows only the latter.
+
 The fault kinds are the six thermoctl already knows today: `sensor_fault`,
 `bridge_fault`, `command_failure`, `stuck_sensor`, `window_alarm`, `tenant_report`.
 
@@ -237,12 +243,12 @@ schedules, absence, tenant names or contact data, Wi-Fi names or passwords, keys
 accounts, MAC or IEEE addresses, IP addresses. A tool that cannot read its source answers
 `tool_failed`, never with the error text.
 
-**Not yet:** this stage implements "see" and "check" only. The owner decided on 2026-12-03
-(concept `docs/konzept-gateway-updates.md`, review 53967C93): question 9a -- a restricted
-shell without root, at most 1 hour, **for all gateways**, not only pilot devices; question 10a
--- a remote control probe as the single exception; question 11a -- repair tools already in
-the pilot. None of them is built yet; each follows as its own step after the concept is
-updated, with its own grant class and its own check in the agent. Setpoints,
+**Not yet:** the owner decided on 2026-12-03 (concept `docs/konzept-gateway-updates.md`,
+review 53967C93): question 9a -- a restricted shell without root, at most 1 hour, **for all
+gateways**, not only pilot devices; question 10a -- a remote control probe as the single
+exception; question 11a -- repair tools already in the pilot. Question 9a is built (card
+068303EB, "Restricted shell" below), 10a too (card E5305D78, "Control probe" below); 11a is
+not yet -- it follows as its own step, with its own check in the agent. Setpoints,
 schedules, frost protection, overrides, arming, accounts and factory reset are never part of
 it, at any stage (see "Never, at any stage" above).
 
@@ -280,6 +286,94 @@ token does not open the MCP endpoint.
 **Audit:** every grant, revocation and tool call (person, gateway, grant, tool, outcome --
 never the answer itself) in the fleet's maintenance audit; every signature in the signer's
 own log; every request on the gateway in its local log.
+
+#### Restricted shell (tool `shell`, class `shell`)
+
+*Added 2026-12-04 (card 068303EB), owner decision 2026-12-03, question 9a.*
+
+- **Its own grant.** Class `shell` alone -- never together with "see" or "check" -- and at
+  most **1 hour**. The fleet UI, the signer and the agent each enforce both rules on their
+  own (`protocol.maintenance.MaintenanceGrant`). A maintenance grant never opens the shell,
+  a shell grant opens nothing else.
+- **For every gateway, no `pilot_mode` gate.** The agent checks the signed grant like every
+  other maintenance request (signature, gateway, expiry, revocation, class). A command never
+  runs past the grant's expiry: the agent sets each command's limit to the seconds left
+  minus the runner's 3 s stop margin.
+- **What the signature does and does not stop.** The signing key is outside the fleet web
+  service, but the web service holds the signer's bearer token: a web service that has been
+  taken over can still ask for shell grants. The signer therefore keeps a fleet-wide budget
+  (default 4 shell grants per rolling hour, `--max-shell-grants-per-hour`, fail closed if its
+  log cannot be read) and logs each one. The real limit on what a shell can do is the
+  account and sandbox below.
+- **One command per call.** `shell` takes one command line (at most 2000 characters, no line
+  break, control or bidi character), runs it with `/bin/bash -c` and returns exit code,
+  output (stdout and stderr together, cut at 32 KiB), duration and whether it timed out. At
+  most 15 seconds per command; then the process group is killed, the runner ends without
+  waiting for children that left the group, and systemd kills everything left in the
+  unit's cgroup. No interactive session, no TTY, nothing that outlives the command.
+- **Account without root.** The command runs as `thermoctl-wartung`, a system account with
+  no password, no login shell and no supplementary group -- not `docker`, `adm` or
+  `systemd-journal` -- in a per-command systemd unit (`thermoctl-shell@.service`) started
+  through a local socket (`/run/thermoctl-shell/shell.sock`, socket activation, group of the
+  agent container only). The unit makes the tenant data and the secrets inaccessible
+  (thermoctl and Zigbee2MQTT state, the agent's and the watchdog's state, Docker's,
+  containerd's and Mosquitto's data, Wi-Fi profiles, the journal, the boot partition,
+  WireGuard and SSH keys, the system D-Bus), mounts the rest of the system read-only, hides
+  other users' processes, and runs in a network namespace of its own with only `lo` -- no
+  connection out, and no view of the host's interfaces, neighbour table or Wi-Fi. One
+  fixed helper through `sudo`: `thermoctl-shell-hilfe dienste` (container states). Nothing
+  else is allowed through sudo.
+- **No incoming port.** The request travels the same outbound channel as every maintenance
+  request; the channel ends with the command, there is no session to keep open.
+- **Audit, output not stored.** Command and exit code go into the gateway's local log and
+  into the fleet's maintenance audit (the UI shows both). The output is never logged on the
+  gateway and never written to fleet's database: fleet hands it to the waiting MCP call
+  from memory and forgets it (this needs the single fleet process the stack runs today; a
+  second replica would have to hand the output over differently). The MCP call waits up to
+  40 s for a shell answer, longer than any command can take; an answer that still arrives
+  after it gave up is dropped.
+- **On-site access unchanged.** The technician's USB-C and console access
+  (`image/common/technician/README.md`, card 763F0B77) is a separate path and stays as it is.
+- **Occupied apartments:** a draft privacy notice is in
+  `docs/datenschutz-fernwartung-entwurf.md`; it is a draft for the owner, not legal advice.
+
+#### Control probe (tools `control_probe` and `control_probe_status`, class `fix`)
+
+*Added 2026-12-04 (card E5305D78), owner decision 2026-12-03, question 10a.*
+
+For "a room stays cold": can a single output be switched, and does anything reach the room?
+It is the **single exception** to "no intervention in control from fleet" (section 1) --
+not a setpoint, schedule, override or arming, and the closed tool list gains nothing else.
+
+- **thermoctl decides, not fleet and not the agent.** `control_probe` becomes a call to
+  thermoctl's `POST /api/v1/control-probe` on the same gateway, behind thermoctl's own
+  permission `control.probe` (the agent's thermoctl token carries it next to `health.read`).
+  thermoctl switches **one** ordinary on/off output on for **at most 5 minutes** inside its
+  ordinary publication cycle and returns to control by itself, from its own clock -- also
+  when the connection drops or the gateway restarts. Frost protection, emergency operation
+  and the minimum switching times stay unchanged; thermoctl refuses in the dry run (also
+  "armed, restart missing"), in emergency operation, during a probe and for 10 minutes
+  after one (one probe per gateway at a time), without a control decision yet, when the
+  zone heats already, and when a minimum switching time does not allow it. The refusal
+  codes are a closed list (`protocol.maintenance.ProbeRejection`).
+- **Its own grant kind.** Classes see, check and fix, at most **1 hour**; the fleet UI,
+  the signer and the agent each enforce the hour. A maintenance grant never opens the probe.
+  The signer keeps a fleet-wide budget of its own (default 4 probe grants per rolling hour,
+  `--max-fix-grants-per-hour`), because the web service holds the signer token. An agent
+  older than protocol 17 refuses a grant that names `fix` -- that is why the probe is not
+  part of the default grant.
+- **What travels.** Fleet sends the output **number** (thermoctl's device id, from
+  `control_probe_status`); the agent adds person and grant id from the signed grant --
+  nothing else. The answer is whether thermoctl admitted the probe and until when, or its
+  refusal code; `control_probe_status` names the output numbers and whether the latest
+  probe's command was executed. No names, no readings.
+- **A reason per call.** The MCP call needs a one-line reason (at most 200 characters). It
+  stays in fleet: the audit keeps "Ausgang <number>: <reason>", the person, the grant and
+  thermoctl's answer. If the gateway does not answer in time, fleet withdraws the request,
+  so a probe never starts after "no answer".
+- **Visible on the gateway.** thermoctl writes start and refusal into the audit log of the
+  output's zone, readable by the tenant in the log of their own rooms, with person, grant
+  and output number; the agent writes request and answer into its local log.
 
 ---
 
@@ -334,8 +428,9 @@ Little, and nothing in control itself:
    values that already exist internally.
 2. **A `health.read` right** for a token that may read exactly that and nothing else --
    so the agent does not run with `zone.read` across every zone.
-3. Nothing further. Battery, signal quality, and the switching log are read by the agent via
-   the existing endpoints.
+3. Nothing further. Battery and signal quality are part of `/api/v1/health` as well, so
+   the agent reads that one endpoint with `health.read` and needs no other read right. The
+   switching log is not part of the heartbeat and is not read.
 
 The rest is the agent and the cloud service -- both separate repositories.
 
@@ -1018,13 +1113,17 @@ apartment first.
 - udev rule for the Zigbee stick, so it always appears under the same name and is not
   `ttyUSB0` once and `ttyUSB1` after a reboot (with the Dongle Max it is the USB fallback path,
   see below)
-- **SONOFF Dongle Max settings (revised 2026-12-05, thermoctl `docs/konzept-hardware.md`,
-  section "Dongle Max", variant (e), and Lino's note on review 4574EB2B):** the dongle is
+- **SONOFF Dongle Max settings (revised 2026-12-05, thermoctl `docs/konzept-wandtablet.md`,
+  version 4b, variant (e), the project
+  owner's choice of 2026-12-05; panel network size and ICMP routing from comment 4179FB36):** the
+  dongle is
   connected to the gateway twice -- Ethernet (point-to-point, never the tenant LAN; carries
   Zigbee as TCP to port 6638 and the wall-panel network) and USB-C (power and the planned
   Zigbee fallback, serial). Zigbee2MQTT uses `tcp://172.16.0.2:6638` with the `ember` adapter;
-  switching to the serial USB path (`/dev/serial/by-id/...`) and back is a fleet command that
-  needs no visit. The port accepts only one connection at a time, so nothing else may use it. Its EFR32MG24 runs **only** the Zigbee coordinator
+  switching to the serial USB path (`/dev/serial/by-id/...`) and back must be possible from
+  fleet without a visit. How (desired state or a command) is not decided; a new command type
+  needs the project owner's explicit approval (section 7). The port accepts only one connection at
+  a time, so nothing else may use it. Its EFR32MG24 runs **only** the Zigbee coordinator
   firmware; Thread, MultiPAN and a second radio stick for Thread are not part of the pilot. The
   gateway's built-in Wi-Fi is only a client in the optional tenant Wi-Fi (fallback path to
   fleet, Matter over Wi-Fi); the gateway runs no access point of its own. Set during the bench
@@ -1033,33 +1132,41 @@ apartment first.
     (radio firmware is never updated automatically, see the next section); eWeLink-Remote,
     the console's MQTT and webhooks off; "IP Whitelist" on with only `172.16.0.1`
   - Ethernet with a fixed address ("Manual Input") `172.16.0.2/16`, gateway and DNS
-    `172.16.0.1` (the gateway); no tenant Wi-Fi on the dongle's ESP32. Both dongle networks
-    are class B ranges (Lino, 2026-12-05): the link `172.16.0.0/16`, the panel network target
-    `172.20.0.0/16` if the dongle lets the AP range be set (documented by M4; if not, the
-    dongle's fixed range stays and goes back to Lino with the M4 result)
+    `172.16.0.1` (the gateway); no tenant Wi-Fi on the dongle's ESP32. Both dongle networks come
+    from the class B private space (owner, 2026-12-05): the link
+    `172.16.0.0/16`, the panel network planned as a `/28` (owner, 2026-12-05: a handful of
+    panels needs no `/16`), target `172.20.0.0/28` if the dongle lets the AP range be set
+    (documented by M4; if not, the dongle's fixed range stays and goes back to the owner with
+    the M4 result)
   - "AP Settings": the dongle's access point carries the wall panels. Off as long as the
     apartment has no panel. With panels: on, a random 24-character password per apartment,
     "Internet Connection" on (needed for the panels to reach the gateway at all). The open
     first-start hotspot must be closed before the dongle leaves the bench.
   The gateway image configures `eth0` with `172.16.0.1/16`, answers DNS on it locally and only
-  accepts the panel MQTT listener and the kiosk port from the dongle. It moves Docker's
+  accepts the panel MQTT listener and the kiosk port from the dongle. This is an exception to
+  "the Ethernet port accepts nothing inbound" (owner, 2026-12-01) that follows from the owner's
+  choice of 2026-12-05; the image does not do it yet, and the firewall change gets its own
+  security read-back. It moves Docker's
   address pool (`default-address-pools`, `bip`) out of `172.16.0.0/12`, because Docker's
   default pool `172.17.0.0`-`172.31.0.0` would collide with the dongle networks; the agent
   reports an overlap of the tenant network with either range at setup. Whether the dongle's AP
-  routes to the gateway or translates addresses (NAT) is open (M4); with routing the gateway
-  adds the route `172.20.0.0/16` via `172.16.0.2`.
+  routes to the gateway or translates addresses (NAT) is decided by
+  M4: the owner has seen routing from the AP into another network work for ICMP (2026-12-05);
+  TCP (MQTT, HTTP) and the gateway's firewall rules are still to be shown. With routing the
+  gateway adds the route `172.20.0.0/28` via `172.16.0.2`.
   **Technician access (proposal, 2026-12-05):** during a technician release (thermoctl
   `docs/konzept-fleet.md`, step 5) the gateway forwards from the technician's tunnel address
   into the dongle link, masqueraded to `172.16.0.1`, never to port 6638; into the panel network
   only if the dongle routes. Because every apartment uses the same ranges, fleet assigns each
   gateway its own `/24` technician window `T` from a fleet-wide range outside `172.16.0.0/12`
-  and outside the tunnel addresses (example `10.98.0.0/16`). The networks stay `/16`, but only
-  their few used addresses get a counterpart in the window: `T.2` maps to the dongle
-  `172.16.0.2` and reaches only its web console (port 80, never 6638); `T.128`-`T.254` map 1:1
-  (NETMAP of the `/25`) to the panels `172.20.0.128`-`172.20.0.254` and reach only their
-  diagnostic ports (ESPHome web 80, ESPHome API 6053; none yet for the NSPanel Pro), only with real routing and only if the
-  dongle's DHCP pool lies in that `/25` (M4 documents the pool); all other window addresses
-  reach nothing. The CM5 itself stays reachable via the gateway's tunnel address. The hub adds
+  and outside the tunnel addresses (example `10.98.0.0/16`). Only the used addresses get a
+  counterpart in the window: `T.2` maps to the dongle
+  `172.16.0.2` and reaches only its web console (port 80, never 6638); `T.16/28` maps 1:1 (NETMAP)
+  onto the panel network `172.20.0.0/28` and reaches only the
+  diagnostic ports (ESPHome web 80, ESPHome API 6053; none yet for the NSPanel Pro), only
+  with real routing and only if the AP range can be set to that `/28` (M4); all other window
+  addresses reach nothing. The CM5 itself stays reachable via the gateway's tunnel address. The
+  hub adds
   `T` to the gateway peer's allowed IPs only during a release, and the technician peer may
   reach only `T` of the released gateway. Outside a release nothing is forwarded from the
   tunnel into these networks. Measurement M10
@@ -1077,8 +1184,10 @@ apartment first.
   applies as well. M3 (Zigbee baseline) runs at once, on USB until M6 has passed. M7
   (coexistence) and M8 (USB power) run during the pilot and are not preconditions; M9 (Matter
   over Wi-Fi) is a precondition only for the first Matter Wi-Fi device, M10 (technician access
-  to the dongle networks) only for enabling that access. Setup, duration and place of each measurement are defined once, in the thermoctl
-  measurement plan.
+  to the dongle networks) only for enabling that access. thermoctl `docs/konzept-wandtablet.md`
+  lists the measurements that concern the panels; a
+  full measurement plan (setup, duration, place) is not on a `main` branch yet (thermoctl card
+  71B7A377).
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without
@@ -1297,6 +1406,21 @@ backdoor. Built with barbs on it, therefore:
 - **In occupied apartments, this belongs in the privacy notice.** In the pilot apartment --
   your own or a vacant one -- it is unproblematic. After that, every session is access to a
   device in someone else's home.
+
+**Decided afterward (project owner, 2026-12-03, question 9a; built in card 068303EB):**
+remote access is not built as the SSH back-channel above, but as the **restricted shell** of
+thermoctl-fleet-mcp (section 7, "Maintenance access", "Restricted shell"). What changes
+against the list above: no SSH certificate and no session -- one command per signed request,
+each at most 15 seconds, the whole grant at most 1 hour; an account without root that cannot
+read tenant data, secrets or the journal and has no network; and **for all gateways,
+without the `pilot_mode` gate**. The protection is the grant signed outside the fleet web
+service and checked by the agent, a fleet-wide budget of shell grants in the signer (a
+web service that has been taken over holds the signer's token and can still ask for a few
+per hour), and above all that account and its sandbox. What stays: outbound only, no open port; it ends on its own;
+every command and exit code in the gateway's local log and in the fleet audit; the privacy
+notice for occupied apartments (draft: `docs/datenschutz-fernwartung-entwurf.md`). The
+`open_access` command stays what it was -- a stage-2 placeholder outside `CommandType` that
+the agent rejects without `pilot_mode`; nothing in the shell uses it.
 
 ### 21.5 What SSH mostly replaces
 

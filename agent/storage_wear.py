@@ -20,8 +20,8 @@ Every read is best effort: a missing, unreadable or malformed file yields
 because of a telemetry extra. Only levels and counters leave the device,
 never a model name, serial number or kernel message (section 6).
 
-`collect_heartbeat` (`agent.loop`) is still the deferred P2.3 stub; whoever
-builds it passes `read_storage_report()` into `Heartbeat.storage`, like
+`collect_heartbeat` (`agent.loop`, card 8FE03FDC) passes
+`read_storage_report()` into `Heartbeat.storage`, like
 `FleetConnection.report()` for `fleet_path`.
 """
 

@@ -46,8 +46,10 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IMG_DIR = REPO_ROOT / "docs" / "ui-redesign"
@@ -157,7 +159,7 @@ def seed(database_url: str) -> None:
     every apartment, a recovered outage for the activity feed and one
     running rollout at partial progress."""
 
-    from fleet.storage import create_storage, upgrade
+    from fleet.storage import create_storage, upgrade, wear_day
     from protocol.events import Event
     from protocol.heartbeat import (
         ControlState,
@@ -271,19 +273,20 @@ def seed(database_url: str) -> None:
             moment = (now - timedelta(days=days_ago)).replace(hour=hours, minute=0)
             storage.save_heartbeat(
                 yellow,
-                heartbeat(
-                    [], 70, 70, storage_report=emmc(2, level_b, 1, counter), sent_at=moment
-                ),
+                heartbeat([], 70, 70, storage_report=emmc(2, level_b, 1, counter), sent_at=moment),
                 received_at=moment,
             )
 
     # 14 days of history for the SD card gateway: 250-700 MB a day, so its
-    # panel shows the write volume even without wear values.
+    # panel shows the write volume even without wear values. The days are
+    # Berlin days, like the history counts them (03:00 and 21:00 local time).
     sd = APARTMENTS[_WEAR_SD].id
+    berlin = ZoneInfo("Europe/Berlin")
     for days_ago in range(14, 0, -1):
         written = 250_000_000 + (days_ago * 53_000_000) % 450_000_000
-        for counter, hours in ((0, 2), (written, 22)):
-            moment = (now - timedelta(days=days_ago)).replace(hour=hours, minute=0)
+        day = wear_day(now) - timedelta(days=days_ago)
+        for counter, hour in ((0, 3), (written, 21)):
+            moment = datetime.combine(day, clock_time(hour), tzinfo=berlin).astimezone(UTC)
             storage.save_heartbeat(
                 sd,
                 heartbeat([], 70, 70, storage_report=sd_card(counter), sent_at=moment),

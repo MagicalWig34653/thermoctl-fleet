@@ -107,6 +107,7 @@ from protocol.zigbee_topology import WEAK_BELOW
 # (`.inbox-item--{{ item.kind }}`), never printed as text itself (every row
 # already carries its own plain-language `title`).
 _KIND_ALARM = "alarm"
+_KIND_UNREACHABLE = "unreachable"
 _KIND_FAULT = "fault"
 _KIND_BATTERY = "battery"
 _KIND_UPDATE = "update"
@@ -170,10 +171,16 @@ def _apartment_href(apartment_id: str, *, ansicht: str | None = None) -> str:
     return f"{base}?ansicht={ansicht}" if ansicht else base
 
 
+# One symbol per disorder, the same one the apartment page's notice uses.
+_TILE_ICONS = {"alarm": "offline", "unreachable": "unplug", "never_reported": "clock"}
+
+
 def _tile_item(tile: ApartmentTile) -> InboxItem:
-    assert tile.status in (_KIND_ALARM, _KIND_NEVER_REPORTED)
+    assert tile.status in (_KIND_ALARM, _KIND_UNREACHABLE, _KIND_NEVER_REPORTED)
     label = place_name(tile)
     since_text = tile.alarm_since_text if tile.status == _KIND_ALARM else tile.last_contact_text
+    if tile.status == _KIND_UNREACHABLE:
+        since_text = f"gemeldet {tile.last_contact_text}"
     return InboxItem(
         kind=tile.status,
         title=tile.status_label,
@@ -182,7 +189,7 @@ def _tile_item(tile: ApartmentTile) -> InboxItem:
         since_text=since_text,
         action_label="Ansehen",
         action_href=_apartment_href(tile.apartment_id, ansicht="ueberblick"),
-        icon="offline" if tile.status == _KIND_ALARM else "clock",
+        icon=_TILE_ICONS[tile.status],
         warn=tile.status == _KIND_NEVER_REPORTED,
     )
 
@@ -191,7 +198,9 @@ def _fault_item(task: FaultTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_FAULT,
         title=task.kind_label,
-        subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.zone}",
+        subtitle=" – ".join(
+            filter(None, (names.get(task.apartment_id, task.apartment_id), task.zone))
+        ),
         apartment_id=task.apartment_id,
         since_text=task.since_text,
         action_label="Ansehen und quittieren",
@@ -224,7 +233,7 @@ def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
         devices = "Gerät" if task.no_path == 1 else "Geräten"
         readings.append(f"Kein Pfad bei {task.no_path} {devices}")
     if not task.from_map:
-        readings.append(f"Signal {task.worst_signal_quality} von 100 (frühere Messart)")
+        readings.append(f"Signal {task.worst_signal_quality} von 100")
     reading = " · ".join(readings)
     return InboxItem(
         kind=_KIND_WEAK_SIGNAL,
@@ -246,7 +255,7 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
         title="Veraltete Protokollversion",
         subtitle=(
             f"{names.get(task.apartment_id, task.apartment_id)} – "
-            f"Agent {task.agent_version}, thermoctl {task.thermoctl_version}"
+            f"Agent {task.agent_version}, thermoctl {task.thermoctl_version or 'unbekannt'}"
         ),
         apartment_id=task.apartment_id,
         since_text=None,
@@ -310,6 +319,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     names = {tile.apartment_id: place_name(tile) for tile in tiles}
     inbox: list[InboxItem] = []
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_ALARM)
+    inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_UNREACHABLE)
     inbox.extend(_fault_item(task, names) for task in task_overview.unconfirmed_faults)
     inbox.extend(_update_item(task, names) for task in task_overview.updates)
     inbox.extend(_battery_item(task, names) for task in task_overview.battery_rounds)

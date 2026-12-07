@@ -79,4 +79,20 @@ between the two packages of this repository and future compatibility checks.
 # a change to the models" reading as every prior bump above. The fill level of
 # `data` and staging (`data_free_percent`, `staging_used_bytes`) joined the
 # model before version 14 was merged, so it is part of 14, not 15.
-PROTOCOL_VERSION = 14
+# 15: `Heartbeat.control`/`devices` and every value the agent may fail to read
+# (thermoctl version/mode, last decision, battery, signal, system values) are
+# optional (card 0DC50CB8: the agent really sends heartbeats; an unreachable
+# thermoctl must not be filled with invented numbers). Fleet is upgraded
+# before the agents -- an older fleet rejects a `null` with 422.
+# 16: adds the restricted shell to `protocol.maintenance` (card 068303EB, owner
+# decision 2026-12-03, question 9): `ToolClass.SHELL`, `MaintenanceTool.SHELL`,
+# `MaintenanceRequest.command` and `ShellOutput`. Additive; an older agent drops
+# a shell request it cannot parse (the MCP call times out), nothing runs. Fleet
+# is upgraded before the agents, as for every bump.
+# 17: adds the control probe to `protocol.maintenance` (card E5305D78, owner
+# decision 10): `ToolClass.FIX`, `MaintenanceTool.CONTROL_PROBE` and
+# `CONTROL_PROBE_STATUS`, `MaintenanceRequest.output`, `ControlProbeOutput`,
+# `ControlProbeStatusOutput`. Additive; an older agent refuses a grant naming
+# `fix` (bad_signature) and drops a probe request it cannot parse -- which is
+# why the probe has a grant kind of its own instead of joining the default one.
+PROTOCOL_VERSION = 17

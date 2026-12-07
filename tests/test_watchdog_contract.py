@@ -15,6 +15,7 @@ reader (like `watchdog/state.go`) would choke on.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -193,13 +194,14 @@ def test_atomic_writes_stay_within_the_target_directory(
     """
 
     recorded: list[tuple[Path, Path]] = []
-    original_replace = Path.replace
+    original_replace = os.replace
 
-    def spy_replace(self: Path, target: Path) -> Path:
-        recorded.append((self.parent, Path(target).parent))
-        return original_replace(self, target)
+    def spy_replace(src: Path, target: Path) -> None:
+        recorded.append((Path(src).parent, Path(target).parent))
+        original_replace(src, target)
 
-    monkeypatch.setattr(Path, "replace", spy_replace)
+    # `agent.safe_io.write_bytes_safe` renames via `os.replace`.
+    monkeypatch.setattr(os, "replace", spy_replace)
 
     report_watchdog_state(tmp_path / "state.env", desired="sha256:" + "a" * 64)
     report_health(tmp_path / "health.env", digest="sha256:" + "b" * 64, version="0.1.0")

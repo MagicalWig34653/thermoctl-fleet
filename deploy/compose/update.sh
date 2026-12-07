@@ -1,25 +1,36 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 set -Eeuo pipefail
-cd "$(dirname "$0")"
-
-if [[ ! -f .env ]]; then
-  echo 'Missing .env. Run setup.sh IMAGE_TAG first.' >&2
-  exit 2
-fi
 
 # shellcheck source=scripts/db-common.sh
-source ../../scripts/db-common.sh
+source "$(dirname "$0")/../../scripts/db-common.sh"
+resolve_compose_env
+if [[ ! -f "$compose_env" ]]; then
+  echo 'Missing ./.env in the project folder. Run deploy/compose/setup.sh IMAGE_TAG first.' >&2
+  exit 2
+fi
 trap 'echo "Fleet update failed. Check docker compose ps and docker compose logs fleet." >&2' ERR
 
-compose pull fleet
+# shellcheck source=scripts/changes.sh
+source "$(dirname "$0")/../../scripts/changes.sh"
 image=$(compose config --images)
+# The pull replaces a moving tag in place: read the running revision first (no local image = fresh install).
+running_revision=
+if docker image inspect "$image" >/dev/null 2>&1; then
+  have_running=1
+  running_revision=$(image_label "$image" "$revision_label")
+else
+  have_running=
+fi
+compose pull fleet
 digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")
 if [[ -z "$digest" ]]; then
   echo "No registry digest found for $image." >&2
   exit 1
 fi
 printf 'Pulled %s\n%s\n' "$image" "$digest"
+# Before the old process is stopped: what the pulled image brings compared to the running one.
+[[ -z "$have_running" ]] || show_whats_new "$image" "" "$running_revision" || true
 
 # Run the image's migrations before serving traffic, with the old process stopped.
 compose stop fleet
