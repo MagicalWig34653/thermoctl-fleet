@@ -118,6 +118,7 @@ jobs:
   # nftables.conf in its own network namespace of a privileged Debian 13
   # container; Matter/mDNS only on Wi-Fi from the local network, Ethernet and
   # LTE closed. Every probe is first sent without the ruleset as a control.
+  # Also the technician net: DHCP and SSH only over the USB-C gadget.
   firewall-e2e:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
@@ -128,7 +129,7 @@ jobs:
           python-version: "3.14"
           cache: pip
       - run: pip install -e ".[dev,fleet,agent,flash]"
-      - run: THERMOCTL_FIREWALL_E2E=1 pytest --no-cov -v -rs tests/test_firewall_e2e.py
+      - run: THERMOCTL_FIREWALL_E2E=1 pytest --no-cov -v -rs tests/test_firewall_e2e.py tests/test_technician_net_e2e.py
 
   check-mariadb:
     if: github.event.pull_request.draft != true

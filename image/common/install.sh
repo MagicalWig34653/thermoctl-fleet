@@ -384,6 +384,11 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
   install -m 0644 "$TECH_DIR/thermoctl-usb-gadget.service" "$UNIT_DIR/"
   enable_unit multi-user.target.wants thermoctl-usb-gadget.service \
     /etc/systemd/system/thermoctl-usb-gadget.service
+  # DHCP for the laptop on the gadget, and on no other interface.
+  install -m 0644 "$TECH_DIR/dnsmasq-usb.conf" "$(root_path /etc/thermoctl/dnsmasq-usb.conf)"
+  install -m 0644 "$TECH_DIR/thermoctl-usb-dhcp.service" "$UNIT_DIR/"
+  enable_unit multi-user.target.wants thermoctl-usb-dhcp.service \
+    /etc/systemd/system/thermoctl-usb-dhcp.service
   enable_unit getty.target.wants serial-getty@ttyGS0.service /lib/systemd/system/serial-getty@.service
   # x86 has no USB device controller (no gadget, no SSH): its serial port
   # is the technician's access. On the Pi console=serial0 brings the getty.
