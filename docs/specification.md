@@ -1129,7 +1129,7 @@ apartment first.
   fleet, Matter over Wi-Fi); the gateway runs no access point of its own. Set during the bench
   setup of every dongle, not by the fleet service:
   - web-console password set (long, random, never the Wi-Fi password); "Automatic Updates" off
-    (radio firmware is never updated automatically, see the next section); eWeLink-Remote,
+    (radio firmware is never updated automatically); eWeLink-Remote,
     the console's MQTT and webhooks off; "IP Whitelist" on with only `172.16.0.1`
   - Ethernet with a fixed address ("Manual Input") `172.16.0.2/16`, gateway and DNS
     `172.16.0.1` (the gateway); no tenant Wi-Fi on the dongle's ESP32. Both dongle networks come
@@ -1169,13 +1169,16 @@ apartment first.
   hub adds
   `T` to the gateway peer's allowed IPs only during a release, and the technician peer may
   reach only `T` of the released gateway. Outside a release nothing is forwarded from the
-  tunnel into these networks. Measurement M10
+  tunnel into these networks. The agent on the device checks the signed, time-limited approval
+  and its expiry itself and removes the forwarding; the hub's allowed IPs alone are never the
+  limit. How the approval reaches the gateway is not decided; a new command type needs the
+  project owner's explicit approval (section 7). Measurement M10
   must pass before this is enabled. Forwarding from `eth0`
   to LTE or tenant Wi-Fi (internet for panels) is a per-apartment setting, default off. AP
   password and console password are device secrets: local, only encrypted in the fleet
-  backup, never in logs, inventory or the repository. The agent reports the radio firmware
-  mode and version it reads from Zigbee2MQTT in the heartbeat's `zigbee` block, so an
-  unexpected change becomes visible. Before the first panel goes into an apartment, thermoctl
+  backup, never in logs, inventory or the repository. The agent is meant to report the
+  radio firmware mode and version it reads from Zigbee2MQTT, so an unexpected change becomes
+  visible; this needs a new heartbeat field (not built). Before the first panel goes into an apartment, thermoctl
   measurements M4 (NAT or routing), M5 (what the panel network reaches, including the dongle
   console) and M6 (72 h Zigbee over Ethernet next to the loaded AP, ESP32 restart, cable
   pulled, switch to USB and back) must all pass. If M4 or M5 fails, fallback variant (a)
@@ -1656,6 +1659,8 @@ Four points that matter here:
   section 24.
 - **Ethernet stays free, Wi-Fi stays off.** A quiet side benefit: without Wi-Fi, the radio
   collision with Zigbee on 2.4 GHz disappears entirely.
+  *Superseded for apartments with a Dongle Max (2026-12-05, section 19.3): Ethernet carries the
+  dongle, the dongle runs the panel Wi-Fi, and 2.4 GHz coexistence is measured (M7).*
 
 ---
 

@@ -34,7 +34,8 @@ die Lino am 2.12. für das Muster bestellt hat, nur das LTE-Modul fehlt noch.
 
 **Anschluss des Dongle Max seit 5.12.2026:** Ethernet trägt Zigbee und das Panel-Netz, USB-C
 liefert Strom und ist der Rückfall für Zigbee. Maßgeblich ist Spezifikation 19.3; „per USB“ in
-diesem Dokument beschreibt den Stand davor.
+diesem Dokument beschreibt den Stand davor, ebenso „Ethernet nimmt nichts an“ für die Strecke zum
+Dongle (dort sollen MQTT, Kiosk und DNS erreichbar sein, im Image noch nicht umgesetzt).
 
 Rund **350 € je Wohnung** ohne Raumgeräte und SIM-Tarif (Abschnitt 4). Dazu je Raum ein
 W100 (39,99 €). Das Gerät sitzt auf der Hutschiene im Sicherungs- oder Heizungskasten

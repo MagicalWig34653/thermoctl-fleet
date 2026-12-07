@@ -9,9 +9,10 @@ Nachgezogen nach Linos Anmerkungen (Kommentar 4179FB36): Panel-Netz `/28` statt 
 für ICMP belegt. Die Strecke Gateway–Dongle bleibt `/16`. Der Wechsel Ethernet/USB ist nicht
 als Befehl freigegeben (geschlossene Befehlsliste). Offen für die nächste Konzeptfassung
 (thermoctl-Karte 71B7A377): WireGuard direkt am Dongle als Option, Panel-Wahl, Messplan; thermoctl
-`docs/konzept-wandtablet.md` nennt noch `/16`.
+`docs/konzept-wandtablet.md` nennt noch `/16` und das Technikerfenster `T.128`–`T.254`.
 Hinweis: Die Strecke zum Dongle braucht Eingang an `eth0` (MQTT 8883, Kiosk 8443, DNS), eine
-Ausnahme von „Ethernet nimmt nichts an“ (1.12.). Folgt aus der Wahl vom 5.12.; das Image ist
+Ausnahme von „Ethernet nimmt nichts an“ (1.12.) und von „Ethernet und LTE bleiben dicht“
+(Eintrag 4.12. zu Matter). Folgt aus der Wahl vom 5.12.; das Image ist
 unverändert, die Firewall-Änderung braucht eine eigene sicherheitsrelevante Karte mit Rücklesen.
 Grund: ein PR, eine Quelle für Fleet; Werte, die Lino abgelehnt hat, gehören nicht in die
 verbindliche Spezifikation.
