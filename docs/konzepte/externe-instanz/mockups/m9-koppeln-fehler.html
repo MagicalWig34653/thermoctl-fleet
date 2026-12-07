@@ -1,0 +1,20 @@
+<!-- tc: thermoctl-Add-on, Kopplung fehlgeschlagen: drei Fehlerfälle mit Weg weiter; sizes=390-light,390-dark -->
+<div class="mk-crumb">Einstellungen › Fleet-Verbindung</div>
+<h1>Mit Fleet verbinden</h1>
+<p class="lead">Noch nicht verbunden. Je nachdem, was schiefging, sehen Sie eine dieser Meldungen. In keinem Fall wurde etwas gesendet oder geändert.</p>
+<div class="mk-stack" style="margin-top:20px">
+<section class="panel">
+  <h2>Code abgelaufen oder schon benutzt</h2>
+  <div class="mk-box err"><h3>✕ Dieser Code gilt nicht mehr</h3><p>Ein Kopplungscode gilt 24 Stunden und nur für eine Verbindung. Bitten Sie Ihren Vermieter um einen neuen Code. Er erzeugt ihn in Fleet mit einem Klick.</p><div class="mk-actions"><button class="button small">Neuen Code eingeben</button></div></div>
+</section>
+<section class="panel">
+  <h2>Fleet nicht erreichbar</h2>
+  <div class="mk-box warn"><h3>! fleet.beispiel.de antwortet nicht</h3><p>Prüfen Sie die Adresse und ob Home Assistant ins Internet kommt. Der Code wurde nicht verbraucht und bleibt bis morgen, 21:40, gültig.</p><div class="mk-actions"><button class="button small">Erneut versuchen</button></div></div>
+</section>
+<section class="panel">
+  <h2>Code unvollständig</h2>
+  <label class="mk-field"><span>Kopplungscode (12 Zeichen)</span><input class="mk-big" value="7KQ4-MX2P-R9T" style="border:2px solid var(--danger)"></label>
+  <p style="font-size:13px;margin-top:6px"><span class="mk-err">✕</span> Es fehlt ein Zeichen. Der Code hat drei Vierergruppen, zum Beispiel 7KQ4-MX2P-R9TD. Verwechselbare Zeichen wie 0 und O kommen nicht vor.</p>
+  <div class="mk-actions"><button class="button primary" disabled>Mit Fleet verbinden</button></div>
+</section>
+</div>

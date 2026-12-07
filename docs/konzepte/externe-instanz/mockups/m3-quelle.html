@@ -1,0 +1,19 @@
+<!-- fleet: crumb=Einrichtung; nav=/ui/inventory Gerät zuordnen > Daten übernehmen (Variante A: im Gerätetausch); sizes=1280-light -->
+<div class="page-heading"><div><span class="mk-var">Variante A · nicht gewählt</span><div class="eyebrow">Einrichtung</div><h1>Gateway für Gartenweg 8, Whg. 1 einrichten.</h1><p class="subtitle">Das Gateway ist zugeordnet. Jetzt wählen Sie, mit welchen Daten es startet.</p></div></div>
+<div class="mk-steps"><span>1 Gerät ✓</span><span>2 Wohnung ✓</span><b>3 Daten übernehmen</b><span>4 Schlüssel</span><span>5 Fertig</span></div>
+<div class="stack external-page">
+<section class="panel">
+  <h2>Woher kommen Räume, Zeitpläne und Geräte?</h2>
+  <div class="mk-choice sel"><span class="mk-radio"></span><div class="mk-grow"><p><b>Aus einer externen Instanz umziehen</b></p><p class="tiny muted">Zum Beispiel aus dem Home-Assistant-Add-on. Danach wählen Sie die Schlüsseldatei des Besitzers.</p>
+    <label class="mk-field"><span>Instanz</span><select><option>Home Assistant Zuhause · Backup vor 2 Std. · thermoctl 0.29.0</option></select></label></div></div>
+  <div class="mk-choice dis"><span class="mk-radio"></span><div><p><b>Aus dem Backup der bisherigen Basisstation</b></p><p class="tiny muted">Für diese Wohnung gibt es kein Backup.</p></div></div>
+  <div class="mk-choice"><span class="mk-radio"></span><div><p><b>Ohne Daten starten</b></p><p class="tiny muted">Räume und Geräte werden am Gateway neu angelegt.</p></div></div>
+</section>
+<section class="panel">
+  <h2>Vorprüfung</h2>
+  <ul class="mk-list"><li><span class="mk-ok">✓</span>Backup ist 2 Stunden alt</li><li><span class="mk-ok">✓</span>Version 0.29.0 passt zum Gateway (0.30.1)</li><li><span class="mk-ok">✓</span>Datenbank SQLite</li><li><span class="mk-ok">✓</span>Gateway hat noch keine Daten</li></ul>
+  <div class="mk-box warn" style="margin-top:14px"><h3>! Die Instanz läuft noch</h3><p>Letzte Meldung vor 3 Minuten. Halten Sie das thermoctl-Add-on in Home Assistant an, sonst schalten zwei Steuerungen dieselbe Heizung. Ziehen Sie den Zigbee-Stick um, stoppen Sie auch Zigbee2MQTT.</p>
+  <div class="mk-check"><span class="box"></span><span>Ich habe die Instanz angehalten.</span></div></div>
+  <div class="mk-actions"><button class="button primary" disabled>Weiter zum Schlüssel</button><button class="button">Abbrechen</button></div>
+</section>
+</div>

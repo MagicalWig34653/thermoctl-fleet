@@ -84,6 +84,29 @@ rank and limits). No code changed.
 Second pass the same day (f-dd419e51), appended to the same report: the three proposals still
 hold; one minor new finding (two thermoctl access paths in `agent/`), no new card.
 
+## Kurzkonzept externe Instanz: Backups und Umzug aufs Gateway (2026-12-04, Karte 6ADE9278)
+
+Nur Konzept, keine Umsetzung. Quelle `docs/konzepte/externe-instanz/konzept-externe-instanz.typ`
+(PDF mit `typst compile` im selben Ordner, hängt an der Karte), Diagramme in `bilder/*.svg`,
+Mockups in `mockups/` (`render.py` rendert sie in die echte Fleet-Hülle, hell/dunkel, 1280/390 px).
+Inhalt (Stand Fassung 6): Ist-Stand von Schritt 1 und 2, Freigabe im Add-on, Backup =
+thermoctl-Datenpunkt mit `age`, „Backup prüfen“ im Add-on, eigener Umzugsassistent ab der
+Instanz (darunter Schlüsselweitergabe und Wiederherstellung des Gerätetauschs, 15.3) mit
+Vorprüfungen, Liste übertragbar/nicht übertragbar, Zigbee-Fälle A–D, Umzugsbericht.
+Alle sechs Fragen hat Lino am 4.12. entschieden. Fassung 3 (Nachforderung der Abnahme):
+Kopplung per Link, Backup-Schlüssel entsteht in der Instanz und wird als Datei und
+Notfallblatt heruntergeladen (Frage 1), neue Mockups für „noch nicht verbunden“, „Schlüssel
+sichern“ und Umzugsschritt „Schlüssel“, je Bildschirm eine Variante B, Abwägung eigener
+Umzugsweg gegen Gerätetausch im PDF, Kontrast von Schaltern und Knöpfen auf farbigen Kästen.
+`render.py` nimmt `sizes=` in der ersten Zeile eines Mockups. Fassung 4 (Abnahme Runde 2): Fleet-Ansicht
+mit Kopplungslink, Fehlerfälle der Kopplung im Add-on, Häkchenfelder und Auswahlkreise mit
+mindestens 4,3 : 1, im Add-on nur noch „Fleet“. Fassung 5 (Abnahme Runde 3): Liste in der
+Fleet-Ansicht mit den Spalten der echten Seite, Bildunterschriften passend zu den Ausschnitten,
+Demodaten stimmig (5 Räume). Fassung 6 (5.12.): Lino hat im Review 0418F826 Variante B für alle
+sechs Bildschirme gewählt; B ist Hauptweg (Code abtippen, ein Schalter, Prüfen im Add-on, eigener
+Umzugsassistent, Notfallblatt scannen, flache Liste), A steht nur noch zum Vergleich im PDF.
+`m10-fleet-link.html` heißt jetzt `m10-fleet-code.html`. Umsetzung danach als Karten U1–U6.
+
 ## Control probe over thermoctl-fleet-mcp (2026-12-04, card E5305D78)
 
 - **Tools `control_probe` and `control_probe_status`** (protocol 17, class `fix`, owner
