@@ -2,6 +2,28 @@
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-07: Token-Skript importiert thermoctls neuen Pfad mit Rückfall auf den alten (Karte 7711B9B1)
+Entscheidung: `thermoctl-agent-token.sh` versucht `thermoctl.domain.credentials.tokens` und fällt auf
+`thermoctl.auth.tokens` zurück. Grund: thermoctl hat die Funktionen am 4.12. verschoben, Gateways
+und `gateway-e2e` (per Digest gepinnt) laufen aber noch mit dem älteren Image. Der Rückfall kann
+weg, wenn kein Gateway mehr ein thermoctl von vor dem 4.12. hat. `scripts/image-changes.sh` steht
+in der Export-Liste des Deploy-Branches, wie jede Datei unter `scripts/`.
+
+## 2026-12-07: Dongle Max in Spezifikation 19.3 mit Panel-Netz /28 (PR #19, Karte 7711B9B1)
+Entscheidung: PR #19 wird gemergt, weil Lino am 5.12. „Dongle-WLAN, Zigbee übers Netzwerkkabel“
+gewählt hat (Frage 76556C5D, thermoctl PR #40) und die Spezifikation das noch nicht sagte.
+Nachgezogen nach Linos Anmerkungen (Kommentar 4179FB36): Panel-Netz `/28` statt `/16`, Routing
+für ICMP belegt. Die Strecke Gateway–Dongle bleibt `/16`. Der Wechsel Ethernet/USB ist nicht
+als Befehl freigegeben (geschlossene Befehlsliste). Offen für die nächste Konzeptfassung
+(thermoctl-Karte 71B7A377): WireGuard direkt am Dongle als Option, Panel-Wahl, Messplan; thermoctl
+`docs/konzept-wandtablet.md` nennt noch `/16` und das Technikerfenster `T.128`–`T.254`.
+Hinweis: Die Strecke zum Dongle braucht Eingang an `eth0` (MQTT 8883, Kiosk 8443, DNS), eine
+Ausnahme von „Ethernet nimmt nichts an“ (1.12.) und von „Ethernet und LTE bleiben dicht“
+(Eintrag 4.12. zu Matter). Folgt aus der Wahl vom 5.12.; das Image ist
+unverändert, die Firewall-Änderung braucht eine eigene sicherheitsrelevante Karte mit Rücklesen.
+Grund: ein PR, eine Quelle für Fleet; Werte, die Lino abgelehnt hat, gehören nicht in die
+verbindliche Spezifikation.
+
 ## 2026-12-06: Node-ID ist in settings.sh nur Anzeige, keine Einstellung (Karte CA7EB431, Abnahme f-1e7d2f2a B4)
 Linos Wortlaut (Kommentar C30039C9): „Bei Settings fehlen mir Features wie suche oder Kategorien und
 Beschreibungen je Setting. Und wozu ist die Node ID?“

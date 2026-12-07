@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-07.
 
 
 ## main green again (2026-12-07, card 7711B9B1)
@@ -10,6 +10,18 @@ Last updated: 2026-12-06.
   `gateway-e2e` pin); new E2E test runs the shipped script code against thermoctl `main`.
 - "Deploy branch" was red since `scripts/image-changes.sh` was missing from the export list;
   now listed, and a test runs `scripts/check-deploy.py` on the real checkout.
+
+## Dongle Max in der Spezifikation (2026-12-07, thermoctl-Karte 71B7A377)
+
+Spezifikation 19.3 nach Linos Wahl vom 5.12.2026: Der Dongle hängt per Ethernet (Zigbee per TCP
+auf Port 6638, Panel-Netz) und USB-C (Strom, Zigbee-Rückfall) am Gateway und spannt mit der
+Werksfirmware das WLAN für die Wand-Panels auf; sein Funkchip macht nur Zigbee. Strecke
+`172.16.0.0/16` (Gateway `.1`, Dongle `.2`), Panel-Netz als `/28` (Ziel `172.20.0.0/28`),
+Dockers Adresspool außerhalb von `172.16.0.0/12`. Routing des Dongle-AP: für ICMP gesehen, TCP
+und Firewall offen (M4). Technikerzugang nur während einer Freigabe, nie zum Zigbee-Port, je
+Gateway ein `/24`-Fenster `T` (`T.2` Konsole, `T.16/28` Panels nur bei Routing, M10). Vor dem
+ersten Panel M4, M5, M6; fällt M4 oder M5 durch, gilt der USB-WLAN-Stick, fällt M6 über Ethernet
+durch, läuft Zigbee über USB. Nur Konzept, nicht gebaut.
 
 ## Image builds run again (2026-12-06, card 55B19ABA)
 
