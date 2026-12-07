@@ -9,11 +9,12 @@ IPv6 link-local. Access works without internet, LTE or tenant Wi-Fi.
 
 | File | On the device | Purpose |
 |---|---|---|
-| `nftables.conf` + `thermoctl-firewall.service` | `/etc/thermoctl/nftables.conf` | Inbound default drop on every interface; SSH and ping only on `tcgadget0`; on Wi-Fi (`wl*`) only mDNS (UDP 5353), Matter (UDP 5540) and the router's IGMP/MLD queries from private/link-local IPv4 and link-local/ULA IPv6 sources (card 79C4B820, security review in `docs/konzept-wohnungs-gateway.md` section 13, packets proven by `tests/test_firewall_e2e.py`); no new forwarded connections from Ethernet, Wi-Fi or LTE (`eth*`, `en*`, `wl*`, `ww*`, `ppp*`). The unit loads only its own table and never unloads it; Debian's `nftables.service`, whose stop/restart empties the whole ruleset including Docker's tables, is masked. |
-| `thermoctl-usb-gadget.sh` + `.service` | `/usr/local/bin/thermoctl-usb-gadget` | USB-C as a composite gadget: CDC-NCM network (`tcgadget0`, `192.168.7.1/24`) and CDC-ACM console (`ttyGS0`). The interface name is set in configfs (`ifname`): the kernel's default `usb0` goes to whichever USB network device appears first, so a USB adapter in host mode could otherwise take it from the gadget. Fails without a USB device controller, which keeps sshd off. |
+| `nftables.conf` + `thermoctl-firewall.service` | `/etc/thermoctl/nftables.conf` | Inbound default drop on every interface; SSH, ping and DHCP only on `tcgadget0`; on Wi-Fi (`wl*`) only mDNS (UDP 5353), Matter (UDP 5540) and the router's IGMP/MLD queries from private/link-local IPv4 and link-local/ULA IPv6 sources (card 79C4B820, security review in `docs/konzept-wohnungs-gateway.md` section 13, packets proven by `tests/test_firewall_e2e.py`); no new forwarded connections from Ethernet, Wi-Fi or LTE (`eth*`, `en*`, `wl*`, `ww*`, `ppp*`). The unit loads only its own table and never unloads it; Debian's `nftables.service`, whose stop/restart empties the whole ruleset including Docker's tables, is masked. |
+| `thermoctl-usb-gadget.sh` + `.service` | `/usr/local/bin/thermoctl-usb-gadget` | USB-C as a composite gadget: CDC-NCM network (`tcgadget0`, `172.30.7.1/28`) and CDC-ACM console (`ttyGS0`). The interface name is set in configfs (`ifname`): the kernel's default `usb0` goes to whichever USB network device appears first, so a USB adapter in host mode could otherwise take it from the gadget. Fails without a USB device controller, which keeps sshd off. |
+| `dnsmasq-usb.conf` + `thermoctl-usb-dhcp.service` | `/etc/thermoctl/dnsmasq-usb.conf` | DHCP for the laptop (`172.30.7.2`-`.14`) on `tcgadget0` only, without default gateway and DNS server; `dnsmasq-base` with DNS off. Proven with real packets and a real SSH login by `tests/test_technician_net_e2e.py`. |
 | `serial-getty-ttys0-optional.conf` | `/etc/systemd/system/serial-getty@ttyS0.service.d/` | x86 only. Drops the stock unit's hard binding to `dev-ttyS0.device` and starts the login only if the kernel found a UART behind `ttyS0` (`/sys/class/tty/ttyS0/type` is not `0`); otherwise the unit is skipped, not failed, so the system does not end up `degraded`. |
 | `systemd-ssh-generator` (masked, no file) | `/etc/systemd/system-generators/systemd-ssh-generator` -> `/dev/null` | Debian 13's generator would hand sshd to AF_UNIX/AF_VSOCK sockets, past `ListenAddress` and the firewall. |
-| `sshd-technician.conf` | `/etc/ssh/sshd_config.d/10-thermoctl-technician.conf` | sshd binds `192.168.7.1` only; certificates only, user `techniker`, no passwords, no root. |
+| `sshd-technician.conf` | `/etc/ssh/sshd_config.d/10-thermoctl-technician.conf` | sshd binds `172.30.7.1` only; certificates only, user `techniker`, no passwords, no root. |
 | `ssh-after-gadget.conf` | `/etc/systemd/system/ssh.service.d/` | sshd requires the gadget unit and starts after it; `ssh.socket` is masked so nothing listens on port 22 without the gadget. |
 | `networkmanager-usb-gadget.conf` | `/etc/NetworkManager/conf.d/` | NetworkManager leaves `tcgadget0` alone. |
 | `sysusers-technician.conf` | `/etc/sysusers.d/` | Account `techniker`, password locked until the emergency key is set. |
@@ -32,8 +33,10 @@ there instead.
 
 1. Laptop to the gateway's USB-C port. It appears as a USB network adapter
    (NCM; Linux, macOS and Windows 11 need no driver) and as a serial port.
-2. Give the laptop `192.168.7.2/24` on that adapter (no DHCP on the gadget).
-3. `ssh -i <key> techniker@192.168.7.1` with a certificate signed by the
+2. Nothing to configure: with its usual "automatic (DHCP)" setting the laptop
+   gets an address from `172.30.7.0/28`. It gets no default gateway and no DNS
+   server, so its own internet connection stays as it is.
+3. `ssh -i <key> techniker@172.30.7.1` with a certificate signed by the
    technician CA for the principal `techniker`
    (`ssh-keygen -s ca -I <name> -n techniker -V +8h <key>.pub`).
 
@@ -42,6 +45,18 @@ public key from `/etc/ssh/thermoctl-technician-ca.pub`. That file is
 deposited at preparation time and is **not** shipped in the image; until it
 exists no login is accepted (fail closed). The CA's private key never goes
 onto a device.
+
+### Why `172.30.7.0/28`
+
+A `/28` (14 addresses) out of the private class B space `172.16.0.0/12` (owner,
+2026-12-07), the gateway as `.1`. It stays clear of the dongle link
+`172.16.0.0/16` and the panel network `172.20.0.0/28` (specification 19.3), of
+AWS's default VPC `172.31.0.0/16`, and of Azure's and Google's `10.x`
+defaults. Docker's default pool does cover `172.17`-`172.31`, but it hands out
+`/16`s from the bottom (this one would be the thirteenth network after
+`docker0`) and skips a range that already has a route on the host; on a laptop
+that does use `172.30.0.0/16`, the more specific `/28` wins for these sixteen
+addresses.
 
 ## Emergency key
 

@@ -310,6 +310,7 @@ def test_status_reports_every_part(menu) -> None:  # type: ignore[no-untyped-def
     )
     console.can("systemctl", "is-active", "thermoctl-watchdog", out="active\n")
     console.can("systemctl", "is-active", "chrony", out="active\n")
+    console.can("systemctl", "is-active", "thermoctl-usb-dhcp", out="active\n")
     console.can(
         "docker",
         "ps",
@@ -337,6 +338,8 @@ def test_status_reports_every_part(menu) -> None:  # type: ignore[no-untyped-def
     assert "registered" in screen  # fleet pairing, from the status file
     assert "47.5" in screen
     assert "24G" in screen
+    # The address the technician's `ssh` goes to, and whether DHCP is serving.
+    assert "ssh techniker@172.30.7.1 (DHCP: active)" in screen
     console.type("q")
     assert console.finish() == 0
 

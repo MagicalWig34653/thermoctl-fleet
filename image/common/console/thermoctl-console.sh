@@ -92,6 +92,8 @@ status_screen() {
   say "Watchdog:        ${value:-$NA}"
   value=$(systemctl is-active chrony 2>/dev/null)
   say "Time sync:       ${value:-$NA}"
+  value=$(systemctl is-active thermoctl-usb-dhcp 2>/dev/null)
+  say "USB-C access:    ssh techniker@172.30.7.1 (DHCP: ${value:-$NA})"
   say "Addresses:"
   value=$(ip -brief address 2>/dev/null) || value=""
   if [ -n "$value" ]; then printf '%s\n' "$value" | sed 's/^/  /'; else say "  $NA"; fi

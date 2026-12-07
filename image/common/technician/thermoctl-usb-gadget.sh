@@ -4,7 +4,8 @@
 # thermoctl-usb-gadget -- turns the USB-C port into the technician's access:
 # one cable, two functions (image/common/technician/README.md):
 #
-#   - CDC-NCM network (tcgadget0, 192.168.7.1/24) for SSH with a certificate;
+#   - CDC-NCM network (tcgadget0, 172.30.7.1/28) for SSH with a certificate; the laptop
+#     gets its address by DHCP (thermoctl-usb-dhcp.service);
 #     NCM rather than ECM/RNDIS because Linux, macOS and Windows 11 all
 #     drive it without an extra driver. The interface name is fixed in
 #     configfs (`ifname`): the kernel's default `usb%d` goes to whichever USB
@@ -25,7 +26,7 @@ CONFIGFS="${THERMOCTL_GADGET_CONFIGFS:-/sys/kernel/config}"
 UDC_DIR="${THERMOCTL_GADGET_UDC_DIR:-/sys/class/udc}"
 GADGET="$CONFIGFS/usb_gadget/thermoctl"
 IFACE="tcgadget0"
-ADDRESS="192.168.7.1/24"
+ADDRESS="172.30.7.1/28"
 
 modprobe libcomposite
 

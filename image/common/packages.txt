@@ -83,6 +83,9 @@ ca-certificates
 # nftables sperrt alles Eingehende außer tcgadget0 -- Ethernet nimmt nichts an.
 openssh-server
 nftables
+# DHCP für den Laptop am Gadget (technician/dnsmasq-usb.conf). Nur das
+# Programm: Das Paket "dnsmasq" brächte einen eigenen Dienst mit DNS mit.
+dnsmasq-base
 # Konsolenmenü (image/common/console/): das Menü läuft als root, der Techniker
 # erreicht es über genau eine sudoers-Regel (Karte 14C1F65B).
 sudo
