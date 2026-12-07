@@ -152,7 +152,11 @@ def main() -> None:
     out["ssh_port_without_firewall"] = {peer: tcp22(peer) for peer in ("lan", "wifi")}
 
     ns("gw", "nft", "-f", str(TECH / "nftables.conf"))
+    # As on a device booting without a cable: no carrier when dnsmasq starts.
+    ns("laptop", "ip", "link", "set", "usb0", "down")
+    out["gadget_without_cable"] = ns("gw", "ip", "-br", "link", "show", "tcgadget0").stdout
     server = dhcp_server()
+    ns("laptop", "ip", "link", "set", "usb0", "up")
     out["laptop"] = lease("laptop")
     out["laptop_routes"] = ns("laptop", "ip", "route").stdout
     login = ns("laptop", "ssh", "-i", "/tmp/key", "-o", "StrictHostKeyChecking=no",

@@ -59,6 +59,8 @@ def result() -> dict[str, Any]:
 
 
 def test_laptop_gets_an_address_without_gateway_and_dns(result: dict[str, Any]) -> None:
+    # The server started while no cable was plugged in.
+    assert "NO-CARRIER" in result["gadget_without_cable"]
     lease = result["laptop"]
     assert lease, "no DHCP lease on tcgadget0"
     assert ipaddress.ip_address(lease["ip"]) in NET

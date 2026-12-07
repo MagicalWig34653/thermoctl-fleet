@@ -298,6 +298,7 @@ def test_status_reports_every_part(menu) -> None:  # type: ignore[no-untyped-def
     console.put("var/lib/thermoctl-agent/agent_token")
     console.put("var/lib/thermoctl-agent/registration_status", "registered\n")
     console.put("sys/class/thermal/thermal_zone0/temp", "47500\n")
+    console.put("sys/class/udc/fe980000.usb/state")  # a board with a USB device port
     console.can("ip", "-brief", "address", out="eth0 UP 192.168.1.50/24\nwlan0 DOWN\n")
     console.can(
         "nmcli",
@@ -362,7 +363,9 @@ def test_status_says_when_the_device_is_not_paired(menu) -> None:  # type: ignor
     console = menu().start()
     console.expect("Choice: ")
     console.type("1")
-    assert "not paired" in console.expect("Choice: ")
+    screen = console.expect("Choice: ")
+    assert "not paired" in screen
+    assert "USB-C access" not in screen  # x86: no USB device port, no gadget, no SSH
     console.type("q")
     assert console.finish() == 0
 
