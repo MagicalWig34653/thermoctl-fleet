@@ -33,7 +33,8 @@ PACKAGES_TXT = REPO_ROOT / "image" / "common" / "packages.txt"
 LIMA_YAML = REPO_ROOT / "tools" / "mac-test-vm.lima.yaml"
 BASH = shutil.which("bash") or "/bin/bash"
 DIGEST = "sha256:" + "b" * 64
-GADGET_ADDRESS = "192.168.7.1"
+GADGET_NET = ipaddress.ip_network("172.30.7.0/28")
+GADGET_ADDRESS = "172.30.7.1"
 # Fixed in the gadget's configfs (`ifname`), so a USB network adapter in host
 # mode cannot claim the name the firewall and NetworkManager rely on (N3).
 GADGET_IFACE = "tcgadget0"
@@ -91,7 +92,75 @@ def test_image_installs_openssh_server_and_nftables() -> None:
         for line in PACKAGES_TXT.read_text().splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     }
-    assert {"openssh-server", "nftables"} <= names
+    assert {"openssh-server", "nftables", "dnsmasq-base"} <= names
+    # `dnsmasq` would bring its own enabled service: DNS and DHCP everywhere.
+    assert "dnsmasq" not in names
+
+
+# ---------------------------------------------------------------------------
+# The technician net and its DHCP server
+# ---------------------------------------------------------------------------
+
+
+def test_technician_net_is_small_inside_172_16_12_and_collides_with_nothing() -> None:
+    assert GADGET_NET.subnet_of(ipaddress.ip_network("172.16.0.0/12"))  # type: ignore[arg-type]
+    assert GADGET_NET.prefixlen == 28
+    assert ipaddress.ip_address(GADGET_ADDRESS) == next(GADGET_NET.hosts())
+    taken = {
+        "dongle link (specification 19.3)": "172.16.0.0/16",
+        "panel network (specification 19.3)": "172.20.0.0/28",
+        "Docker's docker0": "172.17.0.0/16",
+        "Docker's first compose networks": "172.18.0.0/15",
+        "AWS default VPC": "172.31.0.0/16",
+    }
+    for what, net in taken.items():
+        assert not GADGET_NET.overlaps(ipaddress.ip_network(net)), what
+
+
+def _dnsmasq_options(installed: Path) -> dict[str, list[str]]:
+    text = (installed / "etc" / "thermoctl" / "dnsmasq-usb.conf").read_text()
+    options: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        if line.strip() and not line.startswith("#"):
+            key, _, value = line.strip().partition("=")
+            options.setdefault(key, []).append(value)
+    return options
+
+
+def test_dhcp_serves_only_the_gadget_without_router_and_dns(installed: Path) -> None:
+    # The packets themselves: tests/test_technician_net_e2e.py.
+    options = _dnsmasq_options(installed)
+    assert options["interface"] == [GADGET_IFACE]
+    # With exactly one interface this also binds the DHCP socket to the device.
+    assert "bind-interfaces" in options
+    assert options["port"] == ["0"]  # no DNS server at all
+    # An option without a value is not sent: no default gateway, no DNS.
+    assert sorted(options["dhcp-option"]) == ["option:dns-server", "option:router"]
+    (lease_range,) = options["dhcp-range"]
+    first, last, netmask, _ = lease_range.split(",")
+    assert netmask == str(GADGET_NET.netmask)
+    for address in (first, last):
+        assert ipaddress.ip_address(address) in GADGET_NET
+        assert address != GADGET_ADDRESS
+
+
+def test_dhcp_unit_is_enabled_and_follows_the_gadget(installed: Path) -> None:
+    unit_dir = installed / "etc" / "systemd" / "system"
+    name = "thermoctl-usb-dhcp.service"
+    assert os.readlink(unit_dir / "multi-user.target.wants" / name) == f"/etc/systemd/system/{name}"
+    unit = (unit_dir / name).read_text()
+    assert "Requires=thermoctl-usb-gadget.service" in unit
+    assert "After=thermoctl-usb-gadget.service" in unit
+    assert "--conf-file=/etc/thermoctl/dnsmasq-usb.conf" in unit
+
+
+def test_no_file_of_the_image_names_the_old_technician_net() -> None:
+    stale = [
+        str(path.relative_to(REPO_ROOT))
+        for path in (REPO_ROOT / "image").rglob("*")
+        if path.is_file() and b"192.168.7." in path.read_bytes()
+    ]
+    assert stale == []
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +215,11 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
         ), rule
         assert "tcp" not in rule, rule
     # SSH only on the gadget, and never on Ethernet or link-local.
+    assert f'iifname "{GADGET_IFACE}" udp sport 68 udp dport 67 accept' in accepts
+    # No other interface may talk to a DHCP server on the gateway.
+    assert [rule for rule in accepts if re.search(r"dport 67\b", rule)] == [
+        f'iifname "{GADGET_IFACE}" udp sport 68 udp dport 67 accept'
+    ]
     ssh_rules = [rule for rule in accepts if "dport 22" in rule]
     assert ssh_rules == [f'iifname "{GADGET_IFACE}" tcp dport 22 accept']
     assert not any(re.search(r'"(eth|en)', rule) for rule in accepts)
@@ -309,7 +383,7 @@ def _effective_sshd_config(drop_in: Path, tmp_path: Path) -> dict[str, list[str]
     config = tmp_path / "sshd_config"
     config.write_text(drop_in.read_text() + f"\nHostKey {host_key}\n")
     result = subprocess.run(  # noqa: S603 -- fixed argument list
-        [sshd, "-T", "-f", str(config), "-C", "user=techniker,host=laptop,addr=192.168.7.2"],
+        [sshd, "-T", "-f", str(config), "-C", "user=techniker,host=laptop,addr=172.30.7.2"],
         capture_output=True,
         text=True,
         check=False,
@@ -544,7 +618,7 @@ def test_gadget_script_builds_network_and_console_and_sets_the_address(tmp_path:
     assert (gadget / "UDC").read_text().strip() == "1000480000.usb"
     calls = log.read_text().splitlines()
     assert "modprobe libcomposite" in calls
-    assert f"ip addr replace {GADGET_ADDRESS}/24 dev {GADGET_IFACE}" in calls
+    assert f"ip addr replace {GADGET_ADDRESS}/28 dev {GADGET_IFACE}" in calls
     assert f"ip link set {GADGET_IFACE} up" in calls
 
 

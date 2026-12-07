@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# DHCP on the USB-C technician access (tcgadget0).
+# See image/common/technician/README.md.
+[Unit]
+Description=thermoctl DHCP am USB-C Technikerzugang
+Requires=thermoctl-usb-gadget.service
+After=thermoctl-usb-gadget.service
+
+[Service]
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/thermoctl/dnsmasq-usb.conf
+RuntimeDirectory=thermoctl-usb-dhcp
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

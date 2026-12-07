@@ -1,5 +1,25 @@
 # Entscheidungen
 
+## 2026-12-07: Technikernetz am USB-C ist 172.30.7.0/28 mit DHCP nur auf `tcgadget0` (Karte 702DF515)
+
+Entscheidung: Gateway `.1`, Laptop per DHCP `.2`–`.14`, ohne Gateway und DNS; `dnsmasq-base` mit
+eigener Einheit, ersetzt `192.168.7.0/24` mit fester Laptop-Adresse. Grund: Lino will ein `/28`
+aus `172.16.0.0/12` und den Laptop nur einstecken. `172.30.7.0/28` meidet die Dongle-Strecke
+`172.16.0.0/16` und das Panel-Netz `172.20.0.0/28` (Spezifikation 19.3) sowie AWS `172.31.0.0/16`
+(darum nicht `172.31.x`); in Dockers Standardpool liegt es weit hinten, und Docker überspringt
+Bereiche mit vorhandener Route. `dnsmasq` statt `systemd-networkd`, damit NetworkManager der
+einzige Netzverwalter bleibt; der DHCP-Socket hängt per `SO_BINDTODEVICE` am Gadget.
+
+---
+## 2026-12-07: eMMC-Schritt führt nur an, `rpiboot` startet der Bediener selbst (Karte 7D4C674A)
+
+Entscheidung: Die TUI zeigt die Schritte und wartet auf die neue Platte; sie ruft `rpiboot` nicht
+auf und liefert es nicht mit. „eMMC erkannt“ heißt: genau ein Datenträger bis 256 GB, der erst
+nach dem Öffnen des Schirms erschienen ist. Geschrieben wird danach mit dem vorhandenen Weg samt
+getippter Bestätigung. Grund: `rpiboot` braucht root und kommt aus einem selbst gebauten Ordner;
+das Werkzeug soll nichts Fremdes als root starten. Der USB-Name der eMMC ist nicht belegt, darum
+kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht dort.
+
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
 ## 2026-12-07 – Aufbau-Anleitung: eigene Platinenskizze statt Herstellerfoto (Abnahme f-f2f879c1)

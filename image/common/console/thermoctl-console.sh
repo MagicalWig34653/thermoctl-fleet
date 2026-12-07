@@ -92,6 +92,11 @@ status_screen() {
   say "Watchdog:        ${value:-$NA}"
   value=$(systemctl is-active chrony 2>/dev/null)
   say "Time sync:       ${value:-$NA}"
+  # Only boards with a USB device port have the gadget (an x86 box has none).
+  if [ -n "$(ls "$ROOT/sys/class/udc" 2>/dev/null)" ]; then
+    value=$(systemctl is-active thermoctl-usb-dhcp 2>/dev/null)
+    say "USB-C access:    ssh techniker@172.30.7.1 (DHCP: ${value:-$NA})"
+  fi
   say "Addresses:"
   value=$(ip -brief address 2>/dev/null) || value=""
   if [ -n "$value" ]; then printf '%s\n' "$value" | sed 's/^/  /'; else say "  $NA"; fi

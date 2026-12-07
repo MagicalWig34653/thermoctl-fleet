@@ -5,6 +5,7 @@ from __future__ import annotations
 # mypy: disable-error-code="import-not-found,misc,untyped-decorator"
 # Textual is an optional extra; the base development environment need not install it.
 import lzma
+import sys
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -15,6 +16,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import VerticalScroll
 from textual.screen import Screen
+from textual.timer import Timer
 from textual.widgets import Button, Footer, Header, Input, Label, ProgressBar, Select, Static
 
 from tools.flash.core import (
@@ -169,12 +171,37 @@ class ImageScreen(WizardScreen):
         self.query_one("#next-image", Button).label = "Weiter"
 
 
+def emmc_steps(platform: str) -> str:
+    """What the operator does so a CM5 module's eMMC shows up as a disk."""
+    start = (
+        "Im Startmenü „rpiboot - Mass Storage Gadget“ starten (Windows ungetestet)."
+        if platform == "win32"
+        else "In einem zweiten Terminal im Ordner usbboot starten und offen lassen "
+        "(Einrichtung: image/README.md):\n     sudo ./rpiboot -d mass-storage-gadget64"
+    )
+    steps = (
+        "Board stromlos machen und nicht benötigte USB-Sticks und Karten abziehen.\n\n"
+        "1. Schalter BOOT auf ON stellen (Raspberry-Pi-IO-Board: Jumper nRPIBOOT an J2).\n"
+        f"2. {start}\n"
+        "3. Board per USB-C mit diesem Rechner verbinden (Waveshare: Buchse „PWR & USB“, "
+        "Raspberry-Pi-IO-Board: J11). Sonst nichts am Board anstecken."
+    )
+    if platform == "darwin":
+        steps += "\n\nMeldet macOS „nicht lesbar“: „Ignorieren“ wählen, nicht initialisieren."
+    return steps
+
+
+def volume_names(disk: RemovableDisk) -> str:
+    return ", ".join(v[0] for v in disk.volumes) or "keine Volumes"
+
+
 class DiskScreen(WizardScreen):
     def fields(self) -> ComposeResult:
-        yield Label("2/5 · Speicherkarte wählen · r = aktualisieren")
+        yield Label("2/5 · Karte oder eMMC wählen · r = neu")
         yield Static("Datenträger werden gesucht …", id="disk-info")
         yield Select([], prompt="Datenträger wählen", id="disks")
         yield Button("Weiter", id="next-disk", variant="primary")
+        yield Button("CM5 mit eMMC anschließen", id="emmc")
 
     def on_mount(self) -> None:
         self.refresh_disks()
@@ -197,7 +224,7 @@ class DiskScreen(WizardScreen):
         app.disks = {d.device: d for d in disks}
         labels = []
         for disk in disks:
-            volumes = ", ".join(v[0] for v in disk.volumes) or "keine Volumes"
+            volumes = volume_names(disk)
             reason = " · über 256 GB: gesperrt" if disk.size_bytes > 256_000_000_000 else ""
             labels.append(
                 (
@@ -218,6 +245,9 @@ class DiskScreen(WizardScreen):
         )
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "emmc":
+            self.app.push_screen(EmmcScreen())
+            return
         if event.button.id != "next-disk":
             return
         app = self.app
@@ -230,7 +260,102 @@ class DiskScreen(WizardScreen):
             )
             return
         app.disk = disk
+        app.emmc = False
         app.push_screen(SettingsScreen())
+
+
+class EmmcScreen(WizardScreen):
+    """Guide through rpiboot and wait for the eMMC to appear as a new disk.
+
+    "New" means: no disk with this name, size and identifier at the first
+    successful scan. The device path is left out, a replugged stick gets a new
+    one. The gadget's media name differs between hosts and versions, so it is
+    not matched on.
+    """
+
+    poll_seconds = 2.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.before: set[tuple[str, int, str]] | None = None
+        self.found: RemovableDisk | None = None
+        self.scanning = False
+        self.timer: Timer | None = None
+
+    def fields(self) -> ComposeResult:
+        yield Label("2/5 · CM5-eMMC anschließen · r = suchen")
+        yield Static(emmc_steps(sys.platform), id="emmc-steps")
+        yield Static("Datenträger werden gesucht …", id="emmc-status")
+        yield Button("Weiter", id="next-emmc", variant="primary", disabled=True)
+        yield Button("Zurück zur Datenträgerliste", id="back-emmc")
+
+    def on_mount(self) -> None:
+        self.scan()
+        self.timer = self.set_interval(self.poll_seconds, self.scan)
+
+    def on_screen_suspend(self) -> None:
+        if self.timer:
+            self.timer.pause()
+
+    def on_screen_resume(self) -> None:
+        if self.timer:
+            self.timer.resume()
+
+    def scan(self) -> None:
+        if not self.scanning:
+            self.scanning = True
+            self._scan()
+
+    @work(thread=True)
+    def _scan(self) -> None:
+        try:
+            disks = _backend().list_removable_disks()
+        except (FlashError, OSError) as exc:
+            self.app.call_from_thread(self._show, None, friendly_error(exc))
+            return
+        self.app.call_from_thread(self._show, disks, "")
+
+    def _show(self, disks: list[RemovableDisk] | None, error: str) -> None:
+        self.scanning = False
+        if not self.is_attached:
+            return
+        self.found = None
+        if disks is not None:
+            if self.before is None:
+                self.before = {(d.name, d.size_bytes, d.stable_id) for d in disks}
+            new = [
+                d
+                for d in disks
+                if (d.name, d.size_bytes, d.stable_id) not in self.before
+                and d.size_bytes <= 256_000_000_000
+            ]
+            if len(new) == 1:
+                self.found = new[0]
+                error = (
+                    f"eMMC erkannt: {self.found.device} · {self.found.name} · "
+                    f"{self.found.size_human} · {volume_names(self.found)}"
+                )
+            elif new:
+                error = "Mehrere neue Datenträger. Andere Sticks und Karten abziehen."
+            else:
+                error = (
+                    "Warte auf die eMMC … Schon vor dem Öffnen dieser Seite angeschlossen? "
+                    "Dann zurück zur Datenträgerliste."
+                )
+        self.query_one("#emmc-status", Static).update(error)
+        self.query_one("#next-emmc", Button).disabled = self.found is None
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        app = self.app
+        assert isinstance(app, FlashApp)
+        if event.button.id == "back-emmc":
+            app.pop_screen()
+            if isinstance(app.screen, DiskScreen):
+                app.screen.refresh_disks()
+        elif event.button.id == "next-emmc" and self.found is not None:
+            app.disk = self.found
+            app.emmc = True
+            app.push_screen(SettingsScreen())
 
 
 class SettingsScreen(WizardScreen):
@@ -417,16 +542,25 @@ class ResultScreen(WizardScreen):
                 "Auf das Blatt schreiben und versiegelt in den Kasten legen.",
                 id="emergency-key",
             )
-        yield Static(
-            "Datenträger prüfen und erneut versuchen."
-            if self.error
-            else (
-                "Zum Schreiben Probelauf ausschalten und erneut bestätigen."
-                if self.dry_run
-                else "Datenträger sicher auswerfen und Gerät starten."
-            )
-        )
+        yield Static(self._next_step())
         yield Button("Beenden", id="quit")
+
+    def _next_step(self) -> str:
+        if self.error:
+            return "Datenträger prüfen und erneut versuchen."
+        if self.dry_run:
+            return "Zum Schreiben Probelauf ausschalten und erneut bestätigen."
+        app = self.app
+        assert isinstance(app, FlashApp)
+        if app.emmc:
+            eject = ""
+            if sys.platform == "darwin" and app.disk is not None:
+                eject = f" (diskutil eject {app.disk.device})"
+            return (
+                f"eMMC sicher auswerfen{eject}, USB-C abziehen, Schalter BOOT zurück auf OFF "
+                "(bzw. Jumper nRPIBOOT entfernen), dann das Board normal mit Strom versorgen."
+            )
+        return "Datenträger sicher auswerfen und Gerät starten."
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "quit":
@@ -436,7 +570,10 @@ class ResultScreen(WizardScreen):
 class FlashApp(App[None]):
     """Image writer. Windows support is ungetestet on real hardware."""
 
-    CSS = "#body { padding: 0 1; } Input, Select { width: 100%; }"
+    CSS = (
+        "#body { padding: 0 1; } Input, Select { width: 100%; } "
+        "#emmc-status { margin: 1 0; text-style: bold; }"
+    )
     BINDINGS = [
         ("d", "toggle_dry", "Probelauf"),
         ("r", "refresh_disks", "Aktualisieren"),
@@ -451,6 +588,7 @@ class FlashApp(App[None]):
         self.image_status = ""
         self.disk: RemovableDisk | None = None
         self.disks: dict[str, RemovableDisk] = {}
+        self.emmc = False
         self.settings: dict[str, Any] = {}
         self.dry_run = False
 
@@ -464,6 +602,8 @@ class FlashApp(App[None]):
     def action_refresh_disks(self) -> None:
         if isinstance(self.screen, DiskScreen):
             self.screen.refresh_disks()
+        elif isinstance(self.screen, EmmcScreen):
+            self.screen.scan()
 
     def action_toggle_dry(self) -> None:
         if isinstance(self.screen, (WorkScreen, ResultScreen)):
