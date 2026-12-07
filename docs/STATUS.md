@@ -33,6 +33,29 @@ The Node-ID is the manager that holds the data volume, not a setting. `settings.
 reason and no input field; a mismatching `./.env` reports both IDs and says to run the script on the
 manager named there (`docker node ls`). Decision with Lino's wording: `docs/entscheidungen.md`. The list marks it "(nur Anzeige)" and the header says so (acceptance f-6452b15b B6).
 
+## Gateway firewall: Matter and mDNS on tenant Wi-Fi (2026-12-05, card 79C4B820)
+
+- `image/common/technician/nftables.conf`: input accepts on `wl*` only UDP 5353 (to 224.0.0.251 /
+  ff02::fb or the gateway's own address) and UDP 5540 (own address only), only from the sets
+  `tenant_local4` (RFC 1918, 169.254/16) and `tenant_local6` (fe80::/10, fc00::/7). Ethernet, LTE,
+  TCP, forward unchanged and closed. Plus IGMP queries (local IPv4) and MLD queries (fe80::/10)
+  on `wl*`, so access points with multicast snooping keep sending mDNS (cross review).
+- `tests/test_firewall_e2e.py` + `tests/firewall_probe.py`: the real ruleset with real `nft` in a
+  network namespace of a privileged Debian 13 container, 204 probes from `wlan0`/`eth0`/`wwan0`
+  (incl. IGMPv2/MLDv1 queries the gateway must answer), each first sent in fresh namespaces
+  without the ruleset as control. CI job `firewall-e2e`
+  (`THERMOCTL_FIREWALL_E2E=1`). Red before the rule, green after.
+- Read-back (2026-12-06): "own address" was checked with `meta pkttype host` (destination MAC
+  only); a broadcast/group IP in a unicast frame reached 5540. Now `fib daddr . iif type local`
+  (kernel module `nft_fib_inet`, `=m` in the Raspberry Pi kernel configs and in Debian 13's `6.12.121+deb13-amd64`, checked
+  2026-12-07; confirm at the
+  prototype that `thermoctl-firewall.service` is active -- a ruleset that fails to load filters nothing).
+- Security review: `docs/konzept-wohnungs-gateway.md` section 13. Open at the prototype
+  (BAC55EB3): global IPv6 sources, who answers on 5353 (avahi), bridge not yet switched on in
+  `agent-compose.yml` (needs host network, own card).
+- `tests/sim/test_rewind.py`: the "process is running" case pins `alive`; with the real check a
+  foreign pid 4242 on the CI runner made the test flaky (check-mariadb on PR #53).
+
 ## Swarm settings menu (2026-12-05, card CA7EB431)
 
 `deploy/swarm/setup.sh` and `settings.sh` without arguments open a whiptail/dialog menu

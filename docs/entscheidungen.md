@@ -33,6 +33,7 @@ Inline-Code, weil Fleet kein `--self-update` hat (der Deploy-Checkout enthält `
 Liste, steht ein Hinweis da und das Update läuft weiter. Grund: der Betreiber sieht vor dem Ausrollen,
 was sich ändert, ohne zweiten Netzweg und ohne Doppelcode in zwei Skripten.
 
+
 ## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
 Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
 die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
@@ -40,6 +41,23 @@ Eingabefenster. Statt `diff -u` zeigt `settings.sh` „Name: alt → neu“. Bei
 Verlassen mit Eingaben (`confirm_discard`). Die Stack-/Volume-Prüfung (`stack_problem`) gilt für
 Menü und Flag-Aufruf. Grund: Wer das Menü zum ersten Mal sieht, soll es ohne Doku verstehen, und
 Eingaben dürfen nicht stillschweigend verloren gehen.
+
+## 2026-12-06: „Eigene Adresse“ heißt Ziel-IP (`fib`), IGMP/MLD-Abfragen bleiben (Rücklesen, Karte 79C4B820)
+Entscheidung: Die Unicast-Regeln der WLAN-Ausnahme prüfen `fib daddr . iif type local` statt
+`meta pkttype host`. IGMP- und MLD-Abfragen auf `wl*` bleiben erlaubt. Grund: `pkttype` sieht nur die
+Ziel-MAC; eine Broadcast- oder Gruppen-IP in einem Rahmen an das Gateway kam an Port 5540 durch. MLD
+ist für ff02::fb bei Multicast-Snooping nötig (RFC 4541), IGMP sichert Zugangspunkte ab, die 224.0.0.x
+entgegen RFC 4541 filtern; beides beantwortet der Kernel, kein Dienst dahinter.
+
+## 2026-12-05: Matter/mDNS-Ausnahme mit festen privaten Bereichen, nur UDP (Karte 79C4B820)
+Entscheidung: Die WLAN-Ausnahme in `image/common/technician/nftables.conf` lässt UDP 5353 (mDNS-Gruppe
+oder eigene Adresse) und UDP 5540 (nur eigene Adresse) auf `wl*` aus festen Mengen durch: privates und
+Link-Local-IPv4, Link-Local- und ULA-IPv6. TCP 5540 bleibt zu. Grund: Das WLAN-Subnetz ist beim Bau
+unbekannt; eine von NetworkManager nachgeführte Menge wäre ein weiteres bewegliches Teil an der
+Sicherheitsgrenze. Feste Bereiche halten Internet-Quellen (Portweiterleitung, offene IPv6-Firewall) sicher
+draußen. Matter verlangt nur UDP. Dazu IGMP-Abfragen (lokales IPv4) und MLD-Abfragen (fe80::/10)
+auf `wl*` (Kreuzreview): ohne Antwort darauf filtern WLAN-Zugangspunkte mit Multicast-Snooping mDNS weg. Prüfung und offene Punkte am Muster: `docs/konzept-wohnungs-gateway.md`
+Abschnitt 13.
 
 ## 2026-12-05: Zweite Pflege-Runde am selben Tag wird ein Nachtrag (f-dd419e51)
 Entscheidung: Liegt `docs/pflege/<Datum>.md` schon vor, prüft die nächste Runde nur den Unterschied
