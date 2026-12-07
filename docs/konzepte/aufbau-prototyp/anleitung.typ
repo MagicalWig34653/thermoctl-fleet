@@ -283,7 +283,7 @@ Danach: USB-C-Kabel ziehen, Schalter *BOOT zurück auf OFF* (entspricht „Jumpe
 ping -c 3 192.168.7.1
 ```
 
-#kasten(gelb)[Die Adressen `192.168.7.x` gelten für *dieses* Abbild (v0.3.0). Geplant ist, den Technikerzugang auf ein *172.x-Netz* umzustellen (Karte 702DF515). Bei einem neueren Abbild vorher die Adresse nachsehen.]
+#kasten(gelb)[Die Adressen `192.168.7.x` gelten für *dieses* Abbild (v0.3.0). *Neuere Abbilder* (ab 7.12. abends, Karte 702DF515) haben ein 172er-Netz: Das Gerät hat dann `172.30.7.1`, der Mac bekommt seine Adresse von selbst (Punkt 3 entfällt). Das gilt nur, wenn du bewusst ein neueres Abbild geschrieben hast.]
 
 #erfolg[Drei Antworten, `0.0% packet loss`. Die Status-LED *STAT* leuchtet oder blinkt, der Lüfter darf anlaufen.]
 

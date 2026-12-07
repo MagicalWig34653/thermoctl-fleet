@@ -69,11 +69,15 @@ def test_guide_names_the_paths_and_address_the_image_really_uses() -> None:
     sshd = (TECH / "sshd-technician.conf").read_text("utf-8")
     ca_path = re.search(r"^TrustedUserCAKeys (\S+)", sshd, re.MULTILINE)
     gadget = (TECH / "thermoctl-usb-gadget.sh").read_text("utf-8")
-    address = re.search(r'^ADDRESS="([\d.]+)/24"', gadget, re.MULTILINE)
-    assert ca_path and address
+    current = re.search(r'^ADDRESS="([\d.]+)/\d+"', gadget, re.MULTILINE)
+    assert ca_path and current
     assert ca_path[1] in text
-    assert f"ping -c 3 {address[1]}" in text
-    assert f"techniker@{address[1]}" in text
+    # The guide flashes the image built from v0.3.0, which still has the old
+    # address; newer images use the one in the repository, and the note says so.
+    assert "gh run download 47882910985" in text
+    assert "ping -c 3 192.168.7.1" in text
+    assert "techniker@192.168.7.1" in text
+    assert f"`{current[1]}`" in text
 
 
 def _e2fs(name: str) -> str | None:
