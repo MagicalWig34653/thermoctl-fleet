@@ -10,7 +10,9 @@ rollout (acceptance finding B3, with the database part: in `stack.yaml`, checked
 `mariadb:12.3`, `CHECK_NETWORK`). `menu.sh` and `stack.mariadb.yaml` are gone; old calls still work
 and say what to use instead. Verified in a throwaway swarm (SQLite and external MariaDB): fresh
 install, setting change, update, automatic rollback, update with a migration and back, and the
-takeover of an installation made with the previous scripts. Not verified: a real server and a
+takeover of an installation made with the previous scripts, including today's kind (`deploy`
+branch, URL secret) with a migration and back. MariaDB is `setup.sh`'s default, the password
+secret is `thermoctl_fleet_db_password`. Not verified: a real server and a
 multi-node swarm. Supersedes the menu/overlay/manual-migration statements below.
 
 ## Swarm database as DB_HOST/PORT/NAME/USER (2026-12-08, card E92F438A, draft PR)

@@ -45,7 +45,7 @@ cleanup() {
   docker rm -f -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
   docker service rm "${stack}_db-import" >/dev/null 2>&1 || true
-  for secret in totp_v1 alerts_v1 alerts_broken database_v1 db_password db_password_v1 db_password_v2 \
+  for secret in totp_v1 alerts_v1 alerts_broken database_v1 db_password db_password_v2 db_password_v3 db_password_v4 \
     db_password_broken; do
     docker secret rm "${stack}_$secret" >/dev/null 2>&1 || true
   done
@@ -251,27 +251,36 @@ else
   fi
   # An installation from before: the whole URL in one secret, no DB_* lines.
   # update.sh takes it over by itself.
+  echo '##### Upgrade einer alten Installation: URL-Secret übernehmen'
   printf '%s' "$(database_url "$db_password")" | docker secret create "${stack}_database_v1" - >/dev/null
   grep -v '^DB_' "$FLEET_SWARM_ENV" > "$work/configured"
   printf 'FLEET_DATABASE_SECRET=%s\n' "${stack}_database_v1" >> "$work/configured"
   cat "$work/configured" > "$FLEET_SWARM_ENV"
   update --tag "$tag" --force
   for line in "DB_HOST=$db_host" "DB_PORT=$db_port" DB_NAME=fleet DB_USER=fleet \
-    "DB_PASSWORD_SECRET=${stack}_db_password_v1"; do
+    "DB_PASSWORD_SECRET=${stack}_db_password_v2"; do
     grep -qx "$line" "$FLEET_SWARM_ENV"
   done
   if grep -q '^FLEET_DATABASE_SECRET=' "$FLEET_SWARM_ENV"; then
     echo 'Das alte URL-Secret steht noch in der Konfiguration' >&2
     exit 1
   fi
-  [[ "$(secret_at db_password)" == "${stack}_db_password_v1" ]]
+  [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
+  [[ -z "$(secret_at fleet_database_url)" ]]
+  echo '##### settings.sh: Passwort rotieren'
   # A new database password as a new secret, rolled out afterwards.
   db_sql "ALTER USER 'fleet'@'%' IDENTIFIED BY '$db_password_next';"
   printf '%s\n' "$db_password_next" > "$work/password"
-  "$swarm/settings.sh" --set "DB_PASSWORD_SECRET=${stack}_db_password_v2" --secret-file "DB_PASSWORD=$work/password"
+  "$swarm/settings.sh" --set "DB_PASSWORD_SECRET=${stack}_db_password_v3" --secret-file "DB_PASSWORD=$work/password"
+  update --tag "$tag" --force
+  [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
+  echo '##### settings.sh: Datenbankverbindung ändern (anderer Benutzer)'
+  db_sql "CREATE USER 'fleet2'@'%' IDENTIFIED BY '$db_password_next'; GRANT ALL ON fleet.* TO 'fleet2'@'%';"
+  "$swarm/settings.sh" --set DB_USER=fleet2 --set "DB_PASSWORD_SECRET=${stack}_db_password_v4" \
+    --secret-file "DB_PASSWORD=$work/password"
   rm -f "$work/password"
   update --tag "$tag" --force
-  [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
+  [[ "$("$swarm/admin.sh" exec printenv DB_USER)" == fleet2 ]]
   "$swarm/healthcheck.sh"
 fi
 verify_row
@@ -358,8 +367,8 @@ if [[ "$mode" == update ]]; then
       echo 'Ein falsches Datenbank-Passwort wurde akzeptiert' >&2
       exit 1
     fi
-    [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
-    set_env DB_PASSWORD_SECRET "${stack}_db_password_v2"
+    [[ "$(secret_at db_password)" == "${stack}_db_password_v4" ]]
+    set_env DB_PASSWORD_SECRET "${stack}_db_password_v4"
     "$swarm/healthcheck.sh"
     verify_row
   fi

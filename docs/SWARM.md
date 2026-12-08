@@ -263,7 +263,10 @@ die Adresse des Rechners, nicht `localhost`. `DB_HOST` leer bedeutet SQLite.
 Braucht der Container ein bestimmtes Netz, nennt es `CHECK_NETWORK` in der
 Antwortdatei. Ohne Terminal: `--non-interactive --answers-file` mit `DB_HOST`,
 `DB_PORT`, `DB_NAME`, `DB_USER` und `DB_PASSWORD` oder `DB_PASSWORD_FILE`; ein
-leeres `DB_HOST` wählt SQLite. Die Tabellen legt der Migrationsdienst an.
+leeres `DB_HOST=` wählt SQLite, ein fehlendes `DB_HOST` bricht ab. Die Tabellen
+legt der Migrationsdienst an. Das Passwort-Secret heißt
+`thermoctl_fleet_db_password` (bei einem anderen Stack-Namen als `fleet` oder
+`thermoctl-fleet`: `<STACK>_db_password`); ein Name in `./.env` bleibt gültig.
 
 Ein neues Passwort kommt als neues Secret:
 `settings.sh --set DB_PASSWORD_SECRET=<NEUER_NAME> --secret-file DB_PASSWORD=DATEI`,
@@ -273,7 +276,8 @@ Sonderzeichen im Passwort brauchen keine Behandlung. Das Datenvolume bleibt für
 Wohnungsbackups und Diagnosepakete nötig.
 
 **Installationen mit URL-Secret** (`FLEET_DATABASE_SECRET` in `./.env`)
-übernimmt `update.sh` beim nächsten Lauf selbst: Ein kurzlebiger Dienst
+übernimmt `update.sh` beim nächsten Lauf selbst, auch wenn sich der Image-Tag
+nicht ändert; danach hängt kein URL-Secret mehr am Dienst. Ein kurzlebiger Dienst
 `<STACK>_db-import` liest das Secret, die Werte wandern nach `./.env` und in ein
 Passwort-Secret, sobald die Datenbank sie angenommen hat. Die vorherige Datei
 bleibt als `.env.vor-db-umstellung`, das alte Secret bleibt bestehen. Übernommen
