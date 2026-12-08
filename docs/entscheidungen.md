@@ -26,6 +26,15 @@ kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-08: Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590 (Karte 2F1E76D0)
+
+Entscheidung: Die Anleitung lädt das Abbild aus dem Handstart 47948935590 von `image.yml`
+(main `54f4292`, SHA-256 `56fb8124…`) und checkt das Flash-Programm auf demselben Stand aus.
+Ersetzt den Lauf 47882910985 (v0.3.0) aus dem Eintrag vom 7.12.; Netz durchgehend
+`172.30.7.0/28`. Grund: Nur das neue Abbild hat das Technikernetz mit DHCP. Lauf, Prüfsumme und
+Netz stehen im Test (`tests/test_aufbau_anleitung.py`); ein neues Abbild ändert Test und Text
+zusammen.
+
 ## 2026-12-07 – Aufbau-Anleitung: eigene Platinenskizze statt Herstellerfoto (Abnahme f-f2f879c1)
 
 Das Foto des geschlossenen Gehäuses half beim Einbau nicht. Das Bauteilbild auf

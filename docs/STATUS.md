@@ -1,6 +1,13 @@
 # Status
 
-Last updated: 2026-12-07.
+Last updated: 2026-12-08.
+
+## Aufbau-Anleitung: 172.30.7.0/28 and new image (2026-12-08, card 2F1E76D0)
+
+The guide uses the image of `image.yml` run 47948935590 (main `54f4292`) and the technician net
+with DHCP; the 7 Dec PDF is outdated. Checked on the image file: checksum, `172.30.7.1/28`, DHCP
+range, sshd address, agent digest `sha256:105b1587…`, Wi-Fi off, CA step on a copy. Open point (1)
+below is fixed in code by PR #64 (manual run green; no `v*` tag built since).
 
 ## Aufbau-Anleitung Prototyp (2026-12-07, Karte 522A13B8)
 
