@@ -2,6 +2,17 @@
 
 Last updated: 2026-12-08.
 
+## Swarm scripts follow Todolino's deploy template (2026-12-08, card CE966788, draft PR #68)
+
+`deploy/swarm/*` and `scripts/swarm-deploy.sh` have the template's structure and options; every
+deviation is reasoned in the file header. `update.sh` now runs a migration service before the
+rollout (acceptance finding B3, with the database part: in `stack.yaml`, checked with
+`mariadb:12.3`, `CHECK_NETWORK`). `menu.sh` and `stack.mariadb.yaml` are gone; old calls still work
+and say what to use instead. Verified in a throwaway swarm (SQLite and external MariaDB): fresh
+install, setting change, update, automatic rollback, update with a migration and back, and the
+takeover of an installation made with the previous scripts. Not verified: a real server and a
+multi-node swarm. Supersedes the menu/overlay/manual-migration statements below.
+
 ## Swarm database as DB_HOST/PORT/NAME/USER (2026-12-08, card E92F438A, draft PR)
 
 Like Todolino: four fields in `./.env`, only the password as a Docker secret, no TLS; MariaDB is

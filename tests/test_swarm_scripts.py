@@ -10,6 +10,7 @@ takeover of installations from before, and the old commands with a hint.
 from __future__ import annotations
 
 import os
+import pty
 import shutil
 import sqlite3
 import subprocess
@@ -86,7 +87,9 @@ case "$1" in
     kind=full
     grep -q '^  fleet:' "$file" || kind=migrate
     cp "$file" "$STUB/stack_$kind.yaml"
-    echo "STACK $kind image=${FLEET_IMAGE-} replicas=${FLEET_REPLICAS-} db=${DB_HOST-}|${DB_PORT-}|${DB_NAME-}|${DB_USER-} secret=${DB_PASSWORD_SECRET-} port=${PUBLISHED_PORT-}" >> "$STUB/calls.log"
+    line="STACK $kind image=${FLEET_IMAGE-} replicas=${FLEET_REPLICAS-}"
+    line+=" db=${DB_HOST-}|${DB_PORT-}|${DB_NAME-}|${DB_USER-}"
+    echo "$line secret=${DB_PASSWORD_SECRET-} port=${PUBLISHED_PORT-}" >> "$STUB/calls.log"
     if [[ $kind == full ]]; then
       printf '%s' "$FLEET_ROLLOUT_REV" > "$STUB/deployed_revision"
       printf '%s' "$FLEET_IMAGE" > "$STUB/deployed_image"
@@ -188,7 +191,9 @@ def stub(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def _run(script: str, env: dict[str, str], *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+def _run(
+    script: str, env: dict[str, str], *args: str, stdin: str = ""
+) -> subprocess.CompletedProcess[str]:
     path = ROOT / script if "/" in script else SWARM / script
     return subprocess.run(  # noqa: S603 -- fixed argument list
         [BASH, str(path), *args],
@@ -324,7 +329,8 @@ def test_update_shows_what_is_new_since_the_running_revision(
     labels.mkdir()
     new = f"{REPO}:sha-2222222@sha256:{1:064d}"
     stub["STUB_LIVE_IMAGE"] = "running-image"
-    (labels / f"{new.replace('/', '_').replace(':', '_').replace('@', '_')}.{CHANGES_LABEL}").write_text(
+    safe = new.replace("/", "_").replace(":", "_").replace("@", "_")
+    (labels / f"{safe}.{CHANGES_LABEL}").write_text(
         history.label()
     )
     (labels / f"running-image.{REVISION_LABEL}").write_text(running)
@@ -490,6 +496,36 @@ def test_setup_checks_the_database_creates_secrets_and_deploys(
     assert (Path(stub["STUB"]) / "secret_t_db_password").read_text() == DB_PASSWORD
     assert (Path(stub["STUB"]) / "secret_t_totp_v1").read_text()
     assert _index(stub, "docker service update") < _index(stub, "STACK full")
+    # What setup just wrote has to pass the check (empty values mean "default").
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+
+
+def test_setup_asks_for_the_name_of_the_password_secret(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    answers = tmp_path / "answers"
+    answers.write_text(ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\n"
+                       f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\n")
+    target = tmp_path / "new.env"
+    # Prompts need a terminal; everything but the secret name comes from the answers file.
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b"\n\nmy_db_secret\n")  # stack name, image tag, secret name
+        result = subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
+             "--answers-file", str(answers), "--stack", "t", "--tag", "sha-2222222",
+             "--no-deploy", "--yes"],
+            env=stub, stdin=slave, capture_output=True, text=True, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    _ok(result)
+    assert "DB_PASSWORD_SECRET=my_db_secret" in target.read_text()
+    assert (Path(stub["STUB"]) / "secret_my_db_secret").read_text() == DB_PASSWORD
 
 
 def test_setup_creates_nothing_when_the_database_is_not_usable(
@@ -728,3 +764,36 @@ def test_shellcheck_follows_sourced_files_from_any_directory(script: str, tmp_pa
         capture_output=True, text=True, check=False, cwd=tmp_path,
     )
     assert result.returncode == 0, result.stdout
+
+
+def test_settings_menu_entries_are_unique_and_secrets_opens_its_group(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # A whiptail double: records every call, picks "Secrets" in the main menu, then cancels.
+    log = tmp_path / "whiptail.log"
+    double = tmp_path / "ui" / "whiptail"
+    double.parent.mkdir()
+    double.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\037" "$@" >> "$WT_LOG"; printf "\\036" >> "$WT_LOG"\n'
+        '[ -e "$WT_LOG.picked" ] && exit 1\n: > "$WT_LOG.picked"; printf Secrets >&2\n'
+    )
+    double.chmod(0o755)
+    stub["PATH"] = f"{double.parent}:{stub['PATH']}"
+    stub["WT_LOG"] = str(log)
+    stub["TERM"] = "xterm"
+    master, slave = pty.openpty()
+    try:
+        subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "settings.sh")],
+            env=stub, stdin=slave, stdout=slave, stderr=subprocess.PIPE, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    calls = [c.split("\x1f") for c in log.read_text().split("\x1e") if "--menu" in c]
+    main = calls[0]
+    # After --menu: text, height, width, list height, then tag/label pairs.
+    items = main[main.index("--menu") + 5 : -1]
+    tags = items[::2]
+    assert "Secrets" in tags and len(tags) == len(set(tags)), tags
+    assert "FLEET_TOTP_SECRET" in calls[1]

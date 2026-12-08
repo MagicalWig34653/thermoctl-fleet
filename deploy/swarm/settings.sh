@@ -354,7 +354,8 @@ check_all() {
       else chk_warn "$k: unbekannte Variable (nicht in den Tabellen); die Stack-Dateien verwenden sie nicht."; fi
       continue
     fi
-    if ! validate "$k" "$v"; then chk_err "$k: $V_ERR"; fi
+    # An empty line means "not set" (deploy scripts skip it): the default applies.
+    if [ -n "$v" ] && ! validate "$k" "$v"; then chk_err "$k: $V_ERR"; fi
   done
 
   # Konflikte: Basis ist der Zustand der Datei samt offenen Änderungen; Defaults zählen nicht.
@@ -855,7 +856,7 @@ Vorher wird eine Sicherung angelegt."; then
 Die Dienste laufen noch mit den alten Werten. Wirksam wird die Änderung erst nach 'Anwenden' (oder update.sh)."
   return 0
 }
-secret_flow() { # Menü "Secrets": Datenbank-Passwort oder Alarm-Zugänge als neues Swarm-Secret aus einer Datei
+secret_flow() { # Menü "SecretAnlegen": Datenbank-Passwort oder Alarm-Zugänge als neues Swarm-Secret aus einer Datei
   local k path ref
   if [ "$ENV_EXISTS" = 0 ]; then ui_msg "$(crumb Secrets)" "Die Datei $ENV_FILE existiert nicht. Zuerst setup.sh ausführen."; return 0; fi
   if [ "$(pending_count)" -gt 0 ]; then ui_msg "$(crumb Secrets)" "Es gibt ungespeicherte Änderungen. Erst speichern oder verwerfen."; return 0; fi
@@ -932,7 +933,7 @@ main_menu() {
       items+=("${MENU_TITLES[$i]}" "${d:0:dw}")
     done
     d="Prüfen, speichern ($(pending_count) offen)"
-    items+=("Suchen" "Filtern nach Text" "Hinweise" "live / Neustart / nur ENV" "Secrets" "Secret aus Datei anlegen" \
+    items+=("Suchen" "Filtern nach Text" "Hinweise" "live / Neustart / nur ENV" "SecretAnlegen" "Neues Secret aus einer Datei" \
             "Speichern" "${d:0:dw}" "Anwenden" "Ausrollen (mit Bestätigung)")
     t="Gruppe wählen (Enter), Esc beendet."
     if [ "$ROWS" -lt 24 ] || [ "$COLS" -lt 80 ]; then t+=$'\n'"Terminal ${COLS}x${ROWS}: empfohlen 80x24 oder größer."; fi
@@ -942,7 +943,7 @@ main_menu() {
       case "$sel" in
         Suchen) search_menu ;;
         Hinweise) show_notes ;;
-        Secrets) secret_flow ;;
+        SecretAnlegen) secret_flow ;;
         Speichern) save_flow || true ;;
         Anwenden) apply_now ;;
         *) for i in "${!MENU_TITLES[@]}"; do if [ "${MENU_TITLES[$i]}" = "$sel" ]; then group_menu "$i"; break; fi; done ;;

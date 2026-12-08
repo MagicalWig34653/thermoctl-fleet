@@ -1,5 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
+# Not part of Todolino's template (its app reads DB_* and *_FILE secrets itself): Fleet only knows
+# FLEET_DATABASE_URL, and its image stays unchanged by the deployment.
 set -eu
 
 # External MariaDB: stack.yaml sets DB_HOST/PORT/NAME/USER, only the

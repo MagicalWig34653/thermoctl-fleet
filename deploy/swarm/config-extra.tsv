@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Variablen der Env-Datei (Swarm). Format wie Todolinos config-extra.tsv.
+# Abweichung: Inhalt sind Fleets eigene Variablen; es gibt kein config-registry.tsv (Fleet erzeugt kein Register).
 # Typen: int, number, bool, choice, secret, readonly, text:<Regel> (Regel mit ? am Ende = leer erlaubt).
 #key	group	type	default	unit	min	max	choices	apply	secret	summary
 FLEET_IMAGE_TAG	Image und Stack	text:imagetag	latest			128		envOnly	0	Image-Tag (sha-<Commit> oder Version); update.sh setzt ihn.

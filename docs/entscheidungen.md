@@ -1,5 +1,11 @@
 # Entscheidungen
 
+## 2026-12-08: Swarm-Skripte sind Todolinos Deploy-Vorlage (Karte CE966788)
+- Entscheidung: `deploy/swarm/*` und `scripts/swarm-deploy.sh` folgen Todolino `deploy` 213b64de mit denselben Optionen. Jede Abweichung steht mit Grund im Dateikopf. Lino 8.12.: „Erst an die Vorlage angleichen, #68 bleibt bis dahin Entwurf“.
+- Ersetzt: das gemeinsame Menü `menu.sh` (jetzt `settings.sh` mit `config-*.tsv`), das Overlay `stack.mariadb.yaml` (jetzt in `stack.yaml`, Zeilen `# mariadb` entfallen bei SQLite), „update.sh migriert nicht“ (jetzt Migrationsdienst vor jedem Rollout, SQLite mit Sicherung `<db>.vor-<Stand>`), die Verbindungsprüfung mit dem Fleet-Abbild (jetzt `mariadb:12.3`, `select 1`) und `FLEET_IMAGE_REF` (jetzt `FLEET_IMAGE_TAG`, `update.sh` benennt um).
+- Beibehalten, weil der Bestand darauf läuft: SQLite bei leerem `DB_HOST`, eine Replik auf einem festen Manager (lokales Volume), `admin.sh`, `override.yaml`. Alte Aufrufe laufen mit Hinweis weiter.
+- Ein Abbild, das älter als die Datenbank ist, startet (N-1) und migriert nicht; ist die Datenbank älter als das Abbild, startet `serve` nicht.
+
 ## 2026-12-07: Abbild-Bau nimmt den Agent-Digest des gebauten Commits (Karte 7027B5AC)
 - Entscheidung: `image.yml` ermittelt den Digest vorab im Job `agent-digest`: Eingabe `agent_digest`, sonst Repo-Variable, sonst `thermoctl-agent:sha-<kurz>` desselben Commits. Nie `latest`; ohne Image bricht der Lauf in Sekunden ab. Ersetzt „Tag-Bau ohne Variable scheitert absichtlich" (STATUS, 16.10.).
 - Grund: Handstart und v0.3.0-Tag liefen ohne Wert in die Bau-Skripte und waren rot. Eine fest hinterlegte Variable veraltet und würde neue Abbilder mit altem Agent vorbelegen.

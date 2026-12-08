@@ -10,6 +10,9 @@
 #   - own entrypoint (TOTP and alert secrets, builds the database URL from DB_*), mounted as a config; configs carry
 #     a content hash in their name, because Swarm cannot change a config in place.
 #   - optional override.yaml (proxy overlay) instead of feature overlays: Fleet has no S3/APNs/mail overlays.
+# Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
+# stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
+# changes.sh ("Was ist neu" is the existing scripts/changes.sh); config-registry.tsv (no generated register).
 version: "3.8"
 
 # The registry the scripts look up tags in and accept images from.

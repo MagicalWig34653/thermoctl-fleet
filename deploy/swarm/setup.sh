@@ -279,7 +279,7 @@ if [ -n "$DB_HOST" ]; then
   ask DB_PORT "Port" 3306 valid_dbport
   ask DB_NAME "Datenbankname" fleet valid_ident
   ask DB_USER "Datenbankbenutzer" fleet valid_ident
-  lookup DB_PASSWORD_SECRET ''; DB_PASSWORD_SECRET="${LV:-${FLEET_STACK}_db_password}"
+  ask DB_PASSWORD_SECRET "Name des Swarm-Secrets für das DB-Passwort" "${FLEET_STACK}_db_password" valid_ident
 fi
 
 # ---------------------------------------------------------------- Step 5: secrets

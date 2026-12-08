@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # key<TAB>Erklärung
+# Format wie Todolinos config-help.tsv. Abweichung: Texte zu Fleets eigenen Variablen.
 FLEET_STACK	Name des Docker-Stacks. Service, Datenvolume und Secrets heißen danach; nach der Installation nicht mehr ändern.
 FLEET_NODE_ID	Der Swarm-Manager, auf dem Fleet läuft und dessen lokales Volume die Daten hält. Die Skripte laufen nur dort.
 FLEET_PUBLIC_URL	Unter dieser HTTPS-Adresse erreicht man Fleet im Browser. Sie steht in Links und Alarm-Mails.

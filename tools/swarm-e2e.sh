@@ -102,6 +102,7 @@ subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ing
 # the routing mesh and the proxy reaches it on the node. Fleet sees the
 # ingress network as the TCP peer.
 # Fresh installation with default values: migration job, rollout, health check in one call.
+echo '##### Frische Installation mit Standardwerten'
 if [[ "$database" == sqlite ]]; then
   install ''
 else
@@ -276,6 +277,7 @@ fi
 verify_row
 
 # Change a setting and roll it out.
+echo '##### Einstellung ändern und ausrollen'
 "$swarm/settings.sh" --set 'FLEET_WEBAUTHN_RP_NAME=Fleet Smoke'
 update --tag "$tag" --force
 [[ "$("$swarm/admin.sh" exec printenv FLEET_WEBAUTHN_RP_NAME)" == 'Fleet Smoke' ]]
@@ -310,21 +312,30 @@ if [[ "$mode" == update ]]; then
   service="${stack}_fleet"
   running() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$service"; }
   update_state() { docker service inspect --format '{{.UpdateStatus.State}}' "$service"; }
+  # update.sh reports the failure as soon as Swarm starts to roll back (like the template); wait for its end.
+  rolled_back() {
+    local i
+    for (( i=0; i<60; i++ )); do
+      [[ "$(update_state)" == rollback_completed ]] && "$swarm/healthcheck.sh" && return 0
+      sleep 2
+    done
+    return 1
+  }
 
-  # Plain update of the existing installation.
+  echo '##### Update der bestehenden Installation'
   update --tag sha-0000002
   [[ "$(running)" == "$repo:sha-0000002" ]]
   grep -qx 'FLEET_IMAGE_TAG=sha-0000002' "$FLEET_SWARM_ENV"
 
   # An image that does not start: Swarm rolls back, the env file keeps the old tag.
+  echo '##### Rollback: ein Image, das nicht startet'
   if update --tag sha-0000003; then
     echo 'Ein ungeeignetes Image wurde akzeptiert' >&2
     exit 1
   fi
-  [[ "$(update_state)" == rollback_completed ]]
+  rolled_back
   [[ "$(running)" == "$repo:sha-0000002" ]]
   grep -qx 'FLEET_IMAGE_TAG=sha-0000002' "$FLEET_SWARM_ENV"
-  "$swarm/healthcheck.sh"
   verify_row
 
   # A configuration-only rollback must fail even when the image is unchanged.
@@ -334,10 +345,9 @@ if [[ "$mode" == update ]]; then
     echo 'Ein ungeeignetes Alerts-Secret wurde akzeptiert' >&2
     exit 1
   fi
-  [[ "$(update_state)" == rollback_completed ]]
+  rolled_back
   [[ "$(secret_at fleet_alerts)" == "${stack}_alerts_v1" ]]
   set_env FLEET_ALERTS_SECRET "${stack}_alerts_v1"
-  "$swarm/healthcheck.sh"
   verify_row
 
   if [[ "$database" == mariadb ]]; then
@@ -364,6 +374,7 @@ print(inspect(create_engine_from_url(os.environ["FLEET_DATABASE_URL"])).has_tabl
 '
   }
   [[ "$(has_table)" == False ]]
+  echo '##### Update mit Migration, danach zurück auf den vorigen Stand'
   update --tag sha-0000004
   [[ "$(running)" == "$repo:sha-0000004" ]]
   [[ "$(has_table)" == True ]]
@@ -378,7 +389,10 @@ print(inspect(create_engine_from_url(os.environ["FLEET_DATABASE_URL"])).has_tabl
   verify_row
 
   # The old calls still work and say what to use instead.
-  "$swarm/update.sh" "$repo:sha-0000002" | grep -q 'Hinweis'
+  echo '##### Alte Aufrufe'
+  # Collected first: grep -q would close the pipe while update.sh still writes.
+  "$swarm/update.sh" "$repo:sha-0000002" > "$work/legacy-update.log" 2>&1
+  grep 'Hinweis' "$work/legacy-update.log"
   if [[ "$database" == mariadb ]]; then
     "$swarm/admin.sh" migrate "$repo:sha-0000002"
   else
