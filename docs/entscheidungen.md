@@ -470,3 +470,10 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
 Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
 Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.
+
+## 2026-12-08: „Was läuft gerade?“ kommt in Compose aus dem Container (Karte D47F8528)
+Entscheidung: `deploy/compose/update.sh` liest die laufende Revision vor dem Pull aus dem Image des
+vorhandenen `fleet`-Containers (auch gestoppt, `compose run`-Reste zählen nicht), wie Swarm den
+laufenden Service fragt. Ergänzt den Eintrag vom 6.12. (4B3FA1A8).
+Grund: das lokale Image des Tags aus `.env` ist nach einem Tag-Wechsel nicht das laufende; die Liste
+fehlte dann immer.

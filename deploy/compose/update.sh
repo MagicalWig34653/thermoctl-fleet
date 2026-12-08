@@ -14,14 +14,19 @@ trap 'echo "Fleet update failed. Check docker compose ps and docker compose logs
 # shellcheck source=scripts/changes.sh
 source "$(dirname "$0")/../../scripts/changes.sh"
 image=$(compose config --images)
-# The pull replaces a moving tag in place: read the running revision first (no local image = fresh install).
+# What runs is the image of the existing container (running or stopped), not the one of the tag in .env: that tag may
+# be new and not local yet. Read it before the pull. No container = fresh install.
+containers=$(compose ps -aq fleet)
+running_image=
 running_revision=
-if docker image inspect "$image" >/dev/null 2>&1; then
-  have_running=1
-  running_revision=$(image_label "$image" "$revision_label")
-else
-  have_running=
+if [[ -n "$containers" ]]; then
+  # `ps -a` also lists leftover `compose run` containers: they are not the service.
+  # shellcheck disable=SC2086 # one ID per word
+  running_image=$(docker inspect --format \
+    '{{if ne (index .Config.Labels "com.docker.compose.oneoff") "True"}}{{.Image}}{{end}}' $containers |
+    awk 'NF && !seen++')
 fi
+[[ -z "$running_image" ]] || running_revision=$(image_label "$running_image" "$revision_label")
 compose pull fleet
 digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")
 if [[ -z "$digest" ]]; then
@@ -30,7 +35,7 @@ if [[ -z "$digest" ]]; then
 fi
 printf 'Pulled %s\n%s\n' "$image" "$digest"
 # Before the old process is stopped: what the pulled image brings compared to the running one.
-[[ -z "$have_running" ]] || show_whats_new "$image" "" "$running_revision" || true
+[[ -z "$running_image" ]] || show_whats_new "$image" "" "$running_revision" || true
 
 # Run the image's migrations before serving traffic, with the old process stopped.
 compose stop fleet

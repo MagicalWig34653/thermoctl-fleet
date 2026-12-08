@@ -577,7 +577,7 @@ def test_update_reports_health_result(local_deployment, exit_status):
         with pytest.raises(subprocess.CalledProcessError) as failure:
             run(*command, cwd=directory, env=env)
         assert "Fleet failed to start or pass /healthz" in failure.value.stderr
-    steps = ["config", "pull", "stop", "run", "run", "up"]
+    steps = ["config", "ps", "pull", "stop", "run", "run", "up"]
     assert log.read_text().splitlines() == steps + (["ps"] if exit_status == "1" else [])
 
 

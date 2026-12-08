@@ -130,6 +130,9 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev,fleet,agent,flash]"
       - run: THERMOCTL_FIREWALL_E2E=1 pytest --no-cov -v -rs tests/test_firewall_e2e.py tests/test_technician_net_e2e.py
+      # deploy/compose/update.sh against the real engine (card D47F8528): which version
+      # runs, read from the container. Same job: it only needs Docker.
+      - run: THERMOCTL_COMPOSE_UPDATE_E2E=1 pytest --no-cov -v -rs tests/test_compose_update_e2e.py
 
   check-mariadb:
     if: github.event.pull_request.draft != true

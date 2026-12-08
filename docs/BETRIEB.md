@@ -215,7 +215,8 @@ Use the tag from the file by leaving `FLEET_IMAGE_TAG` unset in the calling
 shell. The script pulls the image, prints the registry digest, stops the old
 service for migrations and waits up to 120 seconds for startup and liveness.
 Before it stops anything it prints "Was ist neu:", the entries between the
-running and the pulled image (label `org.thermoctl-fleet.changes`, one line per
+running image (that of the existing `fleet` container, also a stopped one; no
+container means a fresh install without a list) and the pulled image (label `org.thermoctl-fleet.changes`, one line per
 commit, no tests, CI or docs); an image without the label gets a hint and the
 update goes on.
 Run updates and restore operations one at a time. If an update fails, inspect
