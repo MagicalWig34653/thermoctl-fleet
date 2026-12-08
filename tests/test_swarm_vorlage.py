@@ -41,7 +41,7 @@ LEFT_OUT = {"deploy/swarm/settings.sh": {"--generate": "kein --generate"}}
 ENV_KEYS = {
     "TODO_STACK": "FLEET_STACK",
     "TODO_IMAGE_TAG": "FLEET_IMAGE_TAG",
-    "PUBLISHED_PORT": "PUBLISHED_PORT",
+    "BACKEND_PORT": "PUBLISHED_PORT",  # the name existing installations already have
     "DB_HOST": "DB_HOST",
     "DB_PORT": "DB_PORT",
     "DB_NAME": "DB_NAME",
