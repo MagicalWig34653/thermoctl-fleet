@@ -2,8 +2,9 @@
 
 Fleet lässt sich mit Docker Compose oder Docker Swarm betreiben. Beide
 Wege verwenden das veröffentlichte Image
-`ghcr.io/magicalwig34653/thermoctl-fleet` und SQLite. Die Wohnungsagenten
-laufen separat auf den Basisstationen.
+`ghcr.io/magicalwig34653/thermoctl-fleet`. Im Swarm ist eine externe MariaDB
+der Standard, mit Compose SQLite. Die Wohnungsagenten laufen separat auf den
+Basisstationen.
 
 ## Installation im Docker Swarm
 
@@ -12,7 +13,7 @@ Klone den Deploy-Branch auf dem Swarm-Daten-Manager wie unter
 veröffentlichten `sha-…`-Tag oder einen Digest.
 
 ```bash
-./deploy/swarm/setup.sh      # Menü; ohne Menü: setup.sh '<IMAGE_REF>' thermoctl-fleet
+./deploy/swarm/setup.sh      # Menü; ohne Menü: setup.sh '<IMAGE_REF>' thermoctl-fleet (fragt die Datenbank ab)
 ./deploy/swarm/update.sh     # entfällt, wenn schon im Menü bestätigt
 ./deploy/swarm/healthcheck.sh
 ```

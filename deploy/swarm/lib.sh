@@ -48,6 +48,7 @@ check_override() {
 load_settings() {
   [[ -f "$env_file" ]] || fail "Fehlende Konfiguration: $env_file"
   local line key
+  unset DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET FLEET_DATABASE_SECRET
   while IFS= read -r line || [[ -n "$line" ]]; do
     key=${line%%=*}
     case "$line" in
@@ -60,7 +61,8 @@ load_settings() {
       FLEET_PUBLIC_URL|FLEET_CERT_FINGERPRINT|FLEET_UI_TRUSTED_PROXIES|\
       FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|\
       FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|\
-      FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE|FLEET_DATABASE_SECRET)
+      FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE|\
+      DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD_SECRET|FLEET_DATABASE_SECRET)
         if [[ -n "${line#*=}" ]]; then export "$key=${line#*=}"; else unset "$key"; fi ;;
       *) fail "Unbekannter Konfigurationsschlüssel: $key" ;;
     esac
@@ -74,6 +76,15 @@ load_settings() {
   if [[ -n "${PUBLISHED_PORT:-}" ]] &&
     ! [[ "$PUBLISHED_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PUBLISHED_PORT" -le 65535 ]]; then
     fail 'PUBLISHED_PORT muss eine Portnummer von 1 bis 65535 sein.'
+  fi
+  if [[ -n "${DB_HOST:-}" ]]; then
+    [[ -z "${FLEET_DATABASE_SECRET:-}" ]] ||
+      fail 'DB_HOST und das alte FLEET_DATABASE_SECRET sind beide gesetzt. update.sh übernimmt das URL-Secret selbst: dafür von Hand eingetragene DB_*-Zeilen entfernen.'
+    export DB_PORT=${DB_PORT:-3306} DB_NAME=${DB_NAME:-fleet} DB_USER=${DB_USER:-fleet}
+    export DB_PASSWORD_SECRET=${DB_PASSWORD_SECRET:-${FLEET_STACK}_db_password}
+    for key in DB_HOST DB_PORT DB_NAME DB_USER; do
+      valid_db_value "$key" "${!key}" || fail "$key ungültig: $DB_ERR"
+    done
   fi
   local here
   here=$(local_node)
@@ -92,10 +103,54 @@ stack_problem() {
   fi
 }
 
-# Optional external MariaDB (docs/SWARM.md, "Externe MariaDB"): the Docker
-# secret named in FLEET_DATABASE_SECRET holds the complete
-# FLEET_DATABASE_URL. Without it Fleet uses SQLite in the data volume.
-external_database() { [[ -n "${FLEET_DATABASE_SECRET:-}" ]]; }
+# External MariaDB (docs/SWARM.md, "Externe MariaDB"): DB_HOST set = MariaDB,
+# empty = SQLite in the data volume. Installations from before keep the whole
+# URL in FLEET_DATABASE_SECRET until update.sh takes it over.
+external_database() { [[ -n "${DB_HOST:-}${FLEET_DATABASE_SECRET:-}" ]]; }
+
+# 0 = acceptable, otherwise the reason in DB_ERR (rules as in Todolino).
+valid_db_value() { # KEY VALUE
+  DB_ERR=''
+  case "$1" in
+    DB_HOST)
+      [[ "$2" =~ ^[A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9_])?$ ]] || DB_ERR='Hostname oder IPv4-Adresse, ohne Port'
+      [[ "$2" != localhost && "$2" != 127.* ]] || DB_ERR='localhost ist im Container nicht der Datenbankserver; dessen Adresse angeben' ;;
+    DB_PORT) [[ "$2" =~ ^[1-9][0-9]{0,4}$ && "$2" -le 65535 ]] || DB_ERR='Port 1 bis 65535' ;;
+    DB_NAME|DB_USER) [[ "$2" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$ ]] || DB_ERR='Name aus Buchstaben, Ziffern, _ . -' ;;
+  esac
+  [[ -z "$DB_ERR" ]]
+}
+
+# Runs in the Fleet image with the URL built by entrypoint.sh, exactly as the
+# service gets it. check = connect; prepare = also create the tables in an
+# empty database; upgrade = migrate. The password goes through stdin, not
+# through arguments or the container's environment.
+database_run() { # IMAGE PASSWORD check|prepare|upgrade
+  local code="# database-$3
+import os
+from sqlalchemy import inspect
+from fleet.storage import create_engine_from_url, upgrade
+url = os.environ['FLEET_DATABASE_URL']
+try:
+    with create_engine_from_url(url).connect() as connection:
+        empty = not inspect(connection).get_table_names()
+    if '$3' == 'upgrade' or ('$3' == 'prepare' and empty):
+        upgrade(url)
+except Exception as error:
+    raise SystemExit(f\"Datenbank nicht nutzbar: {getattr(error, 'orig', error)}\")
+"
+  printf '%s' "$2" | docker run --rm -i --pull never --user 10001:10001 \
+    -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD_FILE=- \
+    --entrypoint /bin/sh "$1" -c "$(cat "$swarm_dir/entrypoint.sh")" fleet-entrypoint db python -c "$code"
+}
+
+free_secret_name() { # kind -> first unused ${stack}_<kind>_vN
+  local n
+  for (( n=1; n<1000; n++ )); do
+    docker secret inspect "${FLEET_STACK}_$1_v$n" >/dev/null 2>&1 || break
+  done
+  echo "${FLEET_STACK}_$1_v$n"
+}
 
 require_sqlite() {
   external_database || return 0

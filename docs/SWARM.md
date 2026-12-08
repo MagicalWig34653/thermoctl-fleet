@@ -1,9 +1,9 @@
 # Fleet im Docker Swarm
 
-Fleet läuft als einzelner Swarm-Dienst auf dem Daten-Manager. Die Anwendung
-verwendet standardmäßig ihre SQLite-Datenbank im Volume; eine externe
-MariaDB ist wählbar (siehe „Externe MariaDB“). Das lokale Docker-Volume enthält
-die Datenbank, verschlüsselte Wohnungsbackups und Diagnosepakete. SQLite und
+Fleet läuft als einzelner Swarm-Dienst auf dem Daten-Manager. Die Datenbank
+ist eine externe MariaDB (siehe „Externe MariaDB“) oder, auf ausdrücklichen
+Wunsch, SQLite im Volume. Das lokale Docker-Volume enthält verschlüsselte
+Wohnungsbackups, Diagnosepakete und gegebenenfalls die SQLite-Datenbank. SQLite und
 die Hintergrundjobs brauchen genau einen laufenden Fleet-Prozess. Fällt der
 Datenknoten aus, muss der Betreiber das Volume und die Secrets auf einem
 neuen Datenknoten wiederherstellen. Der Stack plant Fleet nur auf dem
@@ -43,7 +43,7 @@ vollständige Versionsnummer oder die vollständige GHCR-Adresse mit
 SHA-256-Digest. Der Start löst Tags in Digests auf und zeigt den
 laufenden Digest an. Setup erstellt `./.env` im Projektordner (Wurzel des Checkouts, wie bei
 Todolino und Timetrack) aus dem Swarm-Block von `.env.example`, mit Modus
-0600, das Datenvolume, die initiale Datenbank und zwei Docker-Secrets.
+0600, das Datenvolume, die Tabellen der Datenbank und die Docker-Secrets.
 Die CLI fragt das Passwort interaktiv ab. Übernimm ihre TOTP-Daten in
 deine Authenticator-App und melde dich unter `/ui/login` per HTTPS an.
 
@@ -76,12 +76,14 @@ Abbrechen („Zurück“, in der Zeilenabfrage `q`) ins Hauptmenü.
   Änderung als „Name: alt → neu“, prüft wie `update.sh` und behält Kommentare in `./.env`.
 - Wer das Menü nach Eingaben verlässt, wird gefragt „Änderungen verwerfen?“.
 - `update.sh` läuft nur nach einer zweiten Bestätigung (Vorgabe: nein).
-- „SMTP-Zugang/Webhooks“ und „Externe Datenbank-URL“ fragen verdeckt ab und legen beim Speichern
-  ein neues Docker-Secret `<STACK>_alerts_vN` bzw. `<STACK>_database_vN` an.
-  Ein neues Alerts-Secret ersetzt das alte vollständig. Eine externe
-  Datenbank muss weiterhin von Hand migriert werden („Externe MariaDB“).
-- Ohne Menü (CI, Automatisierung): `setup.sh '<IMAGE_REF>' <STACK>` und
-  `settings.sh --check` fragen nichts.
+- „SMTP-Zugang/Webhooks“ und „DB-Passwort“ fragen verdeckt ab und legen beim Speichern
+  ein neues Docker-Secret `<STACK>_alerts_vN` bzw. `<STACK>_db_password_vN` an.
+  Ein neues Alerts-Secret ersetzt das alte vollständig. Ein neues DB-Passwort
+  wird vor dem Speichern gegen die Datenbank geprüft.
+- Beim Installieren ohne `DB_HOST` fragt das Menü ausdrücklich nach SQLite.
+- Ohne Menü: `setup.sh '<IMAGE_REF>' <STACK>` fragt im Terminal nur die
+  Datenbank ab (ohne Terminal: `SETUP_DB_*`, siehe „Externe MariaDB“);
+  `settings.sh --check` fragt nichts.
 
 ### Docker-Secrets
 
@@ -253,41 +255,53 @@ Commit (`git checkout <ALTER_COMMIT> -- deploy/swarm`) die Datei
 zurückschieben: `mv .env deploy/swarm/stack.env`. Die alten Skripte suchen
 nur dort. Das laufende Fleet berührt keiner der beiden Schritte.
 
-### Externe MariaDB (optional)
+### Externe MariaDB
 
-Standard ist SQLite im Datenvolume. Für eine externe MariaDB (ab 10.6,
-getestet mit 11.4 LTS) die Datenbank wie in `docs/BETRIEB.md` beschrieben
-anlegen. Die vollständige URL kommt in ein Docker-Secret, nie in
-`./.env` oder ins Repository:
+Für den Serverbetrieb ist eine externe MariaDB der Standard (ab 10.6, getestet
+mit 11.4 LTS), SQLite im Datenvolume die Wahl auf ausdrücklichen Wunsch. Die
+Datenbank wie in `docs/BETRIEB.md` beschrieben anlegen; Tabellen braucht sie
+keine. Server, Port, Datenbankname und Benutzer stehen in `./.env`
+(`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`), nur das Passwort ist ein
+Docker-Secret (`DB_PASSWORD_SECRET`). Die Verbindung läuft ohne TLS; Fleet und
+Datenbank gehören deshalb in ein vertrauenswürdiges Netz. `DB_HOST` ist die
+Adresse, unter der ein Container den Server erreicht: auf demselben Rechner
+die Adresse des Rechners, nicht `localhost`. `DB_HOST` leer bedeutet SQLite.
+
+`setup.sh` fragt die Werte ab, prüft die Verbindung mit dem Fleet-Image und
+legt in einer leeren Datenbank die Tabellen an, bevor irgendetwas anderes
+entsteht. Ohne Terminal antworten `SETUP_DB_HOST`, `SETUP_DB_PORT`,
+`SETUP_DB_NAME`, `SETUP_DB_USER` und `SETUP_DB_PASSWORD`; ein leeres
+`SETUP_DB_HOST` wählt SQLite.
+
+Alle Werte ändert `settings.sh` unter „Datenbank und Secrets“. Ein neu
+eingegebenes Passwort wird vor dem Speichern gegen die Datenbank geprüft und
+landet in einem neuen Secret `<STACK>_db_password_vN`. Ein Wechsel zwischen
+SQLite und MariaDB nimmt keine Daten mit. `update.sh` ergänzt
+`stack.mariadb.yaml`, und `entrypoint.sh` baut daraus die Verbindung;
+Sonderzeichen im Passwort brauchen keine Behandlung. Das Datenvolume bleibt für
+Wohnungsbackups und Diagnosepakete nötig.
+
+**Installationen mit URL-Secret** (`FLEET_DATABASE_SECRET` in `./.env`)
+übernimmt `update.sh` beim nächsten Lauf selbst: Ein kurzlebiger Dienst
+`<STACK>_db-import` liest das Secret, die Werte wandern nach `./.env` und in ein
+Passwort-Secret, sobald die Datenbank sie angenommen hat. Die vorherige Datei
+bleibt als `.env.vor-db-umstellung`, das alte Secret bleibt bestehen. Übernommen
+wird nur eine Adresse ohne Zusätze außer `charset=utf8mb4`; sonst bricht
+`update.sh` ab und ändert nichts.
+
+Schemaänderungen eines neuen Images: vorher mit
+`mariadb-dump --single-transaction` sichern (MariaDB führt Schemaänderungen
+nicht transaktional aus), dann
 
 ```bash
-umask 077
-read -rs DB_URL   # mysql+pymysql:// gefolgt von fleet:PASSWORT@HOST:3306/fleet?charset=utf8mb4
-printf '%s' "$DB_URL" | docker secret create thermoctl-fleet_database_v1 -
-FLEET_DATABASE_URL=$DB_URL docker run --rm --pull never -e FLEET_DATABASE_URL \
-  --entrypoint python '<IMAGE_DIGEST>' \
-  -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])'
-unset DB_URL
+./deploy/swarm/admin.sh stop
+./deploy/swarm/admin.sh migrate '<NEUER_IMAGE_REF>'   # fragt das DB-Passwort ab
+./deploy/swarm/update.sh '<NEUER_IMAGE_REF>'
 ```
 
-`-e FLEET_DATABASE_URL` ohne Wert übernimmt die Variable aus der Shell; die
-URL samt Passwort landet so weder in einer Datei noch in der Prozessliste.
-Solange der Migrationscontainer läuft, zeigt `docker inspect` sie allerdings
-an. Sonderzeichen im Passwort (`@`, `:`, `/`, `%`) prozentkodiert eintragen.
-
-Danach in `./.env` `FLEET_DATABASE_SECRET=thermoctl-fleet_database_v1`
-setzen und `update.sh` ausführen. `update.sh` ergänzt dann
-`stack.mariadb.yaml`, das die URL als Secret einbindet; `entrypoint.sh`
-ersetzt damit den SQLite-Standard. Das Datenvolume bleibt für
-Wohnungsbackups und Diagnosepakete nötig. Die Migration eines neuen Images
-läuft mit demselben `docker run` vor `update.sh`; vorher mit
-`mariadb-dump --single-transaction` sichern und den Dienst anhalten
-(`docker service scale thermoctl-fleet_fleet=0`). MariaDB führt Schemaänderungen
-nicht transaktional aus, und der alte Dienst soll nicht auf ein halb migriertes
-Schema schreiben. `update.sh` setzt die Replik danach wieder auf 1. `admin.sh backup`, `restore`
-und `migrate` gelten nur für SQLite und brechen bei gesetztem
-`FLEET_DATABASE_SECRET` ab. Der Fleet-Dienst muss den MariaDB-Server
-erreichen können (über die Knoten-Adresse oder ein Overlay per `override.yaml`).
+`admin.sh backup` und `restore` gelten nur für SQLite. Der Fleet-Dienst muss den
+MariaDB-Server erreichen können (über die Adresse des Rechners oder ein Overlay
+per `override.yaml`).
 
 ## Update und Rollback
 
@@ -310,8 +324,9 @@ neuen Image-Ref erst nach Erfolg in `FLEET_IMAGE_REF`. Prüfe bei einem
 Fehler `docker service ps thermoctl-fleet_fleet` und
 `docker service logs thermoctl-fleet_fleet`.
 
-Wenn sich das SQLite-Schema ändert, sichere die Daten und migriere
-explizit im Wartungsfenster. `update.sh` prüft beim Start das
+Wenn sich das Datenbankschema ändert, sichere die Daten und migriere
+explizit im Wartungsfenster (bei MariaDB wie unter „Externe MariaDB“; die
+folgenden Befehle gelten für SQLite). `update.sh` prüft beim Start das
 erwartete Alembic-Schema und führt keine Migration aus.
 
 ```bash

@@ -21,6 +21,7 @@ fi
 load_settings
 check_override
 docker secret inspect "$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET" >/dev/null
+[[ -z "${DB_HOST:-}" ]] || docker secret inspect "$DB_PASSWORD_SECRET" >/dev/null
 docker volume inspect "$volume" >/dev/null
 [[ "${FLEET_PUBLIC_URL:-}" == https://* && -n "${FLEET_UI_TRUSTED_PROXIES:-}" ]] ||
   fail 'Öffentliche HTTPS-Adresse und vertrauenswürdige Proxy-IP(s)/CIDRs angeben.'

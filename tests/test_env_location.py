@@ -89,7 +89,7 @@ def test_script_names_match_todolino_and_timetrack() -> None:
 
 def test_swarm_block_contains_only_keys_the_swarm_scripts_accept() -> None:
     lib = (ROOT / "deploy/swarm/lib.sh").read_text()
-    accepted = set(re.findall(r"\b(?:FLEET_[A-Z0-9_]+|PUBLISHED_PORT)\b", lib))
+    accepted = set(re.findall(r"\b(?:FLEET_[A-Z0-9_]+|DB_[A-Z_]+|PUBLISHED_PORT)\b", lib))
     keys = {line.split("=", 1)[0] for line in _block("swarm")}
     assert {"FLEET_IMAGE_REF", "FLEET_STACK", "PUBLISHED_PORT"} <= keys <= accepted
 
@@ -136,6 +136,7 @@ def swarm_env(tmp_path: Path) -> dict[str, str]:
         "STUB": str(state),
         "STUB_OLD_REVISION": "old",
         "FLEET_SWARM_LOCAL_IMAGES": "1",
+        "SETUP_DB_HOST": "",
     }
 
 

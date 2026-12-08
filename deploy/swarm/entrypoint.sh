@@ -2,6 +2,28 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -eu
 
+# External MariaDB: stack.mariadb.yaml sets DB_HOST/PORT/NAME/USER, only the
+# password is a secret. URL.create escapes every character of it. The result
+# replaces the SQLite default from stack.yaml. DB_PASSWORD_FILE=- reads stdin
+# (connection check of setup.sh and update.sh).
+if [ -n "${DB_HOST:-}" ]; then
+  database_url=$(python -c '
+import os, sys
+from sqlalchemy.engine import URL
+source = os.environ["DB_PASSWORD_FILE"]
+entered = (sys.stdin.read() if source == "-" else open(source).read()).rstrip("\r\n")
+print(URL.create("mysql+pymysql", username=os.environ["DB_USER"], password=entered,
+    host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]), database=os.environ["DB_NAME"],
+    query={"charset": "utf8mb4"}).render_as_string(hide_password=False))
+')
+  export "FLEET_DATABASE_URL=$database_url"
+  unset database_url
+fi
+if [ "${1:-}" = db ]; then
+  shift
+  exec "$@"
+fi
+
 key_material=$(cat /run/secrets/fleet_totp_key)
 export "FLEET_TOTP_KEY=$key_material"
 unset key_material
@@ -13,13 +35,6 @@ while IFS= read -r line || [ -n "$line" ]; do
     *) echo 'Unbekannter Eintrag im Fleet-Alerts-Secret.' >&2; exit 1 ;;
   esac
 done < /run/secrets/fleet_alerts
-# Optional external MariaDB: stack.mariadb.yaml mounts the URL as a secret,
-# it replaces the SQLite default from stack.yaml.
-if [ -f /run/secrets/fleet_database_url ]; then
-  database_url=$(cat /run/secrets/fleet_database_url)
-  export "FLEET_DATABASE_URL=$database_url"
-  unset database_url
-fi
 
 if [ "${1:-}" = serve ]; then
   # Only start with the expected schema. Image rollback cannot undo a migration.

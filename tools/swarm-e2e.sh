@@ -43,8 +43,11 @@ cleanup() {
   docker rm -f "$proxy" >/dev/null 2>&1 || true
   docker rm -f -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
-  docker secret rm "${stack}_totp_v1" "${stack}_alerts_v1" "${stack}_alerts_broken" \
-    "${stack}_database_v1" "${stack}_database_v2" "${stack}_database_broken" >/dev/null 2>&1 || true
+  docker service rm "${stack}_db-import" >/dev/null 2>&1 || true
+  for secret in totp_v1 alerts_v1 alerts_broken database_v1 db_password_v1 db_password_v2 \
+    db_password_v3 db_password_broken; do
+    docker secret rm "${stack}_$secret" >/dev/null 2>&1 || true
+  done
   docker volume rm "${stack}_data" >/dev/null 2>&1 || true
   while IFS= read -r config; do
     [[ "$config" == "${stack}_entry_"* ]] && docker config rm "$config" >/dev/null 2>&1 || true
@@ -55,20 +58,13 @@ cleanup() {
 trap cleanup EXIT
 
 base=$2
-# Default like Timetrack/Todolino: no overlay, the port is published through
-# the routing mesh and the proxy reaches it on the node. Fleet sees the
-# ingress network as the TCP peer.
-"$swarm/setup.sh" "$base" "$stack"
-subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress)
-sed -e 's|^FLEET_PUBLIC_URL=.*|FLEET_PUBLIC_URL=https://fleet.test|' \
-  -e "s|^FLEET_UI_TRUSTED_PROXIES=.*|FLEET_UI_TRUSTED_PROXIES=$subnet|" \
-  -e "s|^PUBLISHED_PORT=.*|PUBLISHED_PORT=$port|" \
-  "$FLEET_SWARM_ENV" > "$work/configured"
-cat "$work/configured" > "$FLEET_SWARM_ENV"
-
 set_env() { # KEY VALUE
   sed "s|^$1=.*|$1=$2|" "$FLEET_SWARM_ENV" > "$work/configured"
   cat "$work/configured" > "$FLEET_SWARM_ENV"
+}
+secret_at() { # target file name -> name of the secret the service uses there
+  docker service inspect --format \
+    "{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name \"$1\"}}{{.SecretName}}{{end}}{{end}}" "${stack}_fleet"
 }
 
 # Passwords with characters that must survive the way into the container.
@@ -78,12 +74,18 @@ db_root_password=$(openssl rand -hex 24)
 db_sql() { # statement -> output, as root on the MariaDB container
   printf '%s\n' "$1" | MYSQL_PWD=$db_root_password docker exec -i -e MYSQL_PWD "$db_server" mariadb -uroot -N
 }
-database_url() { # password -> complete FLEET_DATABASE_URL (never printed to the log)
+database_url() { # password -> the URL as installations from before kept it
   printf '%s' "$1" | docker run --rm -i --pull never --network none --entrypoint python "$base" -c \
     'import sys; from urllib.parse import quote; print("mysql+pymysql://fleet:%s@%s:%s/fleet?charset=utf8mb4" % (quote(sys.stdin.read(), safe=""), sys.argv[1], sys.argv[2]), end="")' \
     "$db_host" "$db_port"
 }
-if [[ "$database" == mariadb ]]; then
+
+# Default like Timetrack/Todolino: no overlay, the port is published through
+# the routing mesh and the proxy reaches it on the node. Fleet sees the
+# ingress network as the TCP peer.
+if [[ "$database" == sqlite ]]; then
+  SETUP_DB_HOST='' "$swarm/setup.sh" "$base" "$stack"
+else
   MARIADB_ROOT_PASSWORD=$db_root_password docker run -d --name "$db_server" \
     -p "$db_port:3306" -e MARIADB_ROOT_PASSWORD mariadb:11.4 >/dev/null
   for (( attempt=0; ; attempt++ )); do
@@ -95,14 +97,26 @@ if [[ "$database" == mariadb ]]; then
   db_sql "CREATE DATABASE fleet CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;
     CREATE USER 'fleet'@'%' IDENTIFIED BY '$db_password';
     GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';"
-  # The documented way (docs/SWARM.md, "Externe MariaDB"): migrate, then keep
-  # the complete URL in a Docker secret.
-  url=$(database_url "$db_password")
-  FLEET_DATABASE_URL=$url docker run --rm --pull never -e FLEET_DATABASE_URL --entrypoint python "$base" \
-    -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])'
-  printf '%s' "$url" | docker secret create "${stack}_database_v1" - >/dev/null
-  set_env FLEET_DATABASE_SECRET "${stack}_database_v1"
+  export SETUP_DB_HOST=$db_host SETUP_DB_PORT=$db_port
+  if SETUP_DB_PASSWORD=falsch "$swarm/setup.sh" "$base" "$stack"; then
+    echo 'setup.sh nahm ein falsches Datenbank-Passwort an' >&2
+    exit 1
+  fi
+  [[ ! -e "$FLEET_SWARM_ENV" ]]
+  if docker secret inspect "${stack}_totp_v1" >/dev/null 2>&1; then
+    echo 'setup.sh hat trotz Datenbankfehler etwas angelegt' >&2
+    exit 1
+  fi
+  SETUP_DB_PASSWORD=$db_password "$swarm/setup.sh" "$base" "$stack"
+  grep -qx "DB_HOST=$db_host" "$FLEET_SWARM_ENV"
+  grep -qx "DB_PASSWORD_SECRET=${stack}_db_password_v1" "$FLEET_SWARM_ENV"
 fi
+subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress)
+sed -e 's|^FLEET_PUBLIC_URL=.*|FLEET_PUBLIC_URL=https://fleet.test|' \
+  -e "s|^FLEET_UI_TRUSTED_PROXIES=.*|FLEET_UI_TRUSTED_PROXIES=$subnet|" \
+  -e "s|^PUBLISHED_PORT=.*|PUBLISHED_PORT=$port|" \
+  "$FLEET_SWARM_ENV" > "$work/configured"
+cat "$work/configured" > "$FLEET_SWARM_ENV"
 
 "$swarm/settings.sh" --check
 "$swarm/update.sh"
@@ -223,11 +237,28 @@ else
     echo 'admin.sh backup gilt nur für SQLite' >&2
     exit 1
   fi
+  # An installation from before: the whole URL in one secret, no DB_* lines.
+  # update.sh takes it over by itself.
+  printf '%s' "$(database_url "$db_password")" | docker secret create "${stack}_database_v1" - >/dev/null
+  grep -v '^DB_' "$FLEET_SWARM_ENV" > "$work/configured"
+  printf 'FLEET_DATABASE_SECRET=%s\n' "${stack}_database_v1" >> "$work/configured"
+  cat "$work/configured" > "$FLEET_SWARM_ENV"
+  "$swarm/update.sh"
+  for line in "DB_HOST=$db_host" "DB_PORT=$db_port" DB_NAME=fleet DB_USER=fleet \
+    "DB_PASSWORD_SECRET=${stack}_db_password_v2"; do
+    grep -qx "$line" "$FLEET_SWARM_ENV"
+  done
+  if grep -q '^FLEET_DATABASE_SECRET=' "$FLEET_SWARM_ENV"; then
+    echo 'Das alte URL-Secret steht noch in der Konfiguration' >&2
+    exit 1
+  fi
+  [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
   # A new database password through the real settings menu, rolled out from there.
   db_sql "ALTER USER 'fleet'@'%' IDENTIFIED BY '$db_password_next';"
-  printf '%s\n' DATEN DATABASE_URL "$(database_url "$db_password_next")" q s j j |
+  printf '%s\n' DATEN DB_PASSWORD "$db_password_next" q s j j |
     FLEET_PLAIN_PROMPT=1 "$swarm/settings.sh"
-  grep -qx "FLEET_DATABASE_SECRET=${stack}_database_v2" "$FLEET_SWARM_ENV"
+  grep -qx "DB_PASSWORD_SECRET=${stack}_db_password_v3" "$FLEET_SWARM_ENV"
+  [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
   "$swarm/healthcheck.sh"
 fi
 verify_row
@@ -282,10 +313,6 @@ if [[ "$mode" == update ]]; then
     exit 1
   fi
   [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
-  secret_at() { # target file name -> name of the secret the service uses there
-    docker service inspect --format \
-      "{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name \"$1\"}}{{.SecretName}}{{end}}{{end}}" "$service"
-  }
   [[ "$(secret_at fleet_alerts)" == "${stack}_alerts_v1" ]]
   "$swarm/healthcheck.sh"
   verify_row
@@ -293,15 +320,21 @@ if [[ "$mode" == update ]]; then
   if [[ "$database" == mariadb ]]; then
     # A wrong database password must roll back to the working secret.
     set_env FLEET_ALERTS_SECRET "${stack}_alerts_v1"
-    printf '%s' "$(database_url falsch)" | docker secret create "${stack}_database_broken" - >/dev/null
-    set_env FLEET_DATABASE_SECRET "${stack}_database_broken"
+    printf 'falsch' | docker secret create "${stack}_db_password_broken" - >/dev/null
+    set_env DB_PASSWORD_SECRET "${stack}_db_password_broken"
     if "$swarm/update.sh" "$next"; then
       echo 'Ein falsches Datenbank-Passwort wurde akzeptiert' >&2
       exit 1
     fi
     [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
-    [[ "$(secret_at fleet_database_url)" == "${stack}_database_v2" ]]
+    [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
     "$swarm/healthcheck.sh"
+    verify_row
+    # Maintenance migration against the external database, then back up.
+    set_env DB_PASSWORD_SECRET "${stack}_db_password_v3"
+    "$swarm/admin.sh" stop
+    SETUP_DB_PASSWORD=$db_password_next "$swarm/admin.sh" migrate "$next"
+    "$swarm/update.sh" "$next"
     verify_row
   fi
 fi

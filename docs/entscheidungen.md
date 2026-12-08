@@ -26,6 +26,18 @@ kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
+## 2026-12-08: Swarm nimmt DB_HOST/PORT/NAME/USER, nur das Passwort als Secret, ohne TLS (Karte E92F438A)
+
+Entscheidung: Wie bei Todolino stehen Server, Port, Datenbank und Benutzer in `./.env`, nur das
+Passwort ist ein Docker-Secret; keine TLS-Einstellungen. MariaDB ist bei `setup.sh` der Standard,
+SQLite (`DB_HOST` leer) bleibt auf ausdrückliche Wahl. `entrypoint.sh` baut daraus
+`FLEET_DATABASE_URL`, die Anwendung bleibt unverändert und braucht kein neues Image.
+`setup.sh`/`settings.sh` prüfen die Verbindung mit dem Fleet-Image und legen in einer leeren
+Datenbank die Tabellen an; `update.sh` übernimmt ein altes `FLEET_DATABASE_SECRET` (ganze URL)
+selbst und lässt das Secret für den Rückweg stehen. Ersetzt „vollständige URL als Secret".
+Grund: Lino (8.12.) installiert den Server nur mit MariaDB und will dieselbe Bedienung wie bei
+Todolino; eine von Hand prozentkodierte URL und eine getrennte Migration waren die Fehlerquellen.
+
 ## 2026-12-08: Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590 (Karte 2F1E76D0)
 
 Entscheidung: Die Anleitung lädt das Abbild aus dem Handstart 47948935590 von `image.yml`

@@ -42,7 +42,9 @@ SETUP_VALUES = [
         "10.0.0.0/24",
     ),
 ]
-CATEGORY_OF = {"FLEET_PROXY_NETWORK": "NETZ", "FLEET_DATABASE_SECRET": "DATEN"}
+CATEGORY_OF = {"FLEET_PROXY_NETWORK": "NETZ", "DB_HOST": "DATEN"}
+# "Jetzt installieren" without a database server: confirm SQLite, then the summary.
+SQLITE = ("i", "j", "j")
 
 
 def _menu(script: str, env: dict[str, str], lines: list[str]) -> subprocess.CompletedProcess[str]:
@@ -161,28 +163,28 @@ def test_settings_menu_stores_hidden_values_in_a_new_docker_secret(
     stub: dict[str, str],
 ) -> None:
     _configured(stub)
-    url = f"mysql+pymysql://fleet:{SECRET}@db.test:3306/fleet"
     result = _menu(
         "settings.sh",
         stub,
         [
-            *_in("DATEN", "DATABASE_URL", url),
+            *_in("DATEN", "DB_HOST", "db.test", "DB_PASSWORD", SECRET),
             *_in("ALARM", "ALERTS", "mailer", SECRET, ""),
             *("s", "j", "n"),
         ],
     )
     assert result.returncode == 0, result.stderr
     state = Path(stub["STUB"])
-    assert (state / "secret_t_database_v1").read_text() == url
+    assert (state / "secret_t_db_password_v1").read_text() == SECRET
     assert (state / "secret_t_alerts_v1").read_text() == (
         f"FLEET_ALERT_SMTP_USER=mailer\nFLEET_ALERT_SMTP_PASSWORD={SECRET}\n"
     )
     text = _env_file(stub).read_text()
-    assert "FLEET_DATABASE_SECRET=t_database_v1\n" in text
+    assert "DB_HOST=db.test\n" in text
+    assert "DB_PASSWORD_SECRET=t_db_password_v1\n" in text
     assert "FLEET_ALERTS_SECRET=t_alerts_v1\n" in text
     assert "Secret Benachrichtigungen: totp" not in result.stdout
     assert "→ t_alerts_v1" in result.stdout
-    assert "→ t_database_v1" in result.stdout
+    assert "→ t_db_password_v1" in result.stdout
     assert "neues Docker-Secret" in result.stdout
     for output in (result.stdout, result.stderr, text, "\n".join(_calls(stub))):
         assert SECRET not in output
@@ -201,7 +203,8 @@ def test_setup_menu_installs_the_chosen_values(stub: dict[str, str]) -> None:
         stub,
         [
             *SETUP_VALUES,
-            *("i", "j", "n"),
+            *SQLITE,
+            "n",
         ],
     )
     assert result.returncode == 0, result.stderr
@@ -219,6 +222,51 @@ def test_setup_menu_installs_the_chosen_values(stub: dict[str, str]) -> None:
     assert stat.S_IMODE(_env_file(stub).stat().st_mode) == 0o600
     assert any(c.startswith("docker volume create t_data") for c in _calls(stub))
     assert not _deployed(stub)
+
+
+def test_setup_menu_installs_with_mariadb_after_trying_the_password(
+    stub: dict[str, str],
+) -> None:
+    _fresh(stub)
+    result = _menu(
+        "setup.sh",
+        stub,
+        [*SETUP_VALUES, *_in("DATEN", "DB_HOST", "db.test", "DB_PASSWORD", SECRET), "i", "j", "n"],
+    )
+    assert result.returncode == 0, result.stderr
+    text = _env_file(stub).read_text()
+    for line in ("DB_HOST=db.test", "DB_PORT=3306", "DB_NAME=fleet", "DB_USER=fleet",
+                 "DB_PASSWORD_SECRET=t_db_password_v1"):
+        assert f"\n{line}\n" in text
+    assert (Path(stub["STUB"]) / "secret_t_db_password_v1").read_text() == SECRET
+    assert "RUN db host=db.test port=3306 name=fleet user=fleet database-prepare" in _calls(stub)
+    assert SECRET not in result.stdout + result.stderr + text
+
+
+def test_setup_menu_asks_before_it_settles_for_sqlite(stub: dict[str, str]) -> None:
+    _fresh(stub)
+    result = _menu("setup.sh", stub, [*SETUP_VALUES, "i", "n", "q", "j"])
+    assert "SQLite im Datenvolume nutzen?" in result.stdout
+    assert not _env_file(stub).exists()
+
+
+@pytest.mark.parametrize("script", ["setup.sh", "settings.sh"])
+def test_menu_saves_nothing_while_the_database_refuses(stub: dict[str, str], script: str) -> None:
+    if script == "setup.sh":
+        _fresh(stub)
+        before = None
+        values, finish = SETUP_VALUES, ["i", "j", "q", "j"]
+    else:
+        before = _configured(stub)
+        values, finish = [], ["s", "j", "q", "j"]
+    result = _menu(
+        script,
+        stub | {"STUB_DB_FAIL": "1"},
+        [*values, *_in("DATEN", "DB_HOST", "db.test", "DB_PASSWORD", SECRET), *finish],
+    )
+    assert "Datenbank nicht nutzbar" in result.stdout
+    assert (_env_file(stub).read_text() if _env_file(stub).exists() else None) == before
+    assert not list(Path(stub["STUB"]).glob("secret_*"))
 
 
 def test_setup_menu_installs_nothing_while_required_values_are_missing(
@@ -332,7 +380,8 @@ def test_setup_menu_returns_to_the_menu_when_the_image_cannot_be_pulled(
                 "FLEET_UI_TRUSTED_PROXIES",
                 "10.0.0.0/24",
             ),
-            *("i", "j", "q", "j"),
+            *SQLITE,
+            *("q", "j"),
         ],
     )
     assert "Image nicht ladbar" in result.stdout
@@ -386,7 +435,8 @@ def test_setup_menu_returns_to_the_menu_when_a_digest_cannot_be_pulled(
                 "FLEET_UI_TRUSTED_PROXIES",
                 "10.0.0.0/24",
             ),
-            *("i", "j", "q", "j"),
+            *SQLITE,
+            *("q", "j"),
         ],
     )
     assert "Image nicht ladbar" in result.stdout
@@ -405,7 +455,7 @@ def test_end_of_input_at_the_update_question_means_no(stub: dict[str, str]) -> N
     ("key", "value", "message"),
     [
         ("FLEET_PROXY_NETWORK", "proxy", "FLEET_PROXY_NETWORK ist gesetzt"),
-        ("FLEET_DATABASE_SECRET", "t_database_v9", "Docker-Secret t_database_v9 fehlt"),
+        ("DB_HOST", "db.test", "DB-Passwort: Pflichtwert fehlt"),
     ],
 )
 def test_setup_menu_checks_what_update_would_reject(
@@ -472,13 +522,14 @@ def test_category_lists_only_its_settings_with_the_current_values(
     assert "Nummer (q = zurück): " in shown
 
 
-def test_alerts_and_database_url_live_in_their_categories(stub: dict[str, str]) -> None:
+def test_alerts_and_database_live_in_their_categories(stub: dict[str, str]) -> None:
     _configured(stub)
     out = _menu("settings.sh", stub, ["ALARM", "q", "DATEN", "q", "q"]).stdout
     alarm, daten = out.split("== Alarm-Mails und Webhooks ==")[1].split("== Datenbank")
     assert "SMTP-Zugang/Webhooks" in alarm
-    assert "Externe Datenbank-URL" in daten
-    assert "Externe Datenbank-URL" not in alarm
+    for name in ("DB-Server", "DB-Port", "Datenbankname", "DB-Benutzer", "DB-Passwort"):
+        assert name in daten
+        assert name not in alarm
 
 
 def test_edit_prompt_describes_the_setting_and_names_the_variable(
@@ -533,13 +584,13 @@ def test_search_without_hits_says_so_and_empty_term_goes_back(
 def test_every_setting_has_a_description_and_exactly_one_category() -> None:
     script = (
         f'env_file=x; source "{SWARM}/menu.sh"; '
-        'for k in "${ALL_KEYS[@]}" ALERTS DATABASE_URL; do '
+        'for k in "${ALL_KEYS[@]}" ALERTS DB_PASSWORD; do '
         'h=$(field_help "$k"); echo "$k|${#h}|$(category_of "$k")"; done'
     )
     out = subprocess.run(  # noqa: S603
         [BASH, "-c", script], capture_output=True, text=True, check=True, timeout=60
     ).stdout.splitlines()
-    assert len(out) == 21
+    assert len(out) == 25
     for line in out:
         key, size, category = line.split("|")
         assert 30 <= int(size) <= 220, key
@@ -637,7 +688,7 @@ def test_setup_summary_has_no_gaps_for_empty_values(stub: dict[str, str]) -> Non
         [
             *SETUP_VALUES,
             *_in("ALARM", "FLEET_ALERT_SMTP_TLS_MODE", "implicit"),
-            *("i", "n", "q", "j"),
+            *("i", "j", "n", "q", "j"),
         ],
     )
     summary = result.stdout.split("== Jetzt installieren ==\n")[1]

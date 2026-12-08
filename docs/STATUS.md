@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-08.
 
+## Swarm database as DB_HOST/PORT/NAME/USER (2026-12-08, card E92F438A, draft PR)
+
+Like Todolino: four fields in `./.env`, only the password as a Docker secret, no TLS; MariaDB is
+what `setup.sh` asks for, SQLite only on explicit choice. `setup.sh`/`settings.sh` try the
+connection with the Fleet image and create the tables in an empty database; `update.sh` takes over
+an old `FLEET_DATABASE_SECRET`; `admin.sh migrate IMAGE` works for MariaDB. No application or image
+change. Not to be merged before acceptance (`deploy/**` goes to the `deploy` branch).
+
 ## Swarm smoke runs against a real MariaDB (2026-12-08, card E92F438A)
 
 `tools/swarm-check.sh` runs `swarm-e2e.sh` twice per architecture: SQLite and, with

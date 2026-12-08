@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,9 @@ SWARM = ROOT / "deploy" / "swarm"
 BASH = shutil.which("bash") or "/bin/bash"
 OLD_REVISION = "old-revision"
 NEW_IMAGE = "fleet-new:1"
+# Everything that breaks a naively built URL or a shell line.
+DB_PASSWORD = "p@ss:/%#?!$&+= x;|<>*'\"\\`[]"
+URL_PASSWORD = "alt p@ss:/%#$(x)"
 
 # One stub for every `docker` call the scripts make. State lives in $STUB
 # (files), behaviour is chosen with environment variables:
@@ -34,6 +38,8 @@ NEW_IMAGE = "fleet-new:1"
 #   STUB_TASK        `none` = no running container (service scaled to 0)
 #   STUB_BACKUP_FAIL `1` = the snapshot run fails
 #   STUB_RESTORE_FAIL `1` = the restore run fails
+#   STUB_DB_FAIL     `1` = the MariaDB connection/migration run fails
+#   STUB_URL_FAIL    `1` = the old database URL cannot be split into DB_* values
 DOCKER_STUB = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB/calls.log"
 args="$*"
@@ -62,6 +68,8 @@ case "$1" in
     esac ;;
   stack)
     printf '%s' "${PUBLISHED_PORT-unset}" > "$STUB/published_port"
+    printf '%s|%s|%s|%s|%s' "${DB_HOST-}" "${DB_PORT-}" "${DB_NAME-}" "${DB_USER-}" \
+      "${DB_PASSWORD_SECRET-}" > "$STUB/db_env"
     printf '%s' "$FLEET_ROLLOUT_REV" > "$STUB/deployed_revision"
     printf '%s' "$FLEET_IMAGE" > "$STUB/deployed_image"
     ;;
@@ -96,9 +104,23 @@ case "$1" in
           echo "$STUB_OLD_REVISION"
         fi ;;
     esac ;;
+  exec)
+    case "$args" in
+      *url-parts*)
+        [[ "${STUB_URL_FAIL:-0}" == 1 ]] && { echo "Adresse mit Zusätzen" >&2; exit 1; }
+        printf 'db.test\n3307\nfleetdb\nfleetuser\n' ;;
+      *url-password*) printf '%sx' "$STUB_URL_PASSWORD" ;;
+    esac ;;
   run)
     last=${*: -1}
     case "$args" in
+      *DB_PASSWORD_FILE=-*)
+        cat > "$STUB/db_password"
+        printf 'RUN db host=%s port=%s name=%s user=%s %s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" \
+          "$DB_USER" "$(grep -o 'database-[a-z]*' <<< "$args" | head -1)" >> "$STUB/calls.log"
+        if [[ "${STUB_DB_FAIL:-0}" == 1 ]]; then
+          echo "Datenbank nicht nutzbar: (1045)" >&2; exit 1
+        fi ;;
       *"fleet.storage import upgrade"*) echo "RUN migrate" >> "$STUB/calls.log" ;;
       *)
         if [[ "$last" == restore ]]; then
@@ -138,6 +160,9 @@ def stub(tmp_path: Path) -> dict[str, str]:
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "STUB": str(state),
+        # setup.sh wants a MariaDB unless told otherwise; empty = SQLite.
+        "SETUP_DB_HOST": "",
+        "STUB_URL_PASSWORD": URL_PASSWORD,
         "STUB_OLD_REVISION": OLD_REVISION,
         "FLEET_SWARM_ENV": str(env_file),
         "FLEET_SWARM_OVERRIDE": str(tmp_path / "override.yaml"),
@@ -153,11 +178,13 @@ def _run(script: str, env: dict[str, str], *args: str) -> subprocess.CompletedPr
         text=True,
         check=False,
         timeout=60,
+        stdin=subprocess.DEVNULL,
     )
 
 
 def _calls(env: dict[str, str]) -> list[str]:
-    return (Path(env["STUB"]) / "calls.log").read_text().splitlines()
+    log = Path(env["STUB"]) / "calls.log"
+    return log.read_text().splitlines() if log.exists() else []
 
 
 # ---------------------------------------------------------------------------
@@ -288,71 +315,283 @@ def test_restore_failure_reports_that_fleet_stays_stopped(
 
 
 # ---------------------------------------------------------------------------
-# optional external MariaDB (FLEET_DATABASE_SECRET)
+# External MariaDB: DB_HOST/PORT/NAME/USER in ./.env, only the password as a
+# Docker secret, no TLS (card E92F438A). DB_HOST empty = SQLite.
 # ---------------------------------------------------------------------------
 
 
-def _with_database_secret(env: dict[str, str]) -> dict[str, str]:
-    env_file = Path(env["FLEET_SWARM_ENV"])
-    env_file.write_text(env_file.read_text() + "FLEET_DATABASE_SECRET=t_database_v1\n")
-    return env
+def _env_text(env: dict[str, str]) -> str:
+    return Path(env["FLEET_SWARM_ENV"]).read_text()
 
 
-def _stack_deploy(env: dict[str, str]) -> str:
-    return next(line for line in _calls(env) if line.startswith("docker stack deploy"))
+def _fresh_install(env: dict[str, str]) -> None:
+    Path(env["FLEET_SWARM_ENV"]).unlink()
+    env["STUB_NO_SERVICE"] = "1"
+    env["STUB_NO_VOLUME"] = "1"
+    env["STUB_FRESH_SECRETS"] = "1"
 
 
-def test_update_without_database_secret_deploys_only_the_sqlite_stack(
-    stub: dict[str, str],
+def _entrypoint_url(env: dict[str, str], stdin: str) -> str:
+    """Run the real entrypoint.sh in `db` mode and return the URL it builds."""
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        ["/bin/sh", str(SWARM / "entrypoint.sh"), "db", "python", "-c",
+         "import os; print(os.environ['FLEET_DATABASE_URL'], end='')"],
+        env={
+            "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}",
+            "DB_HOST": "db.test",
+            "DB_PORT": "3307",
+            "DB_NAME": "fleetdb",
+            "DB_USER": "fleetuser",
+        }
+        | env,
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout
+
+
+@pytest.mark.parametrize("source", ["stdin", "secret"])
+def test_entrypoint_builds_a_database_url_that_keeps_every_character(
+    tmp_path: Path, source: str
 ) -> None:
-    stub["STUB_NEW_AFTER"] = "0"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    deploy = _stack_deploy(stub)
-    assert f"--compose-file={SWARM / 'stack.yaml'}" in deploy
-    assert "stack.mariadb.yaml" not in deploy
-    assert not any("t_database_v1" in line for line in _calls(stub))
+    from sqlalchemy.engine import make_url
+
+    if source == "stdin":
+        url = _entrypoint_url({"DB_PASSWORD_FILE": "-"}, DB_PASSWORD)
+    else:
+        secret = tmp_path / "db_password"
+        secret.write_text(DB_PASSWORD + "\n")  # an editor's final newline
+        url = _entrypoint_url({"DB_PASSWORD_FILE": str(secret)}, "")
+    parsed = make_url(url)
+    assert parsed.password == DB_PASSWORD
+    assert (parsed.drivername, parsed.username, parsed.host, parsed.port, parsed.database) == (
+        "mysql+pymysql", "fleetuser", "db.test", 3307, "fleetdb",
+    )
+    assert dict(parsed.query) == {"charset": "utf8mb4"}  # no TLS parameters
 
 
-def test_update_with_database_secret_checks_it_and_adds_the_mariadb_overlay(
-    stub: dict[str, str],
-) -> None:
-    _with_database_secret(stub)
-    stub["STUB_NEW_AFTER"] = "0"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    calls = _calls(stub)
-    assert "docker secret inspect t_database_v1" in calls
-    deploy = _stack_deploy(stub)
-    assert f"--compose-file={SWARM / 'stack.yaml'}" in deploy
-    assert f"--compose-file={SWARM / 'stack.mariadb.yaml'}" in deploy
-
-
-@pytest.mark.parametrize(
-    ("mode", "args"),
-    [("backup", ["new.sqlite3"]), ("restore", ["--replace", "x"]), ("migrate", [NEW_IMAGE, "s"])],
-)
-def test_sqlite_maintenance_refuses_an_external_database(
-    stub: dict[str, str], tmp_path: Path, mode: str, args: list[str]
-) -> None:
-    _with_database_secret(stub)
-    result = _run("admin.sh", stub, mode, *[str(tmp_path / a) if "." in a else a for a in args])
-    assert result.returncode != 0
-    assert "gilt nur für SQLite" in result.stderr
-    assert not any(line.startswith("RUN ") for line in _calls(stub))
-
-
-def test_mariadb_overlay_mounts_the_url_secret_the_entrypoint_reads() -> None:
+def test_mariadb_overlay_passes_the_fields_and_only_the_password_secret() -> None:
     import yaml
 
     overlay = yaml.safe_load((SWARM / "stack.mariadb.yaml").read_text())
-    base = yaml.safe_load((SWARM / "stack.yaml").read_text())
-    targets = {entry["target"] for entry in overlay["services"]["fleet"]["secrets"]}
-    base_targets = {entry["target"] for entry in base["services"]["fleet"]["secrets"]}
-    assert targets == base_targets | {"fleet_database_url"}
-    assert overlay["secrets"]["database"] == {"external": True, "name": "${FLEET_DATABASE_SECRET}"}
-    assert "/run/secrets/fleet_database_url" in (SWARM / "entrypoint.sh").read_text()
-    assert "FLEET_DATABASE_SECRET=" in (ROOT / ".env.example").read_text()
+    environment = overlay["services"]["fleet"]["environment"]
+    assert environment == {
+        "DB_HOST": "${DB_HOST:?}",
+        "DB_PORT": "${DB_PORT:-3306}",
+        "DB_NAME": "${DB_NAME:-fleet}",
+        "DB_USER": "${DB_USER:-fleet}",
+        "DB_PASSWORD_FILE": "/run/secrets/db_password",
+    }
+    targets = [s["target"] for s in overlay["services"]["fleet"]["secrets"]]
+    assert targets == ["fleet_totp_key", "fleet_alerts", "db_password"]
+    assert overlay["secrets"] == {
+        "database": {"external": True, "name": "${DB_PASSWORD_SECRET}"}
+    }
+    example = (ROOT / ".env.example").read_text()
+    for line in ("DB_HOST=", "DB_PORT=3306", "DB_NAME=fleet", "DB_USER=fleet",
+                 "DB_PASSWORD_SECRET="):
+        assert f"\n{line}\n" in example
+    assert "FLEET_DATABASE_SECRET" not in example
+
+
+def test_update_with_db_host_adds_the_overlay_and_its_defaults(stub: dict[str, str]) -> None:
+    _append_env(stub, "DB_HOST=db.test\n")
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert any("stack deploy" in c and "stack.mariadb.yaml" in c for c in _calls(stub))
+    assert "docker secret inspect t_db_password" in _calls(stub)
+    assert (Path(stub["STUB"]) / "db_env").read_text() == "db.test|3306|fleet|fleet|t_db_password"
+
+
+def test_update_without_db_host_stays_on_sqlite(stub: dict[str, str]) -> None:
+    # A DB_HOST left over in the caller's shell must not count.
+    result = _run("update.sh", stub | {"DB_HOST": "leftover.test"}, NEW_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert not any("stack.mariadb.yaml" in c for c in _calls(stub))
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["DB_HOST=localhost", "DB_HOST=127.0.0.1", "DB_HOST=a b", "DB_HOST=u@h", "DB_PORT=0",
+     "DB_PORT=70000", "DB_NAME=a;b", "DB_USER=a b"],
+)
+def test_update_rejects_invalid_database_fields(stub: dict[str, str], line: str) -> None:
+    _append_env(stub, "DB_HOST=db.test\n" + line + "\n")
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode != 0
+    assert line.split("=")[0] in result.stderr
+    assert not any("stack deploy" in c for c in _calls(stub))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [("backup", "snap.sqlite3"), ("restore", "--replace", "snap.sqlite3")],
+)
+def test_sqlite_maintenance_refuses_mariadb(stub: dict[str, str], args: tuple[str, ...]) -> None:
+    _append_env(stub, "DB_HOST=db.test\n")
+    result = _run("admin.sh", stub, *args)
+    assert result.returncode != 0
+    assert "mariadb-dump" in result.stderr
+    assert not any(c.startswith("RUN ") for c in _calls(stub))
+
+
+def test_migrate_on_mariadb_upgrades_the_schema_of_a_stopped_fleet(
+    stub: dict[str, str],
+) -> None:
+    _append_env(stub, "DB_HOST=db.test\n")
+    stub["STUB_TASK"] = "none"
+    result = _run("admin.sh", stub | {"SETUP_DB_PASSWORD": DB_PASSWORD}, "migrate", NEW_IMAGE)
+    assert result.returncode == 0, result.stderr
+    assert [c for c in _calls(stub) if c.startswith("RUN ")] == [
+        "RUN db host=db.test port=3306 name=fleet user=fleet database-upgrade"
+    ]
+    assert (Path(stub["STUB"]) / "db_password").read_text() == DB_PASSWORD
+    assert not any(DB_PASSWORD in c for c in _calls(stub))
+
+
+@pytest.mark.parametrize("case", ["running", "no password"])
+def test_migrate_on_mariadb_stops_early(stub: dict[str, str], case: str) -> None:
+    _append_env(stub, "DB_HOST=db.test\n")
+    env = dict(stub)
+    if case == "no password":
+        env["STUB_TASK"] = "none"
+    else:
+        env["SETUP_DB_PASSWORD"] = DB_PASSWORD
+    result = _run("admin.sh", env, "migrate", NEW_IMAGE)
+    assert result.returncode != 0
+    assert ("admin.sh stop" if case == "running" else "SETUP_DB_PASSWORD") in result.stderr
+    assert not any(c.startswith("RUN ") for c in _calls(stub))
+
+
+def _setup_mariadb(env: dict[str, str], **extra: str) -> subprocess.CompletedProcess[str]:
+    _fresh_install(env)
+    values = {"SETUP_DB_HOST": "db.test", "SETUP_DB_PASSWORD": DB_PASSWORD} | extra
+    return _run("setup.sh", env | values, NEW_IMAGE, "t")
+
+
+def test_setup_stores_the_fields_and_only_the_password_as_secret(stub: dict[str, str]) -> None:
+    result = _setup_mariadb(stub, SETUP_DB_PORT="3307", SETUP_DB_USER="fleet_rw")
+    assert result.returncode == 0, result.stderr
+    text = _env_text(stub)
+    for line in ("DB_HOST=db.test", "DB_PORT=3307", "DB_NAME=fleet", "DB_USER=fleet_rw",
+                 "DB_PASSWORD_SECRET=t_db_password_v1"):
+        assert f"\n{line}\n" in text
+    assert DB_PASSWORD not in text + result.stdout + result.stderr + "".join(_calls(stub))
+    assert (Path(stub["STUB"]) / "secret_t_db_password_v1").read_text() == DB_PASSWORD
+    # Tables are created through the connection check, not in the SQLite volume.
+    assert [c for c in _calls(stub) if c.startswith("RUN ")] == [
+        "RUN db host=db.test port=3307 name=fleet user=fleet_rw database-prepare"
+    ]
+
+
+def test_setup_creates_nothing_when_the_database_is_not_usable(stub: dict[str, str]) -> None:
+    result = _setup_mariadb(stub, STUB_DB_FAIL="1")
+    assert result.returncode != 0
+    assert "Datenbank nicht nutzbar" in result.stderr
+    assert not Path(stub["FLEET_SWARM_ENV"]).exists()
+    assert not any(c.startswith(("docker secret create", "docker volume create"))
+                   for c in _calls(stub))
+
+
+@pytest.mark.parametrize(
+    "extra", [{"SETUP_DB_PASSWORD": ""}, {"SETUP_DB_HOST": "localhost"}]
+)
+def test_setup_rejects_incomplete_database_values(
+    stub: dict[str, str], extra: dict[str, str]
+) -> None:
+    result = _setup_mariadb(stub, **extra)
+    assert result.returncode != 0
+    assert "SETUP_DB_" in result.stderr or "DB_HOST" in result.stderr
+    assert not Path(stub["FLEET_SWARM_ENV"]).exists()
+
+
+def test_setup_without_a_database_server_needs_an_explicit_choice(
+    stub: dict[str, str],
+) -> None:
+    _fresh_install(stub)
+    env = {k: v for k, v in stub.items() if k != "SETUP_DB_HOST"}
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(SWARM / "setup.sh"), NEW_IMAGE, "t"],
+        env=env, capture_output=True, text=True, check=False, timeout=60,
+        stdin=subprocess.DEVNULL,
+    )
+    assert result.returncode != 0
+    assert "SETUP_DB_HOST fehlt: MariaDB ist der Standard" in result.stderr
+    assert not Path(stub["FLEET_SWARM_ENV"]).exists()
+
+
+def test_setup_with_an_empty_db_host_uses_sqlite(stub: dict[str, str]) -> None:
+    _fresh_install(stub)
+    result = _run("setup.sh", stub, NEW_IMAGE, "t")
+    assert result.returncode == 0, result.stderr
+    assert "\nDB_HOST=\n" in _env_text(stub)
+    assert not any("db_password" in c for c in _calls(stub))
+
+
+# update.sh takes over an installation that still has the URL secret.
+
+OLD_ENV = "FLEET_DATABASE_SECRET=t_database_v1\n"
+
+
+def test_update_takes_over_an_installation_with_the_old_url_secret(
+    stub: dict[str, str],
+) -> None:
+    stub["STUB_FRESH_SECRETS"] = "1"
+    for name in ("t_database_v1", "t_totp_v1"):
+        (Path(stub["STUB"]) / f"secret_{name}").write_text("x")
+    _append_env(stub, OLD_ENV)
+    before = _env_text(stub)
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode == 0, result.stderr
+    text = _env_text(stub)
+    for line in ("DB_HOST=db.test", "DB_PORT=3307", "DB_NAME=fleetdb", "DB_USER=fleetuser",
+                 "DB_PASSWORD_SECRET=t_db_password_v1"):
+        assert f"\n{line}\n" in text
+    assert "FLEET_DATABASE_SECRET" not in text
+    assert (Path(stub["STUB"]) / "secret_t_db_password_v1").read_text() == URL_PASSWORD
+    backup = Path(stub["FLEET_SWARM_ENV"] + ".vor-db-umstellung")
+    assert backup.read_text() == before
+    calls = _calls(stub)
+    assert any(c.startswith("docker service create") and "source=t_database_v1,target=url" in c
+               for c in calls)
+    assert any(c.startswith("docker service rm t_db-import") for c in calls)
+    assert not any(c.startswith("docker secret rm") for c in calls)  # rollback stays possible
+    assert [c for c in calls if c.startswith("RUN ")] == [
+        "RUN db host=db.test port=3307 name=fleetdb user=fleetuser database-check"
+    ]
+    assert any("stack deploy" in c and "stack.mariadb.yaml" in c for c in calls)
+    assert URL_PASSWORD not in text + result.stdout + result.stderr + "".join(calls)
+
+    # The second update finds a normal installation.
+    (Path(stub["STUB"]) / "calls.log").unlink()
+    (Path(stub["STUB"]) / "polls").unlink()
+    assert _run("update.sh", stub, NEW_IMAGE).returncode == 0
+    assert not any("service create" in c for c in _calls(stub))
+
+
+@pytest.mark.parametrize("failure", ["STUB_URL_FAIL", "STUB_DB_FAIL", "STUB_SECRET_FAIL"])
+def test_failed_takeover_changes_nothing(stub: dict[str, str], failure: str) -> None:
+    _append_env(stub, OLD_ENV)
+    before = _env_text(stub)
+    result = _run("update.sh", stub | {failure: "1"}, NEW_IMAGE)
+    assert result.returncode != 0
+    assert _env_text(stub) == before
+    calls = _calls(stub)
+    assert any(c.startswith("docker service rm t_db-import") for c in calls)
+    assert not any("stack deploy" in c for c in calls)
+    assert not Path(stub["FLEET_SWARM_ENV"] + ".vor-db-umstellung").exists()
+    if failure != "STUB_SECRET_FAIL":
+        assert not any(c.startswith("docker secret create") for c in calls)
+
+
+def test_update_rejects_both_ways_at_once(stub: dict[str, str]) -> None:
+    _append_env(stub, OLD_ENV + "DB_HOST=db.test\n")
+    result = _run("update.sh", stub, NEW_IMAGE)
+    assert result.returncode != 0
+    assert "FLEET_DATABASE_SECRET" in result.stderr
+    assert not any("stack deploy" in c for c in _calls(stub))
 
 
 # ---------------------------------------------------------------------------
@@ -453,6 +692,10 @@ def test_docker_renders_stack_with_and_without_override() -> None:
     missing = render("stack.yaml", "override.example.yaml")
     assert missing.returncode != 0
     assert "FLEET_PROXY_NETWORK" in missing.stderr
+
+
+def _stack_deploy(env: dict[str, str]) -> str:
+    return next(line for line in _calls(env) if line.startswith("docker stack deploy"))
 
 
 def test_update_without_proxy_network_needs_no_overlay(stub: dict[str, str]) -> None:

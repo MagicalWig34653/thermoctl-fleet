@@ -36,7 +36,10 @@ there is no env file in `deploy/compose/` any more.
 
 ## Database: SQLite (default) or external MariaDB
 
-SQLite in the data volume is the default and needs no further setup. Fleet
+With Docker Compose, SQLite in the data volume is the default and needs no
+further setup. With Docker Swarm, `setup.sh` asks for an external MariaDB
+first (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, password as Docker secret,
+no TLS; [SWARM.md](SWARM.md), "Externe MariaDB"). Fleet
 also runs on an external MariaDB server (10.6 or newer; tested with 11.4
 LTS). PostgreSQL is tested in CI as well, but the image ships only the
 MariaDB driver (`psycopg` is the `postgresql` extra). Plain MySQL is refused
@@ -49,7 +52,7 @@ CREATE USER 'fleet'@'%' IDENTIFIED BY '<password>';
 GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';
 ```
 
-After `setup.sh`, replace `FLEET_DATABASE_URL` in `./.env` with
+With Docker Compose, after `setup.sh`, replace `FLEET_DATABASE_URL` in `./.env` with
 `mysql+pymysql://` followed by `fleet:PASSWORD@HOST:3306/fleet?charset=utf8mb4`
 (URL-encode special characters in the password). `update.sh` then applies the
 migrations to MariaDB. Fleet sets strict mode, UTC and the binary

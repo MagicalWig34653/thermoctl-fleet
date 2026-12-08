@@ -20,7 +20,7 @@ ALL_KEYS=(FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID FLEET_PUBLIC_URL FLEET_UI_TR
   PUBLISHED_PORT FLEET_PROXY_NETWORK FLEET_CERT_FINGERPRINT FLEET_WEBAUTHN_ORIGIN
   FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT
   FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE FLEET_TOTP_SECRET
-  FLEET_ALERTS_SECRET FLEET_DATABASE_SECRET)
+  FLEET_ALERTS_SECRET DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET)
 # setup.sh derives these itself: the secret names stay out of its menu, the Node-ID
 # is shown but fixed (setup_menu sets both).
 HIDDEN_KEYS=''
@@ -30,7 +30,7 @@ REQUIRED_KEYS=' FLEET_IMAGE_REF FLEET_STACK FLEET_NODE_ID FLEET_PUBLIC_URL FLEET
 
 # Hidden values; they only ever reach `docker secret create` through stdin.
 new_alerts=''
-new_database_url=''
+new_db_pass=''
 changed=0
 
 field_label() {
@@ -53,7 +53,11 @@ field_label() {
     FLEET_ALERT_SMTP_TLS_MODE) echo 'SMTP-TLS: starttls oder implicit (leer = starttls)' ;;
     FLEET_TOTP_SECRET) echo 'Name des Docker-Secrets mit dem TOTP-Schlüssel' ;;
     FLEET_ALERTS_SECRET) echo 'Name des Docker-Secrets für Benachrichtigungen' ;;
-    FLEET_DATABASE_SECRET) echo 'Name des Docker-Secrets mit der DB-URL (leer = SQLite)' ;;
+    DB_HOST) echo 'Adresse der MariaDB, Hostname oder IP (leer = SQLite)' ;;
+    DB_PORT) echo 'Port der MariaDB (leer = 3306)' ;;
+    DB_NAME) echo 'Name der Datenbank (leer = fleet)' ;;
+    DB_USER) echo 'Datenbank-Benutzer (leer = fleet)' ;;
+    DB_PASSWORD_SECRET) echo 'Name des Docker-Secrets mit dem Datenbank-Passwort' ;;
   esac
 }
 
@@ -78,9 +82,13 @@ field_name() {
     FLEET_ALERT_SMTP_TLS_MODE) echo 'SMTP-Verschlüsselung' ;;
     FLEET_TOTP_SECRET) echo 'Secret TOTP-Schlüssel' ;;
     FLEET_ALERTS_SECRET) echo 'Secret Benachrichtigungen' ;;
-    FLEET_DATABASE_SECRET) echo 'Secret Datenbank-URL' ;;
+    DB_HOST) echo 'DB-Server' ;;
+    DB_PORT) echo 'DB-Port' ;;
+    DB_NAME) echo 'Datenbankname' ;;
+    DB_USER) echo 'DB-Benutzer' ;;
+    DB_PASSWORD_SECRET) echo 'Secret DB-Passwort' ;;
     ALERTS) echo 'SMTP-Zugang/Webhooks' ;;
-    DATABASE_URL) echo 'Externe Datenbank-URL' ;;
+    DB_PASSWORD) echo 'DB-Passwort' ;;
     *) echo "$1" ;;
   esac
 }
@@ -106,12 +114,16 @@ field_help() {
     FLEET_ALERT_SMTP_TLS_MODE) echo 'Wie die Verbindung zum Mailserver verschlüsselt wird: starttls (Standard) oder implicit.' ;;
     FLEET_TOTP_SECRET) echo 'Name des Docker-Secrets mit dem TOTP-Schlüssel für die Anmeldung. Legt setup.sh an.' ;;
     FLEET_ALERTS_SECRET) echo 'Name des Docker-Secrets mit SMTP-Zugang und Webhook-Adressen. Ein Secret lässt sich nicht ändern, darum entsteht bei Änderungen ein neues.' ;;
-    FLEET_DATABASE_SECRET) echo 'Optional: Name des Docker-Secrets mit der URL einer externen MariaDB. Leer = SQLite im Datenvolume.' ;;
+    DB_HOST) echo 'Externe MariaDB: Adresse, unter der der Container den Server erreicht (nicht localhost), ohne TLS. Leer = SQLite im Datenvolume; ein Wechsel nimmt keine Daten mit.' ;;
+    DB_PORT) echo 'Port der MariaDB, Standard 3306.' ;;
+    DB_NAME) echo 'Datenbank, die Fleet allein gehört. Sie muss vorher angelegt sein.' ;;
+    DB_USER) echo 'Datenbank-Benutzer mit allen Rechten auf diese Datenbank.' ;;
+    DB_PASSWORD_SECRET) echo 'Name des Docker-Secrets mit dem Datenbank-Passwort. Entsteht beim Eingeben des Passworts von selbst.' ;;
     ALERTS) echo 'SMTP-Benutzer, SMTP-Passwort und Webhook-Adressen. Sie landen in einem neuen Docker-Secret und sind danach nie lesbar.' ;;
-    DATABASE_URL) echo 'Vollständige Verbindungs-URL einer externen MariaDB. Sie landet in einem neuen Docker-Secret, nie in ./.env.' ;;
+    DB_PASSWORD) echo 'Passwort der MariaDB. Es wird geprüft und landet in einem neuen Docker-Secret, nie in ./.env.' ;;
   esac
 }
-# Categories of the main menu; ALERTS and DATABASE_URL are entries like settings.
+# Categories of the main menu; ALERTS and DB_PASSWORD are entries like settings.
 CATEGORIES=(GRUND NETZ PASSKEY ALARM DATEN)
 category_name() {
   case "$1" in
@@ -128,7 +140,7 @@ category_entries() {
     NETZ) echo FLEET_PUBLIC_URL FLEET_UI_TRUSTED_PROXIES PUBLISHED_PORT FLEET_PROXY_NETWORK FLEET_CERT_FINGERPRINT ;;
     PASSKEY) echo FLEET_WEBAUTHN_ORIGIN FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME ;;
     ALARM) echo FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE ALERTS ;;
-    DATEN) echo FLEET_TOTP_SECRET FLEET_ALERTS_SECRET FLEET_DATABASE_SECRET DATABASE_URL ;;
+    DATEN) echo DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD DB_PASSWORD_SECRET FLEET_TOTP_SECRET FLEET_ALERTS_SECRET ;;
   esac
 }
 category_of() {
@@ -172,7 +184,8 @@ field_ok() {
         [[ "${FLEET_SWARM_LOCAL_IMAGES:-0}" == 1 || "$v" =~ ^$tag$ || "$v" =~ ^$repository:$tag$ ||
           "$v" =~ ^$repository@sha256:[0-9a-f]{64}$ ]] || FIELD_ERR='sha-…-Tag, Version oder GHCR-Digest (kein latest)' ;;
       FLEET_STACK|FLEET_PROXY_NETWORK) valid_name "$v" || FIELD_ERR='Kleinbuchstaben, Ziffern, - _' ;;
-      FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|FLEET_DATABASE_SECRET)
+      DB_HOST|DB_PORT|DB_NAME|DB_USER) valid_db_value "$key" "$v" || FIELD_ERR=$DB_ERR ;;
+      FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|DB_PASSWORD_SECRET)
         [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || FIELD_ERR='Buchstaben, Ziffern, _ . -' ;;
       PUBLISHED_PORT|FLEET_ALERT_SMTP_PORT)
         [[ "$v" =~ ^[1-9][0-9]{0,4}$ && "$v" -le 65535 ]] || FIELD_ERR='Port 1 bis 65535' ;;
@@ -292,17 +305,24 @@ edit_alerts() {
   [[ -z "$lines" ]] || { new_alerts=$lines; changed=1; }
 }
 
-edit_database_url() {
-  while :; do
-    ui_hidden 'Externe DB: vollständige FLEET_DATABASE_URL (leer = unverändert)' || return 0
-    [[ -n "$UI_OUT" ]] || return 0
-    [[ "$UI_OUT" != *://* || "$UI_OUT" == *[[:space:]]* ]] || break
-    ui_msg 'Ungültig' 'Erwartet eine URL wie mysql+pymysql:// … ohne Leerzeichen.'
-  done
-  new_database_url=$UI_OUT
+edit_db_password() {
+  ui_hidden 'Passwort der MariaDB (leer = unverändert)' || return 0
+  [[ -n "$UI_OUT" ]] || return 0
+  new_db_pass=$UI_OUT
   UI_OUT=''
   changed=1
-  ui_msg 'Externe Datenbank' 'Die Datenbank wird nicht automatisch migriert: vor update.sh wie in docs/SWARM.md, „Externe MariaDB“, migrieren.'
+}
+
+# A new password is tried with Fleet's image before anything is saved; an empty
+# database gets its tables.
+database_checked() { # image reference or resolved image
+  [[ -n "${DB_HOST-}" && -n "$new_db_pass" ]] || return 0
+  local image output
+  image=$(resolve_image "$1") || { ui_msg 'Image nicht ladbar' "$1 konnte nicht geladen werden."; return 1; }
+  output=$(
+    export DB_HOST "DB_PORT=${DB_PORT:-3306}" "DB_NAME=${DB_NAME:-fleet}" "DB_USER=${DB_USER:-fleet}"
+    database_run "$image" "$new_db_pass" prepare 2>&1
+  ) || { ui_msg 'Datenbank nicht nutzbar' "$output"; return 1; }
 }
 
 # ---- Values, validation, writing. ----
@@ -332,29 +352,21 @@ render_env() { # template or current file -> same file with the menu values
   done
 }
 
-free_secret_name() { # kind -> first unused ${stack}_<kind>_vN
-  local n
-  for (( n=1; n<1000; n++ )); do
-    docker secret inspect "${FLEET_STACK}_$1_v$n" >/dev/null 2>&1 || break
-  done
-  echo "${FLEET_STACK}_$1_v$n"
-}
-
 # Pending hidden values get their secret name just before the confirmation.
 name_new_secrets() {
   [[ -z "$new_alerts" ]] || FLEET_ALERTS_SECRET=$(free_secret_name alerts)
-  [[ -z "$new_database_url" ]] || FLEET_DATABASE_SECRET=$(free_secret_name database)
+  [[ -z "$new_db_pass" ]] || DB_PASSWORD_SECRET=$(free_secret_name db_password)
 }
 
 create_new_secrets() {
   if [[ -n "$new_alerts" ]]; then
     printf '%s' "$new_alerts" | docker secret create "$FLEET_ALERTS_SECRET" - >/dev/null
   fi
-  if [[ -n "$new_database_url" ]]; then
-    printf '%s' "$new_database_url" | docker secret create "$FLEET_DATABASE_SECRET" - >/dev/null
+  if [[ -n "$new_db_pass" ]]; then
+    printf '%s' "$new_db_pass" | docker secret create "$DB_PASSWORD_SECRET" - >/dev/null
   fi
   new_alerts=''
-  new_database_url=''
+  new_db_pass=''
 }
 
 state_of() { # key -> what the menu shows
@@ -405,7 +417,7 @@ menu_pick() {
 item_state() { # key -> what the list shows
   case "$1" in
     ALERTS) hidden_state "$new_alerts" 'neu setzen (verdeckt)' ;;
-    DATABASE_URL) hidden_state "$new_database_url" 'neu setzen (verdeckt)' ;;
+    DB_PASSWORD) hidden_state "$new_db_pass" 'neu setzen (verdeckt)' ;;
     *)
       if [[ "$FIXED_KEYS" == *" $1 "* ]]; then echo "$(state_of "$1") (nur Anzeige)"; else state_of "$1"; fi ;;
   esac
@@ -448,7 +460,7 @@ $FIXED_NOTE"
   fi
   case "$1" in
     ALERTS) edit_alerts ;;
-    DATABASE_URL) edit_database_url ;;
+    DB_PASSWORD) edit_db_password ;;
     *) edit_field "$1" ;;
   esac
 }
@@ -529,9 +541,11 @@ settings_problems() { # candidate
   problems=$(candidate_problems "$1")
   [[ -z "$problems" ]] || { echo "$problems"; return; }
   docker volume inspect "${FLEET_STACK}_data" >/dev/null 2>&1 || echo "Volume ${FLEET_STACK}_data fehlt"
-  for name in FLEET_TOTP_SECRET FLEET_ALERTS_SECRET FLEET_DATABASE_SECRET; do
+  [[ -z "$new_db_pass" || -n "${DB_HOST-}" ]] || echo 'DB-Passwort: ohne DB-Server wird es nicht benutzt'
+  [[ -z "${DB_HOST-}" || -n "${DB_PASSWORD_SECRET-}" ]] || echo 'DB-Passwort: Pflichtwert fehlt'
+  for name in FLEET_TOTP_SECRET FLEET_ALERTS_SECRET DB_PASSWORD_SECRET; do
     [[ "$name" != FLEET_ALERTS_SECRET || -z "$new_alerts" ]] || continue
-    [[ "$name" != FLEET_DATABASE_SECRET || -z "$new_database_url" ]] || continue
+    [[ "$name" != DB_PASSWORD_SECRET || ( -z "$new_db_pass" && -n "${DB_HOST-}" ) ]] || continue
     [[ -z "${!name-}" ]] || docker secret inspect "${!name}" >/dev/null 2>&1 || echo "$(field_name "$name"): Docker-Secret ${!name} fehlt"
   done
 }
@@ -585,17 +599,18 @@ settings_menu() {
       continue
     fi
     summary=$(change_summary)
-    if [[ -z "$summary" && -z "$new_alerts$new_database_url" ]]; then
+    if [[ -z "$summary" && -z "$new_alerts$new_db_pass" ]]; then
       echo 'Keine Änderungen.'
       return 0
     fi
     note=''
-    [[ -z "$new_alerts$new_database_url" ]] || note=$'\n\nNeu eingegebene Geheimnisse kommen in ein neues Docker-Secret, weil sich ein\nvorhandenes nicht ändern lässt. Darum wechselt der Secret-Name von selbst.'
+    [[ -z "$new_alerts$new_db_pass" ]] || note=$'\n\nNeu eingegebene Geheimnisse kommen in ein neues Docker-Secret, weil sich ein\nvorhandenes nicht ändern lässt. Darum wechselt der Secret-Name von selbst.'
     ui_yesno 'Änderungen' "So ändert sich $env_file (alt → neu):
 
 $summary$note
 
 Speichern?" Speichern Zurück || continue
+    database_checked "$FLEET_IMAGE_REF" || continue
     create_new_secrets
     mv -- "$candidate" "$env_file"
     # The line prompt already printed the changes; a dialog screen is gone now.
@@ -611,9 +626,7 @@ Speichern?" Speichern Zurück || continue
 setup_problems() {
   stack_problem "$FLEET_STACK"
   (check_override) 2>&1 || true
-  [[ -z "${FLEET_DATABASE_SECRET-}" || -n "$new_database_url" ]] ||
-    docker secret inspect "$FLEET_DATABASE_SECRET" >/dev/null 2>&1 ||
-    echo "$(field_name FLEET_DATABASE_SECRET): Docker-Secret $FLEET_DATABASE_SECRET fehlt"
+  [[ -z "${DB_HOST-}" || -n "$new_db_pass" ]] || echo 'DB-Passwort: Pflichtwert fehlt'
 }
 
 # Menu of setup.sh: returns once "Jetzt installieren" is confirmed.
@@ -623,7 +636,8 @@ setup_menu() {
   unset "${ALL_KEYS[@]}"
   FLEET_STACK=thermoctl-fleet
   FLEET_NODE_ID=${node:?setup.sh liest die Node-ID vor dem Menü}
-  HIDDEN_KEYS=' FLEET_TOTP_SECRET FLEET_ALERTS_SECRET '
+  DB_PORT=3306 DB_NAME=fleet DB_USER=fleet
+  HIDDEN_KEYS=' FLEET_TOTP_SECRET FLEET_ALERTS_SECRET DB_PASSWORD_SECRET '
   FIXED_KEYS=' FLEET_NODE_ID '
   FIXED_NOTE='Die Node-ID wird von setup.sh automatisch vom lokalen Manager übernommen und lässt sich hier nicht ändern.'
   for key in "${ALL_KEYS[@]}"; do
@@ -646,13 +660,21 @@ setup_menu() {
       ui_msg 'Installation noch nicht möglich' "$problems"
       continue
     fi
-    summary=$(for key in "${keys[@]}"; do [[ -z "${!key-}" ]] || { entry_line "$(field_name "$key")" "${!key}"; echo; }; done)
+    # MariaDB is the standard: SQLite only on an explicit yes.
+    [[ -n "${DB_HOST-}" ]] || ui_yesno 'Datenbank' 'Kein DB-Server eingetragen (Bereich „Datenbank und Secrets“). Statt MariaDB SQLite im Datenvolume nutzen?' SQLite Zurück || continue
+    summary=$(for key in "${keys[@]}"; do
+      [[ -n "${DB_HOST-}" || "$key" != DB_* ]] || continue # SQLite: no database fields
+      [[ -z "${!key-}" ]] || { entry_line "$(field_name "$key")" "${!key}"; echo; }
+    done)
     ui_yesno 'Jetzt installieren' "$summary
 
 Mit diesen Werten installieren?" Installieren Zurück || continue
-    # Pull before anything is created: a wrong tag must not lose the input.
-    # shellcheck disable=SC2034 # read by setup.sh
-    ! menu_image=$(resolve_image "$FLEET_IMAGE_REF") || return 0
-    ui_msg 'Image nicht ladbar' "$FLEET_IMAGE_REF konnte nicht geladen werden. Tag und docker login ghcr.io prüfen."
+    # Pull and try the database before anything is created: a wrong value must
+    # not lose the input.
+    if menu_image=$(resolve_image "$FLEET_IMAGE_REF"); then
+      ! database_checked "$menu_image" || return 0
+    else
+      ui_msg 'Image nicht ladbar' "$FLEET_IMAGE_REF konnte nicht geladen werden. Tag und docker login ghcr.io prüfen."
+    fi
   done
 }
