@@ -20,6 +20,14 @@ print(URL.create("mysql+pymysql", username=os.environ["DB_USER"], password=enter
   export "FLEET_DATABASE_URL=$database_url"
   unset database_url
 fi
+# Services deployed before DB_HOST existed mount the whole URL. scripts/swarm-deploy.sh gives such a running
+# service this entrypoint before it migrates, and Swarm may roll back to exactly that.
+url_file=${FLEET_DATABASE_URL_FILE:-/run/secrets/fleet_database_url}
+if [ -z "${DB_HOST:-}" ] && [ -f "$url_file" ]; then
+  database_url=$(cat "$url_file")
+  export "FLEET_DATABASE_URL=$database_url"
+  unset database_url
+fi
 if [ "${1:-}" = db ]; then
   shift
   exec "$@"
@@ -32,6 +40,7 @@ if [ "${1:-}" = migrate ]; then
   exec python - <<'PY'
 import os
 import sqlite3
+from datetime import datetime, timezone
 
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
@@ -50,7 +59,9 @@ elif actual == set(script.get_heads()):
 else:
     parsed = make_url(url)
     if actual and parsed.drivername.startswith("sqlite"):
-        snapshot = f"{parsed.database}.vor-{'-'.join(sorted(script.get_heads()))}"
+        # With the time: a second attempt after a half-done migration must not overwrite the clean copy.
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+        snapshot = f"{parsed.database}.vor-{'-'.join(sorted(script.get_heads()))}-{stamp}"
         source, target = sqlite3.connect(parsed.database), sqlite3.connect(snapshot)
         with target:
             source.backup(target)

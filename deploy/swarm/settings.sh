@@ -888,16 +888,21 @@ $(printf '%s\n' "${CHK_ERR[@]}")"
   fi
   [ -x "$UPDATE_SCRIPT" ] || { ui_msg "Anwenden" "$UPDATE_SCRIPT nicht gefunden oder nicht ausführbar."; return 0; }
   # update.sh ohne --tag fragt die Registry nach dem neuesten Image. Hier soll nur die Konfiguration ausgerollt werden: der Tag bleibt.
-  tag="$(file_val FLEET_IMAGE_TAG)"; tag="${tag:-$STACK_DEFAULT_TAG}"
+  tag="$(file_val FLEET_IMAGE_TAG)"
+  # Ältere Dateien und ein Update per Digest nennen das Image als Referenz: genau die bleibt dann.
+  local ref; ref="$(file_val FLEET_IMAGE_REF)"
+  local image_args=(--tag "${tag:-$STACK_DEFAULT_TAG}") shown="--tag ${tag:-$STACK_DEFAULT_TAG}"
+  if [ -z "$tag" ] && [ -n "$ref" ]; then image_args=("$ref"); shown="$ref"; tag="$ref"; fi
+  tag="${tag:-$STACK_DEFAULT_TAG}"
   wt --title "$(crumb Anwenden)" --cancel-button Zurück --menu "Nichts wird ohne Bestätigung ausgerollt. Image-Tag bleibt: $tag" @H @W 3 \
-    A "Einstellungen ausrollen (update.sh --tag $tag --force)" \
+    A "Einstellungen ausrollen (update.sh $shown --force)" \
     D "Trockenlauf anzeigen (update.sh --dry-run, ändert nichts)" || return 0
   choice="$WT_OUT"
   case "$choice" in
     A)
       ui_yesno "Ausrollen bestätigen" "update.sh führt aus: Datenbank-Migration, danach Neustart von Fleet (kurz nicht erreichbar) mit den Werten aus $ENV_FILE (Image-Tag bleibt $tag). Ist die Datenbank gesichert (docs/SWARM.md)? Jetzt ausrollen?" --defaultno || return 0
       clear 2>/dev/null || true
-      "$UPDATE_SCRIPT" --env-file "$ENV_FILE" --tag "$tag" --force --yes || echo "update.sh endete mit einem Fehler."
+      "$UPDATE_SCRIPT" --env-file "$ENV_FILE" "${image_args[@]}" --force --yes || echo "update.sh endete mit einem Fehler."
       read -r -p "Enter zum Zurückkehren ... " _ || true
       env_load ;;
     D)

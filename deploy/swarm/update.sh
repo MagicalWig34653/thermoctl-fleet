@@ -102,6 +102,7 @@ REPO="${IMAGE_BASE#ghcr.io/}"
 env_tag() { env_value FLEET_IMAGE_TAG; }
 # Installations from before name the image in FLEET_IMAGE_REF (tag, repo:tag or digest).
 CURRENT_TAG="$(env_tag)"
+IMAGE_AT_START="$(env_tag)|$(env_value FLEET_IMAGE_REF)"
 if [ -z "$CURRENT_TAG" ]; then
   old_ref="$(env_value FLEET_IMAGE_REF)"
   case "$old_ref" in *@*) CURRENT_TAG="" ;; *) CURRENT_TAG="${old_ref##*:}" ;; esac
@@ -165,8 +166,9 @@ handle_existing_lock() {
   echo "Aborted."
   exit 1
 }
-LOCK_HELD=0; LOCK_HANDED=0; TAG_WRITTEN=0; DEPLOYED=0; REV_FILE=""
+LOCK_HELD=0; LOCK_HANDED=0; TAG_WRITTEN=0; DEPLOYED=0; REV_FILE=""; IMPORT_SERVICE=""
 on_exit() {
+  [ -z "$IMPORT_SERVICE" ] || docker service rm "$IMPORT_SERVICE" >/dev/null 2>&1 || true
   if [ "$TAG_WRITTEN" = 1 ] && [ "$DEPLOYED" = 0 ] && [ -f "${ENV_FILE}.bak" ]; then
     cat "${ENV_FILE}.bak" > "$ENV_FILE"
     echo "[$(elapsed)] Env-Datei aus ${ENV_FILE}.bak zurückgespielt (FLEET_IMAGE_TAG=$(env_tag)); es wurde nichts ausgerollt oder das Deploy ist gescheitert." >&2
@@ -191,6 +193,7 @@ take_over_database_url() {
   docker secret inspect "$FLEET_DATABASE_SECRET" >/dev/null
   say "Übernehme das URL-Secret $FLEET_DATABASE_SECRET in DB_HOST, DB_PORT, DB_NAME, DB_USER und ein Passwort-Secret."
   docker service rm "$import" >/dev/null 2>&1 || true
+  IMPORT_SERVICE="$import" # on_exit removes it, whatever stops this run
   docker service create --detach --quiet --name "$import" --no-resolve-image --with-registry-auth \
     --constraint "node.id==$FLEET_NODE_ID" --restart-condition none \
     --secret "source=$FLEET_DATABASE_SECRET,target=url" --entrypoint sleep "$1" 600 >/dev/null
@@ -199,7 +202,7 @@ take_over_database_url() {
     [[ -z "$task" ]] || break
     sleep 2
   done
-  [[ -n "$task" ]] || { docker service rm "$import" >/dev/null; die "Hilfsdienst $import ist nicht gestartet. Nichts geändert."; }
+  [[ -n "$task" ]] || die "Hilfsdienst $import ist nicht gestartet. Nichts geändert."
 
   parts=$(docker exec "$task" python -c '# url-parts
 from pathlib import Path
@@ -211,7 +214,7 @@ if (url.drivername not in ("mysql+pymysql", "mariadb+pymysql") or extra
     raise SystemExit("Übernehmbar ist nur mysql+pymysql mit Server, Datenbank, Benutzer, Passwort "
                      "und höchstens charset=utf8mb4 (kein TLS).")
 print(url.host, url.port or 3306, url.database, url.username, sep="\n")
-') || { docker service rm "$import" >/dev/null; die 'Das URL-Secret lässt sich nicht übernehmen. Nichts geändert.'; }
+') || die 'Das URL-Secret lässt sich nicht übernehmen. Nichts geändert.'
   { read -r DB_HOST; read -r DB_PORT; read -r DB_NAME; read -r DB_USER; } <<< "$parts"
   # The trailing x keeps $(...) from eating characters of the password.
   pass=$(docker exec "$task" python -c '# url-password
@@ -220,7 +223,7 @@ from sqlalchemy.engine import make_url
 print(make_url(Path("/run/secrets/url").read_text().strip()).password, end="x")
 ')
   pass=${pass%x}
-  docker service rm "$import" >/dev/null
+  docker service rm "$import" >/dev/null; IMPORT_SERVICE=""
   for key in DB_HOST DB_PORT DB_NAME DB_USER; do
     valid_db_value "$key" "${!key}" || die "$key aus dem URL-Secret ist ungültig: $DB_ERR. Nichts geändert."
   done
@@ -272,7 +275,7 @@ fi
 LOCK_HELD=1
 say "Deploy-Sperre $(lock_name) gehalten."
 # Things may have changed while the confirmation waited.
-[ "$(env_tag)" = "$(sed -n 's/^FLEET_IMAGE_TAG=//p' "$ENV_FILE" | tail -n 1 | tr -d "\"'")" ] || die "Die Env-Datei wurde geändert; update.sh neu starten."
+[ "$(env_tag)|$(env_value FLEET_IMAGE_REF)" = "$IMAGE_AT_START" ] || die "Die Env-Datei wurde geändert; update.sh neu starten."
 LIVE_NOW="$(running_backend_tag "${STACK}_fleet")"
 if [ -n "$LIVE_NOW" ] && [ "$LIVE_NOW" = "$TAG" ] && [ "$LIVE_NOW" != "$LIVE_TAG" ] && [ "$FORCE" = 0 ]; then
   say "${STACK}_fleet läuft inzwischen bereits mit ${TAG} (ein anderer Deploy war schneller). Nichts geändert."
@@ -297,7 +300,12 @@ if [ -n "$TAG" ]; then
   if grep -q '^FLEET_IMAGE_REF=' "${ENV_FILE}.bak"; then say "FLEET_IMAGE_REF heißt jetzt FLEET_IMAGE_TAG."; fi
   say "Wrote FLEET_IMAGE_TAG=${TAG} (backup: ${ENV_FILE}.bak)."
 else
-  say "Image ohne Tag (${PINNED}); FLEET_IMAGE_TAG bleibt unverändert."
+  # A digest has no tag: the env file keeps the reference, so later runs and settings.sh redeploy exactly this.
+  TAG_WRITTEN=1
+  TMP="$(umask 077; mktemp "${ENV_FILE}.XXXXXX")"
+  awk -v ref="$FLEET_IMAGE" '/^FLEET_IMAGE_(TAG|REF)=/ { if (!done) print "FLEET_IMAGE_REF=" ref; done=1; next } {print} END{if(!done) print "FLEET_IMAGE_REF=" ref}' "$ENV_FILE" > "$TMP"
+  cat "$TMP" > "$ENV_FILE"; rm -f "$TMP"
+  say "Wrote FLEET_IMAGE_REF=${FLEET_IMAGE} (Image ohne Tag; backup: ${ENV_FILE}.bak)."
 fi
 
 step "Migrate and start the rolling update (scripts/swarm-deploy.sh)"

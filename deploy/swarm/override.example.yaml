@@ -17,6 +17,10 @@ services:
     networks:
       proxy:
         aliases: ["${FLEET_STACK}"]
+  # The migration job runs before every rollout; it needs the network only if the database is reached over it.
+  migrate:
+    networks:
+      proxy:
 networks:
   proxy:
     external: true

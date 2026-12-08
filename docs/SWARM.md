@@ -157,6 +157,11 @@ ab, statt dem Proxy still den Weg zu nehmen. Der veröffentlichte Port
 bleibt auch mit Overlay bestehen (ein Override kann ihn nicht entfernen),
 die Firewall-Regel gilt also immer.
 
+Der Migrationsdienst bekommt aus `override.yaml` nur, was unter `migrate:` steht.
+Das braucht es nur, wenn die Datenbank allein über ein solches Netz erreichbar
+ist; bei einer älteren `override.yaml` dann den Block aus
+`override.example.yaml` ergänzen.
+
 ### Rückweg für bestehende Overlay-Installationen
 
 Installationen von vor dem veröffentlichten Port haben in ihrer Konfiguration
@@ -292,6 +297,11 @@ Deploy-Branches mit `git pull --ff-only`.
 ./deploy/swarm/update.sh --tag sha-1234567 --yes
 ```
 
+Wurde der laufende Dienst noch von einer älteren Skriptfassung ausgerollt,
+bekommt er zuerst nur den neuen Entrypoint (ein zusätzlicher kurzer Neustart,
+gleiches Image). Sonst könnte die vorige Version nach einer Migration nicht mehr
+starten.
+
 Zuerst läuft der Dienst `<STACK>_migrate` mit dem neuen Image (Datenbank-
 Migration), das laufende Fleet bleibt dabei unberührt. Schlägt sie fehl,
 rollt nichts aus. Danach aktualisiert Swarm die eine Replik mit `stop-first`:
@@ -304,8 +314,9 @@ erklärt `update.sh` selbst und gibt sie erst nach Eintippen von `freigeben` fre
 ### Datenbankmigration
 
 Vor einer Schemaänderung legt der Migrationsdienst bei SQLite eine Kopie
-`/data/fleet.sqlite3.vor-<REVISION>` im Datenvolume an. Sie ersetzt keine
-Sicherung außerhalb des Servers.
+`/data/fleet.sqlite3.vor-<REVISION>-<ZEIT>` im Datenvolume an. Ein neuer
+Versuch überschreibt keine frühere Kopie. Sie ersetzt keine Sicherung außerhalb
+des Servers.
 
 **Rollback:** `./deploy/swarm/update.sh --tag <ALTER_TAG>`. Migrationen fügen
 nur hinzu (N-1), das vorige Release läuft also auf der neueren Datenbank; der

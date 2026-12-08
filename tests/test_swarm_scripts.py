@@ -70,6 +70,10 @@ case "$1" in
   config)
     case "$2" in
       create)
+        if [[ "${STUB_RACE:-0}" == 1 && "$args" == *lock.token=* ]]; then
+          sed 's/_TAG=sha-.*/_TAG=sha-9999999/' "$FLEET_SWARM_ENV" > "$STUB/raced"
+          cat "$STUB/raced" > "$FLEET_SWARM_ENV"
+        fi
         name=${*: -2:1}
         [[ -f "$STUB/config_$name" ]] && { echo "already exists" >&2; exit 1; }
         token=${args#*lock.token=}; echo "${token%% *}" > "$STUB/config_$name" ;;
@@ -87,6 +91,10 @@ case "$1" in
     kind=full
     grep -q '^  fleet:' "$file" || kind=migrate
     cp "$file" "$STUB/stack_$kind.yaml"
+    : > "$STUB/files_$kind"
+    for a in "$@"; do
+      [[ "$a" != --compose-file=* ]] || cat "${a#*=}" >> "$STUB/files_$kind"
+    done
     line="STACK $kind image=${FLEET_IMAGE-} replicas=${FLEET_REPLICAS-}"
     line+=" db=${DB_HOST-}|${DB_PORT-}|${DB_NAME-}|${DB_USER-}"
     echo "$line secret=${DB_PASSWORD_SECRET-} port=${PUBLISHED_PORT-}" >> "$STUB/calls.log"
@@ -99,6 +107,7 @@ case "$1" in
       inspect)
         [[ "${STUB_NO_SERVICE:-0}" == 1 && ! -f "$STUB/deployed_image" ]] && exit 1
         case "$args" in
+          *ContainerSpec.Configs*) echo "${STUB_ENTRY_CONFIG-}" ;;
           *UpdateStatus.Message*) echo "task failed" ;;
           *UpdateStatus*)
             echo $(( $(cat "$STUB/polls" 2>/dev/null || echo 0) + 1 )) > "$STUB/polls"
@@ -112,7 +121,7 @@ case "$1" in
           [[ -f "$STUB/migrate_ran" ]] && echo mtask
         elif [[ "$args" == *CurrentState* ]]; then echo "Shutdown 1 second ago"
         else echo task1; fi ;;
-      update) : > "$STUB/migrate_ran" ;;
+      update) [[ "$args" != *_migrate ]] || : > "$STUB/migrate_ran" ;;
       scale) [[ "$args" == *_fleet=0* ]] && echo 0 > "$STUB/replicas" ;;
       ls) echo "t_fleet 1/1" ;;
       logs) echo "migration log" ;;
@@ -134,7 +143,9 @@ case "$1" in
       *url-parts*)
         [[ "${STUB_URL_FAIL:-0}" == 1 ]] && { echo "Adresse mit Zusätzen" >&2; exit 1; }
         printf 'db.test\n3307\nfleetdb\nfleetuser\n' ;;
-      *url-password*) printf '%sx' "$STUB_URL_PASSWORD" ;;
+      *url-password*)
+        [[ "${STUB_URL_PASSWORD_FAIL:-0}" == 1 ]] && exit 1
+        printf '%sx' "$STUB_URL_PASSWORD" ;;
     esac ;;
   run)
     case "$args" in
@@ -797,3 +808,151 @@ def test_settings_menu_entries_are_unique_and_secrets_opens_its_group(
     tags = items[::2]
     assert "Secrets" in tags and len(tags) == len(set(tags)), tags
     assert "FLEET_TOTP_SECRET" in calls[1]
+
+
+# --- Findings of the cross review ---------------------------------------------
+
+OVERRIDE = """services:
+  fleet:
+    networks:
+      proxy:
+        aliases: ["t"]
+  migrate:
+    networks:
+      proxy:
+networks:
+  proxy:
+    external: true
+    name: "proxy"
+"""
+
+
+def test_the_migration_job_gets_the_override_but_not_its_fleet_part(stub: dict[str, str]) -> None:
+    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text(OVERRIDE)
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    migrate = (Path(stub["STUB"]) / "files_migrate").read_text()
+    assert 'name: "proxy"' in migrate and "aliases" not in migrate and "\n  fleet:" not in migrate
+    assert "aliases" in (Path(stub["STUB"]) / "files_full").read_text()
+
+
+def test_the_running_version_gets_the_new_entrypoint_before_the_migration(
+    stub: dict[str, str],
+) -> None:
+    # Its old entrypoint refuses a newer database, so Swarm's rollback would not start.
+    stub["STUB_ENTRY_CONFIG"] = "t_entry_old"
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    switch = _index(stub, "docker service update --config-rm t_entry_old")
+    assert "target=/fleet-entrypoint.sh" in _calls(stub)[switch]
+    migration = next(i for i, c in enumerate(_calls(stub))
+                     if c.startswith("docker service update") and c.endswith("t_migrate"))
+    assert switch < migration
+
+
+def test_nothing_is_migrated_when_the_running_version_does_not_take_the_new_entrypoint(
+    stub: dict[str, str],
+) -> None:
+    stub["STUB_ENTRY_CONFIG"] = "t_entry_old"
+    stub["STUB_ROLLOUT"] = "rollback_completed"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "nichts migriert" in result.stderr
+    assert not [c for c in _calls(stub) if c.endswith("t_migrate")]
+    assert _env_text(stub) == NEW_ENV
+
+
+def test_entrypoint_still_reads_the_url_secret_of_older_stacks(tmp_path: Path) -> None:
+    secret = tmp_path / "url"
+    secret.write_text("sqlite:////from/secret.sqlite3")
+    result = _entrypoint(
+        {"FLEET_DATABASE_URL_FILE": str(secret), "DB_HOST": ""},
+        ["db", "printenv", "FLEET_DATABASE_URL"], tmp_path,
+    )
+    assert result.stdout.strip() == "sqlite:////from/secret.sqlite3", result.stderr
+
+
+def test_a_second_attempt_keeps_the_first_sqlite_snapshot(tmp_path: Path) -> None:
+    from alembic import command
+
+    from fleet.storage import _alembic_config
+
+    database = tmp_path / "fleet.sqlite3"
+    url = f"sqlite:///{database}"
+    command.upgrade(_alembic_config(url), "head-1")
+    before = database.read_bytes()
+    env = {"FLEET_DATABASE_URL": url, "DB_HOST": ""}
+    assert _entrypoint(env, ["migrate"], tmp_path).returncode == 0
+    database.write_bytes(before)
+    assert _entrypoint(env, ["migrate"], tmp_path).returncode == 0
+    assert len(list(tmp_path.glob("fleet.sqlite3.vor-*"))) == 2
+
+
+def test_update_stops_when_the_env_file_changed_while_it_asked(stub: dict[str, str]) -> None:
+    stub["STUB_RACE"] = "1"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "Env-Datei wurde geändert" in result.stderr
+    assert "FLEET_IMAGE_TAG=sha-9999999" in _env_text(stub)
+
+
+def test_the_url_helper_service_is_removed_when_reading_fails(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    stub["STUB_URL_PASSWORD_FAIL"] = "1"
+    assert _run("update.sh", stub, "--tag", "sha-2222222", "--yes").returncode != 0
+    created = _index(stub, "docker service create")
+    assert "docker service rm t_db-import" in _calls(stub)[created:]
+    assert _env_text(stub) == URL_ENV
+
+
+def test_a_digest_reference_is_remembered_in_the_env_file(stub: dict[str, str]) -> None:
+    ref = f"{REPO}@sha256:{'0' * 63}2"
+    _ok(_run("update.sh", stub, ref))
+    text = _env_text(stub)
+    assert f"FLEET_IMAGE_REF={ref}" in text and "FLEET_IMAGE_TAG" not in text
+
+
+def test_apply_in_settings_keeps_an_image_named_by_reference(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    ref = f"{REPO}@sha256:{'0' * 63}2"
+    env = NEW_ENV.replace("FLEET_IMAGE_TAG=sha-1111111", f"FLEET_IMAGE_REF={ref}")
+    _set_env(stub, env + "FLEET_PUBLIC_URL=https://f.example.org\n"
+             "FLEET_UI_TRUSTED_PROXIES=10.0.0.1\n")
+    swarm = tmp_path / "copy" / "deploy" / "swarm"
+    shutil.copytree(SWARM, swarm)
+    shutil.copy(ROOT / ".env.example", tmp_path / "copy")
+    (swarm / "update.sh").write_text('#!/usr/bin/env bash\necho "$*" > "$STUB/update_args"\n')
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "whiptail").write_text(
+        '#!/usr/bin/env bash\ncase "$*" in *--yesno*) exit 0 ;; *--menu*) ;; *) exit 0 ;; esac\n'
+        'n=$(cat "$STUB/menus" 2>/dev/null || echo 0); echo $((n+1)) > "$STUB/menus"\n'
+        'case $n in 0) printf Anwenden >&2 ;; 1) printf A >&2 ;; *) exit 1 ;; esac\n'
+    )
+    (ui / "whiptail").chmod(0o755)
+    stub["PATH"] = f"{ui}:{stub['PATH']}"
+    stub["TERM"] = "xterm"
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b"\n")  # "Enter zum Zurueckkehren"
+        subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(swarm / "settings.sh")],
+            env=stub, stdin=slave, stdout=slave, stderr=subprocess.PIPE, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    args = (Path(stub["STUB"]) / "update_args").read_text().split()
+    assert ref in args and "--tag" not in args and "--force" in args
+
+
+def test_the_hint_of_the_old_setup_call_names_a_command_that_works(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    stub["SETUP_DB_HOST"] = ""
+    stub["FLEET_SWARM_ENV"] = str(tmp_path / "new.env")
+    ref = f"{REPO}@sha256:{'0' * 63}2"
+    out = _ok(_run("setup.sh", stub, ref, "t"))
+    assert f"update.sh --env-file {tmp_path / 'new.env'} '{ref}'" in out
+    assert f"--tag {REPO}" not in out

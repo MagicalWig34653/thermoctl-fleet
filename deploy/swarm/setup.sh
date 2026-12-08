@@ -403,7 +403,9 @@ docker run --rm --pull never --network none --user 0:0 \
   -ec 'chown 10001:10001 /data; chmod 0700 /data'
 
 if [ "$NO_DEPLOY" = 1 ]; then
-  say "--no-deploy: Env-Datei, Secrets und Volume sind bereit. Starten mit: deploy/swarm/update.sh --env-file $ENV_FILE --tag ${FLEET_IMAGE_TAG:-$LEGACY_REF} --force"
+  start="--tag $FLEET_IMAGE_TAG --force"
+  [ -z "$LEGACY_REF" ] || start="'$LEGACY_REF'" # the old call form takes a reference
+  say "--no-deploy: Env-Datei, Secrets und Volume sind bereit. Starten mit: deploy/swarm/update.sh --env-file $ENV_FILE $start"
   exit 0
 fi
 

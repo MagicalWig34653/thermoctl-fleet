@@ -64,8 +64,9 @@ export FLEET_IMAGE
 if [[ -n "${DB_HOST:-}" ]]; then cp "$SCRIPT_DIR/stack.yaml" "$work_dir/stack.yaml"
 else sed '/# mariadb$/d' "$SCRIPT_DIR/stack.yaml" > "$work_dir/stack.yaml"; fi
 cp "$SCRIPT_DIR/entrypoint.sh" "$SCRIPT_DIR/healthcheck.sh" "$work_dir/"
-# Everything but the `fleet:` service block.
-awk '/^  fleet:$/ { skip = 1; next } skip && /^[^ #]/ { skip = 0 } !skip' "$work_dir/stack.yaml" > "$work_dir/migrate.yaml"
+# Everything but the `fleet:` service block (up to the next service or top-level key).
+without_fleet() { awk '/^  fleet:$/ { skip = 1; next } skip && /^(  )?[^ #]/ { skip = 0 } !skip' "$1"; }
+without_fleet "$work_dir/stack.yaml" > "$work_dir/migrate.yaml"
 
 content_hash() { openssl dgst -sha256 "$1" | awk '{print substr($NF,1,16)}'; }
 FLEET_ENTRYPOINT_CONFIG="${STACK}_entry_$(content_hash "$SCRIPT_DIR/entrypoint.sh")"
@@ -75,6 +76,16 @@ export FLEET_ENTRYPOINT_CONFIG FLEET_HEALTHCHECK_CONFIG
 compose_args=(--compose-file="$work_dir/stack.yaml")
 [[ ! -f "$override_file" ]] || compose_args+=(--compose-file="$override_file")
 for f in ${STACK_EXTRA_FILES:-}; do compose_args+=(--compose-file="$f"); done
+# Like the template, the overlays apply to the migration job too (a database behind an overlay network), without
+# their `fleet:` blocks. A file that says nothing about `migrate` is left out there.
+migrate_args=(--compose-file="$work_dir/migrate.yaml")
+n=0
+for f in "$override_file" ${STACK_EXTRA_FILES:-}; do
+  if [[ ! -f "$f" ]] || ! grep -q '^  migrate:' "$f"; then continue; fi
+  n=$((n+1))
+  without_fleet "$f" > "$work_dir/overlay$n.yaml"
+  migrate_args+=(--compose-file="$work_dir/overlay$n.yaml")
+done
 # Compared after the rollout, so a rollback of settings alone is noticed as well.
 FLEET_ROLLOUT_REV=$(
   { cat "$env_file" "$work_dir/stack.yaml"; [[ ! -f "$override_file" ]] || cat "$override_file"
@@ -86,7 +97,17 @@ export FLEET_ROLLOUT_REV
 
 # The DB is external: the one-shot migration below fails (without retry) if the DB is unreachable.
 docker stack deploy --detach=true --resolve-image never --with-registry-auth \
-  --compose-file="$work_dir/migrate.yaml" "$STACK"
+  "${migrate_args[@]}" "$STACK"
+# A Fleet deployed by older scripts has an entrypoint that refuses a database newer than its image: after a migration
+# Swarm's automatic rollback would not start. So the running version gets the current entrypoint first.
+entry=$(docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Configs}}{{if eq .File.Name "/fleet-entrypoint.sh"}}{{.ConfigName}}{{end}}{{end}}' "${STACK}_fleet" 2>/dev/null || true)
+if [[ -n "$entry" && "$entry" != "$FLEET_ENTRYPOINT_CONFIG" ]] && (service="${STACK}_fleet" healthy_task >/dev/null 2>&1); then
+  echo "Die laufende Version bekommt zuerst den neuen Entrypoint (kurzer Neustart), damit der Rückweg offen bleibt."
+  docker service update --config-rm "$entry" --config-add "source=$FLEET_ENTRYPOINT_CONFIG,target=/fleet-entrypoint.sh" \
+    --no-resolve-image --with-registry-auth "${STACK}_fleet" >/dev/null
+  switched=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_fleet")
+  [[ "$switched" == completed ]] || die "Der neue Entrypoint läuft mit der bisherigen Version nicht ($switched); nichts migriert."
+fi
 old_tasks=$(docker service ps --no-trunc --format '{{.ID}}' "${STACK}_migrate")
 docker service scale --detach=true "${STACK}_migrate=0" >/dev/null
 migration_running=1
@@ -104,7 +125,9 @@ for ((i=0; i<120; i++)); do
     failed|rejected)
       migration_running=0
       docker service logs --raw --tail 20 "${STACK}_migrate" >&2 || true
-      echo "Migration failed: $task" >&2; exit 1 ;;
+      echo "Migration failed: $task" >&2
+      [[ ! -f "$override_file" ]] || echo "Liegt die Datenbank in einem Netz aus override.yaml? Dann dort auch migrate eintragen (override.example.yaml)." >&2
+      exit 1 ;;
   esac
   sleep 2
 done
