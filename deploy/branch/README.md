@@ -9,13 +9,12 @@ Basisstationen.
 ## Installation im Docker Swarm
 
 Klone den Deploy-Branch auf dem Swarm-Daten-Manager wie unter
-„Betriebsdateien beziehen“ beschrieben. Verwende als Image einen
-veröffentlichten `sha-…`-Tag oder einen Digest.
+„Betriebsdateien beziehen“ beschrieben.
 
 ```bash
-./deploy/swarm/setup.sh      # Menü; ohne Menü: setup.sh '<IMAGE_REF>' thermoctl-fleet (fragt die Datenbank ab)
-./deploy/swarm/update.sh     # entfällt, wenn schon im Menü bestätigt
-./deploy/swarm/healthcheck.sh
+./deploy/swarm/setup.sh      # fragt alles ab, startet Fleet und prüft /healthz
+./deploy/swarm/update.sh     # später: neuester Stand, mit Datenbank-Migration
+./deploy/swarm/settings.sh   # später: Einstellungen ändern
 ```
 
 Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über das

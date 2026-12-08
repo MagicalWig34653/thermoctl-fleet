@@ -319,15 +319,15 @@ def test_update_waits_until_the_new_task_runs(stub: dict[str, str]) -> None:
 def test_update_shows_what_is_new_since_the_running_revision(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    history = typical_history(tmp_path)
+    history, running = typical_history(tmp_path / "history")
     labels = Path(stub["STUB"]) / "labels"
     labels.mkdir()
     new = f"{REPO}:sha-2222222@sha256:{1:064d}"
     stub["STUB_LIVE_IMAGE"] = "running-image"
     (labels / f"{new.replace('/', '_').replace(':', '_').replace('@', '_')}.{CHANGES_LABEL}").write_text(
-        history.label
+        history.label()
     )
-    (labels / f"running-image.{REVISION_LABEL}").write_text(history.revisions[0])
+    (labels / f"running-image.{REVISION_LABEL}").write_text(running)
     out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
     assert "Was ist neu" in out
     assert out.index("Was ist neu") < out.index("Confirmation skipped")
@@ -627,7 +627,7 @@ def test_stack_has_the_database_in_the_base_file_and_a_migrate_job() -> None:
         env = service["environment"]
         assert env["DB_HOST"] == "${DB_HOST:-}"
         assert env["DB_PASSWORD_FILE"] == "/run/secrets/db_password"
-    assert stack["secrets"]["db_password"]["name"] == "${DB_PASSWORD_SECRET:-fleet_db_password}"
+    assert stack["secrets"]["database"]["name"] == "${DB_PASSWORD_SECRET:-fleet_db_password}"
     assert not (SWARM / "stack.mariadb.yaml").exists()
 
 
@@ -658,7 +658,9 @@ def _entrypoint(env: dict[str, str], command: list[str], tmp_path: Path,
     fake.mkdir(exist_ok=True)
     link = fake / "python"
     if not link.exists():
-        link.symlink_to(sys.executable)
+        # A symlink would lose the virtualenv; a wrapper keeps it.
+        link.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        link.chmod(0o755)
     full = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "PYTHONPATH": str(ROOT), **env}
     return subprocess.run(  # noqa: S603 -- fixed argument list
         ["/bin/sh", str(SWARM / "entrypoint.sh"), *command],

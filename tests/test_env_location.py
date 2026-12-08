@@ -88,10 +88,10 @@ def test_script_names_match_todolino_and_timetrack() -> None:
 
 
 def test_swarm_block_contains_only_keys_the_swarm_scripts_accept() -> None:
-    lib = (ROOT / "deploy/swarm/lib.sh").read_text()
-    accepted = set(re.findall(r"\b(?:FLEET_[A-Z0-9_]+|DB_[A-Z_]+|PUBLISHED_PORT)\b", lib))
+    table = (ROOT / "deploy/swarm/config-extra.tsv").read_text()
+    accepted = {line.split("\t", 1)[0] for line in table.splitlines() if not line.startswith("#")}
     keys = {line.split("=", 1)[0] for line in _block("swarm")}
-    assert {"FLEET_IMAGE_REF", "FLEET_STACK", "PUBLISHED_PORT"} <= keys <= accepted
+    assert {"FLEET_IMAGE_TAG", "FLEET_STACK", "PUBLISHED_PORT"} <= keys <= accepted
 
 
 def test_compose_block_feeds_the_container() -> None:
@@ -169,7 +169,7 @@ def test_swarm_setup_writes_the_root_env(checkout: Path, swarm_env: dict[str, st
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     text = env.read_text()
     assert "FLEET_STACK=t\n" in text
-    assert "FLEET_IMAGE_TAG" not in text  # only the swarm block
+    assert "FLEET_DATABASE_URL" not in text  # only the swarm block
     assert not (checkout / "deploy/swarm/stack.env").exists()
     assert str(env) in result.stdout
 

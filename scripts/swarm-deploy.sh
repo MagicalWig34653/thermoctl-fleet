@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Run from a manager. A Swarm config provides a cross-host deployment mutex.
+# Template: Todolino scripts/swarm-deploy.sh: lock, migration job first, then the rollout.
+# Deviations, with reason:
+#   - reads ./.env itself (parsed, not sourced, see deploy/swarm/lib.sh), so update.sh and setup.sh just call it.
+#   - the migration service is deployed from a copy of stack.yaml without the fleet service before every run
+#     (instead of only when it is missing): it must get the current DB_*, secrets and entrypoint, while the running
+#     Fleet stays untouched until the migration succeeded.
+#   - the image is pinned to its digest (resolve_image); stack-file copy without the "# mariadb" lines for SQLite.
+#   - no feature or placement overlays (Fleet has none), only the optional override.yaml.
+set -euo pipefail
+repo_root=$(cd "$(dirname "$0")/.." && pwd)
+SCRIPT_DIR="$repo_root/deploy/swarm"
+die() { echo "$*" >&2; exit 1; }
+# shellcheck source-path=SCRIPTDIR/.. source=deploy/swarm/lib.sh
+. "$SCRIPT_DIR/lib.sh"
+# shellcheck source-path=SCRIPTDIR/.. source=deploy/swarm/lock.sh
+. "$SCRIPT_DIR/lock.sh"
+[[ -n "${env_file:-}" ]] || default_env_file
+# STACK and FLEET_IMAGE_TAG from the caller (update.sh --stack/--tag) win over the file.
+tag_arg=${FLEET_IMAGE_TAG:-}
+image_arg=${FLEET_IMAGE:-}
+read_env
+check_values
+check_node
+check_override
+STACK=${STACK:-$FLEET_STACK}
+[[ "$STACK" =~ ^[a-z][a-z0-9_-]*$ ]] || exit 2
+export FLEET_STACK=$STACK
+lock=$(lock_name)
+# deploy/swarm/update.sh takes the lock before it writes the tag and hands it over with FLEET_DEPLOY_LOCK_TOKEN.
+if [[ -n "${FLEET_DEPLOY_LOCK_TOKEN:-}" ]]; then
+  if ! lock_read || [[ "$LOCK_SEEN_TOKEN" != "$FLEET_DEPLOY_LOCK_TOKEN" ]]; then
+    echo "Deploy-Sperre $lock gehört nicht diesem Lauf (Übergabe von update.sh fehlgeschlagen); nichts geändert." >&2
+    exit 2
+  fi
+elif ! lock_acquire swarm-deploy.sh "${tag_arg:-${FLEET_IMAGE_TAG:-latest}}"; then
+  if lock_read; then lock_report >&2; else echo "Deploy-Sperre $lock konnte nicht angelegt werden: $LOCK_ERR" >&2; fi
+  exit 1
+fi
+migration_running=0
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/${STACK}-deploy.XXXXXX")
+cleanup() {
+  rm -rf "$work_dir"
+  if [[ $migration_running == 1 ]]; then
+    echo "Migration state uncertain; deployment lock retained: $lock. Inspect task before manually removing lock." >&2
+  else
+    docker config rm "$lock" >/dev/null
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+secrets=("$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET")
+[[ -z "${DB_HOST:-}" ]] || secrets+=("$DB_PASSWORD_SECRET")
+docker secret inspect "${secrets[@]}" >/dev/null || die "Docker-Secret fehlt: ${secrets[*]}"
+docker volume inspect "${STACK}_data" >/dev/null || die "Datenvolume ${STACK}_data fehlt (setup.sh)."
+
+FLEET_IMAGE=$(resolve_image "${image_arg:-${tag_arg:-${FLEET_IMAGE_TAG:-${FLEET_IMAGE_REF:-latest}}}}")
+export FLEET_IMAGE
+
+if [[ -n "${DB_HOST:-}" ]]; then cp "$SCRIPT_DIR/stack.yaml" "$work_dir/stack.yaml"
+else sed '/# mariadb$/d' "$SCRIPT_DIR/stack.yaml" > "$work_dir/stack.yaml"; fi
+cp "$SCRIPT_DIR/entrypoint.sh" "$SCRIPT_DIR/healthcheck.sh" "$work_dir/"
+# Everything but the `fleet:` service block.
+awk '/^  fleet:$/ { skip = 1; next } skip && /^[^ #]/ { skip = 0 } !skip' "$work_dir/stack.yaml" > "$work_dir/migrate.yaml"
+
+content_hash() { openssl dgst -sha256 "$1" | awk '{print substr($NF,1,16)}'; }
+FLEET_ENTRYPOINT_CONFIG="${STACK}_entry_$(content_hash "$SCRIPT_DIR/entrypoint.sh")"
+FLEET_HEALTHCHECK_CONFIG="${STACK}_health_$(content_hash "$SCRIPT_DIR/healthcheck.sh")"
+export FLEET_ENTRYPOINT_CONFIG FLEET_HEALTHCHECK_CONFIG
+
+compose_args=(--compose-file="$work_dir/stack.yaml")
+[[ ! -f "$override_file" ]] || compose_args+=(--compose-file="$override_file")
+for f in ${STACK_EXTRA_FILES:-}; do compose_args+=(--compose-file="$f"); done
+# Compared after the rollout, so a rollback of settings alone is noticed as well.
+FLEET_ROLLOUT_REV=$(
+  { cat "$env_file" "$work_dir/stack.yaml"; [[ ! -f "$override_file" ]] || cat "$override_file"
+    printf '%s %s %s\n' "$FLEET_IMAGE" "$FLEET_ENTRYPOINT_CONFIG" "$FLEET_HEALTHCHECK_CONFIG"; } |
+    openssl dgst -sha256 | awk '{print $NF}'
+)
+export FLEET_ROLLOUT_REV
+[[ -z "${FLEET_ROLLOUT_REV_FILE:-}" ]] || printf '%s' "$FLEET_ROLLOUT_REV" > "$FLEET_ROLLOUT_REV_FILE"
+
+# The DB is external: the one-shot migration below fails (without retry) if the DB is unreachable.
+docker stack deploy --detach=true --resolve-image never --with-registry-auth \
+  --compose-file="$work_dir/migrate.yaml" "$STACK"
+old_tasks=$(docker service ps --no-trunc --format '{{.ID}}' "${STACK}_migrate")
+docker service scale --detach=true "${STACK}_migrate=0" >/dev/null
+migration_running=1
+docker service update --detach --image "$FLEET_IMAGE" --with-registry-auth --no-resolve-image --force --replicas 1 "${STACK}_migrate" >/dev/null
+state=''
+for ((i=0; i<120; i++)); do
+  task=''
+  while IFS= read -r candidate; do
+    if [[ -n "$candidate" ]] && ! grep -Fxq "$candidate" <<< "$old_tasks"; then task=$candidate; break; fi
+  done < <(docker service ps --no-trunc --format '{{.ID}}' "${STACK}_migrate")
+  if [[ -z "$task" ]]; then sleep 2; continue; fi
+  state=$(docker inspect --format '{{.Status.State}}' "$task")
+  case "$state" in
+    complete) migration_running=0; break ;;
+    failed|rejected)
+      migration_running=0
+      docker service logs --raw --tail 20 "${STACK}_migrate" >&2 || true
+      echo "Migration failed: $task" >&2; exit 1 ;;
+  esac
+  sleep 2
+done
+[[ "$state" == complete ]] || { echo 'Migration timeout' >&2; exit 1; }
+docker service logs --raw --tail 3 "${STACK}_migrate" 2>/dev/null || true
+FLEET_REPLICAS=1 docker stack deploy --detach=true --resolve-image never --with-registry-auth "${compose_args[@]}" "$STACK"
+echo "Migration complete; rollout started. Check health before accepting rollout."

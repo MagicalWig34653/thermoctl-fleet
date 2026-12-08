@@ -44,6 +44,7 @@ def operation_files():
         str(TEMPLATE),
         "docs/BETRIEB.md",
         "docs/SWARM.md",
+        "scripts/swarm-deploy.sh",
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
         "scripts/db-common.sh",

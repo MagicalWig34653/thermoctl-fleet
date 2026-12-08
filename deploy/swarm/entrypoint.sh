@@ -2,16 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 set -eu
 
-# External MariaDB: stack.mariadb.yaml sets DB_HOST/PORT/NAME/USER, only the
+# External MariaDB: stack.yaml sets DB_HOST/PORT/NAME/USER, only the
 # password is a secret. URL.create escapes every character of it. The result
-# replaces the SQLite default from stack.yaml. DB_PASSWORD_FILE=- reads stdin
-# (connection check of setup.sh and update.sh).
+# replaces the SQLite default from stack.yaml.
 if [ -n "${DB_HOST:-}" ]; then
   database_url=$(python -c '
 import os, sys
 from sqlalchemy.engine import URL
 source = os.environ["DB_PASSWORD_FILE"]
-entered = (sys.stdin.read() if source == "-" else open(source).read()).rstrip("\r\n")
+entered = open(source).read().rstrip("\r\n")
 print(URL.create("mysql+pymysql", username=os.environ["DB_USER"], password=entered,
     host=os.environ["DB_HOST"], port=int(os.environ["DB_PORT"]), database=os.environ["DB_NAME"],
     query={"charset": "utf8mb4"}).render_as_string(hide_password=False))
@@ -22,6 +21,43 @@ fi
 if [ "${1:-}" = db ]; then
   shift
   exec "$@"
+fi
+
+# One-shot job of the stack (scripts/swarm-deploy.sh), like Todolino's `migrate --yes`. A database that is newer
+# than this image is the way back: migrations only add (N-1), so the old image runs on it and nothing is migrated.
+# SQLite gets a snapshot next to the database before its schema changes.
+if [ "${1:-}" = migrate ]; then
+  exec python - <<'PY'
+import os
+import sqlite3
+
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy.engine import make_url
+
+from fleet.storage import _alembic_config, create_engine_from_url, upgrade
+
+url = os.environ["FLEET_DATABASE_URL"]
+script = ScriptDirectory.from_config(_alembic_config(url))
+with create_engine_from_url(url).connect() as connection:
+    actual = set(MigrationContext.configure(connection).get_current_heads())
+if actual - {revision.revision for revision in script.walk_revisions()}:
+    print("Datenbank ist neuer als dieses Image (Rückweg): keine Migration.")
+elif actual == set(script.get_heads()):
+    print("Datenbankschema ist aktuell.")
+else:
+    parsed = make_url(url)
+    if actual and parsed.drivername.startswith("sqlite"):
+        snapshot = f"{parsed.database}.vor-{'-'.join(sorted(script.get_heads()))}"
+        source, target = sqlite3.connect(parsed.database), sqlite3.connect(snapshot)
+        with target:
+            source.backup(target)
+        source.close()
+        target.close()
+        print(f"Sicherung vor der Migration: {snapshot}")
+    upgrade(url)
+    print("Migration abgeschlossen.")
+PY
 fi
 
 key_material=$(cat /run/secrets/fleet_totp_key)
@@ -37,7 +73,7 @@ while IFS= read -r line || [ -n "$line" ]; do
 done < /run/secrets/fleet_alerts
 
 if [ "${1:-}" = serve ]; then
-  # Only start with the expected schema. Image rollback cannot undo a migration.
+  # Only start when the schema is not behind the image (a newer schema is the way back, see above).
   python - <<'PY'
 import os
 from alembic.runtime.migration import MigrationContext
@@ -47,11 +83,12 @@ from fleet.totp_crypto import load_totp_key
 
 load_totp_key(os.environ["FLEET_TOTP_KEY"])
 url = os.environ["FLEET_DATABASE_URL"]
-expected = set(ScriptDirectory.from_config(_alembic_config(url)).get_heads())
+script = ScriptDirectory.from_config(_alembic_config(url))
 with create_engine_from_url(url).connect() as connection:
     actual = set(MigrationContext.configure(connection).get_current_heads())
-if actual != expected:
-    raise SystemExit("Datenbankschema passt nicht zum Fleet-Image. Wartungsmigration erforderlich.")
+ahead = actual - {revision.revision for revision in script.walk_revisions()}
+if not ahead and actual != set(script.get_heads()):
+    raise SystemExit("Datenbankschema ist älter als das Fleet-Image: update.sh ausführen (migriert).")
 PY
   # Fleet itself validates proxy peers for session and rate-limit logic.
   set -- uvicorn fleet.app:app --host 0.0.0.0 --port 8000 --no-proxy-headers

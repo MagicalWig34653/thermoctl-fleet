@@ -82,7 +82,7 @@ jobs:
             # Lino 4.12., C724B1F9), never from a pull request. This job only
             # runs after the Swarm smoke of both architectures (needs: swarm).
             # The fallback point is the recorded sha-/digest, not latest:
-            # deploy/swarm/update.sh accepts neither latest nor a bare tag.
+            # deploy/swarm/update.sh resolves latest to its verified sha- tag.
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
           flavor: latest=false
       - uses: docker/build-push-action@v6

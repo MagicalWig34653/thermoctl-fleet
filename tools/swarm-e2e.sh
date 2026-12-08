@@ -9,17 +9,17 @@ mode=${1:-}
 database=${FLEET_E2E_DB:-sqlite}
 [[ "$database" == sqlite || "$database" == mariadb ]] || { echo 'FLEET_E2E_DB: sqlite oder mariadb' >&2; exit 2; }
 if [[ "$mode" != smoke && "$mode" != update ]]; then
-  echo 'Usage: tools/swarm-e2e.sh smoke BASE_IMAGE | update BASE_IMAGE NEXT_IMAGE BROKEN_IMAGE' >&2
+  echo 'Usage: tools/swarm-e2e.sh smoke BASE_IMAGE | update BASE_IMAGE NEXT_IMAGE BROKEN_IMAGE MIGRATED_IMAGE' >&2
   exit 2
 fi
 # Check the public entry points before provisioning any test resources.
-for file in stack.yaml setup.sh update.sh admin.sh healthcheck.sh; do
+for file in stack.yaml setup.sh update.sh settings.sh admin.sh healthcheck.sh lock.sh; do
   if [[ ! -f "$root/deploy/swarm/$file" ]]; then
     echo "$mode: deploy/swarm/$file fehlt" >&2
     exit 1
   fi
 done
-if [[ "$mode" == smoke && $# != 2 ]] || [[ "$mode" == update && $# != 4 ]]; then
+if [[ "$mode" == smoke && $# != 2 ]] || [[ "$mode" == update && $# != 5 ]]; then
   exit 2
 fi
 
@@ -33,6 +33,7 @@ network="${stack}-proxy"
 proxy="${stack}-tls"
 db_server="${stack}-db"
 db_port=${FLEET_E2E_DB_PORT:-33306}
+db_host=
 port=${FLEET_E2E_PORT:-28000}
 cleanup() {
   result=$?
@@ -44,13 +45,13 @@ cleanup() {
   docker rm -f -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
   docker service rm "${stack}_db-import" >/dev/null 2>&1 || true
-  for secret in totp_v1 alerts_v1 alerts_broken database_v1 db_password_v1 db_password_v2 \
-    db_password_v3 db_password_broken; do
+  for secret in totp_v1 alerts_v1 alerts_broken database_v1 db_password db_password_v1 db_password_v2 \
+    db_password_broken; do
     docker secret rm "${stack}_$secret" >/dev/null 2>&1 || true
   done
   docker volume rm "${stack}_data" >/dev/null 2>&1 || true
   while IFS= read -r config; do
-    [[ "$config" == "${stack}_entry_"* ]] && docker config rm "$config" >/dev/null 2>&1 || true
+    [[ "$config" == "${stack}_"* ]] && docker config rm "$config" >/dev/null 2>&1 || true
   done < <(docker config ls --format '{{.Name}}')
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -r -- "$work"
@@ -58,6 +59,15 @@ cleanup() {
 trap cleanup EXIT
 
 base=$2
+# The scripts take tags of the real repository; the local test images get such tags (never pushed).
+repo=ghcr.io/magicalwig34653/thermoctl-fleet
+docker tag "$base" "$repo:sha-0000001"
+if [[ "$mode" == update ]]; then
+  docker tag "$3" "$repo:sha-0000002"
+  docker tag "$4" "$repo:sha-0000003"
+  docker tag "$5" "$repo:sha-0000004"
+fi
+tag=sha-0000001
 set_env() { # KEY VALUE
   sed "s|^$1=.*|$1=$2|" "$FLEET_SWARM_ENV" > "$work/configured"
   cat "$work/configured" > "$FLEET_SWARM_ENV"
@@ -80,11 +90,20 @@ database_url() { # password -> the URL as installations from before kept it
     "$db_host" "$db_port"
 }
 
+update() { "$swarm/update.sh" --yes "$@"; }
+install() { # DB_PASSWORD
+  printf '%s\n' "FLEET_PUBLIC_URL=https://fleet.test" "FLEET_UI_TRUSTED_PROXIES=$subnet" "PUBLISHED_PORT=$port" \
+    "DB_HOST=$db_host" "DB_PORT=$db_port" "DB_PASSWORD=$1" > "$work/answers"
+  "$swarm/setup.sh" --non-interactive --swarm-init --stack "$stack" --tag "$tag" --answers-file "$work/answers"
+}
+subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress)
+
 # Default like Timetrack/Todolino: no overlay, the port is published through
 # the routing mesh and the proxy reaches it on the node. Fleet sees the
 # ingress network as the TCP peer.
+# Fresh installation with default values: migration job, rollout, health check in one call.
 if [[ "$database" == sqlite ]]; then
-  SETUP_DB_HOST='' "$swarm/setup.sh" "$base" "$stack"
+  install ''
 else
   MARIADB_ROOT_PASSWORD=$db_root_password docker run -d --name "$db_server" \
     -p "$db_port:3306" -e MARIADB_ROOT_PASSWORD mariadb:11.4 >/dev/null
@@ -97,8 +116,7 @@ else
   db_sql "CREATE DATABASE fleet CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;
     CREATE USER 'fleet'@'%' IDENTIFIED BY '$db_password';
     GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';"
-  export SETUP_DB_HOST=$db_host SETUP_DB_PORT=$db_port
-  if SETUP_DB_PASSWORD=falsch "$swarm/setup.sh" "$base" "$stack"; then
+  if install falsch; then
     echo 'setup.sh nahm ein falsches Datenbank-Passwort an' >&2
     exit 1
   fi
@@ -107,19 +125,12 @@ else
     echo 'setup.sh hat trotz Datenbankfehler etwas angelegt' >&2
     exit 1
   fi
-  SETUP_DB_PASSWORD=$db_password "$swarm/setup.sh" "$base" "$stack"
+  install "$db_password"
   grep -qx "DB_HOST=$db_host" "$FLEET_SWARM_ENV"
-  grep -qx "DB_PASSWORD_SECRET=${stack}_db_password_v1" "$FLEET_SWARM_ENV"
+  grep -qx "DB_PASSWORD_SECRET=${stack}_db_password" "$FLEET_SWARM_ENV"
 fi
-subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress)
-sed -e 's|^FLEET_PUBLIC_URL=.*|FLEET_PUBLIC_URL=https://fleet.test|' \
-  -e "s|^FLEET_UI_TRUSTED_PROXIES=.*|FLEET_UI_TRUSTED_PROXIES=$subnet|" \
-  -e "s|^PUBLISHED_PORT=.*|PUBLISHED_PORT=$port|" \
-  "$FLEET_SWARM_ENV" > "$work/configured"
-cat "$work/configured" > "$FLEET_SWARM_ENV"
-
+rm -f "$work/answers"
 "$swarm/settings.sh" --check
-"$swarm/update.sh"
 "$swarm/healthcheck.sh"
 
 # Terminate TLS in a separate proxy on the default bridge; it reaches Fleet
@@ -230,7 +241,7 @@ with sqlite3.connect("/data/fleet.sqlite3") as db:
     db.execute("DELETE FROM swarm_smoke")
 '
   "$swarm/admin.sh" restore --replace "$work/before.sqlite3"
-  "$swarm/update.sh"
+  update --tag "$tag" --force
 else
   [[ "$(db_sql 'SELECT value FROM fleet.swarm_smoke')" == persists ]]
   if "$swarm/admin.sh" backup "$work/before.sqlite3"; then
@@ -243,38 +254,44 @@ else
   grep -v '^DB_' "$FLEET_SWARM_ENV" > "$work/configured"
   printf 'FLEET_DATABASE_SECRET=%s\n' "${stack}_database_v1" >> "$work/configured"
   cat "$work/configured" > "$FLEET_SWARM_ENV"
-  "$swarm/update.sh"
+  update --tag "$tag" --force
   for line in "DB_HOST=$db_host" "DB_PORT=$db_port" DB_NAME=fleet DB_USER=fleet \
-    "DB_PASSWORD_SECRET=${stack}_db_password_v2"; do
+    "DB_PASSWORD_SECRET=${stack}_db_password_v1"; do
     grep -qx "$line" "$FLEET_SWARM_ENV"
   done
   if grep -q '^FLEET_DATABASE_SECRET=' "$FLEET_SWARM_ENV"; then
     echo 'Das alte URL-Secret steht noch in der Konfiguration' >&2
     exit 1
   fi
-  [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
-  # A new database password through the real settings menu, rolled out from there.
+  [[ "$(secret_at db_password)" == "${stack}_db_password_v1" ]]
+  # A new database password as a new secret, rolled out afterwards.
   db_sql "ALTER USER 'fleet'@'%' IDENTIFIED BY '$db_password_next';"
-  printf '%s\n' DATEN DB_PASSWORD "$db_password_next" q s j j |
-    FLEET_PLAIN_PROMPT=1 "$swarm/settings.sh"
-  grep -qx "DB_PASSWORD_SECRET=${stack}_db_password_v3" "$FLEET_SWARM_ENV"
-  [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
+  printf '%s\n' "$db_password_next" > "$work/password"
+  "$swarm/settings.sh" --set "DB_PASSWORD_SECRET=${stack}_db_password_v2" --secret-file "DB_PASSWORD=$work/password"
+  rm -f "$work/password"
+  update --tag "$tag" --force
+  [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
   "$swarm/healthcheck.sh"
 fi
 verify_row
+
+# Change a setting and roll it out.
+"$swarm/settings.sh" --set 'FLEET_WEBAUTHN_RP_NAME=Fleet Smoke'
+update --tag "$tag" --force
+[[ "$("$swarm/admin.sh" exec printenv FLEET_WEBAUTHN_RP_NAME)" == 'Fleet Smoke' ]]
 
 # Way back for installations from before the published port: the proxy stays
 # on its dedicated overlay through override.yaml (docs/SWARM.md, "Rückweg").
 docker network create --driver overlay --attachable "$network" >/dev/null
 sed "s|^FLEET_PROXY_NETWORK=.*|FLEET_PROXY_NETWORK=$network|" "$FLEET_SWARM_ENV" > "$work/configured"
 cat "$work/configured" > "$FLEET_SWARM_ENV"
-if "$swarm/update.sh"; then
+if update --tag "$tag" --force; then
   echo 'FLEET_PROXY_NETWORK ohne override.yaml wurde akzeptiert' >&2
   exit 1
 fi
 cp "$swarm/override.example.yaml" "$FLEET_SWARM_OVERRIDE"
 "$swarm/settings.sh" --check
-"$swarm/update.sh"
+update --tag "$tag" --force
 docker run --rm --pull never --network "$network" "$base" python -c '
 import sys, time, urllib.request
 for attempt in range(10):
@@ -290,53 +307,86 @@ for attempt in range(10):
 verify_row
 
 if [[ "$mode" == update ]]; then
-  next=$3
-  broken=$4
-  "$swarm/update.sh" "$next"
-  if "$swarm/update.sh" "$broken"; then
+  service="${stack}_fleet"
+  running() { docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$service"; }
+  update_state() { docker service inspect --format '{{.UpdateStatus.State}}' "$service"; }
+
+  # Plain update of the existing installation.
+  update --tag sha-0000002
+  [[ "$(running)" == "$repo:sha-0000002" ]]
+  grep -qx 'FLEET_IMAGE_TAG=sha-0000002' "$FLEET_SWARM_ENV"
+
+  # An image that does not start: Swarm rolls back, the env file keeps the old tag.
+  if update --tag sha-0000003; then
     echo 'Ein ungeeignetes Image wurde akzeptiert' >&2
     exit 1
   fi
-  service="${stack}_fleet"
-  [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
-  [[ "$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$service")" == "$next" ]]
+  [[ "$(update_state)" == rollback_completed ]]
+  [[ "$(running)" == "$repo:sha-0000002" ]]
+  grep -qx 'FLEET_IMAGE_TAG=sha-0000002' "$FLEET_SWARM_ENV"
   "$swarm/healthcheck.sh"
   verify_row
 
   # A configuration-only rollback must fail even when the image is unchanged.
   printf 'UNSUPPORTED=fixture\n' | docker secret create "${stack}_alerts_broken" - >/dev/null
-  sed "s/^FLEET_ALERTS_SECRET=.*/FLEET_ALERTS_SECRET=${stack}_alerts_broken/" \
-    "$FLEET_SWARM_ENV" > "$work/configured"
-  cat "$work/configured" > "$FLEET_SWARM_ENV"
-  if "$swarm/update.sh" "$next"; then
+  set_env FLEET_ALERTS_SECRET "${stack}_alerts_broken"
+  if update --tag sha-0000002 --force; then
     echo 'Ein ungeeignetes Alerts-Secret wurde akzeptiert' >&2
     exit 1
   fi
-  [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
+  [[ "$(update_state)" == rollback_completed ]]
   [[ "$(secret_at fleet_alerts)" == "${stack}_alerts_v1" ]]
+  set_env FLEET_ALERTS_SECRET "${stack}_alerts_v1"
   "$swarm/healthcheck.sh"
   verify_row
 
   if [[ "$database" == mariadb ]]; then
-    # A wrong database password must roll back to the working secret.
-    set_env FLEET_ALERTS_SECRET "${stack}_alerts_v1"
+    # A wrong database password stops at the migration job; Fleet stays as it is.
     printf 'falsch' | docker secret create "${stack}_db_password_broken" - >/dev/null
     set_env DB_PASSWORD_SECRET "${stack}_db_password_broken"
-    if "$swarm/update.sh" "$next"; then
+    if update --tag sha-0000002 --force; then
       echo 'Ein falsches Datenbank-Passwort wurde akzeptiert' >&2
       exit 1
     fi
-    [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
-    [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
+    [[ "$(secret_at db_password)" == "${stack}_db_password_v2" ]]
+    set_env DB_PASSWORD_SECRET "${stack}_db_password_v2"
     "$swarm/healthcheck.sh"
     verify_row
-    # Maintenance migration against the external database, then back up.
-    set_env DB_PASSWORD_SECRET "${stack}_db_password_v3"
-    "$swarm/admin.sh" stop
-    SETUP_DB_PASSWORD=$db_password_next "$swarm/admin.sh" migrate "$next"
-    "$swarm/update.sh" "$next"
-    verify_row
   fi
+
+  # Update with a database migration, then back to the previous release (N-1: it runs on the newer database).
+  has_table() {
+    "$swarm/admin.sh" exec python -c '
+import os
+from sqlalchemy import inspect
+from fleet.storage import create_engine_from_url
+print(inspect(create_engine_from_url(os.environ["FLEET_DATABASE_URL"])).has_table("swarm_smoke_migration"))
+'
+  }
+  [[ "$(has_table)" == False ]]
+  update --tag sha-0000004
+  [[ "$(running)" == "$repo:sha-0000004" ]]
+  [[ "$(has_table)" == True ]]
+  if [[ "$database" == sqlite ]]; then
+    "$swarm/admin.sh" exec sh -c 'ls /data/fleet.sqlite3.vor-*'
+  fi
+  verify_row
+  update --tag sha-0000002
+  [[ "$(running)" == "$repo:sha-0000002" ]]
+  [[ "$(has_table)" == True ]]
+  "$swarm/healthcheck.sh"
+  verify_row
+
+  # The old calls still work and say what to use instead.
+  "$swarm/update.sh" "$repo:sha-0000002" | grep -q 'Hinweis'
+  if [[ "$database" == mariadb ]]; then
+    "$swarm/admin.sh" migrate "$repo:sha-0000002"
+  else
+    "$swarm/admin.sh" migrate "$repo:sha-0000002" "$work/legacy.sqlite3"
+    [[ -s "$work/legacy.sqlite3" ]]
+  fi
+  "$swarm/healthcheck.sh"
+  verify_row
 fi
 
 echo "$mode ($database) grün"
