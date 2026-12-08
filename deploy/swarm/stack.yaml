@@ -1,44 +1,82 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Fleet Swarm stack. Rendered and deployed by update.sh (docs/SWARM.md); every
-# value comes from ./.env. override.yaml (untracked, template
-# override.example.yaml) is only for special cases such as attaching an
-# existing proxy overlay; update.sh adds it when it exists.
+# Swarm stack: Fleet plus a one-shot migration service. MariaDB is EXTERNAL.
+# Template: Todolino deploy/swarm/stack.yaml (x-anchor, migrate job, ingress port, update/rollback config).
+# Deployed by scripts/swarm-deploy.sh (use update.sh); every value comes from ./.env.
+# Deviations, with reason:
+#   - one replica, fixed to the manager FLEET_NODE_ID, order stop-first: the data volume (files, SQLite) is local
+#     and Fleet keeps state in memory; two processes must never run side by side. Hence no placement/pinned files.
+#   - SQLite stays possible for existing installations (DB_HOST empty): scripts/swarm-deploy.sh drops the lines
+#     marked "# mariadb", so no database secret is needed then.
+#   - own entrypoint (TOTP and alert secrets, builds the database URL from DB_*), mounted as a config; configs carry
+#     a content hash in their name, because Swarm cannot change a config in place.
+#   - optional override.yaml (proxy overlay) instead of feature overlays: Fleet has no S3/APNs/mail overlays.
+# Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
+# stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
+# config-registry.tsv (no generated register).
 version: "3.8"
 
+# The registry the scripts look up tags in and accept images from.
+x-image-repository: ghcr.io/magicalwig34653/thermoctl-fleet
+
+x-fleet: &fleet
+  image: ${FLEET_IMAGE:?Run update.sh}
+  networks: [internal]
+  user: "10001:10001"
+  entrypoint: ["/bin/sh", "/fleet-entrypoint.sh"]
+  environment: &environment
+    FLEET_DATABASE_URL: sqlite:////data/fleet.sqlite3
+    DB_HOST: ${DB_HOST:-}
+    DB_PORT: ${DB_PORT:-3306}
+    DB_NAME: ${DB_NAME:-fleet}
+    DB_USER: ${DB_USER:-fleet}
+    DB_PASSWORD_FILE: /run/secrets/db_password # mariadb
+    FLEET_BACKUP_STORAGE_DIR: /data/apartment-backups
+    FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR: /data/diagnostic-bundles
+    FLEET_PUBLIC_URL:
+    FLEET_CERT_FINGERPRINT:
+    FLEET_UI_TRUSTED_PROXIES:
+    FLEET_WEBAUTHN_ORIGIN:
+    FLEET_WEBAUTHN_RP_ID:
+    FLEET_WEBAUTHN_RP_NAME:
+    FLEET_ALERT_SMTP_HOST:
+    FLEET_ALERT_SMTP_PORT:
+    FLEET_ALERT_SMTP_FROM:
+    FLEET_ALERT_SMTP_TO:
+    FLEET_ALERT_SMTP_TLS_MODE:
+  volumes:
+    - data:/data
+  secrets:
+    - { source: totp, target: fleet_totp_key, uid: "10001", gid: "10001", mode: 0400 }
+    - { source: alerts, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
+    - { source: database, target: db_password, uid: "10001", gid: "10001", mode: 0400 } # mariadb
+  configs:
+    - { source: entrypoint, target: /fleet-entrypoint.sh }
+    - { source: healthcheck, target: /healthcheck.sh }
+
 services:
+  migrate:
+    <<: *fleet
+    command: [migrate]
+    deploy:
+      replicas: 0
+      placement:
+        constraints: ["node.id == ${FLEET_NODE_ID}"]
+      restart_policy:
+        condition: none
   fleet:
-    image: ${FLEET_IMAGE:?Run update.sh}
-    user: "10001:10001"
-    entrypoint: ["/bin/sh", "/fleet-entrypoint.sh"]
+    <<: *fleet
     command: [serve]
     labels:
-      org.thermoctl-fleet.rollout: "${FLEET_ROLLOUT_REV}"
-    environment:
-      FLEET_DATABASE_URL: sqlite:////data/fleet.sqlite3
-      FLEET_BACKUP_STORAGE_DIR: /data/apartment-backups
-      FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR: /data/diagnostic-bundles
-      FLEET_PUBLIC_URL:
-      FLEET_CERT_FINGERPRINT:
-      FLEET_UI_TRUSTED_PROXIES:
-      FLEET_WEBAUTHN_ORIGIN:
-      FLEET_WEBAUTHN_RP_ID:
-      FLEET_WEBAUTHN_RP_NAME:
-      FLEET_ALERT_SMTP_HOST:
-      FLEET_ALERT_SMTP_PORT:
-      FLEET_ALERT_SMTP_FROM:
-      FLEET_ALERT_SMTP_TO:
-      FLEET_ALERT_SMTP_TLS_MODE:
-    volumes:
-      - data:/data
-    secrets:
-      - { source: totp, target: fleet_totp_key, uid: "10001", gid: "10001", mode: 0400 }
-      - { source: alerts, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
-    configs:
-      - { source: entrypoint, target: /fleet-entrypoint.sh }
+      org.thermoctl-fleet.rollout: "${FLEET_ROLLOUT_REV:-}"
+    healthcheck:
+      test: [CMD, /bin/bash, /healthcheck.sh]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     # The port is published on EVERY node (Swarm routing mesh, mode ingress),
-    # like Timetrack and Todolino: any node IP:PUBLISHED_PORT reaches Fleet.
-    # The TLS reverse proxy connects to it. Default 28000 (Timetrack 18080,
-    # Todolino 38080).
+    # like Todolino: any node IP:PUBLISHED_PORT reaches Fleet. The TLS reverse
+    # proxy connects to it. Default 28000 (Todolino 38080).
     # SECURITY, MANDATORY: firewall this port so that ONLY the reverse proxy
     # can reach it. Behind the routing mesh Fleet sees the ingress network as
     # the TCP peer, so FLEET_UI_TRUSTED_PROXIES must contain the ingress
@@ -50,34 +88,37 @@ services:
     # replaces TLS at the proxy. Check: docs/SWARM.md, "Port und Firewall".
     ports:
       - { target: 8000, published: "${PUBLISHED_PORT:-28000}", protocol: tcp, mode: ingress }
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
-      interval: 5s
-      timeout: 4s
-      retries: 3
-      start_period: 10s
     deploy:
-      replicas: 1
+      replicas: ${FLEET_REPLICAS:-1}
       placement:
         constraints: ["node.id == ${FLEET_NODE_ID}"]
+      resources:
+        limits:
+          cpus: "${FLEET_CPU_LIMIT:-0}"
+          memory: ${FLEET_MEMORY_LIMIT:-0}
       update_config:
         parallelism: 1
+        delay: 5s
         order: stop-first
-        monitor: 35s
+        monitor: 60s
         failure_action: rollback
       rollback_config:
         parallelism: 1
         order: stop-first
-        monitor: 35s
-        failure_action: pause
       restart_policy:
-        condition: any
+        condition: on-failure
         delay: 5s
 
+networks:
+  internal:
+    driver: overlay
+    attachable: true
 volumes:
   data: { external: true, name: "${FLEET_STACK}_data" }
 secrets:
   totp: { external: true, name: "${FLEET_TOTP_SECRET}" }
   alerts: { external: true, name: "${FLEET_ALERTS_SECRET}" }
+  database: { external: true, name: "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}" } # mariadb
 configs:
-  entrypoint: { external: true, name: "${FLEET_ENTRYPOINT_CONFIG}" }
+  entrypoint: { file: ./entrypoint.sh, name: "${FLEET_ENTRYPOINT_CONFIG:-fleet_entrypoint}" }
+  healthcheck: { file: ./healthcheck.sh, name: "${FLEET_HEALTHCHECK_CONFIG:-fleet_healthcheck}" }

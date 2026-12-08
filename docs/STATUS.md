@@ -2,6 +2,28 @@
 
 Last updated: 2026-12-08.
 
+## Swarm scripts follow Todolino's deploy template (2026-12-08, card CE966788, draft PR #68)
+
+`deploy/swarm/*` and `scripts/swarm-deploy.sh` have the template's structure and options; every
+deviation is reasoned in the file header. `update.sh` now runs a migration service before the
+rollout (acceptance finding B3, with the database part: in `stack.yaml`, checked with
+`mariadb:12.3`, `CHECK_NETWORK`). `menu.sh` and `stack.mariadb.yaml` are gone; old calls still work
+and say what to use instead. Verified in a throwaway swarm (SQLite and external MariaDB): fresh
+install, setting change, update, automatic rollback, update with a migration and back, and the
+takeover of an installation made with the previous scripts, including today's kind (`deploy`
+branch, URL secret) with a migration and back. MariaDB is `setup.sh`'s default, the password
+secret is `thermoctl_fleet_db_password`. Not verified: a real server and a
+multi-node swarm. Supersedes the menu/overlay/manual-migration statements below.
+
+## Swarm database as DB_HOST/PORT/NAME/USER (2026-12-08, card E92F438A, draft PR)
+
+Like Todolino: four fields in `./.env`, only the password as a Docker secret, no TLS; MariaDB is
+what `setup.sh` asks for, SQLite only on explicit choice. `setup.sh`/`settings.sh` try the
+connection with the Fleet image and create the tables in an empty database; `update.sh` takes over
+an old `FLEET_DATABASE_SECRET`; `admin.sh migrate IMAGE` works for MariaDB. No application or image
+change. Hidden password prompts keep leading and trailing blanks. Not to be merged before
+acceptance (`deploy/**` goes to the `deploy` branch).
+
 ## Swarm smoke runs against a real MariaDB (2026-12-08, card E92F438A)
 
 `tools/swarm-check.sh` runs `swarm-e2e.sh` twice per architecture: SQLite and, with

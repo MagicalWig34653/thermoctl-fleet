@@ -1,5 +1,14 @@
 # Entscheidungen
 
+## 2026-12-08: Swarm-Skripte sind Todolinos Deploy-Vorlage (Karte CE966788)
+- Entscheidung: `deploy/swarm/*` und `scripts/swarm-deploy.sh` folgen Todolino `deploy` 213b64de mit denselben Optionen. Jede Abweichung steht mit Grund im Dateikopf. Lino 8.12.: „Erst an die Vorlage angleichen, #68 bleibt bis dahin Entwurf“.
+- Ersetzt: das gemeinsame Menü `menu.sh` (jetzt `settings.sh` mit `config-*.tsv`), das Overlay `stack.mariadb.yaml` (jetzt in `stack.yaml`, Zeilen `# mariadb` entfallen bei SQLite), „update.sh migriert nicht“ (jetzt Migrationsdienst vor jedem Rollout, SQLite mit Sicherung `<db>.vor-<Stand>`), die Verbindungsprüfung mit dem Fleet-Abbild (jetzt `mariadb:12.3`, `select 1`) und `FLEET_IMAGE_REF` (jetzt `FLEET_IMAGE_TAG`, `update.sh` benennt um).
+- Beibehalten, weil der Bestand darauf läuft: SQLite bei leerem `DB_HOST`, eine Replik auf einem festen Manager (lokales Volume), `admin.sh`, `override.yaml`. Alte Aufrufe laufen mit Hinweis weiter.
+- Datenbank (Lino 8.12. „Denk an die Database URL Sache“): MariaDB ist Standard, SQLite nur ausdrücklich oder für Bestand; Passwort-Secret `thermoctl_fleet_db_password`; ein URL-Secret wird beim nächsten `update.sh` immer übernommen, `swarm-deploy.sh` startet einen solchen Bestand nie ohne Übernahme (sonst leeres SQLite). `entrypoint.sh` liest die alte URL-Datei nur noch für den Rückweg eines vorher ausgerollten Dienstes.
+- Vor einer Migration bekommt ein Dienst aus älteren Skripten zuerst den neuen Entrypoint, sonst startet die vorige Version beim Rollback nicht.
+- Abgleich mit der Vorlage: `tests/test_swarm_vorlage.py` (in CI gegen die hinterlegte Liste, mit `TODOLINO_DIR` gegen die echte Vorlage).
+- Ein Abbild, das älter als die Datenbank ist, startet (N-1) und migriert nicht; ist die Datenbank älter als das Abbild, startet `serve` nicht.
+
 ## 2026-12-07: Abbild-Bau nimmt den Agent-Digest des gebauten Commits (Karte 7027B5AC)
 - Entscheidung: `image.yml` ermittelt den Digest vorab im Job `agent-digest`: Eingabe `agent_digest`, sonst Repo-Variable, sonst `thermoctl-agent:sha-<kurz>` desselben Commits. Nie `latest`; ohne Image bricht der Lauf in Sekunden ab. Ersetzt „Tag-Bau ohne Variable scheitert absichtlich" (STATUS, 16.10.).
 - Grund: Handstart und v0.3.0-Tag liefen ohne Wert in die Bau-Skripte und waren rot. Eine fest hinterlegte Variable veraltet und würde neue Abbilder mit altem Agent vorbelegen.
@@ -25,6 +34,18 @@ das Werkzeug soll nichts Fremdes als root starten. Der USB-Name der eMMC ist nic
 kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht dort.
 
 Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+
+## 2026-12-08: Swarm nimmt DB_HOST/PORT/NAME/USER, nur das Passwort als Secret, ohne TLS (Karte E92F438A)
+
+Entscheidung: Wie bei Todolino stehen Server, Port, Datenbank und Benutzer in `./.env`, nur das
+Passwort ist ein Docker-Secret; keine TLS-Einstellungen. MariaDB ist bei `setup.sh` der Standard,
+SQLite (`DB_HOST` leer) bleibt auf ausdrückliche Wahl. `entrypoint.sh` baut daraus
+`FLEET_DATABASE_URL`, die Anwendung bleibt unverändert und braucht kein neues Image.
+`setup.sh`/`settings.sh` prüfen die Verbindung mit dem Fleet-Image und legen in einer leeren
+Datenbank die Tabellen an; `update.sh` übernimmt ein altes `FLEET_DATABASE_SECRET` (ganze URL)
+selbst und lässt das Secret für den Rückweg stehen. Ersetzt „vollständige URL als Secret".
+Grund: Lino (8.12.) installiert den Server nur mit MariaDB und will dieselbe Bedienung wie bei
+Todolino; eine von Hand prozentkodierte URL und eine getrennte Migration waren die Fehlerquellen.
 
 ## 2026-12-08: Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590 (Karte 2F1E76D0)
 
@@ -470,3 +491,8 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
 Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
 Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.
+
+## 2026-12-08: Rollout-Werte wie in der Vorlage, leere Adresse ist nur ein Hinweis (Karte CE966788)
+- Entscheidung: Healthcheck, Überwachung, Rollback, Neustartregel und Netz `internal` in `deploy/swarm/stack.yaml` wie bei Todolino (einzige Abweichung `order: stop-first`). Leere `FLEET_PUBLIC_URL`/`FLEET_UI_TRUSTED_PROXIES` meldet `settings.sh --check` als Warnung, nicht als Fehler.
+- Grund: Abweichungen nur mit Grund; `setup.sh` erlaubt „später", ein Fehler hätte jedes „Anwenden" gesperrt.
+- Folge: Ein Rollout dauert gut 1 Minute statt 40 Sekunden; der Swarm-Smoke in `docker.yml` darf 40 statt 25 Minuten laufen.

@@ -17,5 +17,26 @@ printf 'FROM %s\nLABEL org.opencontainers.image.title="Fleet update fixture"\n' 
   docker build --platform "linux/$arch" -t "$next" -
 printf 'FROM %s\nUSER root\nRUN rm /usr/local/bin/uvicorn\n' "$next" |
   docker build --platform "linux/$arch" -t "$broken" -
-tools/swarm-e2e.sh update "$base" "$next" "$broken"
-FLEET_E2E_DB=mariadb tools/swarm-e2e.sh update "$base" "$next" "$broken"
+# The next release with one more (additive) migration, for update and way back.
+migrated="fleet-smoke:$arch-migrated"
+printf 'FROM %s\nUSER root\nRUN python /dev/stdin <<"PY"\n%s\nPY\nUSER fleet\n' "$next" 'from alembic.script import ScriptDirectory
+from pathlib import Path
+from fleet.storage import _alembic_config
+script = ScriptDirectory.from_config(_alembic_config("sqlite://"))
+Path(script.versions, "ffff_swarm_smoke.py").write_text(f"""import sqlalchemy as sa
+from alembic import op
+
+revision = "ffffsmoke0001"
+down_revision = "{script.get_current_head()}"
+branch_labels = depends_on = None
+
+
+def upgrade():
+    op.create_table("swarm_smoke_migration", sa.Column("id", sa.Integer, primary_key=True))
+
+
+def downgrade():
+    op.drop_table("swarm_smoke_migration")
+""")' | docker build --platform "linux/$arch" -t "$migrated" -
+tools/swarm-e2e.sh update "$base" "$next" "$broken" "$migrated"
+FLEET_E2E_DB=mariadb tools/swarm-e2e.sh update "$base" "$next" "$broken" "$migrated"

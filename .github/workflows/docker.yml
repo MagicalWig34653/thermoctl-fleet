@@ -20,7 +20,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +55,7 @@ jobs:
         with:
           fetch-depth: 250 # history for the change list (image-changes.sh looks at the newest 200 commits)
       # deploy/swarm/update.sh and deploy/compose/update.sh show the part between the running and the new revision
-      # before they change anything (scripts/changes.sh). Tested in tests/test_was_ist_neu.py.
+      # before they change anything (deploy/swarm/changes.sh). Tested in tests/test_was_ist_neu.py.
       - name: Change list for the image label org.thermoctl-fleet.changes
         run: echo "IMAGE_CHANGES=$(scripts/image-changes.sh --max 200 --label)" >> "$GITHUB_ENV"
       # For linux/arm64 on the amd64 runner: buildx alone only builds for the
@@ -82,7 +82,7 @@ jobs:
             # Lino 4.12., C724B1F9), never from a pull request. This job only
             # runs after the Swarm smoke of both architectures (needs: swarm).
             # The fallback point is the recorded sha-/digest, not latest:
-            # deploy/swarm/update.sh accepts neither latest nor a bare tag.
+            # deploy/swarm/update.sh resolves latest to its verified sha- tag.
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
           flavor: latest=false
       - uses: docker/build-push-action@v6

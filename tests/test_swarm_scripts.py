@@ -1,17 +1,20 @@
-"""Swarm operation scripts against a stand-in `docker` (cross review PR #4).
+"""Swarm operation scripts against a stand-in `docker`.
 
-`tools/swarm-e2e.sh` runs the real thing against a disposable Swarm in CI.
-These tests run the real `deploy/swarm/update.sh` and `admin.sh` against a
-small `docker` stub that models what matters here: after `docker stack
-deploy` the service *spec* already names the new image and rollout revision,
-while the *running container* is still the old one until Swarm replaces it.
+The scripts follow Todolino's deploy template (`deploy/swarm/*`,
+`scripts/swarm-deploy.sh`). `tools/swarm-e2e.sh` runs the real thing against a
+disposable Swarm in CI; these tests run the real scripts against a small
+`docker` stub: same options as the template, migration before the rollout,
+takeover of installations from before, and the old commands with a hint.
 """
 
 from __future__ import annotations
 
 import os
+import pty
 import shutil
+import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,100 +24,160 @@ from tests.changes_support import CHANGES_LABEL, REVISION_LABEL, typical_history
 ROOT = Path(__file__).resolve().parent.parent
 SWARM = ROOT / "deploy" / "swarm"
 BASH = shutil.which("bash") or "/bin/bash"
-OLD_REVISION = "old-revision"
-NEW_IMAGE = "fleet-new:1"
+REPO = "ghcr.io/magicalwig34653/thermoctl-fleet"
+DB_PASSWORD = "p@ss:/%#?!$&+= x;|<>*'\"\\`[]"
+URL_PASSWORD = "alt p@ss:/%#$(x)"
 
-# One stub for every `docker` call the scripts make. State lives in $STUB
-# (files), behaviour is chosen with environment variables:
-#   STUB_NEW_AFTER   number of wait-loop rounds after which the running
-#                    container carries the new revision; `never` = it never does
-#   STUB_SPEC        `new` (default) or `old`: what the service spec says
-#                    (`old` = Swarm rolled the stack back)
-#   STUB_LABEL       `missing` = the running container has no rollout label
-#   STUB_TASK        `none` = no running container (service scaled to 0)
-#   STUB_BACKUP_FAIL `1` = the snapshot run fails
-#   STUB_RESTORE_FAIL `1` = the restore run fails
+# One stub for every `docker` call. State lives in $STUB (files):
+#   STUB_NO_SERVICE=1   the stack has never been deployed
+#   STUB_MIGRATE=state  state of the migration task (default complete)
+#   STUB_ROLLOUT=state  UpdateStatus of the fleet service (default completed)
+#   STUB_NEW_AFTER=n    the new container shows up after n polls (`never`)
+#   STUB_DB_FAIL=1      the mariadb `select 1` fails
+#   STUB_URL_FAIL=1     the old database URL cannot be split
+#   STUB_FRESH=1        secrets exist only once the scripts created them
 DOCKER_STUB = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB/calls.log"
 args="$*"
 case "$1" in
-  info) echo "true NODE1" ;;
-  node) echo "manager-1" ;;
+  info)
+    case "$args" in
+      *LocalNodeState*) echo active ;;
+      *ControlAvailable*NodeID*) echo "true NODE1" ;;
+      *ControlAvailable*) echo true ;;
+      *NodeID*) echo NODE1 ;;
+    esac ;;
+  node) echo manager-1 ;;
   network) echo "overlay swarm" ;;
-  config) ;;
+  pull) echo "Digest: sha256:$(printf '%064d' 1)" ;;
+  volume) [[ "$2" == inspect && "${STUB_FRESH:-0}" == 1 && ! -f "$STUB/volume" ]] && exit 1
+          [[ "$2" == create ]] && : > "$STUB/volume" ;;
   image)
-    # `image inspect --format '{{index .Config.Labels "<label>"}}' REF`: the
-    # labels of an image come from $STUB/labels/<ref with / : @ as _>.<label>.
-    if [[ "$2" == inspect && "$args" == *Config.Labels* ]]; then
+    if [[ "$args" == *Config.Labels* ]]; then
       label=${args#*Config.Labels \"}; label=${label%%\"*}
       ref=${*: -1}
       cat "$STUB/labels/${ref//[\/:@]/_}.$label" 2>/dev/null || true
     fi ;;
-  volume) [[ "$2" == inspect && "${STUB_NO_VOLUME:-0}" == 1 ]] && exit 1 ;;
   secret)
-    # STUB_FRESH_SECRETS=1: secrets of the stack "t" exist only once created.
+    case "$2" in
+      create) cat > "$STUB/secret_$3" ;;
+      inspect)
+        shift 2
+        for name in "$@"; do
+          [[ "${STUB_FRESH:-0}" == 1 && ! -f "$STUB/secret_$name" ]] && exit 1
+        done ;;
+    esac ;;
+  config)
     case "$2" in
       create)
-        [[ "${STUB_SECRET_FAIL:-0}" == 1 ]] && exit 1
-        cat > "$STUB/secret_$3" ;;
+        if [[ "${STUB_RACE:-0}" == 1 && "$args" == *lock.token=* ]]; then
+          sed 's/_TAG=sha-.*/_TAG=sha-9999999/' "$FLEET_SWARM_ENV" > "$STUB/raced"
+          cat "$STUB/raced" > "$FLEET_SWARM_ENV"
+        fi
+        name=${*: -2:1}
+        [[ -f "$STUB/config_$name" ]] && { echo "already exists" >&2; exit 1; }
+        token=${args#*lock.token=}; echo "${token%% *}" > "$STUB/config_$name" ;;
       inspect)
-        [[ "${STUB_FRESH_SECRETS:-0}" == 1 && "$3" == t_* && ! -f "$STUB/secret_$3" ]] && exit 1 ;;
+        name=${*: -1}
+        [[ -f "$STUB/config_$name" ]] || exit 1
+        [[ "$args" == *--format* ]] &&
+          echo "$name|1000|update.sh|elsewhere|root|1|t|$(cat "$STUB/config_$name")" ;;
+      rm) rm -f "$STUB/config_$3" ;;
     esac ;;
   stack)
-    printf '%s' "${PUBLISHED_PORT-unset}" > "$STUB/published_port"
-    printf '%s' "$FLEET_ROLLOUT_REV" > "$STUB/deployed_revision"
-    printf '%s' "$FLEET_IMAGE" > "$STUB/deployed_image"
-    ;;
+    file=''
+    for a in "$@"; do case "$a" in --compose-file=*) a=${a#*=};; esac
+      [[ -f "$a" && "$a" == *.y*ml ]] && { file=$a; break; }; done
+    kind=full
+    grep -q '^  fleet:' "$file" || kind=migrate
+    cp "$file" "$STUB/stack_$kind.yaml"
+    : > "$STUB/files_$kind"
+    for a in "$@"; do
+      [[ "$a" != --compose-file=* ]] || cat "${a#*=}" >> "$STUB/files_$kind"
+    done
+    line="STACK $kind image=${FLEET_IMAGE-} replicas=${FLEET_REPLICAS-}"
+    line+=" db=${DB_HOST-}|${DB_PORT-}|${DB_NAME-}|${DB_USER-}"
+    echo "$line secret=${DB_PASSWORD_SECRET-} port=${PUBLISHED_PORT-}" >> "$STUB/calls.log"
+    if [[ $kind == full ]]; then
+      printf '%s' "$FLEET_ROLLOUT_REV" > "$STUB/deployed_revision"
+      printf '%s' "$FLEET_IMAGE" > "$STUB/deployed_image"
+    fi ;;
   service)
-    case "$args" in
-      "service inspect "[!-]*) [[ "${STUB_NO_SERVICE:-0}" == 1 ]] && exit 1 ;;
-      *UpdateStatus*)
-        echo $(( $(cat "$STUB/polls" 2>/dev/null || echo 0) + 1 )) > "$STUB/polls"
-        if [[ "${STUB_SPEC:-new}" == old ]]; then
-          echo "completed old-image $STUB_OLD_REVISION"
-        else
-          echo "completed $(cat "$STUB/deployed_image") $(cat "$STUB/deployed_revision")"
-        fi ;;
-      *Replicated.Replicas*) echo 0 ;;
-      *ContainerSpec.Image*) echo "${STUB_LIVE_IMAGE:-old-image}" ;;
+    case "$2" in
+      inspect)
+        [[ "${STUB_NO_SERVICE:-0}" == 1 && ! -f "$STUB/deployed_image" ]] && exit 1
+        case "$args" in
+          *ContainerSpec.Configs*) echo "${STUB_ENTRY_CONFIG-}" ;;
+          *UpdateStatus.Message*) echo "task failed" ;;
+          *UpdateStatus*)
+            echo $(( $(cat "$STUB/polls" 2>/dev/null || echo 0) + 1 )) > "$STUB/polls"
+            echo "${STUB_ROLLOUT-completed}" ;;
+          *Replicated.Replicas*) cat "$STUB/replicas" 2>/dev/null || echo 1 ;;
+          *ContainerSpec.Image*)
+            cat "$STUB/deployed_image" 2>/dev/null || echo "${STUB_LIVE_IMAGE-}" ;;
+        esac ;;
+      ps)
+        if [[ "$args" == *_migrate* ]]; then
+          [[ -f "$STUB/migrate_ran" ]] && echo mtask
+        elif [[ "$args" == *CurrentState* ]]; then echo "Shutdown 1 second ago"
+        else echo task1; fi ;;
+      update) [[ "$args" != *_migrate ]] || : > "$STUB/migrate_ran" ;;
+      scale) [[ "$args" == *_fleet=0* ]] && echo 0 > "$STUB/replicas" ;;
+      ls) echo "t_fleet 1/1" ;;
+      logs) echo "migration log" ;;
+      create|rm) ;;
     esac ;;
-  ps)
-    [[ "${STUB_TASK:-}" == none ]] && exit 0
-    echo task1 ;;
+  ps) [[ "${STUB_TASK:-}" == none ]] || echo task1 ;;
   inspect)
     case "$args" in
+      *Status.State*) echo "${STUB_MIGRATE:-complete}" ;;
       *Health.Status*) echo healthy ;;
-      *'.Config.Labels "org.thermoctl-fleet.rollout"'*)
-        polls=$(cat "$STUB/polls")
-        if [[ "${STUB_LABEL:-}" == missing ]]; then
-          echo ""
-        elif [[ "${STUB_SPEC:-new}" == old ]]; then
-          echo "$STUB_OLD_REVISION"
-        elif [[ "${STUB_NEW_AFTER:-0}" != never ]] && (( polls > STUB_NEW_AFTER )); then
+      *org.thermoctl-fleet.rollout*)
+        polls=$(cat "$STUB/polls" 2>/dev/null || echo 0)
+        if [[ "${STUB_NEW_AFTER:-0}" != never ]] && (( polls > ${STUB_NEW_AFTER:-0} )); then
           cat "$STUB/deployed_revision"
-        else
-          echo "$STUB_OLD_REVISION"
-        fi ;;
+        else echo old; fi ;;
+    esac ;;
+  exec)
+    case "$args" in
+      *url-parts*)
+        [[ "${STUB_URL_FAIL:-0}" == 1 ]] && { echo "Adresse mit Zusätzen" >&2; exit 1; }
+        printf 'db.test\n3307\nfleetdb\nfleetuser\n' ;;
+      *url-password*)
+        [[ "${STUB_URL_PASSWORD_FAIL:-0}" == 1 ]] && exit 1
+        printf '%sx' "$STUB_URL_PASSWORD" ;;
     esac ;;
   run)
-    last=${*: -1}
     case "$args" in
-      *"fleet.storage import upgrade"*) echo "RUN migrate" >> "$STUB/calls.log" ;;
-      *)
-        if [[ "$last" == restore ]]; then
-          echo "RUN restore" >> "$STUB/calls.log"
-          [[ "${STUB_RESTORE_FAIL:-0}" == 1 ]] && { echo "snapshot ungueltig" >&2; exit 1; }
-        fi
-        if [[ "$last" == backup ]]; then
-          echo "RUN backup" >> "$STUB/calls.log"
-          [[ "${STUB_BACKUP_FAIL:-0}" == 1 ]] && { echo "snapshot kaputt" >&2; exit 1; }
-          echo SNAPSHOT-BYTES
-        fi ;;
+      *"select 1"*)
+        printf '%s' "${MYSQL_PWD-}" > "$STUB/db_password"
+        [[ "${STUB_DB_FAIL:-0}" == 1 ]] && exit 1 ;;
+      *" backup") echo SNAPSHOT-BYTES ;;
     esac ;;
   *) echo "unerwarteter docker-Aufruf: $args" >&2; exit 99 ;;
 esac
 exit 0
 """
+
+# ghcr.io as lib.sh asks it: token, digest of a tag, image config with label.
+CURL_STUB = r"""#!/usr/bin/env bash
+echo "curl $*" >> "$STUB/calls.log"
+case "$*" in
+  *token?service*) echo '{"token":"t"}' ;;
+  *-fsSI*) printf 'docker-content-digest: sha256:aaa\r\n' ;;
+  */manifests/*) echo '{"config":{"digest":"sha256:cccc"}}' ;;
+  */blobs/*) echo '{"config":{"Labels":{"org.opencontainers.image.revision":"abcdef0123456"}}}' ;;
+  *healthz*) echo '{"status":"ok"}' ;;
+esac
+"""
+
+OLD_ENV = (
+    "FLEET_IMAGE_REF=sha-1111111\nFLEET_STACK=t\nFLEET_NODE_ID=NODE1\n"
+    "FLEET_TOTP_SECRET=totp\nFLEET_ALERTS_SECRET=alerts\n"
+    "FLEET_PUBLIC_URL=https://fleet.example.org\nFLEET_UI_TRUSTED_PROXIES=10.0.0.0/24\n"
+    "FLEET_WEBAUTHN_RP_NAME=thermoctl fleet\n"
+)
+NEW_ENV = OLD_ENV.replace("FLEET_IMAGE_REF=", "FLEET_IMAGE_TAG=")
 
 
 @pytest.fixture
@@ -123,265 +186,515 @@ def stub(tmp_path: Path) -> dict[str, str]:
     bin_dir = tmp_path / "bin"
     state.mkdir()
     bin_dir.mkdir()
-    docker = bin_dir / "docker"
-    docker.write_text(DOCKER_STUB)
-    docker.chmod(0o755)
-    sleep = bin_dir / "sleep"
-    sleep.write_text("#!/bin/sh\n")
-    sleep.chmod(0o755)
-    env_file = tmp_path / "stack.env"
-    env_file.write_text(
-        "FLEET_IMAGE_REF=fleet-new:1\nFLEET_STACK=t\nFLEET_NODE_ID=NODE1\n"
-        "FLEET_TOTP_SECRET=totp\nFLEET_ALERTS_SECRET=alerts\n"
-    )
+    for name, body in (("docker", DOCKER_STUB), ("curl", CURL_STUB), ("sleep", "#!/bin/sh\n")):
+        path = bin_dir / name
+        path.write_text(body)
+        path.chmod(0o755)
+    env_file = tmp_path / "settings.env"
+    env_file.write_text(NEW_ENV)
     return {
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "STUB": str(state),
-        "STUB_OLD_REVISION": OLD_REVISION,
+        "STUB_URL_PASSWORD": URL_PASSWORD,
         "FLEET_SWARM_ENV": str(env_file),
         "FLEET_SWARM_OVERRIDE": str(tmp_path / "override.yaml"),
-        "FLEET_SWARM_LOCAL_IMAGES": "1",
     }
 
 
-def _run(script: str, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    script: str, env: dict[str, str], *args: str, stdin: str = ""
+) -> subprocess.CompletedProcess[str]:
+    path = ROOT / script if "/" in script else SWARM / script
     return subprocess.run(  # noqa: S603 -- fixed argument list
-        [BASH, str(SWARM / script), *args],
+        [BASH, str(path), *args],
         env=env,
         capture_output=True,
         text=True,
         check=False,
-        timeout=60,
+        timeout=120,
+        input=stdin,
     )
 
 
+def _ok(result: subprocess.CompletedProcess[str]) -> str:
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout + result.stderr
+
+
 def _calls(env: dict[str, str]) -> list[str]:
-    return (Path(env["STUB"]) / "calls.log").read_text().splitlines()
+    log = Path(env["STUB"]) / "calls.log"
+    return log.read_text().splitlines() if log.exists() else []
 
 
-# ---------------------------------------------------------------------------
-# update.sh: success only for the NEW task
-# ---------------------------------------------------------------------------
+def _index(env: dict[str, str], start: str) -> int:
+    return next(i for i, line in enumerate(_calls(env)) if line.startswith(start))
 
 
-def test_update_waits_until_the_new_task_runs(stub: dict[str, str]) -> None:
-    # Right after `stack deploy` the spec is already new but the old container
-    # is still healthy; that is not a successful update.
-    stub["STUB_NEW_AFTER"] = "3"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert "gesund mit" in result.stdout
-    assert int((Path(stub["STUB"]) / "polls").read_text()) == 4, "old task counted as success"
+def _env_text(env: dict[str, str]) -> str:
+    return Path(env["FLEET_SWARM_ENV"]).read_text()
 
 
-def test_update_fails_when_only_the_old_task_ever_runs(stub: dict[str, str]) -> None:
-    stub["STUB_NEW_AFTER"] = "never"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode != 0
-    assert "kein gesundes Ergebnis" in result.stderr
-    assert "gesund mit" not in result.stdout
-
-
-def test_update_accepts_a_task_that_is_already_the_new_one(stub: dict[str, str]) -> None:
-    # Re-running an unchanged update must stay a cheap success.
-    stub["STUB_NEW_AFTER"] = "0"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert int((Path(stub["STUB"]) / "polls").read_text()) == 1
-
-
-def test_update_fails_when_the_running_container_has_no_rollout_label(
-    stub: dict[str, str],
-) -> None:
-    # An old container from before the label existed must never count as the
-    # new task (and must not wait forever: the 180 s limit ends it).
-    stub["STUB_LABEL"] = "missing"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode != 0
-    assert "kein gesundes Ergebnis" in result.stderr
-    assert "gesund mit" not in result.stdout
-
-
-def test_update_reports_a_completed_rollback_as_failure(stub: dict[str, str]) -> None:
-    stub["STUB_SPEC"] = "old"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode != 0
-    assert "Rückfall abgeschlossen" in result.stderr
-
-
-# ---------------------------------------------------------------------------
-# admin.sh migrate: a snapshot first, always
-# ---------------------------------------------------------------------------
-
-
-def test_migrate_saves_a_snapshot_before_it_migrates(stub: dict[str, str], tmp_path: Path) -> None:
-    snapshot = tmp_path / "vor-migration.sqlite3"
-    stub["STUB_TASK"] = "none"
-    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(snapshot))
-    assert result.returncode == 0, result.stderr
-    assert snapshot.read_text().strip() == "SNAPSHOT-BYTES"
-    runs = [line for line in _calls(stub) if line.startswith("RUN ")]
-    assert runs == ["RUN backup", "RUN migrate"]
-
-
-def test_migrate_requires_a_snapshot_path(stub: dict[str, str]) -> None:
-    stub["STUB_TASK"] = "none"
-    result = _run("admin.sh", stub, "migrate", NEW_IMAGE)
-    assert result.returncode != 0
-    assert "NEUE_SNAPSHOT_DATEI" in result.stderr
-    assert not any(line.startswith("RUN ") for line in _calls(stub))
-
-
-def test_migrate_rejects_extra_arguments(stub: dict[str, str], tmp_path: Path) -> None:
-    stub["STUB_TASK"] = "none"
-    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(tmp_path / "s"), "zuviel")
-    assert result.returncode != 0
-    assert "NEUE_SNAPSHOT_DATEI" in result.stderr
-    assert not any(line.startswith("RUN ") for line in _calls(stub))
-
-
-def test_migrate_refuses_an_existing_snapshot_file(stub: dict[str, str], tmp_path: Path) -> None:
-    snapshot = tmp_path / "alt.sqlite3"
-    snapshot.write_text("nicht überschreiben")
-    stub["STUB_TASK"] = "none"
-    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(snapshot))
-    assert result.returncode != 0
-    assert snapshot.read_text() == "nicht überschreiben"
-    assert not any(line.startswith("RUN ") for line in _calls(stub))
-
-
-def test_migrate_does_not_run_when_the_snapshot_fails(stub: dict[str, str], tmp_path: Path) -> None:
-    snapshot = tmp_path / "vor-migration.sqlite3"
-    stub["STUB_TASK"] = "none"
-    stub["STUB_BACKUP_FAIL"] = "1"
-    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(snapshot))
-    assert result.returncode != 0
-    assert not snapshot.exists()
-    runs = [line for line in _calls(stub) if line.startswith("RUN ")]
-    assert "RUN migrate" not in runs
-
-
-def test_migrate_still_requires_a_stopped_fleet(stub: dict[str, str], tmp_path: Path) -> None:
-    result = _run("admin.sh", stub, "migrate", NEW_IMAGE, str(tmp_path / "s.sqlite3"))
-    assert result.returncode != 0
-    assert "admin.sh stop" in result.stderr
-    assert not any(line.startswith("RUN ") for line in _calls(stub))
-
-
-# ---------------------------------------------------------------------------
-# admin.sh restore: a failure inside sqlite_transfer still reports the ERR trap
-# ---------------------------------------------------------------------------
-
-
-def test_restore_failure_reports_that_fleet_stays_stopped(
-    stub: dict[str, str], tmp_path: Path
-) -> None:
-    snapshot = tmp_path / "snap.sqlite3"
-    snapshot.write_text("bytes")
-    stub["STUB_TASK"] = "none"
-    stub["STUB_RESTORE_FAIL"] = "1"
-    result = _run("admin.sh", stub, "restore", "--replace", str(snapshot))
-    assert result.returncode != 0
-    assert result.stderr.count("Restore fehlgeschlagen. Fleet bleibt gestoppt.") == 1
-    assert "DB wiederhergestellt" not in result.stdout
-
-
-# ---------------------------------------------------------------------------
-# optional external MariaDB (FLEET_DATABASE_SECRET)
-# ---------------------------------------------------------------------------
-
-
-def _with_database_secret(env: dict[str, str]) -> dict[str, str]:
-    env_file = Path(env["FLEET_SWARM_ENV"])
-    env_file.write_text(env_file.read_text() + "FLEET_DATABASE_SECRET=t_database_v1\n")
-    return env
-
-
-def _stack_deploy(env: dict[str, str]) -> str:
-    return next(line for line in _calls(env) if line.startswith("docker stack deploy"))
-
-
-def test_update_without_database_secret_deploys_only_the_sqlite_stack(
-    stub: dict[str, str],
-) -> None:
-    stub["STUB_NEW_AFTER"] = "0"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    deploy = _stack_deploy(stub)
-    assert f"--compose-file={SWARM / 'stack.yaml'}" in deploy
-    assert "stack.mariadb.yaml" not in deploy
-    assert not any("t_database_v1" in line for line in _calls(stub))
-
-
-def test_update_with_database_secret_checks_it_and_adds_the_mariadb_overlay(
-    stub: dict[str, str],
-) -> None:
-    _with_database_secret(stub)
-    stub["STUB_NEW_AFTER"] = "0"
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    calls = _calls(stub)
-    assert "docker secret inspect t_database_v1" in calls
-    deploy = _stack_deploy(stub)
-    assert f"--compose-file={SWARM / 'stack.yaml'}" in deploy
-    assert f"--compose-file={SWARM / 'stack.mariadb.yaml'}" in deploy
-
-
-@pytest.mark.parametrize(
-    ("mode", "args"),
-    [("backup", ["new.sqlite3"]), ("restore", ["--replace", "x"]), ("migrate", [NEW_IMAGE, "s"])],
-)
-def test_sqlite_maintenance_refuses_an_external_database(
-    stub: dict[str, str], tmp_path: Path, mode: str, args: list[str]
-) -> None:
-    _with_database_secret(stub)
-    result = _run("admin.sh", stub, mode, *[str(tmp_path / a) if "." in a else a for a in args])
-    assert result.returncode != 0
-    assert "gilt nur für SQLite" in result.stderr
-    assert not any(line.startswith("RUN ") for line in _calls(stub))
-
-
-def test_mariadb_overlay_mounts_the_url_secret_the_entrypoint_reads() -> None:
-    import yaml
-
-    overlay = yaml.safe_load((SWARM / "stack.mariadb.yaml").read_text())
-    base = yaml.safe_load((SWARM / "stack.yaml").read_text())
-    targets = {entry["target"] for entry in overlay["services"]["fleet"]["secrets"]}
-    base_targets = {entry["target"] for entry in base["services"]["fleet"]["secrets"]}
-    assert targets == base_targets | {"fleet_database_url"}
-    assert overlay["secrets"]["database"] == {"external": True, "name": "${FLEET_DATABASE_SECRET}"}
-    assert "/run/secrets/fleet_database_url" in (SWARM / "entrypoint.sh").read_text()
-    assert "FLEET_DATABASE_SECRET=" in (ROOT / ".env.example").read_text()
-
-
-# ---------------------------------------------------------------------------
-# Published port like Timetrack/Todolino, proxy overlay only via override.yaml
-# (card 5F4E8E9A)
-# ---------------------------------------------------------------------------
+def _set_env(env: dict[str, str], text: str) -> None:
+    Path(env["FLEET_SWARM_ENV"]).write_text(text)
 
 
 def _append_env(env: dict[str, str], text: str) -> None:
-    env_file = Path(env["FLEET_SWARM_ENV"])
-    env_file.write_text(env_file.read_text() + text)
+    _set_env(env, _env_text(env) + text)
+
+
+# --- update.sh: the template's options ---------------------------------------
+
+
+def test_update_help_lists_the_options_of_the_template(stub: dict[str, str]) -> None:
+    out = _ok(_run("update.sh", stub, "--help"))
+    for option in ("--env-file", "--tag", "--stack", "--dry-run", "--force", "--yes"):
+        assert option in out
+
+
+def test_update_rejects_an_unknown_option(stub: dict[str, str]) -> None:
+    assert _run("update.sh", stub, "--nope").returncode == 64
+
+
+def test_update_dry_run_changes_nothing_and_calls_no_docker(stub: dict[str, str]) -> None:
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--dry-run"))
+    assert "Dry run" in out
+    assert _env_text(stub) == NEW_ENV
+    assert not [c for c in _calls(stub) if c.startswith("docker")]
+
+
+def test_update_migrates_before_it_rolls_out(stub: dict[str, str]) -> None:
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    migrate_spec = _index(stub, "STACK migrate")
+    migration = _index(stub, "docker service update")
+    rollout = _index(stub, "STACK full")
+    assert migrate_spec < migration < rollout
+    new = f"{REPO}:sha-2222222@sha256:"
+    assert new in _calls(stub)[migration] and "t_migrate" in _calls(stub)[migration]
+    assert new in _calls(stub)[rollout]
+    assert "FLEET_IMAGE_TAG=sha-2222222" in _env_text(stub)
+    assert "gesund mit" in out
+    # Like the template, the run ends with the table of the running tasks.
+    assert _index(stub, "docker service ps t_fleet --filter desired-state=running") > rollout
+    # The lock is gone again.
+    assert not (Path(stub["STUB"]) / "config_t_deployment-lock").exists()
+
+
+def test_update_finds_the_newest_sha_tag_on_the_registry(stub: dict[str, str]) -> None:
+    out = _ok(_run("update.sh", stub, "--yes"))
+    assert "latest was built from commit abcdef0 -> sha-abcdef0" in out
+    assert "FLEET_IMAGE_TAG=sha-abcdef0" in _env_text(stub)
+
+
+def test_update_does_nothing_on_the_current_tag_unless_forced(stub: dict[str, str]) -> None:
+    out = _ok(_run("update.sh", stub, "--tag", "sha-1111111", "--yes"))
+    assert "Nothing to do" in out and "--force" in out
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+    _ok(_run("update.sh", stub, "--tag", "sha-1111111", "--yes", "--force"))
+    assert _index(stub, "docker service update") < _index(stub, "STACK full")
+
+
+def test_update_without_confirmation_aborts(stub: dict[str, str]) -> None:
+    result = _run("update.sh", stub, "--tag", "sha-2222222", stdin="n\n")
+    assert result.returncode != 0
+    assert "Database backed up?" in result.stdout
+    assert _env_text(stub) == NEW_ENV
+
+
+def test_failed_migration_restores_the_env_file_and_rolls_nothing_out(
+    stub: dict[str, str],
+) -> None:
+    stub["STUB_MIGRATE"] = "failed"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "Migration failed" in result.stderr
+    assert not [c for c in _calls(stub) if c.startswith("STACK full")]
+    assert _env_text(stub) == NEW_ENV
+
+
+def test_update_stops_while_another_deploy_holds_the_lock(stub: dict[str, str]) -> None:
+    (Path(stub["STUB"]) / "config_t_deployment-lock").write_text("other\n")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "Deploy-Sperre t_deployment-lock besteht bereits" in result.stdout
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+@pytest.mark.parametrize("state", ["rollback_completed", "paused"])
+def test_update_reports_a_rollback_as_failure(stub: dict[str, str], state: str) -> None:
+    stub["STUB_ROLLOUT"] = state
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "rollout did not succeed" in result.stderr
+
+
+def test_update_waits_until_the_new_task_runs(stub: dict[str, str]) -> None:
+    stub["STUB_NEW_AFTER"] = "3"
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert int((Path(stub["STUB"]) / "polls").read_text()) > 3
+
+
+def test_update_shows_what_is_new_since_the_running_revision(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    history, running = typical_history(tmp_path / "history")
+    labels = Path(stub["STUB"]) / "labels"
+    labels.mkdir()
+    new = f"{REPO}:sha-2222222@sha256:{1:064d}"
+    stub["STUB_LIVE_IMAGE"] = "running-image"
+    safe = new.replace("/", "_").replace(":", "_").replace("@", "_")
+    (labels / f"{safe}.{CHANGES_LABEL}").write_text(
+        history.label()
+    )
+    (labels / f"running-image.{REVISION_LABEL}").write_text(running)
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert "Was ist neu" in out
+    assert out.index("Was ist neu") < out.index("Confirmation skipped")
+
+
+# --- takeover of installations from before ------------------------------------
+
+
+def test_update_takes_over_an_installation_from_before(stub: dict[str, str]) -> None:
+    _set_env(stub, OLD_ENV)
+    stub["STUB_LIVE_IMAGE"] = f"{REPO}@sha256:{9:064d}"
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    text = _env_text(stub)
+    assert "FLEET_IMAGE_TAG=sha-2222222" in text
+    assert "\nFLEET_IMAGE_REF=" not in "\n" + text
+    # Everything else stays, including the unquoted value with a space.
+    assert "FLEET_WEBAUTHN_RP_NAME=thermoctl fleet\n" in text
+    assert Path(stub["FLEET_SWARM_ENV"] + ".bak").read_text() == OLD_ENV
+    assert "FLEET_IMAGE_REF" in out
+    # SQLite installation: no database secret in the deployed stack.
+    stack = (Path(stub["STUB"]) / "stack_full.yaml").read_text()
+    assert "db_password" not in stack
+
+
+@pytest.mark.parametrize("ref", [f"{REPO}@sha256:{7:064d}", "fleet-local:next"])
+def test_old_call_with_an_image_reference_still_works(stub: dict[str, str], ref: str) -> None:
+    stub["FLEET_SWARM_LOCAL_IMAGES"] = "1"
+    out = _ok(_run("update.sh", stub, ref))
+    assert "Hinweis" in out and "--tag" in out
+    assert f"image={ref} " in _calls(stub)[_index(stub, "STACK full")]
+
+
+def test_old_call_with_a_version_tag_becomes_the_tag(stub: dict[str, str]) -> None:
+    out = _ok(_run("update.sh", stub, "sha-2222222"))
+    assert "Hinweis" in out
+    assert "FLEET_IMAGE_TAG=sha-2222222" in _env_text(stub)
+
+
+URL_ENV = NEW_ENV + "FLEET_DATABASE_SECRET=t_database_v1\n"
+
+
+def test_update_takes_over_the_old_url_secret(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    stub["STUB_FRESH"] = "1"
+    for name in ("t_database_v1", "totp", "alerts"):
+        (Path(stub["STUB"]) / f"secret_{name}").write_text("x")
+    (Path(stub["STUB"]) / "volume").write_text("")
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    text = _env_text(stub)
+    for line in ("DB_HOST=db.test", "DB_PORT=3307", "DB_NAME=fleetdb", "DB_USER=fleetuser",
+                 "DB_PASSWORD_SECRET=t_db_password"):
+        assert line in text
+    assert "FLEET_DATABASE_SECRET" not in text
+    assert (Path(stub["STUB"]) / "secret_t_db_password").read_text() == URL_PASSWORD
+    assert Path(stub["FLEET_SWARM_ENV"] + ".vor-db-umstellung").read_text() == URL_ENV
+    stack = (Path(stub["STUB"]) / "stack_full.yaml").read_text()
+    assert "db_password" in stack
+
+
+@pytest.mark.parametrize("failure", ["STUB_URL_FAIL", "STUB_DB_FAIL"])
+def test_failed_url_takeover_changes_nothing(stub: dict[str, str], failure: str) -> None:
+    _set_env(stub, URL_ENV)
+    stub[failure] = "1"
+    assert _run("update.sh", stub, "--tag", "sha-2222222", "--yes").returncode != 0
+    assert _env_text(stub) == URL_ENV
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+def test_update_rejects_both_database_ways_at_once(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV + "DB_HOST=db.test\n")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "FLEET_DATABASE_SECRET" in result.stderr
+
+
+@pytest.mark.parametrize("line", ["DB_HOST=db:3306", "DB_HOST=127.0.0.1", "DB_PORT=0"])
+def test_update_rejects_invalid_database_fields(stub: dict[str, str], line: str) -> None:
+    _append_env(stub, "DB_HOST=db.test\n" + line + "\n")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert line.split("=")[0] in result.stderr
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+def test_update_with_db_host_passes_defaults_and_keeps_the_secret(stub: dict[str, str]) -> None:
+    _append_env(stub, "DB_HOST=db.test\n")
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    line = _calls(stub)[_index(stub, "STACK full")]
+    assert "db=db.test|3306|fleet|fleet secret=t_db_password" in line
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "abc"])
+def test_update_rejects_an_invalid_published_port(stub: dict[str, str], port: str) -> None:
+    _append_env(stub, f"PUBLISHED_PORT={port}\n")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "PUBLISHED_PORT" in result.stderr
+
+
+def test_update_with_proxy_network_but_no_override_stops(stub: dict[str, str]) -> None:
+    _append_env(stub, "FLEET_PROXY_NETWORK=fleet-proxy\n")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "override.example.yaml" in result.stderr
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+def test_update_with_override_deploys_it(stub: dict[str, str]) -> None:
+    _append_env(stub, "FLEET_PROXY_NETWORK=fleet-proxy\n")
+    shutil.copy(SWARM / "override.example.yaml", stub["FLEET_SWARM_OVERRIDE"])
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    deploys = [c for c in _calls(stub) if c.startswith("docker stack deploy")]
+    assert stub["FLEET_SWARM_OVERRIDE"] in deploys[-1]
+
+
+# --- setup.sh -----------------------------------------------------------------
+
+ANSWERS = (
+    "FLEET_PUBLIC_URL=https://fleet.example.org\nFLEET_UI_TRUSTED_PROXIES=10.0.0.0/24\n"
+    "DB_HOST=db.test\nCHECK_NETWORK=dbnet\n"
+)
+
+
+def _setup(stub: dict[str, str], tmp_path: Path, answers: str, *args: str,
+           ) -> tuple[subprocess.CompletedProcess[str], Path]:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    answers_file = tmp_path / "answers"
+    answers_file.write_text(answers)
+    target = tmp_path / "new.env"
+    result = _run(
+        "setup.sh", stub, "--non-interactive", "--env-file", str(target),
+        "--answers-file", str(answers_file), "--stack", "t", "--tag", "sha-2222222", *args,
+    )
+    return result, target
+
+
+def test_setup_help_lists_the_options_of_the_template(stub: dict[str, str]) -> None:
+    out = _ok(_run("setup.sh", stub, "--help"))
+    for option in ("--env-file", "--answers-file", "--non-interactive", "--reconfigure", "--stack",
+                   "--tag", "--swarm-init", "--skip-checks", "--no-deploy", "--dry-run", "--yes"):
+        assert option in out
+
+
+def test_setup_checks_the_database_creates_secrets_and_deploys(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD={DB_PASSWORD}\n")
+    _ok(result)
+    check = _calls(stub)[_index(stub, "docker run --rm --network dbnet")]
+    assert "mariadb:12.3" in check and "select 1" in check and DB_PASSWORD not in check
+    text = target.read_text()
+    for line in ("FLEET_STACK=t", "FLEET_IMAGE_TAG=sha-2222222", "DB_HOST=db.test",
+                 "DB_PASSWORD_SECRET=t_db_password", "PUBLISHED_PORT=28000", "FLEET_NODE_ID=NODE1",
+                 "FLEET_TOTP_SECRET=t_totp_v1", "FLEET_ALERTS_SECRET=t_alerts_v1"):
+        assert line in text
+    assert DB_PASSWORD not in text
+    assert (target.stat().st_mode & 0o777) == 0o600
+    assert (Path(stub["STUB"]) / "secret_t_db_password").read_text() == DB_PASSWORD
+    assert (Path(stub["STUB"]) / "secret_t_totp_v1").read_text()
+    assert _index(stub, "docker service update") < _index(stub, "STACK full")
+    # What setup just wrote has to pass the check (empty values mean "default").
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+
+
+def test_setup_asks_for_the_name_of_the_password_secret(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    answers = tmp_path / "answers"
+    answers.write_text(ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\n"
+                       f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\n")
+    target = tmp_path / "new.env"
+    # Prompts need a terminal; everything but the secret name comes from the answers file.
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b"\n\nmy_db_secret\n")  # stack name, image tag, secret name
+        result = subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
+             "--answers-file", str(answers), "--stack", "t", "--tag", "sha-2222222",
+             "--no-deploy", "--yes"],
+            env=stub, stdin=slave, capture_output=True, text=True, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    _ok(result)
+    assert "DB_PASSWORD_SECRET=my_db_secret" in target.read_text()
+    assert (Path(stub["STUB"]) / "secret_my_db_secret").read_text() == DB_PASSWORD
+
+
+def test_setup_creates_nothing_when_the_database_is_not_usable(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_DB_FAIL"] = "1"
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n")
+    assert result.returncode != 0
+    assert not target.exists()
+    assert not list(Path(stub["STUB"]).glob("secret_*"))
+
+
+def test_setup_with_an_empty_db_host_uses_sqlite(stub: dict[str, str], tmp_path: Path) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS.replace("DB_HOST=db.test", "DB_HOST="),
+                            "--no-deploy")
+    _ok(result)
+    assert "\nDB_HOST=\n" in target.read_text()
+    assert not (Path(stub["STUB"]) / "secret_t_db_password").exists()
+
+
+def test_setup_dry_run_calls_no_docker(stub: dict[str, str], tmp_path: Path) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS, "--dry-run")
+    assert "Trockenlauf" in _ok(result)
+    assert not target.exists()
+    assert not [c for c in _calls(stub) if c.startswith("docker")]
+
+
+def test_old_setup_call_still_works_with_a_hint(stub: dict[str, str], tmp_path: Path) -> None:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    stub["SETUP_DB_HOST"] = ""
+    stub["FLEET_SWARM_ENV"] = str(tmp_path / "new.env")
+    out = _ok(_run("setup.sh", stub, "sha-2222222", "t"))
+    assert "Hinweis" in out and "--non-interactive" in out
+    text = (tmp_path / "new.env").read_text()
+    assert "FLEET_IMAGE_TAG=sha-2222222" in text and "FLEET_STACK=t" in text
+    # As before: nothing is rolled out.
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+# --- settings.sh: the template's options ---------------------------------------
+
+
+def test_settings_set_get_unset_with_backup(stub: dict[str, str]) -> None:
+    _ok(_run("settings.sh", stub, "--set", "PUBLISHED_PORT=28111"))
+    assert "PUBLISHED_PORT=28111" in _env_text(stub)
+    assert _ok(_run("settings.sh", stub, "--get", "PUBLISHED_PORT")).strip() == "28111"
+    backups = list(Path(stub["FLEET_SWARM_ENV"]).parent.glob("settings.env.bak.*"))
+    assert backups
+    _ok(_run("settings.sh", stub, "--unset", "PUBLISHED_PORT"))
+    assert "#PUBLISHED_PORT=28111" in _env_text(stub)
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+def test_settings_rejects_bad_values_and_secrets(stub: dict[str, str]) -> None:
+    for pair in ("PUBLISHED_PORT=0", "DB_PASSWORD=x", "FLEET_NODE_ID=other"):
+        assert _run("settings.sh", stub, "--set", pair).returncode != 0
+    assert _env_text(stub) == NEW_ENV
+
+
+def test_settings_list_info_and_check(stub: dict[str, str]) -> None:
+    listing = _ok(_run("settings.sh", stub, "--list"))
+    assert "PUBLISHED_PORT" in listing and "28000" in listing
+    assert "Firewall" in _ok(_run("settings.sh", stub, "--info", "PUBLISHED_PORT"))
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--check"))
+    _set_env(stub, NEW_ENV.replace("https://fleet.example.org", ""))
+    # setup.sh allows "later" for both: a hint, never a block (settings could not apply anything).
+    _set_env(stub, NEW_ENV.replace("https://fleet.example.org", "").replace("10.0.0.0/24", ""))
+    out = _ok(_run("settings.sh", stub, "--check"))
+    assert "0 Fehler" in out and "FLEET_PUBLIC_URL" in out and "FLEET_UI_TRUSTED_PROXIES" in out
+    _set_env(stub, NEW_ENV.replace("https://fleet.example.org", "http://fleet.example.org"))
+    result = _run("settings.sh", stub, "--check")
+    assert result.returncode == 1 and "FLEET_PUBLIC_URL" in result.stdout
+
+
+def test_settings_secret_file_creates_the_secret_without_showing_it(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_FRESH"] = "1"
+    source = tmp_path / "pw"
+    source.write_text(DB_PASSWORD + "\n")
+    _append_env(stub, "DB_HOST=db.test\n")
+    out = _ok(_run("settings.sh", stub, "--set", "DB_PASSWORD_SECRET=t_db_password_v2",
+                   "--secret-file", f"DB_PASSWORD={source}"))
+    assert (Path(stub["STUB"]) / "secret_t_db_password_v2").read_text() == DB_PASSWORD
+    assert DB_PASSWORD not in out and DB_PASSWORD not in _env_text(stub)
+    alerts = tmp_path / "alerts"
+    alerts.write_text("FLEET_ALERT_SMTP_PASSWORD=geheim\n")
+    _ok(_run("settings.sh", stub, "--set", "FLEET_ALERTS_SECRET=t_alerts_v2",
+             "--secret-file", f"FLEET_ALERTS={alerts}"))
+    assert "geheim" in (Path(stub["STUB"]) / "secret_t_alerts_v2").read_text()
+    alerts.write_text("ANDERES=1\n")
+    assert _run("settings.sh", stub, "--set", "FLEET_ALERTS_SECRET=t_alerts_v3",
+                "--secret-file", f"FLEET_ALERTS={alerts}").returncode != 0
+
+
+# --- the other old commands ----------------------------------------------------
+
+
+def test_old_healthcheck_on_the_host_still_answers(stub: dict[str, str]) -> None:
+    stub["STUB_LIVE_IMAGE"] = "img"
+    out = _ok(_run("healthcheck.sh", stub))
+    assert "t_fleet: gesund mit img." in out and "Hinweis" in out
+
+
+def test_old_admin_migrate_hands_over_to_update(stub: dict[str, str], tmp_path: Path) -> None:
+    snapshot = tmp_path / "snapshot.sqlite3"
+    (Path(stub["STUB"]) / "replicas").write_text("0")
+    stub["STUB_TASK"] = "none"
+    stub["FLEET_SWARM_LOCAL_IMAGES"] = "1"
+    stub["STUB_LIVE_IMAGE"] = "fleet:old"
+    result = _run("admin.sh", stub, "migrate", "sha-2222222", str(snapshot))
+    assert "Hinweis" in result.stderr and "update.sh" in result.stderr
+    assert snapshot.read_text() == "SNAPSHOT-BYTES\n"
+    assert _index(stub, "docker run") < _index(stub, "docker service update")
+
+
+def test_sqlite_maintenance_refuses_mariadb(stub: dict[str, str]) -> None:
+    _append_env(stub, "DB_HOST=db.test\n")
+    result = _run("admin.sh", stub, "backup", "x")
+    assert result.returncode != 0 and "mariadb-dump" in result.stderr
+
+
+# --- stack and entrypoint ------------------------------------------------------
+
+
+def _stack() -> dict:
+    import yaml
+
+    return yaml.safe_load((SWARM / "stack.yaml").read_text())
+
+
+def test_stack_has_the_database_in_the_base_file_and_a_migrate_job() -> None:
+    stack = _stack()
+    migrate, fleet = stack["services"]["migrate"], stack["services"]["fleet"]
+    assert migrate["command"] == ["migrate"]
+    assert migrate["deploy"]["replicas"] == 0
+    assert migrate["deploy"]["restart_policy"] == {"condition": "none"}
+    for service in (migrate, fleet):
+        env = service["environment"]
+        assert env["DB_HOST"] == "${DB_HOST:-}"
+        assert env["DB_PASSWORD_FILE"] == "/run/secrets/db_password"
+    name = stack["secrets"]["database"]["name"]
+    assert name == "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}"
+    assert not (SWARM / "stack.mariadb.yaml").exists()
 
 
 def test_stack_publishes_the_port_through_the_routing_mesh() -> None:
-    import yaml
-
-    stack = yaml.safe_load((SWARM / "stack.yaml").read_text())
+    stack = _stack()
     fleet = stack["services"]["fleet"]
     assert fleet["ports"] == [
-        {
-            "target": 8000,
-            "published": "${PUBLISHED_PORT:-28000}",
-            "protocol": "tcp",
-            "mode": "ingress",
-        }
+        {"target": 8000, "published": "${PUBLISHED_PORT:-28000}", "protocol": "tcp",
+         "mode": "ingress"}
     ]
-    # No mandatory overlay: the proxy network is optional (override.yaml).
-    assert "networks" not in fleet
-    assert "networks" not in stack
+    assert fleet["deploy"]["replicas"] == "${FLEET_REPLICAS:-1}"
+    assert fleet["deploy"]["update_config"]["order"] == "stop-first"
     text = (SWARM / "stack.yaml").read_text()
     assert "FLEET_UI_TRUSTED_PROXIES" in text and "firewall" in text.lower()
 
@@ -390,257 +703,313 @@ def test_override_example_attaches_the_existing_proxy_overlay() -> None:
     import yaml
 
     override = yaml.safe_load((SWARM / "override.example.yaml").read_text())
-    # docker stack deploy refuses files with different versions.
-    assert override["version"] == yaml.safe_load((SWARM / "stack.yaml").read_text())["version"]
+    assert override["version"] == _stack()["version"]
     assert override["services"]["fleet"]["networks"] == {"proxy": {"aliases": ["${FLEET_STACK}"]}}
-    proxy = override["networks"]["proxy"]
-    assert proxy["external"] is True
-    assert proxy["name"].startswith("${FLEET_PROXY_NETWORK:?")
 
 
-def _docker_stack_config_available() -> bool:
-    docker = shutil.which("docker")
-    if docker is None:
-        return False
-    probe = subprocess.run(  # noqa: S603 -- fixed argument list
-        [docker, "stack", "config", "--help"], capture_output=True, check=False
+def _entrypoint(env: dict[str, str], command: list[str], tmp_path: Path,
+                ) -> subprocess.CompletedProcess[str]:
+    fake = tmp_path / "bin-python"
+    fake.mkdir(exist_ok=True)
+    link = fake / "python"
+    if not link.exists():
+        # A symlink would lose the virtualenv; a wrapper keeps it.
+        link.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        link.chmod(0o755)
+    full = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "PYTHONPATH": str(ROOT), **env}
+    return subprocess.run(  # noqa: S603 -- fixed argument list
+        ["/bin/sh", str(SWARM / "entrypoint.sh"), *command],
+        env=full, capture_output=True, text=True, check=False, timeout=60, cwd=ROOT,
     )
-    return probe.returncode == 0
 
 
-@pytest.mark.skipif(not _docker_stack_config_available(), reason="docker stack config missing")
-def test_docker_renders_stack_with_and_without_override() -> None:
-    import yaml
-
-    env = {
-        **os.environ,
-        "FLEET_IMAGE": "fleet:1",
-        "FLEET_STACK": "thermoctl-fleet",
-        "FLEET_NODE_ID": "n",
-        "FLEET_TOTP_SECRET": "t",
-        "FLEET_ALERTS_SECRET": "a",
-        "FLEET_ENTRYPOINT_CONFIG": "e",
-        "FLEET_ROLLOUT_REV": "r",
-        "PUBLISHED_PORT": "28111",
-    }
-    env.pop("FLEET_PROXY_NETWORK", None)
-
-    def render(*files: str, **extra: str) -> subprocess.CompletedProcess[str]:
-        args = [f"--compose-file={SWARM / name}" for name in files]
-        return subprocess.run(  # noqa: S603 -- fixed argument list
-            [shutil.which("docker") or "docker", "stack", "config", *args],
-            env={**env, **extra},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-    plain = render("stack.yaml")
-    assert plain.returncode == 0, plain.stderr
-    fleet = yaml.safe_load(plain.stdout)["services"]["fleet"]
-    assert fleet["ports"] == [
-        {"mode": "ingress", "target": 8000, "published": 28111, "protocol": "tcp"}
-    ]
-    assert "networks" not in fleet
-
-    merged = render("stack.yaml", "override.example.yaml", FLEET_PROXY_NETWORK="fleet-proxy")
-    assert merged.returncode == 0, merged.stderr
-    rendered = yaml.safe_load(merged.stdout)
-    assert rendered["services"]["fleet"]["networks"] == {"proxy": {"aliases": ["thermoctl-fleet"]}}
-    assert rendered["services"]["fleet"]["ports"] == fleet["ports"]
-    assert rendered["networks"]["proxy"] == {"name": "fleet-proxy", "external": True}
-
-    missing = render("stack.yaml", "override.example.yaml")
-    assert missing.returncode != 0
-    assert "FLEET_PROXY_NETWORK" in missing.stderr
+def test_entrypoint_migrates_and_accepts_a_database_ahead_of_the_image(tmp_path: Path) -> None:
+    database = tmp_path / "fleet.sqlite3"
+    env = {"FLEET_DATABASE_URL": f"sqlite:///{database}", "DB_HOST": ""}
+    first = _entrypoint(env, ["migrate"], tmp_path)
+    assert first.returncode == 0, first.stderr
+    with sqlite3.connect(database) as connection:
+        head = connection.execute("select version_num from alembic_version").fetchone()[0]
+        # Behind: one revision back is migrated again, with a snapshot first.
+        connection.execute("update alembic_version set version_num = ?", ("from-a-newer-image",))
+    ahead = _entrypoint(env, ["migrate"], tmp_path)
+    assert ahead.returncode == 0, ahead.stderr
+    assert "neuer als dieses Image" in ahead.stdout
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("select version_num from alembic_version").fetchone()[0] != head
 
 
-def test_update_without_proxy_network_needs_no_overlay(stub: dict[str, str]) -> None:
-    result = _run("update.sh", stub, NEW_IMAGE)
+@pytest.mark.sqlite_only("snapshot of the SQLite file, written by a separate process")
+def test_entrypoint_keeps_a_sqlite_snapshot_before_it_migrates(tmp_path: Path) -> None:
+    from alembic import command
+
+    from fleet.storage import _alembic_config
+
+    database = tmp_path / "fleet.sqlite3"
+    url = f"sqlite:///{database}"
+    command.upgrade(_alembic_config(url), "head-1")
+    result = _entrypoint({"FLEET_DATABASE_URL": url, "DB_HOST": ""}, ["migrate"], tmp_path)
     assert result.returncode == 0, result.stderr
-    assert not any(line.startswith("docker network") for line in _calls(stub))
-    assert "override" not in _stack_deploy(stub)
-    assert (Path(stub["STUB"]) / "published_port").read_text() == "unset"
+    assert list(tmp_path.glob("fleet.sqlite3.vor-*"))
 
 
-def test_update_passes_the_published_port_from_stack_env(stub: dict[str, str]) -> None:
-    _append_env(stub, "PUBLISHED_PORT=28123\n")
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert (Path(stub["STUB"]) / "published_port").read_text() == "28123"
+def test_entrypoint_builds_a_database_url_that_keeps_every_character(tmp_path: Path) -> None:
+    from sqlalchemy.engine import make_url
 
-
-@pytest.mark.parametrize("port", ["0", "65536", "80a", "-1"])
-def test_update_rejects_an_invalid_published_port(stub: dict[str, str], port: str) -> None:
-    _append_env(stub, f"PUBLISHED_PORT={port}\n")
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode != 0
-    assert "PUBLISHED_PORT" in result.stderr
-    log = Path(stub["STUB"]) / "calls.log"
-    assert not log.exists() or "stack deploy" not in log.read_text()
-
-
-def test_update_with_proxy_network_but_no_override_stops_with_the_way_back(
-    stub: dict[str, str],
-) -> None:
-    # Existing installation (setup with overlay): without override.yaml the
-    # proxy would silently lose the route to the fleet alias.
-    _append_env(stub, "FLEET_PROXY_NETWORK=proxy\n")
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode != 0
-    assert "override.example.yaml" in result.stderr
-    assert not any("stack deploy" in line for line in _calls(stub))
-
-
-def test_update_with_override_checks_the_overlay_and_deploys_it(stub: dict[str, str]) -> None:
-    _append_env(stub, "FLEET_PROXY_NETWORK=proxy\n")
-    override = Path(stub["FLEET_SWARM_OVERRIDE"])
-    override.write_text((SWARM / "override.example.yaml").read_text())
-    result = _run("update.sh", stub, NEW_IMAGE)
-    assert result.returncode == 0, result.stderr
-    calls = _calls(stub)
-    assert any(
-        line.startswith("docker network inspect") and line.endswith(" proxy") for line in calls
+    secret = tmp_path / "db_password"
+    secret.write_text(DB_PASSWORD + "\n")
+    result = _entrypoint(
+        {"DB_HOST": "db.test", "DB_PORT": "3306", "DB_NAME": "fleet", "DB_USER": "fleet",
+         "DB_PASSWORD_FILE": str(secret)},
+        ["db", "sh", "-c", 'printf %s "$FLEET_DATABASE_URL"'], tmp_path,
     )
-    deploy = _stack_deploy(stub)
-    assert deploy.index("stack.yaml") < deploy.index(f"--compose-file={override}")
-
-
-def test_setup_needs_no_proxy_overlay(stub: dict[str, str]) -> None:
-    Path(stub["FLEET_SWARM_ENV"]).unlink()
-    stub["STUB_NO_SERVICE"] = "1"
-    result = _run("setup.sh", stub, NEW_IMAGE, "t")
     assert result.returncode == 0, result.stderr
-    assert not any(line.startswith("docker network") for line in _calls(stub))
-    settings = Path(stub["FLEET_SWARM_ENV"]).read_text()
-    assert "FLEET_PROXY_NETWORK=\n" in settings
-    assert "PUBLISHED_PORT=\n" in settings
-    assert "FLEET_STACK=t\n" in settings
+    url = make_url(result.stdout)
+    assert url.password == DB_PASSWORD and url.host == "db.test"
 
 
-def test_setup_rejects_the_old_overlay_argument(stub: dict[str, str]) -> None:
-    Path(stub["FLEET_SWARM_ENV"]).unlink()
-    result = _run("setup.sh", stub, NEW_IMAGE, "t", "proxy")
-    assert result.returncode != 0
-    assert "override.example.yaml" in result.stderr
+# --- linting --------------------------------------------------------------------
 
 
-def test_settings_check_without_overlay(stub: dict[str, str]) -> None:
-    _append_env(stub, "FLEET_PUBLIC_URL=https://fleet.test\nFLEET_UI_TRUSTED_PROXIES=10.0.0.0/24\n")
-    result = _run("settings.sh", stub, "--check")
-    assert result.returncode == 0, result.stderr
-    assert not any(line.startswith("docker network") for line in _calls(stub))
-
-
-# ---------------------------------------------------------------------------
-# shellcheck finds the sourced files from any directory
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck not installed")
+@pytest.mark.skipif(shutil.which("shellcheck") is None, reason="shellcheck missing")
 @pytest.mark.parametrize(
-    "script", ["update.sh", "admin.sh", "setup.sh", "settings.sh", "healthcheck.sh"]
+    "script",
+    ["deploy/swarm/update.sh", "deploy/swarm/setup.sh", "deploy/swarm/settings.sh",
+     "deploy/swarm/admin.sh", "deploy/swarm/healthcheck.sh", "deploy/swarm/lib.sh",
+     "deploy/swarm/lock.sh", "scripts/swarm-deploy.sh"],
 )
 def test_shellcheck_follows_sourced_files_from_any_directory(script: str, tmp_path: Path) -> None:
-    # `source-path` hint: without it shellcheck reports SC1091/SC2154 unless
-    # it is started from the repository root.
     result = subprocess.run(  # noqa: S603 -- fixed argument list
-        [shutil.which("shellcheck") or "shellcheck", "-x", str(SWARM / script)],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=False,
+        [shutil.which("shellcheck") or "shellcheck", "-x", str(ROOT / script)],
+        capture_output=True, text=True, check=False, cwd=tmp_path,
     )
     assert result.returncode == 0, result.stdout
 
 
-# ---------------------------------------------------------------------------
-# update.sh: "Was ist neu" before anything changes (card 4B3FA1A8)
-# ---------------------------------------------------------------------------
-
-FLEET = "ghcr.io/magicalwig34653/thermoctl-fleet"
-LIVE_IMAGE = f"{FLEET}@sha256:{'a' * 64}"
-UPDATE_IMAGE = f"{FLEET}@sha256:{'b' * 64}"
-
-
-def _label_file(env: dict[str, str], image: str, label: str) -> Path:
-    labels = Path(env["STUB"]) / "labels"
-    labels.mkdir(exist_ok=True)
-    return labels / f"{image.replace('/', '_').replace(':', '_').replace('@', '_')}.{label}"
-
-
-def _label(env: dict[str, str], image: str, label: str, value: str) -> None:
-    _label_file(env, image, label).write_text(value)
-
-
-def _whats_new_setup(stub: dict[str, str], tmp_path: Path, *, with_list: bool = True) -> str:
-    history, running = typical_history(tmp_path / "history")
-    stub["STUB_LIVE_IMAGE"] = LIVE_IMAGE
-    stub["STUB_NEW_AFTER"] = "0"
-    _label(stub, LIVE_IMAGE, REVISION_LABEL, running)
-    _label(stub, UPDATE_IMAGE, REVISION_LABEL, history.head())
-    if with_list:
-        _label(stub, UPDATE_IMAGE, CHANGES_LABEL, history.label())
-    return running
-
-
-def test_update_shows_what_is_new_since_the_running_revision(
+def test_settings_menu_entries_are_unique_and_secrets_opens_its_group(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    _whats_new_setup(stub, tmp_path)
-    result = _run("update.sh", stub, UPDATE_IMAGE)
-    assert result.returncode == 0, result.stderr
-    out = result.stdout
-    assert "Was ist neu" in out
-    assert "- Export als CSV im Projektmenü" in out
-    assert "- Export merkt sich das letzte Format" in out
-    assert "- Fix the date parser for leap years" in out  # card id of the subject removed
-    for hidden in ("Running image change", "Ancient change", "Cover the export", "docs: status"):
-        assert hidden not in out
-    # The list comes before the rollout result.
-    assert out.index("Was ist neu") < out.index("gesund mit")
+    # A whiptail double: records every call, picks "Secrets" in the main menu, then cancels.
+    log = tmp_path / "whiptail.log"
+    double = tmp_path / "ui" / "whiptail"
+    double.parent.mkdir()
+    double.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\037" "$@" >> "$WT_LOG"; printf "\\036" >> "$WT_LOG"\n'
+        '[ -e "$WT_LOG.picked" ] && exit 1\n: > "$WT_LOG.picked"; printf Secrets >&2\n'
+    )
+    double.chmod(0o755)
+    stub["PATH"] = f"{double.parent}:{stub['PATH']}"
+    stub["WT_LOG"] = str(log)
+    stub["TERM"] = "xterm"
+    master, slave = pty.openpty()
+    try:
+        subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "settings.sh")],
+            env=stub, stdin=slave, stdout=slave, stderr=subprocess.PIPE, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    calls = [c.split("\x1f") for c in log.read_text().split("\x1e") if "--menu" in c]
+    main = calls[0]
+    # After --menu: text, height, width, list height, then tag/label pairs.
+    items = main[main.index("--menu") + 5 : -1]
+    tags = items[::2]
+    assert "Secrets" in tags and len(tags) == len(set(tags)), tags
+    assert "FLEET_TOTP_SECRET" in calls[1]
 
 
-def test_update_goes_on_with_a_hint_when_the_image_has_no_list(
+# --- Findings of the cross review ---------------------------------------------
+
+OVERRIDE = """services:
+  fleet:
+    networks:
+      proxy:
+        aliases: ["t"]
+  migrate:
+    networks:
+      proxy:
+networks:
+  proxy:
+    external: true
+    name: "proxy"
+"""
+
+
+def test_the_migration_job_gets_the_override_but_not_its_fleet_part(stub: dict[str, str]) -> None:
+    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text(OVERRIDE)
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    migrate = (Path(stub["STUB"]) / "files_migrate").read_text()
+    assert 'name: "proxy"' in migrate and "aliases" not in migrate and "\n  fleet:" not in migrate
+    assert "aliases" in (Path(stub["STUB"]) / "files_full").read_text()
+
+
+def test_the_running_version_gets_the_new_entrypoint_before_the_migration(
+    stub: dict[str, str],
+) -> None:
+    # Its old entrypoint refuses a newer database, so Swarm's rollback would not start.
+    stub["STUB_ENTRY_CONFIG"] = "t_entry_old"
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    switch = _index(stub, "docker service update --config-rm t_entry_old")
+    assert "target=/fleet-entrypoint.sh" in _calls(stub)[switch]
+    migration = next(i for i, c in enumerate(_calls(stub))
+                     if c.startswith("docker service update") and c.endswith("t_migrate"))
+    assert switch < migration
+
+
+def test_nothing_is_migrated_when_the_running_version_does_not_take_the_new_entrypoint(
+    stub: dict[str, str],
+) -> None:
+    stub["STUB_ENTRY_CONFIG"] = "t_entry_old"
+    stub["STUB_ROLLOUT"] = "rollback_completed"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "nichts migriert" in result.stderr
+    assert not [c for c in _calls(stub) if c.endswith("t_migrate")]
+    assert _env_text(stub) == NEW_ENV
+
+
+def test_entrypoint_still_reads_the_url_secret_of_older_stacks(tmp_path: Path) -> None:
+    secret = tmp_path / "url"
+    secret.write_text("sqlite:////from/secret.sqlite3")
+    result = _entrypoint(
+        {"FLEET_DATABASE_URL_FILE": str(secret), "DB_HOST": ""},
+        ["db", "printenv", "FLEET_DATABASE_URL"], tmp_path,
+    )
+    assert result.stdout.strip() == "sqlite:////from/secret.sqlite3", result.stderr
+
+
+@pytest.mark.sqlite_only("snapshot of the SQLite file, written by a separate process")
+def test_a_second_attempt_keeps_the_first_sqlite_snapshot(tmp_path: Path) -> None:
+    from alembic import command
+
+    from fleet.storage import _alembic_config
+
+    database = tmp_path / "fleet.sqlite3"
+    url = f"sqlite:///{database}"
+    command.upgrade(_alembic_config(url), "head-1")
+    before = database.read_bytes()
+    env = {"FLEET_DATABASE_URL": url, "DB_HOST": ""}
+    assert _entrypoint(env, ["migrate"], tmp_path).returncode == 0
+    database.write_bytes(before)
+    assert _entrypoint(env, ["migrate"], tmp_path).returncode == 0
+    assert len(list(tmp_path.glob("fleet.sqlite3.vor-*"))) == 2
+
+
+def test_update_stops_when_the_env_file_changed_while_it_asked(stub: dict[str, str]) -> None:
+    stub["STUB_RACE"] = "1"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "Env-Datei wurde geändert" in result.stderr
+    assert "FLEET_IMAGE_TAG=sha-9999999" in _env_text(stub)
+
+
+def test_the_url_helper_service_is_removed_when_reading_fails(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    stub["STUB_URL_PASSWORD_FAIL"] = "1"
+    assert _run("update.sh", stub, "--tag", "sha-2222222", "--yes").returncode != 0
+    created = _index(stub, "docker service create")
+    assert "docker service rm t_db-import" in _calls(stub)[created:]
+    assert _env_text(stub) == URL_ENV
+
+
+def test_a_digest_reference_is_remembered_in_the_env_file(stub: dict[str, str]) -> None:
+    ref = f"{REPO}@sha256:{'0' * 63}2"
+    _ok(_run("update.sh", stub, ref))
+    text = _env_text(stub)
+    assert f"FLEET_IMAGE_REF={ref}" in text and "FLEET_IMAGE_TAG" not in text
+
+
+def test_apply_in_settings_keeps_an_image_named_by_reference(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    _whats_new_setup(stub, tmp_path, with_list=False)
-    result = _run("update.sh", stub, UPDATE_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert "keine Änderungsliste im Image" in result.stdout
-    assert "gesund mit" in result.stdout
+    ref = f"{REPO}@sha256:{'0' * 63}2"
+    env = NEW_ENV.replace("FLEET_IMAGE_TAG=sha-1111111", f"FLEET_IMAGE_REF={ref}")
+    _set_env(stub, env + "FLEET_PUBLIC_URL=https://f.example.org\n"
+             "FLEET_UI_TRUSTED_PROXIES=10.0.0.1\n")
+    swarm = tmp_path / "copy" / "deploy" / "swarm"
+    shutil.copytree(SWARM, swarm)
+    shutil.copy(ROOT / ".env.example", tmp_path / "copy")
+    (swarm / "update.sh").write_text('#!/usr/bin/env bash\necho "$*" > "$STUB/update_args"\n')
+    ui = tmp_path / "ui"
+    ui.mkdir()
+    (ui / "whiptail").write_text(
+        '#!/usr/bin/env bash\ncase "$*" in *--yesno*) exit 0 ;; *--menu*) ;; *) exit 0 ;; esac\n'
+        'n=$(cat "$STUB/menus" 2>/dev/null || echo 0); echo $((n+1)) > "$STUB/menus"\n'
+        'case $n in 0) printf Anwenden >&2 ;; 1) printf A >&2 ;; *) exit 1 ;; esac\n'
+    )
+    (ui / "whiptail").chmod(0o755)
+    stub["PATH"] = f"{ui}:{stub['PATH']}"
+    stub["TERM"] = "xterm"
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b"\n")  # "Enter zum Zurueckkehren"
+        subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(swarm / "settings.sh")],
+            env=stub, stdin=slave, stdout=slave, stderr=subprocess.PIPE, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    args = (Path(stub["STUB"]) / "update_args").read_text().split()
+    assert ref in args and "--tag" not in args and "--force" in args
 
 
-def test_update_without_a_running_revision_shows_the_newest_entries(
+def test_the_hint_of_the_old_setup_call_names_a_command_that_works(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    _whats_new_setup(stub, tmp_path)
-    _label_file(stub, LIVE_IMAGE, REVISION_LABEL).unlink()
-    result = _run("update.sh", stub, UPDATE_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert "Laufende Revision unbekannt" in result.stdout
-    assert "- Export als CSV im Projektmenü" in result.stdout
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    stub["SETUP_DB_HOST"] = ""
+    stub["FLEET_SWARM_ENV"] = str(tmp_path / "new.env")
+    ref = f"{REPO}@sha256:{'0' * 63}2"
+    out = _ok(_run("setup.sh", stub, ref, "t"))
+    assert f"update.sh --env-file {tmp_path / 'new.env'} '{ref}'" in out
+    assert f"--tag {REPO}" not in out
 
 
-def test_update_says_so_when_the_running_revision_is_older_than_the_list(
+# --- Database URL (Lino 8.12.) --------------------------------------------------
+
+
+def test_setup_without_a_database_answer_does_not_fall_back_to_sqlite(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    history, _ = typical_history(tmp_path / "history")
-    stub["STUB_LIVE_IMAGE"] = LIVE_IMAGE
-    stub["STUB_NEW_AFTER"] = "0"
-    _label(stub, LIVE_IMAGE, REVISION_LABEL, "c0ffee" * 6)  # not in the list
-    _label(stub, UPDATE_IMAGE, REVISION_LABEL, history.head())
-    _label(stub, UPDATE_IMAGE, CHANGES_LABEL, history.label("--max", "3"))
-    result = _run("update.sh", stub, UPDATE_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert "nicht in der Liste" in result.stdout
+    result, target = _setup(stub, tmp_path, ANSWERS.replace("DB_HOST=db.test\n", ""))
+    assert result.returncode != 0
+    assert "MariaDB ist der Standard" in result.stdout + result.stderr
+    assert not target.exists()
 
 
-def test_update_shows_nothing_when_the_image_does_not_change(
-    stub: dict[str, str], tmp_path: Path
+@pytest.mark.parametrize(
+    ("stack", "secret"),
+    [("fleet", "thermoctl_fleet_db_password"), ("t", "t_db_password")],
+)
+def test_the_password_secret_has_the_product_name_for_the_default_stack(
+    stub: dict[str, str], tmp_path: Path, stack: str, secret: str
 ) -> None:
-    _whats_new_setup(stub, tmp_path)
-    stub["STUB_LIVE_IMAGE"] = UPDATE_IMAGE
-    result = _run("update.sh", stub, UPDATE_IMAGE)
-    assert result.returncode == 0, result.stderr
-    assert "Was ist neu" not in result.stdout
+    result, target = _setup(
+        stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy", "--stack", stack
+    )
+    _ok(result)
+    assert f"DB_PASSWORD_SECRET={secret}\n" in target.read_text()
+
+
+def test_update_takes_the_url_secret_over_even_on_the_current_tag(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    stub["STUB_LIVE_IMAGE"] = f"{REPO}:sha-1111111"
+    stub["STUB_FRESH"] = "1"
+    for name in ("t_database_v1", "totp", "alerts"):
+        (Path(stub["STUB"]) / f"secret_{name}").write_text("x")
+    (Path(stub["STUB"]) / "volume").write_text("")
+    _ok(_run("update.sh", stub, "--tag", "sha-1111111", "--yes"))
+    assert "FLEET_DATABASE_SECRET" not in _env_text(stub)
+    stack = (Path(stub["STUB"]) / "stack_full.yaml").read_text()
+    assert "fleet_database_url" not in stack and "target: db_password" in stack
+
+
+def test_a_deploy_never_starts_a_url_installation_on_sqlite(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    result = _run("scripts/swarm-deploy.sh", stub)
+    assert result.returncode != 0
+    assert "update.sh" in result.stderr
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]
