@@ -46,7 +46,7 @@ print_changes() {
 }
 
 # show_whats_new NEW_IMAGE [RUNNING_IMAGE [RUNNING_REVISION]]
-# RUNNING_REVISION is for a running image that a pull has already replaced (Compose, same tag): read it before the pull.
+# RUNNING_REVISION is for Compose, which has no running image reference: it reads it from the container before the pull.
 show_whats_new() {
   local new=$1 running=${2-} revision=${3-} list new_revision
   [[ -z "$running" || "$running" != "$new" ]] || return 0
