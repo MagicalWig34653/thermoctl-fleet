@@ -4,6 +4,10 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 mode=${1:-}
+# FLEET_E2E_DB=mariadb runs the same path against a real MariaDB container
+# that stands in for the external database server.
+database=${FLEET_E2E_DB:-sqlite}
+[[ "$database" == sqlite || "$database" == mariadb ]] || { echo 'FLEET_E2E_DB: sqlite oder mariadb' >&2; exit 2; }
 if [[ "$mode" != smoke && "$mode" != update ]]; then
   echo 'Usage: tools/swarm-e2e.sh smoke BASE_IMAGE | update BASE_IMAGE NEXT_IMAGE BROKEN_IMAGE' >&2
   exit 2
@@ -27,6 +31,8 @@ swarm="$root/deploy/swarm"
 stack="fleet-e2e-$(basename "$work" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 network="${stack}-proxy"
 proxy="${stack}-tls"
+db_server="${stack}-db"
+db_port=${FLEET_E2E_DB_PORT:-33306}
 port=${FLEET_E2E_PORT:-28000}
 cleanup() {
   result=$?
@@ -35,8 +41,10 @@ cleanup() {
     docker service logs --tail 50 "${stack}_fleet" >&2 || true
   fi
   docker rm -f "$proxy" >/dev/null 2>&1 || true
+  docker rm -f -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
-  docker secret rm "${stack}_totp_v1" "${stack}_alerts_v1" "${stack}_alerts_broken" >/dev/null 2>&1 || true
+  docker secret rm "${stack}_totp_v1" "${stack}_alerts_v1" "${stack}_alerts_broken" \
+    "${stack}_database_v1" "${stack}_database_v2" "${stack}_database_broken" >/dev/null 2>&1 || true
   docker volume rm "${stack}_data" >/dev/null 2>&1 || true
   while IFS= read -r config; do
     [[ "$config" == "${stack}_entry_"* ]] && docker config rm "$config" >/dev/null 2>&1 || true
@@ -57,12 +65,51 @@ sed -e 's|^FLEET_PUBLIC_URL=.*|FLEET_PUBLIC_URL=https://fleet.test|' \
   -e "s|^PUBLISHED_PORT=.*|PUBLISHED_PORT=$port|" \
   "$FLEET_SWARM_ENV" > "$work/configured"
 cat "$work/configured" > "$FLEET_SWARM_ENV"
+
+set_env() { # KEY VALUE
+  sed "s|^$1=.*|$1=$2|" "$FLEET_SWARM_ENV" > "$work/configured"
+  cat "$work/configured" > "$FLEET_SWARM_ENV"
+}
+
+# Passwords with characters that must survive the way into the container.
+db_password="Pw@:/%#?&+= x$(openssl rand -hex 12)"
+db_password_next="Neu!@:/%#$(openssl rand -hex 12)"
+db_root_password=$(openssl rand -hex 24)
+db_sql() { # statement -> output, as root on the MariaDB container
+  printf '%s\n' "$1" | MYSQL_PWD=$db_root_password docker exec -i -e MYSQL_PWD "$db_server" mariadb -uroot -N
+}
+database_url() { # password -> complete FLEET_DATABASE_URL (never printed to the log)
+  printf '%s' "$1" | docker run --rm -i --pull never --network none --entrypoint python "$base" -c \
+    'import sys; from urllib.parse import quote; print("mysql+pymysql://fleet:%s@%s:%s/fleet?charset=utf8mb4" % (quote(sys.stdin.read(), safe=""), sys.argv[1], sys.argv[2]), end="")' \
+    "$db_host" "$db_port"
+}
+if [[ "$database" == mariadb ]]; then
+  MARIADB_ROOT_PASSWORD=$db_root_password docker run -d --name "$db_server" \
+    -p "$db_port:3306" -e MARIADB_ROOT_PASSWORD mariadb:11.4 >/dev/null
+  for (( attempt=0; ; attempt++ )); do
+    docker exec "$db_server" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+    (( attempt < 60 )) || { echo 'MariaDB wurde nicht bereit' >&2; exit 1; }
+    sleep 2
+  done
+  db_host=$(docker info --format '{{.Swarm.NodeAddr}}')
+  db_sql "CREATE DATABASE fleet CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin;
+    CREATE USER 'fleet'@'%' IDENTIFIED BY '$db_password';
+    GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';"
+  # The documented way (docs/SWARM.md, "Externe MariaDB"): migrate, then keep
+  # the complete URL in a Docker secret.
+  url=$(database_url "$db_password")
+  FLEET_DATABASE_URL=$url docker run --rm --pull never -e FLEET_DATABASE_URL --entrypoint python "$base" \
+    -c 'import os; from fleet.storage import upgrade; upgrade(os.environ["FLEET_DATABASE_URL"])'
+  printf '%s' "$url" | docker secret create "${stack}_database_v1" - >/dev/null
+  set_env FLEET_DATABASE_SECRET "${stack}_database_v1"
+fi
+
 "$swarm/settings.sh" --check
 "$swarm/update.sh"
 "$swarm/healthcheck.sh"
 
 # Terminate TLS in a separate proxy on the default bridge; it reaches Fleet
-# through the published port of this node (host gateway).
+# through the published port of this node (its Swarm address).
 openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj '/CN=fleet.test' \
   -addext 'subjectAltName=DNS:fleet.test' -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
 cat > "$work/nginx.conf" <<CONF
@@ -84,12 +131,13 @@ http {
   }
 }
 CONF
-docker create --name "$proxy" --add-host fleet-node:host-gateway nginx:stable-alpine >/dev/null
+docker create --name "$proxy" --add-host "fleet-node:$(docker info --format '{{.Swarm.NodeAddr}}')" \
+  nginx:stable-alpine >/dev/null
 for file in nginx.conf tls.crt tls.key; do
   docker cp "$work/$file" "$proxy:/etc/nginx/$file"
 done
 docker start "$proxy" >/dev/null
-proxy_ip=$(docker inspect --format '{{.NetworkSettings.IPAddress}}' "$proxy")
+proxy_ip=$(docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' "$proxy")
 smoke_password=$(openssl rand -hex 24)
 provisioning_uri=$(
   printf '%s\n%s\n' "$smoke_password" "$smoke_password" |
@@ -139,29 +187,49 @@ ports=$(docker service inspect --format \
 # A real command inside the running task checks volume access and the key
 # loaded from the Swarm secret without displaying any secret contents.
 "$swarm/admin.sh" exec python -c '
-import os, sqlite3
+import os
+from sqlalchemy import text
+from fleet.storage import create_engine_from_url
 from fleet.totp_crypto import load_totp_key
 assert len(load_totp_key(os.environ["FLEET_TOTP_KEY"])) == 32
-with sqlite3.connect("/data/fleet.sqlite3") as db:
-    db.execute("CREATE TABLE swarm_smoke (value TEXT NOT NULL)")
-    db.execute("INSERT INTO swarm_smoke VALUES (?)", ("persists",))
+with create_engine_from_url(os.environ["FLEET_DATABASE_URL"]).begin() as db:
+    db.execute(text("CREATE TABLE swarm_smoke (value VARCHAR(20) NOT NULL)"))
+    db.execute(text("INSERT INTO swarm_smoke VALUES (:value)"), {"value": "persists"})
 '
-"$swarm/admin.sh" backup "$work/before.sqlite3"
-"$swarm/admin.sh" exec python -c '
+verify_row() {
+  "$swarm/admin.sh" exec python -c '
+import os, sys
+from sqlalchemy import text
+from fleet.storage import create_engine_from_url
+engine = create_engine_from_url(os.environ["FLEET_DATABASE_URL"])
+assert engine.url.get_backend_name() == ("sqlite" if sys.argv[1] == "sqlite" else "mysql")
+with engine.connect() as db:
+    assert [tuple(row) for row in db.execute(text("SELECT value FROM swarm_smoke"))] == [("persists",)]
+' "$database"
+}
+
+if [[ "$database" == sqlite ]]; then
+  "$swarm/admin.sh" backup "$work/before.sqlite3"
+  "$swarm/admin.sh" exec python -c '
 import sqlite3
 with sqlite3.connect("/data/fleet.sqlite3") as db:
     db.execute("DELETE FROM swarm_smoke")
 '
-"$swarm/admin.sh" restore --replace "$work/before.sqlite3"
-"$swarm/update.sh"
-
-verify_row() {
-  "$swarm/admin.sh" exec python -c '
-import sqlite3
-with sqlite3.connect("/data/fleet.sqlite3") as db:
-    assert db.execute("SELECT value FROM swarm_smoke").fetchall() == [("persists",)]
-'
-}
+  "$swarm/admin.sh" restore --replace "$work/before.sqlite3"
+  "$swarm/update.sh"
+else
+  [[ "$(db_sql 'SELECT value FROM fleet.swarm_smoke')" == persists ]]
+  if "$swarm/admin.sh" backup "$work/before.sqlite3"; then
+    echo 'admin.sh backup gilt nur für SQLite' >&2
+    exit 1
+  fi
+  # A new database password through the real settings menu, rolled out from there.
+  db_sql "ALTER USER 'fleet'@'%' IDENTIFIED BY '$db_password_next';"
+  printf '%s\n' DATEN DATABASE_URL "$(database_url "$db_password_next")" q s j j |
+    FLEET_PLAIN_PROMPT=1 "$swarm/settings.sh"
+  grep -qx "FLEET_DATABASE_SECRET=${stack}_database_v2" "$FLEET_SWARM_ENV"
+  "$swarm/healthcheck.sh"
+fi
 verify_row
 
 # Way back for installations from before the published port: the proxy stays
@@ -214,11 +282,28 @@ if [[ "$mode" == update ]]; then
     exit 1
   fi
   [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
-  alerts_secret=$(docker service inspect --format \
-    '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "fleet_alerts"}}{{.SecretName}}{{end}}{{end}}' "$service")
-  [[ "$alerts_secret" == "${stack}_alerts_v1" ]]
+  secret_at() { # target file name -> name of the secret the service uses there
+    docker service inspect --format \
+      "{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name \"$1\"}}{{.SecretName}}{{end}}{{end}}" "$service"
+  }
+  [[ "$(secret_at fleet_alerts)" == "${stack}_alerts_v1" ]]
   "$swarm/healthcheck.sh"
   verify_row
+
+  if [[ "$database" == mariadb ]]; then
+    # A wrong database password must roll back to the working secret.
+    set_env FLEET_ALERTS_SECRET "${stack}_alerts_v1"
+    printf '%s' "$(database_url falsch)" | docker secret create "${stack}_database_broken" - >/dev/null
+    set_env FLEET_DATABASE_SECRET "${stack}_database_broken"
+    if "$swarm/update.sh" "$next"; then
+      echo 'Ein falsches Datenbank-Passwort wurde akzeptiert' >&2
+      exit 1
+    fi
+    [[ "$(docker service inspect --format '{{.UpdateStatus.State}}' "$service")" == rollback_completed ]]
+    [[ "$(secret_at fleet_database_url)" == "${stack}_database_v2" ]]
+    "$swarm/healthcheck.sh"
+    verify_row
+  fi
 fi
 
-echo "$mode grün"
+echo "$mode ($database) grün"

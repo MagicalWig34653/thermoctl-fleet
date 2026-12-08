@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-08.
 
+## Swarm smoke runs against a real MariaDB (2026-12-08, card E92F438A)
+
+`tools/swarm-check.sh` runs `swarm-e2e.sh` twice per architecture: SQLite and, with
+`FLEET_E2E_DB=mariadb`, a `mariadb:11.4` container standing in for the external server (setup,
+login over TLS, new password through the `settings.sh` menu, image update, rollback of a broken
+image and of a wrong database password). The proxy reaches Fleet through the node address
+instead of `host-gateway` (that hung in Colima), and the proxy IP is read in a way Docker 29 knows.
+
 ## Aufbau-Anleitung: 172.30.7.0/28 and new image (2026-12-08, card 2F1E76D0)
 
 The guide uses the image of `image.yml` run 47948935590 (main `54f4292`) and the technician net

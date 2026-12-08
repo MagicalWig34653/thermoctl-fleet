@@ -18,3 +18,4 @@ printf 'FROM %s\nLABEL org.opencontainers.image.title="Fleet update fixture"\n' 
 printf 'FROM %s\nUSER root\nRUN rm /usr/local/bin/uvicorn\n' "$next" |
   docker build --platform "linux/$arch" -t "$broken" -
 tools/swarm-e2e.sh update "$base" "$next" "$broken"
+FLEET_E2E_DB=mariadb tools/swarm-e2e.sh update "$base" "$next" "$broken"
