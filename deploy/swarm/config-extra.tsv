@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Variablen der Env-Datei (Swarm). Format wie Todolinos config-extra.tsv.
+# Abweichung: Inhalt sind Fleets eigene Variablen; es gibt kein config-registry.tsv (Fleet erzeugt kein Register).
+# Typen: int, number, bool, choice, secret, readonly, text:<Regel> (Regel mit ? am Ende = leer erlaubt).
+#key	group	type	default	unit	min	max	choices	apply	secret	summary
+FLEET_IMAGE_TAG	Image und Stack	text:imagetag	latest			128		envOnly	0	Image-Tag (sha-<Commit> oder Version); update.sh setzt ihn.
+PUBLISHED_PORT	Image und Stack	int	28000		1	65535		envOnly	0	Port auf jedem Swarm-Knoten; nur für den Proxy öffnen.
+FLEET_STACK	Image und Stack	text:stackname	fleet			31		envOnly	0	Name des Swarm-Stacks.
+FLEET_NODE_ID	Image und Stack	readonly						envOnly	0	Manager mit dem Datenvolume (nur Anzeige).
+FLEET_IMAGE_REF	Image und Stack	readonly						envOnly	0	Alter Name des Images; update.sh ersetzt ihn durch FLEET_IMAGE_TAG.
+FLEET_PUBLIC_URL	Adresse und Proxy	text:httpurl?				253		envOnly	0	Öffentliche HTTPS-Adresse von Fleet.
+FLEET_UI_TRUSTED_PROXIES	Adresse und Proxy	text:netlist?				400		envOnly	0	Adressen der Proxys aus Sicht von Fleet.
+FLEET_PROXY_NETWORK	Adresse und Proxy	text:secretname?				63		envOnly	0	Optionales Proxy-Overlay (mit override.yaml).
+FLEET_CERT_FINGERPRINT	Adresse und Proxy	text:free?				200		envOnly	0	Optionaler Zertifikats-Fingerabdruck.
+DB_HOST	Datenbank	text:dbhost?				253		envOnly	0	Externe MariaDB; leer = SQLite.
+DB_PORT	Datenbank	int	3306		1	65535		envOnly	0	Port der MariaDB.
+DB_NAME	Datenbank	text:dbuser	fleet			64		envOnly	0	Datenbankname.
+DB_USER	Datenbank	text:dbuser	fleet			64		envOnly	0	Datenbankbenutzer.
+DB_PASSWORD_SECRET	Datenbank	text:secretname?				64		envOnly	0	Name des Swarm-Secrets mit dem Passwort.
+FLEET_DATABASE_SECRET	Datenbank	readonly						envOnly	0	Altes URL-Secret; update.sh übernimmt es.
+FLEET_WEBAUTHN_ORIGIN	Passkeys	text:origin?				253		envOnly	0	Adresse für Passkeys.
+FLEET_WEBAUTHN_RP_ID	Passkeys	text:host?				253		envOnly	0	Domain der Passkeys.
+FLEET_WEBAUTHN_RP_NAME	Passkeys	text:free?				100		envOnly	0	Angezeigter Name.
+FLEET_ALERT_SMTP_HOST	Alarme	text:hostaddr?				253		envOnly	0	Mailserver für Alarme.
+FLEET_ALERT_SMTP_PORT	Alarme	text:free?				5		envOnly	0	Port des Mailservers.
+FLEET_ALERT_SMTP_FROM	Alarme	text:mailbox?				253		envOnly	0	Absender.
+FLEET_ALERT_SMTP_TO	Alarme	text:free?				400		envOnly	0	Empfänger.
+FLEET_ALERT_SMTP_TLS_MODE	Alarme	choice	starttls				starttls|implicit	envOnly	0	Verschlüsselung.
+FLEET_TOTP_SECRET	Secrets	text:secretname				64		envOnly	0	Swarm-Secret mit dem TOTP-Schlüssel.
+FLEET_ALERTS_SECRET	Secrets	text:secretname				64		envOnly	0	Swarm-Secret mit Alarm-Zugängen.
+DB_PASSWORD	Secrets	secret						envOnly	1	Passwort der MariaDB.
+FLEET_TOTP_KEY	Secrets	secret						envOnly	1	TOTP-Schlüssel.
+FLEET_ALERT_SMTP_USER	Secrets	secret						envOnly	1	SMTP-Benutzer.
+FLEET_ALERT_SMTP_PASSWORD	Secrets	secret						envOnly	1	SMTP-Passwort.
+FLEET_ALERT_WEBHOOK_URLS	Secrets	secret						envOnly	1	Webhook-Adressen.

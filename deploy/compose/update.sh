@@ -11,8 +11,8 @@ if [[ ! -f "$compose_env" ]]; then
 fi
 trap 'echo "Fleet update failed. Check docker compose ps and docker compose logs fleet." >&2' ERR
 
-# shellcheck source=scripts/changes.sh
-source "$(dirname "$0")/../../scripts/changes.sh"
+# shellcheck source=deploy/swarm/changes.sh
+source "$(dirname "$0")/../swarm/changes.sh"
 image=$(compose config --images)
 # The pull replaces a moving tag in place: read the running revision first (no local image = fresh install).
 running_revision=

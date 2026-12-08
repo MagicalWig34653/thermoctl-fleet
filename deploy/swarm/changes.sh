@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # "Was ist neu" for deploy/swarm/update.sh and deploy/compose/update.sh (source this file).
+# Template: Todolino deploy/swarm/changes.sh (same path). Deviation: reads the labels of the already pulled local
+# image instead of a registry config, because Compose shares this file and no second registry call is needed.
 #
 # The CI writes the change list of an image build (scripts/image-changes.sh --label: gzip + base64) into the image
 # label below. Both update scripts have the new image on the machine before they change anything (Swarm:

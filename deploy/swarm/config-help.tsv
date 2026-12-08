@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# key<TAB>Erklärung
+# Format wie Todolinos config-help.tsv. Abweichung: Texte zu Fleets eigenen Variablen.
+FLEET_STACK	Name des Docker-Stacks. Service, Datenvolume und Secrets heißen danach; nach der Installation nicht mehr ändern.
+FLEET_NODE_ID	Der Swarm-Manager, auf dem Fleet läuft und dessen lokales Volume die Daten hält. Die Skripte laufen nur dort.
+FLEET_PUBLIC_URL	Unter dieser HTTPS-Adresse erreicht man Fleet im Browser. Sie steht in Links und Alarm-Mails.
+FLEET_UI_TRUSTED_PROXIES	Adressen der Proxys direkt vor Fleet, aus Sicht von Fleet: über den veröffentlichten Port das ingress-Subnetz, über das Overlay dessen Subnetz.
+PUBLISHED_PORT	Port, auf dem Swarm Fleet an jedem Node veröffentlicht (Standard 28000). Per Firewall nur für den Reverse Proxy erreichbar machen.
+FLEET_PROXY_NETWORK	Vorhandenes Docker-Overlay, über das ein Proxy Fleet intern erreicht. Nur zusammen mit override.yaml; leer = kein Overlay.
+FLEET_CERT_FINGERPRINT	Optional: SHA-256-Fingerabdruck des aktuellen Zertifikats der öffentlichen Adresse.
+FLEET_WEBAUTHN_ORIGIN	Optional, für Passkeys: die Adresse, unter der der Browser Fleet öffnet (https://host, ohne Pfad).
+FLEET_WEBAUTHN_RP_ID	Optional, für Passkeys: Domain, an die der Passkey gebunden ist (nur Hostname). Ein späterer Wechsel macht Passkeys ungültig.
+FLEET_WEBAUTHN_RP_NAME	Optional, für Passkeys: Name, den der Browser beim Anlegen und Anmelden anzeigt.
+FLEET_ALERT_SMTP_HOST	Optional: Mailserver, über den Fleet Alarme verschickt. Benutzer und Passwort stehen im Alarm-Secret.
+FLEET_ALERT_SMTP_PORT	Port des Mailservers, meist 587 (starttls) oder 465 (implicit).
+FLEET_ALERT_SMTP_FROM	Absenderadresse der Alarm-Mails.
+FLEET_ALERT_SMTP_TO	Wer die Alarm-Mails bekommt, mehrere Adressen mit Komma trennen.
+FLEET_ALERT_SMTP_TLS_MODE	Wie die Verbindung zum Mailserver verschlüsselt wird: starttls (Standard) oder implicit.
+FLEET_TOTP_SECRET	Name des Docker-Secrets mit dem TOTP-Schlüssel für die Anmeldung. Legt setup.sh an.
+FLEET_ALERTS_SECRET	Name des Docker-Secrets mit SMTP-Zugang und Webhook-Adressen. Ein Secret lässt sich nicht ändern, darum entsteht bei Änderungen ein neues.
+DB_HOST	Externe MariaDB: Adresse, unter der der Container den Server erreicht (nicht localhost), ohne TLS. Leer = SQLite im Datenvolume; ein Wechsel nimmt keine Daten mit.
+DB_PORT	Port der MariaDB, Standard 3306.
+DB_NAME	Datenbank, die Fleet allein gehört. Sie muss vorher angelegt sein.
+DB_USER	Datenbank-Benutzer mit allen Rechten auf diese Datenbank.
+DB_PASSWORD_SECRET	Name des Docker-Secrets mit dem Datenbank-Passwort.
+DB_PASSWORD	Passwort der MariaDB. Es steht nur im Docker-Secret, nie in ./.env.
+FLEET_IMAGE_TAG	Welche Fleet-Version läuft: sha-Tag oder Versionsnummer von ghcr.io. „latest“ folgt jedem Push auf main; update.sh sucht selbst den neuesten sha-Tag.

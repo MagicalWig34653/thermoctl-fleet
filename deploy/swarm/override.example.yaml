@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+# Not part of Todolino's template: installations from before the published port keep their proxy overlay with it.
 # Example overlay for stack.yaml, ONLY for special cases that ./.env cannot
 # express: an existing proxy overlay, labels, resource limits. Copy it to
 # deploy/swarm/override.yaml (not tracked) and keep only what you need;
@@ -16,6 +17,10 @@ services:
     networks:
       proxy:
         aliases: ["${FLEET_STACK}"]
+  # The migration job runs before every rollout; it needs the network only if the database is reached over it.
+  migrate:
+    networks:
+      proxy:
 networks:
   proxy:
     external: true
