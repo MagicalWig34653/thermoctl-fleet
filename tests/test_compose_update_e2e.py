@@ -121,7 +121,11 @@ def setup(tmp_path: Path) -> Iterator[Setup]:
         yield stack
     finally:
         if stack is not None:
-            stack.compose("down", "-v", "--remove-orphans")
+            # No assert here: the registry below must go in any case.
+            _run(
+                "docker", "compose", "--env-file", ".env", "-f", "deploy/compose/compose.yaml",
+                "down", "-v", "--remove-orphans", cwd=stack.root, env=stack.env,
+            )  # fmt: skip
         _run("docker", "rm", "-f", "-v", name)
         if repo:
             _run("docker", "image", "rm", "-f", f"{repo}:v1", f"{repo}:v2")
@@ -155,3 +159,13 @@ def test_update_to_a_new_tag_shows_what_is_new(setup: Setup) -> None:
     again = setup.update()
     assert again.returncode == 0, again.stderr
     assert "Was ist neu" not in again.stdout
+
+    # Only a leftover `compose run` container (old image), no service container:
+    # that is a fresh install, not "v1 is running".
+    setup.compose("rm", "-sf", "fleet")
+    setup.dotenv("v1")
+    setup.compose("run", "-d", "--no-deps", "fleet", "true")
+    setup.dotenv("v2")
+    leftover_only = setup.update()
+    assert leftover_only.returncode == 0, leftover_only.stderr
+    assert "Was ist neu" not in leftover_only.stdout
