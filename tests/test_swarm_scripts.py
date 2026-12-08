@@ -10,6 +10,8 @@ while the *running container* is still the old one until Swarm replaces it.
 from __future__ import annotations
 
 import os
+import pty
+import select
 import shutil
 import subprocess
 import sys
@@ -528,6 +530,32 @@ def test_setup_with_an_empty_db_host_uses_sqlite(stub: dict[str, str]) -> None:
     assert result.returncode == 0, result.stderr
     assert "\nDB_HOST=\n" in _env_text(stub)
     assert not any("db_password" in c for c in _calls(stub))
+
+
+def test_setup_on_a_terminal_keeps_blanks_around_the_password(stub: dict[str, str]) -> None:
+    _fresh_install(stub)
+    env = {k: v for k, v in stub.items() if k != "SETUP_DB_HOST"}
+    pid, fd = pty.fork()
+    if pid == 0:  # pragma: no cover -- replaced by exec
+        os.execve(BASH, [BASH, str(SWARM / "setup.sh"), NEW_IMAGE, "t"], env)  # noqa: S606
+    answers = [("MariaDB (Hostname", "db.test"), ("Port [", ""), ("Datenbankname [", ""),
+               ("Datenbank-Benutzer [", ""), ("Passwort (verdeckt)", "  pw  ")]
+    watcher = select.poll()
+    watcher.register(fd, select.POLLIN)
+    seen = ""
+    while watcher.poll(30_000):
+        try:
+            chunk = os.read(fd, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        seen += chunk.decode(errors="replace")
+        if answers and answers[0][0] in seen:
+            os.write(fd, (answers.pop(0)[1] + "\n").encode())
+            seen = ""
+    assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0, seen
+    assert (Path(stub["STUB"]) / "secret_t_db_password_v1").read_text() == "  pw  "
 
 
 # update.sh takes over an installation that still has the URL secret.

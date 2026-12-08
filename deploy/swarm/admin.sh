@@ -56,7 +56,7 @@ migrate_external() {
   local pass=${SETUP_DB_PASSWORD:-} new_image
   if [[ -z "$pass" ]]; then
     [[ -t 0 ]] || fail 'Ohne Terminal das Passwort in SETUP_DB_PASSWORD übergeben.'
-    read -r -s -p 'Datenbank-Passwort (verdeckt): ' pass
+    IFS= read -r -s -p 'Datenbank-Passwort (verdeckt): ' pass
     echo
   fi
   new_image=$(resolve_image "$1")

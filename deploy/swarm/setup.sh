@@ -46,7 +46,7 @@ setup_database() {
       ask 'Port' "${DB_PORT:-3306}"; DB_PORT=$REPLY
       ask 'Datenbankname' "${DB_NAME:-fleet}"; DB_NAME=$REPLY
       ask 'Datenbank-Benutzer' "${DB_USER:-fleet}"; DB_USER=$REPLY
-      read -r -s -p 'Datenbank-Passwort (verdeckt): ' db_pass || fail $'\nEingabe beendet; nichts geändert.'
+      IFS= read -r -s -p 'Datenbank-Passwort (verdeckt): ' db_pass || fail $'\nEingabe beendet; nichts geändert.'
       echo
     else
       DB_HOST=$SETUP_DB_HOST
