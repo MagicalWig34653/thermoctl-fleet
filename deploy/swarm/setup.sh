@@ -23,7 +23,7 @@
 # Still accepted with a hint: setup.sh IMAGE_REF STACK (non-interactive, does not deploy).
 #
 # Template: Todolino deploy/swarm/setup.sh (options, answer sources, checks, order of steps). Deviations, with reason:
-#   - empty DB_HOST (interactive "-") keeps SQLite in the data volume: existing installations run on it.
+#   - DB_HOST= or "-" keeps SQLite in the data volume (existing installations run on it); MariaDB is the default.
 #   - creates the data volume, the TOTP key and the (empty) alert secret instead of a bootstrap token: Fleet's first
 #     user is created with admin.sh (docs/SWARM.md); the volume holds uploaded files.
 #   - no replicas, S3, APNs, mail, passkey and settings-key steps: Fleet runs one replica and has no such features
@@ -165,6 +165,7 @@ valid_port() { { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 6553
 valid_public_url() { [ -z "$1" ] || [[ "$1" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || bad "Adresse wie https://fleet.example.org (leer = später)"; }
 valid_proxies() { [ -z "$1" ] || [[ "$1" =~ ^[0-9a-fA-F.:,/]+$ ]] || bad "IPs/CIDRs, durch Komma getrennt (leer = später)"; }
 valid_dbhost() { [ -z "$1" ] || [ "$1" = - ] || valid_db_value DB_HOST "$1" || bad "$DB_ERR"; }
+valid_dbhost_asked() { [ -n "$1" ] || { bad "Bitte die Adresse der MariaDB eingeben (- wählt SQLite)."; return 1; }; valid_dbhost "$1"; }
 valid_dbport() { valid_db_value DB_PORT "$1" || bad "$DB_ERR"; }
 valid_ident() { valid_db_value DB_NAME "$1" || bad "$DB_ERR"; }
 
@@ -271,7 +272,14 @@ PUBLISHED_PORT="${PUBLISHED_PORT:-28000}"
 
 # ---------------------------------------------------------------- Step 4: external MariaDB
 step "Externe MariaDB"
-ask DB_HOST "Datenbankserver (- = SQLite im Volume)" "" valid_dbhost \
+# MariaDB is the standard: SQLite only when asked for (DB_HOST= or "-"), or when an existing installation has it.
+lookup DB_HOST ''
+db_validator=valid_dbhost
+if [ "$SRC" = default ] && [ "$HAVE_ENV" = 0 ]; then
+  [ "$NONINTERACTIVE" = 0 ] || die "MariaDB ist der Standard: DB_HOST angeben (Antwortdatei oder SETUP_DB_HOST); DB_HOST= wählt SQLite."
+  db_validator=valid_dbhost_asked
+fi
+ask DB_HOST "MariaDB-Server (Hostname oder IP; - = SQLite im Volume)" "" "$db_validator" \
   "Adresse, wie der Container den Server erreicht (nicht localhost). Datenbank und Benutzer müssen schon existieren."
 [ "$DB_HOST" != - ] || DB_HOST=""
 DB_PORT=3306; DB_NAME=fleet; DB_USER=fleet; DB_PASSWORD_SECRET=""
@@ -279,7 +287,7 @@ if [ -n "$DB_HOST" ]; then
   ask DB_PORT "Port" 3306 valid_dbport
   ask DB_NAME "Datenbankname" fleet valid_ident
   ask DB_USER "Datenbankbenutzer" fleet valid_ident
-  ask DB_PASSWORD_SECRET "Name des Swarm-Secrets für das DB-Passwort" "${FLEET_STACK}_db_password" valid_ident
+  ask DB_PASSWORD_SECRET "Name des Swarm-Secrets für das DB-Passwort" "$(db_secret_default "$FLEET_STACK")" valid_ident
 fi
 
 # ---------------------------------------------------------------- Step 5: secrets

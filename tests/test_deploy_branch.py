@@ -48,7 +48,7 @@ def operation_files():
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
         "scripts/db-common.sh",
-        "scripts/changes.sh",
+        "deploy/swarm/changes.sh",
         "scripts/image-changes.sh",
         str(CHECKER),
         *(str(path.relative_to(ROOT)) for path in (ROOT / "deploy").rglob("*") if path.is_file()),

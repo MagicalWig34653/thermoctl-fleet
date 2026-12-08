@@ -23,6 +23,8 @@ tag_arg=${FLEET_IMAGE_TAG:-}
 image_arg=${FLEET_IMAGE:-}
 read_env
 check_values
+# Without DB_HOST this would start such an installation on an empty SQLite database.
+[[ -z "${FLEET_DATABASE_SECRET:-}" ]] || die "FLEET_DATABASE_SECRET steht noch in $env_file: zuerst deploy/swarm/update.sh ausführen, es übernimmt DB_* und das Passwort-Secret."
 check_node
 check_override
 STACK=${STACK:-$FLEET_STACK}

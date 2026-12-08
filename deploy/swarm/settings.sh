@@ -390,7 +390,9 @@ check_swarm() {
     name="$(file_val "$k")"
     if [ "$k" = DB_PASSWORD_SECRET ]; then
       [ -n "$(file_val DB_HOST)" ] || continue
-      name="${name:-$(file_val FLEET_STACK)_db_password}"
+      if [ -z "$name" ]; then
+        name="$(db_secret_default "$(file_val FLEET_STACK)")"
+      fi
     fi
     [ -n "$name" ] || { chk_err "$k fehlt."; continue; }
     docker secret inspect "$name" >/dev/null 2>&1 || chk_err "$k: Swarm-Secret '$name' gibt es nicht."

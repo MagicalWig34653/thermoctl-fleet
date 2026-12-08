@@ -12,7 +12,7 @@
 #   - optional override.yaml (proxy overlay) instead of feature overlays: Fleet has no S3/APNs/mail overlays.
 # Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
 # stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
-# changes.sh ("Was ist neu" is the existing scripts/changes.sh); config-registry.tsv (no generated register).
+# config-registry.tsv (no generated register).
 version: "3.8"
 
 # The registry the scripts look up tags in and accept images from.
@@ -115,7 +115,7 @@ volumes:
 secrets:
   totp: { external: true, name: "${FLEET_TOTP_SECRET}" }
   alerts: { external: true, name: "${FLEET_ALERTS_SECRET}" }
-  database: { external: true, name: "${DB_PASSWORD_SECRET:-fleet_db_password}" } # mariadb
+  database: { external: true, name: "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}" } # mariadb
 configs:
   entrypoint: { file: ./entrypoint.sh, name: "${FLEET_ENTRYPOINT_CONFIG:-fleet_entrypoint}" }
   healthcheck: { file: ./healthcheck.sh, name: "${FLEET_HEALTHCHECK_CONFIG:-fleet_healthcheck}" }

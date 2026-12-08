@@ -395,10 +395,10 @@ def test_update_takes_over_the_old_url_secret(stub: dict[str, str]) -> None:
     _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
     text = _env_text(stub)
     for line in ("DB_HOST=db.test", "DB_PORT=3307", "DB_NAME=fleetdb", "DB_USER=fleetuser",
-                 "DB_PASSWORD_SECRET=t_db_password_v1"):
+                 "DB_PASSWORD_SECRET=t_db_password"):
         assert line in text
     assert "FLEET_DATABASE_SECRET" not in text
-    assert (Path(stub["STUB"]) / "secret_t_db_password_v1").read_text() == URL_PASSWORD
+    assert (Path(stub["STUB"]) / "secret_t_db_password").read_text() == URL_PASSWORD
     assert Path(stub["FLEET_SWARM_ENV"] + ".vor-db-umstellung").read_text() == URL_ENV
     stack = (Path(stub["STUB"]) / "stack_full.yaml").read_text()
     assert "db_password" in stack
@@ -674,7 +674,8 @@ def test_stack_has_the_database_in_the_base_file_and_a_migrate_job() -> None:
         env = service["environment"]
         assert env["DB_HOST"] == "${DB_HOST:-}"
         assert env["DB_PASSWORD_FILE"] == "/run/secrets/db_password"
-    assert stack["secrets"]["database"]["name"] == "${DB_PASSWORD_SECRET:-fleet_db_password}"
+    name = stack["secrets"]["database"]["name"]
+    assert name == "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}"
     assert not (SWARM / "stack.mariadb.yaml").exists()
 
 
@@ -956,3 +957,50 @@ def test_the_hint_of_the_old_setup_call_names_a_command_that_works(
     out = _ok(_run("setup.sh", stub, ref, "t"))
     assert f"update.sh --env-file {tmp_path / 'new.env'} '{ref}'" in out
     assert f"--tag {REPO}" not in out
+
+
+# --- Database URL (Lino 8.12.) --------------------------------------------------
+
+
+def test_setup_without_a_database_answer_does_not_fall_back_to_sqlite(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS.replace("DB_HOST=db.test\n", ""))
+    assert result.returncode != 0
+    assert "MariaDB ist der Standard" in result.stdout + result.stderr
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    ("stack", "secret"),
+    [("fleet", "thermoctl_fleet_db_password"), ("t", "t_db_password")],
+)
+def test_the_password_secret_has_the_product_name_for_the_default_stack(
+    stub: dict[str, str], tmp_path: Path, stack: str, secret: str
+) -> None:
+    result, target = _setup(
+        stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy", "--stack", stack
+    )
+    _ok(result)
+    assert f"DB_PASSWORD_SECRET={secret}\n" in target.read_text()
+
+
+def test_update_takes_the_url_secret_over_even_on_the_current_tag(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    stub["STUB_LIVE_IMAGE"] = f"{REPO}:sha-1111111"
+    stub["STUB_FRESH"] = "1"
+    for name in ("t_database_v1", "totp", "alerts"):
+        (Path(stub["STUB"]) / f"secret_{name}").write_text("x")
+    (Path(stub["STUB"]) / "volume").write_text("")
+    _ok(_run("update.sh", stub, "--tag", "sha-1111111", "--yes"))
+    assert "FLEET_DATABASE_SECRET" not in _env_text(stub)
+    stack = (Path(stub["STUB"]) / "stack_full.yaml").read_text()
+    assert "fleet_database_url" not in stack and "target: db_password" in stack
+
+
+def test_a_deploy_never_starts_a_url_installation_on_sqlite(stub: dict[str, str]) -> None:
+    _set_env(stub, URL_ENV)
+    result = _run("scripts/swarm-deploy.sh", stub)
+    assert result.returncode != 0
+    assert "update.sh" in result.stderr
+    assert not [c for c in _calls(stub) if c.startswith("STACK")]

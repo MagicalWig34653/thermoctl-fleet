@@ -99,7 +99,7 @@ check_values() {
     [[ -z "${FLEET_DATABASE_SECRET:-}" ]] ||
       die 'DB_HOST und das alte FLEET_DATABASE_SECRET sind beide gesetzt. update.sh übernimmt das URL-Secret selbst: dafür von Hand eingetragene DB_*-Zeilen entfernen.'
     export DB_PORT=${DB_PORT:-3306} DB_NAME=${DB_NAME:-fleet} DB_USER=${DB_USER:-fleet}
-    export DB_PASSWORD_SECRET=${DB_PASSWORD_SECRET:-${FLEET_STACK}_db_password}
+    export DB_PASSWORD_SECRET=${DB_PASSWORD_SECRET:-$(db_secret_default "$FLEET_STACK")}
     for key in DB_HOST DB_PORT DB_NAME DB_USER; do
       valid_db_value "$key" "${!key}" || die "$key ungültig: $DB_ERR"
     done
@@ -276,6 +276,20 @@ database_check() { # PASSWORD
     mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null
 }
 
+# Default name of the password secret, analog to Todolino's todo_db_password. Another stack name keeps its own, so two
+# stacks in one swarm never share a password. A name already in ./.env stays.
+db_secret_default() {
+  case "$1" in fleet|thermoctl-fleet) echo thermoctl_fleet_db_password ;; *) echo "$1_db_password" ;; esac
+}
+free_db_secret_name() { # the default name, or the first unused _vN of it
+  local base name n
+  base=$(db_secret_default "$FLEET_STACK"); name=$base
+  for (( n=2; n<100; n++ )); do
+    docker secret inspect "$name" >/dev/null 2>&1 || break
+    name="${base}_v$n"
+  done
+  echo "$name"
+}
 free_secret_name() { # kind -> first unused ${FLEET_STACK}_<kind>_vN
   local n
   for (( n=1; n<1000; n++ )); do

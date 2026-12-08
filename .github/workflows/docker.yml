@@ -55,7 +55,7 @@ jobs:
         with:
           fetch-depth: 250 # history for the change list (image-changes.sh looks at the newest 200 commits)
       # deploy/swarm/update.sh and deploy/compose/update.sh show the part between the running and the new revision
-      # before they change anything (scripts/changes.sh). Tested in tests/test_was_ist_neu.py.
+      # before they change anything (deploy/swarm/changes.sh). Tested in tests/test_was_ist_neu.py.
       - name: Change list for the image label org.thermoctl-fleet.changes
         run: echo "IMAGE_CHANGES=$(scripts/image-changes.sh --max 200 --label)" >> "$GITHUB_ENV"
       # For linux/arm64 on the amd64 runner: buildx alone only builds for the

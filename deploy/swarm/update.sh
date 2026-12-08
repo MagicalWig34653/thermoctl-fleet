@@ -21,7 +21,7 @@
 #
 # Template: Todolino deploy/swarm/update.sh. Deviations, with reason:
 #   - FOLLOW_TAG latest (Fleet has no edge); env file read by lib.sh instead of sourced.
-#   - "what is new" comes from the pulled image (scripts/changes.sh, shared with Compose), not from a second registry
+#   - "what is new" comes from the pulled image (deploy/swarm/changes.sh, shared with Compose), not from a second registry
 #     path; therefore not in a dry run.
 #   - takeover of FLEET_DATABASE_SECRET and FLEET_IMAGE_REF, and the old call with an image reference.
 #   - no pinned service.
@@ -67,8 +67,8 @@ need curl
 
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
-# shellcheck source-path=SCRIPTDIR/../.. source=scripts/changes.sh
-. "$project_dir/scripts/changes.sh"
+# shellcheck source-path=SCRIPTDIR source=changes.sh
+. "$SCRIPT_DIR/changes.sh"
 # shellcheck source-path=SCRIPTDIR source=lock.sh
 . "$SCRIPT_DIR/lock.sh"
 
@@ -129,6 +129,8 @@ echo "New:       ${NEW_IMAGE}"
 LIVE_TAG=""
 if [ "$DRY" = 0 ]; then LIVE_TAG="$(running_backend_tag "${STACK}_fleet")"; fi
 [ -z "$LIVE_TAG" ] || echo "Live:      ${STACK}_fleet runs ${LIVE_TAG}"
+# A URL secret from before is taken over by this run, also when the tag does not change.
+[ -z "${FLEET_DATABASE_SECRET:-}" ] || FORCE=1
 if [ "$TAG" = "$CURRENT_TAG" ] && [ "$FORCE" = 0 ]; then
   if [ -n "$LIVE_TAG" ] && [ "$LIVE_TAG" != "$TAG" ]; then
     echo "Die Env-Datei nennt schon ${TAG}, ${STACK}_fleet läuft aber mit ${LIVE_TAG} (z. B. nach einem abgebrochenen Update). Das Update wird ausgeführt."
@@ -230,7 +232,7 @@ print(make_url(Path("/run/secrets/url").read_text().strip()).password, end="x")
   export DB_HOST DB_PORT DB_NAME DB_USER
   database_check "$pass" || die 'Mit den Werten aus dem URL-Secret ist die Datenbank nicht erreichbar. Nichts geändert.'
 
-  export DB_PASSWORD_SECRET; DB_PASSWORD_SECRET=$(free_secret_name db_password)
+  export DB_PASSWORD_SECRET; DB_PASSWORD_SECRET=$(free_db_secret_name)
   printf '%s' "$pass" | docker secret create "$DB_PASSWORD_SECRET" - >/dev/null
   cp -p -- "$ENV_FILE" "$ENV_FILE.vor-db-umstellung"
   tmp=$(umask 077 && mktemp "$ENV_FILE.XXXXXX")
