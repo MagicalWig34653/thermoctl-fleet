@@ -732,6 +732,7 @@ def test_entrypoint_migrates_and_accepts_a_database_ahead_of_the_image(tmp_path:
         assert connection.execute("select version_num from alembic_version").fetchone()[0] != head
 
 
+@pytest.mark.sqlite_only("snapshot of the SQLite file, written by a separate process")
 def test_entrypoint_keeps_a_sqlite_snapshot_before_it_migrates(tmp_path: Path) -> None:
     from alembic import command
 
@@ -871,6 +872,7 @@ def test_entrypoint_still_reads_the_url_secret_of_older_stacks(tmp_path: Path) -
     assert result.stdout.strip() == "sqlite:////from/secret.sqlite3", result.stderr
 
 
+@pytest.mark.sqlite_only("snapshot of the SQLite file, written by a separate process")
 def test_a_second_attempt_keeps_the_first_sqlite_snapshot(tmp_path: Path) -> None:
     from alembic import command
 
