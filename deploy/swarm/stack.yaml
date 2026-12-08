@@ -20,6 +20,7 @@ x-image-repository: ghcr.io/magicalwig34653/thermoctl-fleet
 
 x-fleet: &fleet
   image: ${FLEET_IMAGE:?Run update.sh}
+  networks: [internal]
   user: "10001:10001"
   entrypoint: ["/bin/sh", "/fleet-entrypoint.sh"]
   environment: &environment
@@ -71,8 +72,8 @@ services:
       test: [CMD, /bin/bash, /healthcheck.sh]
       interval: 5s
       timeout: 5s
-      retries: 3
-      start_period: 10s
+      retries: 12
+      start_period: 20s
     # The port is published on EVERY node (Swarm routing mesh, mode ingress),
     # like Todolino: any node IP:PUBLISHED_PORT reaches Fleet. The TLS reverse
     # proxy connects to it. Default 28000 (Todolino 38080).
@@ -99,17 +100,19 @@ services:
         parallelism: 1
         delay: 5s
         order: stop-first
-        monitor: 35s
+        monitor: 60s
         failure_action: rollback
       rollback_config:
         parallelism: 1
         order: stop-first
-        monitor: 35s
-        failure_action: pause
       restart_policy:
-        condition: any
+        condition: on-failure
         delay: 5s
 
+networks:
+  internal:
+    driver: overlay
+    attachable: true
 volumes:
   data: { external: true, name: "${FLEET_STACK}_data" }
 secrets:

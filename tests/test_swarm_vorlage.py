@@ -50,6 +50,28 @@ ENV_KEYS = {
 }
 # Only passwords and keys are secrets: never an address or a database URL.
 SECRET_TARGETS = {"fleet_totp_key", "fleet_alerts", "db_password"}
+# Rollout behaviour of the served service, as in the template. `order` is the one deviation
+# (one replica with a local volume), reasoned in the file header.
+RUNTIME = {
+    "healthcheck": {"interval": "5s", "timeout": "5s", "retries": 12, "start_period": "20s"},
+    "update_config": {"parallelism": 1, "delay": "5s", "order": "stop-first", "monitor": "60s",
+                      "failure_action": "rollback"},
+    "rollback_config": {"parallelism": 1, "order": "stop-first"},
+    "restart_policy": {"condition": "on-failure", "delay": "5s"},
+    "networks": ["internal"],
+    "network_definitions": {"internal": {"driver": "overlay", "attachable": True}},
+}
+
+
+def runtime_values(stack_yaml: str, name: str) -> dict[str, object]:
+    stack = yaml.safe_load(stack_yaml)
+    service = stack["services"][name]
+    return {
+        "healthcheck": {k: v for k, v in service["healthcheck"].items() if k != "test"},
+        **{k: service["deploy"][k] for k in ("update_config", "rollback_config", "restart_policy")},
+        "networks": service.get("networks"),
+        "network_definitions": stack.get("networks"),
+    }
 
 
 @pytest.mark.parametrize("path", FILES)
@@ -85,6 +107,12 @@ def test_only_passwords_and_keys_are_secrets() -> None:
         assert {s["target"] for s in service["secrets"]} <= SECRET_TARGETS
 
 
+def test_the_stack_rolls_out_like_the_template() -> None:
+    text = (ROOT / "deploy/swarm/stack.yaml").read_text()
+    assert runtime_values(text, "fleet") == RUNTIME
+    assert yaml.safe_load(text)["services"]["migrate"]["networks"] == RUNTIME["networks"]
+
+
 @pytest.mark.skipif(not os.environ.get("TODOLINO_DIR"), reason="needs a Todolino checkout")
 def test_the_list_above_matches_the_real_template() -> None:
     def show(path: str) -> str:
@@ -103,3 +131,6 @@ def test_the_list_above_matches_the_real_template() -> None:
     used = show("deploy/swarm/setup.sh") + show("deploy/swarm/stack.yaml")
     for key in ENV_KEYS:
         assert re.search(rf"\b{key}\b", used), key
+    template = runtime_values(show("deploy/swarm/stack.yaml"), "backend")
+    expected = {**RUNTIME, "update_config": {**RUNTIME["update_config"], "order": "start-first"}}
+    assert template == expected

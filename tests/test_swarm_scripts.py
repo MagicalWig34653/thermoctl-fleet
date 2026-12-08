@@ -274,6 +274,8 @@ def test_update_migrates_before_it_rolls_out(stub: dict[str, str]) -> None:
     assert new in _calls(stub)[rollout]
     assert "FLEET_IMAGE_TAG=sha-2222222" in _env_text(stub)
     assert "gesund mit" in out
+    # Like the template, the run ends with the table of the running tasks.
+    assert _index(stub, "docker service ps t_fleet --filter desired-state=running") > rollout
     # The lock is gone again.
     assert not (Path(stub["STUB"]) / "config_t_deployment-lock").exists()
 
@@ -603,6 +605,11 @@ def test_settings_list_info_and_check(stub: dict[str, str]) -> None:
     assert "Firewall" in _ok(_run("settings.sh", stub, "--info", "PUBLISHED_PORT"))
     assert "0 Fehler" in _ok(_run("settings.sh", stub, "--check"))
     _set_env(stub, NEW_ENV.replace("https://fleet.example.org", ""))
+    # setup.sh allows "later" for both: a hint, never a block (settings could not apply anything).
+    _set_env(stub, NEW_ENV.replace("https://fleet.example.org", "").replace("10.0.0.0/24", ""))
+    out = _ok(_run("settings.sh", stub, "--check"))
+    assert "0 Fehler" in out and "FLEET_PUBLIC_URL" in out and "FLEET_UI_TRUSTED_PROXIES" in out
+    _set_env(stub, NEW_ENV.replace("https://fleet.example.org", "http://fleet.example.org"))
     result = _run("settings.sh", stub, "--check")
     assert result.returncode == 1 and "FLEET_PUBLIC_URL" in result.stdout
 

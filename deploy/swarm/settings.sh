@@ -361,8 +361,10 @@ check_all() {
   # Konflikte: Basis ist der Zustand der Datei samt offenen Änderungen; Defaults zählen nicht.
   if [ "$ENV_EXISTS" = 1 ]; then
     v="$(file_val FLEET_PUBLIC_URL)"
-    [[ $v == https://?* ]] || chk_err "FLEET_PUBLIC_URL: öffentliche https-Adresse fehlt (Links, Alarme und Anmeldung brauchen sie)."
-    [ -n "$(file_val FLEET_UI_TRUSTED_PROXIES)" ] || chk_err "FLEET_UI_TRUSTED_PROXIES fehlt: Adresse des Proxys aus Sicht von Fleet (docker network inspect ingress)."
+    # Leer ist nur ein Hinweis: setup.sh erlaubt "später", und ein Fehler würde jedes "Anwenden" sperren.
+    if [ -z "$v" ]; then chk_warn "FLEET_PUBLIC_URL ist noch leer: Links, Alarme und Anmeldung brauchen die öffentliche https-Adresse."
+    elif [[ $v != https://?* ]]; then chk_err "FLEET_PUBLIC_URL: die öffentliche Adresse muss mit https:// beginnen."; fi
+    [ -n "$(file_val FLEET_UI_TRUSTED_PROXIES)" ] || chk_warn "FLEET_UI_TRUSTED_PROXIES ist noch leer: Adresse des Proxys aus Sicht von Fleet (docker network inspect ingress)."
     if [ -n "$(file_val DB_HOST)" ]; then
       for k in DB_HOST DB_PORT DB_NAME DB_USER; do
         v="$(file_val "$k")"
@@ -623,7 +625,7 @@ case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) CR
 crumb() { local out="Einstellungen" p; for p in "$@"; do out+="$CRUMB_SEP$p"; done; printf '%s' "$out"; }
 
 # Pflichtangaben: Mindestsatz für eine lauffähige Installation (Domain/Passkeys, externe Datenbank, Image, Port). Geheimnisse fragt setup.sh.
-REQUIRED_KEYS="FLEET_PUBLIC_URL FLEET_UI_TRUSTED_PROXIES DB_HOST DB_PORT DB_NAME DB_USER FLEET_IMAGE_TAG PUBLISHED_PORT"
+REQUIRED_KEYS="DB_HOST DB_PORT DB_NAME DB_USER FLEET_IMAGE_TAG PUBLISHED_PORT"
 declare -a MENU_TITLES=() GROUP_KEYS=()
 # Die Gruppen des Menüs sind die Gruppen der Tabellen (in der Reihenfolge ihres ersten Auftretens): neue Einstellungen erscheinen ohne Codeänderung.
 build_groups() {

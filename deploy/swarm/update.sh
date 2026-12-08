@@ -134,6 +134,8 @@ if [ "$DRY" = 0 ]; then LIVE_TAG="$(running_backend_tag "${STACK}_fleet")"; fi
 if [ "$TAG" = "$CURRENT_TAG" ] && [ "$FORCE" = 0 ]; then
   if [ -n "$LIVE_TAG" ] && [ "$LIVE_TAG" != "$TAG" ]; then
     echo "Die Env-Datei nennt schon ${TAG}, ${STACK}_fleet läuft aber mit ${LIVE_TAG} (z. B. nach einem abgebrochenen Update). Das Update wird ausgeführt."
+  # Deviation from the template: after "docker stack rm" the env file still names the tag; without this branch
+  # the run would say "nothing to do" although nothing is running.
   elif [ "$DRY" = 0 ] && ! docker service inspect "${STACK}_fleet" >/dev/null 2>&1; then
     echo "${STACK}_fleet gibt es noch nicht. Der Stack wird mit ${TAG} gestartet."
   else
@@ -324,6 +326,7 @@ service="${STACK}_fleet"
 wait_for_rollout "$service" "$WAIT_SECONDS" "$(cat "$REV_FILE")"
 DEPLOYED=1
 say "$service: gesund mit $(service_image)."
+docker service ps "$service" --filter desired-state=running --format 'table {{.Name}}\t{{.Node}}\t{{.Image}}\t{{.CurrentState}}'
 if [ -n "${FLEET_PUBLIC_URL:-}" ]; then
   say "GET ${FLEET_PUBLIC_URL%/}/healthz -> $(curl -fsS -m 10 "${FLEET_PUBLIC_URL%/}/healthz" 2>&1 || echo 'not ready yet')"
 else
