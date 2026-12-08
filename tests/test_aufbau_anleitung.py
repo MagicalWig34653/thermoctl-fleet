@@ -3,6 +3,7 @@ reader to run: its commands are taken from the guide itself and executed."""
 
 from __future__ import annotations
 
+import ipaddress
 import lzma
 import re
 import shlex
@@ -69,15 +70,31 @@ def test_guide_names_the_paths_and_address_the_image_really_uses() -> None:
     sshd = (TECH / "sshd-technician.conf").read_text("utf-8")
     ca_path = re.search(r"^TrustedUserCAKeys (\S+)", sshd, re.MULTILINE)
     gadget = (TECH / "thermoctl-usb-gadget.sh").read_text("utf-8")
-    current = re.search(r'^ADDRESS="([\d.]+)/\d+"', gadget, re.MULTILINE)
-    assert ca_path and current
+    configured = re.search(r'^ADDRESS="([\d./]+)"', gadget, re.MULTILINE)
+    assert ca_path and configured
     assert ca_path[1] in text
-    # The guide flashes the image built from v0.3.0, which still has the old
-    # address; newer images use the one in the repository, and the note says so.
-    assert "gh run download 47882910985" in text
-    assert "ping -c 3 192.168.7.1" in text
-    assert "techniker@192.168.7.1" in text
-    assert f"`{current[1]}`" in text
+    gateway = ipaddress.ip_interface(configured[1])
+    address = str(gateway.ip)
+    assert f"`{gateway.network}`" in text
+    assert f"ping -c 3 {address}" in text
+    assert f"techniker@{address}" in text
+    assert f"ssh-keygen -R {address}" in text
+    # No address outside the technician net: nothing left of the old 192.168 one.
+    found = re.findall(r"\b(?:\d{1,3}\.){3}(?:\d{1,3}\b|x\b)", text)
+    inside = [a for a in found if a != "255.255.255.240"]
+    assert [a for a in inside if not a.startswith("172.30.7.")] == []
+
+
+def test_guide_downloads_and_verifies_the_current_image() -> None:
+    """The image of image.yml run 47948935590 (main 54f4292), not the old one."""
+    text = GUIDE.read_text("utf-8")
+    (download,) = [c for c in _commands() if c.startswith("gh run download")]
+    assert download.split()[3] == "47948935590"
+    assert "git -C thermoctl-fleet checkout 54f4292" in _commands()
+    assert "56fb81242fcfb7df981382609ff09a420ee8cd9c537ed50096ff34fa5178e676" in text
+    assert "`sha256:105b1587`" in text  # agent digest preset in that image
+    for outdated in ("47882910985", "09b9c0b0", "a590f1f", "--branch v0.3.0"):
+        assert outdated not in text
 
 
 def _e2fs(name: str) -> str | None:

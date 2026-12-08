@@ -3,7 +3,7 @@
 // tests/test_aufbau_anleitung.py führt die Befehle aus den ```sh-Blöcken gegen den Code aus.
 #set document(title: "thermoctl-Prototyp: zusammenbauen und erstmals starten")
 #set page(paper: "a4", margin: (x: 1.7cm, y: 1.5cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 7.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 8.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 10pt, font: "Helvetica Neue", fallback: false)
 #set par(justify: false, leading: 0.55em)
 #show table: it => block(breakable: false, it)
@@ -24,6 +24,8 @@
 
 = thermoctl-Prototyp: zusammenbauen und erstmals starten
 CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenfolge von oben nach unten
+
+#kasten(rot)[*Neue Fassung vom 8.12., die vom 7.12. ist überholt* (nicht mehr benutzen). Neu: Der Mac holt sich seine Adresse jetzt selbst, das Gerät heißt `172.30.7.1` (Netz `172.30.7.0/28`), und es gibt ein neues Abbild. Hast du nach der alten Fassung schon etwas heruntergeladen oder geschrieben: ab Schritt 3 neu machen. Den Ordner `~/thermoctl-aufbau` vorher löschen; deine Schlüssel in `~/.ssh` bleiben.]
 
 #kasten(gelb)[
 *Was heute Abend geht:* zusammenbauen, System auf den Speicher schreiben, starten, per USB-Kabel anmelden, Grundprüfung.
@@ -102,7 +104,8 @@ Eine Zeile, die mit `\` endet, geht in der nächsten weiter: beide zusammen kopi
 ```sh
 brew install libusb pkgconf e2fsprogs python@3.13 gh
 mkdir -p ~/thermoctl-aufbau && cd ~/thermoctl-aufbau
-git clone --branch v0.3.0 https://github.com/MagicalWig34653/thermoctl-fleet
+git clone https://github.com/MagicalWig34653/thermoctl-fleet
+git -C thermoctl-fleet checkout 54f4292
 git clone --recurse-submodules --shallow-submodules --depth=1 \
   https://github.com/raspberrypi/usbboot
 ```
@@ -145,10 +148,10 @@ Ist `gh` noch nicht angemeldet: `gh auth login`.
 
 === 3b Abbild herunterladen
 
-Am Release v0.3.0 hängt *kein* Abbild: Der automatische Bau ist an einer fehlenden Einstellung gescheitert. Das Abbild für heute stammt aus einem von Hand gestarteten Bau desselben Standes (v0.3.0 = main `a590f1f`). Es bleibt 90 Tage bei GitHub liegen.
+Das Abbild für heute stammt aus einem von Hand gestarteten Bau von GitHub (Lauf *47948935590*, Stand main `54f4292`). An einem Release hängt es nicht. Es bleibt 90 Tage bei GitHub liegen. Der Befehl `git … checkout 54f4292` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
 
 ```sh
-gh run download 47882910985 \
+gh run download 47948935590 \
   --repo MagicalWig34653/thermoctl-fleet \
   --name thermoctl-base-station-pi \
   --dir ~/thermoctl-aufbau/abbild
@@ -156,7 +159,7 @@ cd ~/thermoctl-aufbau/abbild && shasum -a 256 -c SHA256SUMS
 IMG="$(ls ~/thermoctl-aufbau/abbild/*.img.xz)"
 ```
 
-#erfolg[`shasum` meldet hinter dem Dateinamen `OK`.]
+#erfolg[`shasum` meldet hinter dem Dateinamen `OK`. Und `cat SHA256SUMS` zeigt genau diese Prüfsumme (sonst ist es ein anderes Abbild): \ #text(8pt)[`56fb81242fcfb7df981382609ff09a420ee8cd9c537ed50096ff34fa5178e676`]]
 
 === 3c Techniker-Schlüssel anlegen (einmalig)
 
@@ -276,16 +279,16 @@ Danach: USB-C-Kabel ziehen, Schalter *BOOT zurück auf OFF* (entspricht „Jumpe
 
 + Netzwerkkabel zum Router in *ETH* (wenn vorhanden).
 + USB-C-Kabel vom Mac in *TYPE-C*. Das Board startet. Es startet beim ersten Mal von selbst neu (Speicher vergrößern): *5 Minuten warten.*
-+ Der Mac erkennt ein neues Netzwerkgerät („thermoctl Gateway (Technikerzugang)“). In Systemeinstellungen > Netzwerk dieses Gerät öffnen > Details > TCP/IP: IPv4 *Manuell*, Adresse `192.168.7.2`, Teilnetzmaske `255.255.255.0`, Router leer.
++ Der Mac erkennt ein neues Netzwerkgerät („thermoctl Gateway (Technikerzugang)“) und bekommt seine Adresse *von selbst* (aus dem Netz `172.30.7.0/28`, also `172.30.7.2` bis `172.30.7.14`). Du stellst nichts ein. Dein Internet am Mac läuft weiter wie vorher.
 + Prüfen:
 
 ```sh
-ping -c 3 192.168.7.1
+ping -c 3 172.30.7.1
 ```
 
-#kasten(gelb)[Die Adressen `192.168.7.x` gelten für *dieses* Abbild (v0.3.0). *Neuere Abbilder* (ab 7.12. abends, Karte 702DF515) haben ein 172er-Netz: Das Gerät hat dann `172.30.7.1`, der Mac bekommt seine Adresse von selbst (Punkt 3 entfällt). Das gilt nur, wenn du bewusst ein neueres Abbild geschrieben hast.]
-
 #erfolg[Drei Antworten, `0.0% packet loss`. Die Status-LED *STAT* leuchtet oder blinkt, der Lüfter darf anlaufen.]
+
+Keine Antwort? In Systemeinstellungen > Netzwerk das Gerät öffnen > Details > TCP/IP: IPv4 muss auf *DHCP* stehen (nicht „Manuell“).
 
 Kommt nach 10 Minuten nichts: Kabel ziehen, 10 Sekunden warten, neu stecken. Steht BOOT wirklich auf OFF? Die Netzwerkbuchse ETH nimmt absichtlich keine Anmeldung an, such das Gerät dort also nicht.
 
@@ -294,12 +297,12 @@ Kommt nach 10 Minuten nichts: Kabel ziehen, 10 Sekunden warten, neu stecken. Ste
 *Weg 1, SSH (mit dem Schlüssel aus 3c):*
 
 ```sh
-ssh -i ~/.ssh/thermoctl-techniker techniker@192.168.7.1
+ssh -i ~/.ssh/thermoctl-techniker techniker@172.30.7.1
 ```
 
 Beim ersten Mal die Frage nach dem Fingerabdruck mit `yes` beantworten.
 
-*Weg 2, Konsole (mit dem Notschlüssel, geht auch ohne Netzwerkeinstellung).* Diesen Weg *einmal testen*, damit du weißt, dass der Notschlüssel auf dem Blatt stimmt.
+*Weg 2, Konsole (mit dem Notschlüssel, geht auch ohne Netzwerk).* Diesen Weg *einmal testen*, damit du weißt, dass der Notschlüssel auf dem Blatt stimmt.
 
 ```sh
 ls /dev/cu.usbmodem*
@@ -321,13 +324,14 @@ Im Menü `1` (Status) wählen und die Werte mit dieser Tabelle vergleichen.
 
 #table(columns: (1.1fr, 1.5fr, 1fr),
   kopf[Was][So ist es richtig][Dein Ergebnis],
-  [Ping auf 192.168.7.1], [3 von 3], [],
+  [Ping auf 172.30.7.1], [3 von 3], [],
   [SSH-Anmeldung], [Menü erscheint], [],
-  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:09b9c0b0`], [],
+  [USB-C access], [`ssh techniker@172.30.7.1 (DHCP: active)`], [],
+  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:105b1587`], [],
   [Konsole mit Notschlüssel], [Menü erscheint], [],
   [Disk (Zeile `/`)], [Größe ungefähr 55 bis 60 GB], [],
   [Temperature], [unter 70 C], [],
-  [Addresses], [`tcgadget0` mit 192.168.7.1; mit Netzwerkkabel auch `eth0` mit Adresse], [],
+  [Addresses], [`tcgadget0` mit 172.30.7.1; mit Netzwerkkabel auch `eth0` mit Adresse], [],
   [Time sync], [`active` (Uhrzeit stimmt nur mit Netzwerk oder Batterie)], [],
   [Agent container], [*leer oder „not available“ ist heute normal* (siehe Seite 1)], [],
   [Watchdog], [notieren, ohne Container kann er nichts starten], [],
@@ -359,7 +363,7 @@ Ergebnis (Datum, ja/nein, welche Klemme): #linie
   [1. Nur 12 V an die Klemmen *DC 7–36 V* (Plus an *+*). Startet das Board? STAT?], [],
   [2. USB-C über Hub oder Messgerät dazustecken. Läuft es weiter? Wird etwas warm? Meldet der Mac etwas?], [],
   [3. Strommessgerät: Spannung und Richtung des Stroms am USB-C], [],
-  [4. Erscheint das Netzwerkgerät, antwortet `ping -c 3 192.168.7.1`?], [],
+  [4. Erscheint das Netzwerkgerät, antwortet `ping -c 3 172.30.7.1`?], [],
   [5. 12 V abschalten, USB-C bleibt: läuft das Board weiter oder startet es neu?], [],
 )
 
@@ -372,21 +376,25 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
   [`rpiboot` wartet ewig], [BOOT auf ON? Kabel mit Datenleitungen? Kabel erst *nach* dem Start von `rpiboot` einstecken.],
   [Platte erscheint, Flash-Programm lehnt sie ab], [Im Ordner `thermoctl-fleet`: \ `.venv/bin/python -m tools.flash_image list-disks` \ zeigt, welche Namen erlaubt sind (nur externe Platten).],
   [Kein Netzwerkgerät am Mac, auch nach 10 Minuten], [Schritt 4 wiederholen (BOOT ON, `rpiboot`). In `/Volumes/bootfs/config.txt` die Zeile `dtoverlay=dwc2,dr_mode=host` unter `[cm5]` mit `#` davor abschalten, auswerfen, BOOT OFF. Und Bescheid geben.],
-  [SSH: `REMOTE HOST IDENTIFICATION HAS CHANGED` nach neuem Schreiben], [Normal, das Gerät hat neue Schlüssel: `ssh-keygen -R 192.168.7.1`, dann neu anmelden.],
+  [SSH: `REMOTE HOST IDENTIFICATION HAS CHANGED` nach neuem Schreiben], [Normal, das Gerät hat neue Schlüssel: `ssh-keygen -R 172.30.7.1`, dann neu anmelden.],
   [SSH: `Permission denied`], [Schritt 6b prüfen (Schritt 4 wiederholen, dann `stat`). Beglaubigung abgelaufen? Dritten Befehl aus 3c erneut.],
   [Konsole: Passwort falsch], [Bindestriche mittippen. Sonst Schritt 4 bis 6 wiederholen, das gibt einen neuen Notschlüssel.],
   [Alles neu aufsetzen], [Schritt 4 bis 6 wiederholen. Du kannst nichts kaputtmachen, was ein neues Schreiben nicht behebt.],
 )
 
 == Woher die Angaben stammen
+#[
+#set text(8.5pt)
+#show raw: set text(7.2pt)
 
 - Modulnummern, Antennen-Einstellung: Raspberry Pi, „Compute Module 5 datasheet“, Abschnitte 6.2 und 2.1.
 - `rpiboot` auf dem Mac und beim CM5: `github.com/raspberrypi/usbboot`, README („macOS“, „Compute Module 5“). Auf diesem Rechner *nicht probegebaut*.
 - Feld MEMORY/eMMC und Lage der Antennenbuchse am Modul: dasselbe Datenblatt, Abbildungen 1 und 4. Einbaurichtung: daraus und aus dem Funk-Zeichen auf der Platine abgeleitet.
 - Lage der Teile, BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
 - Flashen, Notschlüssel, Zugang, Menü: Projekt thermoctl-fleet, `tools/flash_image.py`, `image/common/technician/`, `image/common/console/`.
-- Am fertigen Abbild (als Datei) geprüft: Prüfsumme, Bootpartition `bootfs`, Schritt 6b, USB-Konsole eingeschaltet, WLAN aus.
+- Am fertigen Abbild (als Datei) geprüft: Prüfsumme, Bootpartition `bootfs`, Schritt 6b, USB-Konsole eingeschaltet, WLAN aus, Netz `172.30.7.0/28` mit DHCP, Agent-Stand.
 - Noch nie an echter Hardware ausprobiert: der ganze Ablauf. Notiere, wo er von der Wirklichkeit abweicht.
+]
 
 #pagebreak()
 == Notschlüssel-Blatt (ausdrucken, ausfüllen, versiegelt ins Gehäuse)
