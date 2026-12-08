@@ -491,3 +491,8 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
 Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
 Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.
+
+## 2026-12-08: Rollout-Werte wie in der Vorlage, leere Adresse ist nur ein Hinweis (Karte CE966788)
+- Entscheidung: Healthcheck, Überwachung, Rollback, Neustartregel und Netz `internal` in `deploy/swarm/stack.yaml` wie bei Todolino (einzige Abweichung `order: stop-first`). Leere `FLEET_PUBLIC_URL`/`FLEET_UI_TRUSTED_PROXIES` meldet `settings.sh --check` als Warnung, nicht als Fehler.
+- Grund: Abweichungen nur mit Grund; `setup.sh` erlaubt „später", ein Fehler hätte jedes „Anwenden" gesperrt.
+- Folge: Ein Rollout dauert gut 1 Minute statt 40 Sekunden; der Swarm-Smoke in `docker.yml` darf 40 statt 25 Minuten laufen.
