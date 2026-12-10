@@ -349,7 +349,10 @@ def _ip_in_networks(
         address = ipaddress.ip_address(ip_str)
     except ValueError:
         return False
-    return any(address in network for network in networks)
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    return any(
+        address in network or (mapped is not None and mapped in network) for network in networks
+    )
 
 
 def _strip_port(candidate: str) -> str:
@@ -404,10 +407,28 @@ def resolve_client_ip(request: Request, *, trusted_proxies: str | None = None) -
     throttle key.
     """
 
-    direct_peer = request.client.host if request.client is not None else "unknown"
     if trusted_proxies is None:
         trusted_proxies = os.environ.get(_TRUSTED_PROXIES_ENV, "")
-    networks = _parse_trusted_proxies(trusted_proxies)
+    return _resolve_client_ip(request, _parse_trusted_proxies(trusted_proxies))
+
+
+def passwordless_client_ip(request: Request, effective_proxies: str) -> str | None:
+    """A trusted proxy hop cannot itself qualify as the known client."""
+    deployment_proxies = os.environ.get(_TRUSTED_PROXIES_ENV, "")
+    networks = _parse_trusted_proxies(deployment_proxies)
+    if effective_proxies and not networks:
+        # A proxy configured in the UI is sufficient for throttling, but
+        # only a deployment-trusted proxy may attest a passwordless client.
+        return None
+    address = _resolve_client_ip(request, networks)
+    return None if _ip_in_networks(address, networks) else address
+
+
+def _resolve_client_ip(
+    request: Request,
+    networks: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network],
+) -> str:
+    direct_peer = request.client.host if request.client is not None else "unknown"
 
     resolved = direct_peer
     if networks and _ip_in_networks(direct_peer, networks):

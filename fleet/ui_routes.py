@@ -82,6 +82,7 @@ from fleet.ui_auth import (
     ip_throttle_window_s,
     is_passwordless_network,
     normalize_username,
+    passwordless_client_ip,
     require_permission,
     require_ui_user,
     resolve_client_ip,
@@ -255,6 +256,11 @@ def get_ui_notifiers(
         return []
 
 
+def _passwordless_available(request: Request, effective_proxies: str) -> bool:
+    address = passwordless_client_ip(request, effective_proxies)
+    return address is not None and is_passwordless_network(address)
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_form(
     request: Request,
@@ -285,7 +291,9 @@ def login_form(
             "notice": notice,
             "webauthn_enabled": webauthn_enabled,
             "passwordless_available": webauthn_enabled
-            and is_passwordless_network(resolve_client_ip(request)),
+            and _passwordless_available(
+                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+            ),
         },
     )
     _set_pre_csrf_cookie(response, pre_csrf)
@@ -309,7 +317,9 @@ def _generic_login_failure_response(request: Request, storage: Storage) -> Respo
             "error": _GENERIC_LOGIN_ERROR,
             "webauthn_enabled": webauthn_enabled,
             "passwordless_available": webauthn_enabled
-            and is_passwordless_network(resolve_client_ip(request)),
+            and _passwordless_available(
+                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+            ),
         },
         status_code=401,
     )
@@ -412,9 +422,8 @@ def login_submit(
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     now = datetime.now(UTC)
-    client_ip = resolve_client_ip(
-        request, trusted_proxies=read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
-    )
+    proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    client_ip = resolve_client_ip(request, trusted_proxies=proxies)
 
     # Per-IP throttle (P3.0 round 4: **reserve-then-verify**, replacing
     # round 3's check-then-act "is_ip_login_blocked, then record a failure
@@ -466,7 +475,9 @@ def login_submit(
             # Owner decision 2026-10-03: from a configured external network,
             # a passkey alone suffices -- but only when no password was
             # typed at all; a typed password is always verified as usual.
-            passwordless=password == "" and is_passwordless_network(resolve_client_ip(request)),
+            passwordless=password == "" and _passwordless_available(
+                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+            ),
         )
     else:
         user = authenticate(

@@ -512,3 +512,32 @@ def test_smtp_host_change_requires_replacing_saved_credentials(
     assert read_settings(database, "FLEET_ALERT_SMTP_HOST") == {
         "FLEET_ALERT_SMTP_HOST": "smtp.example.invalid",
     }
+
+
+def test_settings_validation_preserves_other_input_without_echoing_secrets(
+    client: TestClient,
+    database: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import secrets
+
+    monkeypatch.delenv("FLEET_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("FLEET_DISPLAY_TIMEZONE", raising=False)
+    login_with_role(client, database, ensure_admin_role(database))
+    page = client.get("/ui/settings")
+    secret = secrets.token_urlsafe(24)
+    result = client.post(
+        "/ui/settings",
+        data={
+            "csrf_token": csrf(page.text),
+            "revision": settings_revision(page.text),
+            "FLEET_PUBLIC_URL": "http://fleet.example.invalid",
+            "FLEET_DISPLAY_TIMEZONE": "UTC",
+            "FLEET_ALERT_SMTP_PASSWORD": secret,
+        },
+    )
+    assert result.status_code == 400
+    assert 'value="http://fleet.example.invalid"' in result.text
+    assert 'value="UTC"' in result.text
+    assert secret not in result.text
+    assert database.fleet_settings({"FLEET_DISPLAY_TIMEZONE", "FLEET_ALERT_SMTP_PASSWORD"}) == {}

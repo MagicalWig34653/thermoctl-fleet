@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
-{% from "_account_controls.html" import account_error, account_proof, passkey_fields %}
+{% from "_account_controls.html" import account_error, account_notice, account_proof, passkey_fields %}
 
 {% block title %}Mein Konto – thermoctl-fleet{% endblock %}
 {% block main_class %}{% endblock %}
@@ -8,10 +8,10 @@
 <div class="page-heading"><div><h1>Mein Konto</h1>
     <p class="subtitle">{{ ui_session.user.display_name or ui_session.user.username }}</p>
 </div></div>
-{% if notice %}<p class="notice notice--success" role="status" tabindex="-1" data-account-feedback>{{ notice }}</p>{% endif %}
 <div class="account-sections">
 <section class="panel account-card" id="profil" aria-labelledby="profile-heading">
     <h2 id="profile-heading">Profil</h2>
+    {{ account_notice(notice, notice_section, "profil") }}
     {{ account_error(error, error_section, "profil") }}
     <form class="ui-form account-form" method="post" action="/ui/account/profile">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -26,6 +26,7 @@
 </section>
 <section class="panel account-card" id="geraete" aria-labelledby="devices-heading">
     <h2 id="devices-heading">Angemeldete Geräte</h2>
+    {{ account_notice(notice, notice_section, "geraete") }}
     {{ account_error(error, error_section, "geraete") }}
     <ul class="account-devices">
         {% for device in devices %}
@@ -54,6 +55,7 @@
 </section>
 <section class="panel account-card" id="sicherheit" aria-labelledby="security-heading">
     <h2 id="security-heading">Sicherheit</h2>
+    {{ account_notice(notice, notice_section, "sicherheit") }}
     <details class="account-disclosure" {% if error_section == "passwort" %}open{% endif %}>
         <summary id="passwort">Passwort ändern</summary>
         <p class="field-help">Der Wechsel meldet Sie auf allen Geräten ab.</p>
@@ -76,8 +78,9 @@
             </div>
         </form>
     </details>
-    <details class="account-disclosure" {% if pending or error_section == "authenticator" or fresh %}open{% endif %}>
+    <details class="account-disclosure" {% if pending or error_section == "authenticator" or notice_section == "authenticator" or fresh %}open{% endif %}>
         <summary id="authenticator">Authenticator-App neu einrichten</summary>
+        {{ account_notice(notice, notice_section, "authenticator") }}
         {{ account_error(error, error_section, "authenticator") }}
         {% if pending %}
         <p>Scannen Sie den QR-Code mit Ihrer Authenticator-App und geben Sie den neuen Code ein. Der bisherige Eintrag bleibt bis dahin gültig.</p>
@@ -106,6 +109,7 @@
 </section>
 <section class="panel account-card" id="passkeys" aria-labelledby="passkeys-heading">
     <h2 id="passkeys-heading">Passkeys</h2>
+    {{ account_notice(notice, notice_section, "passkeys") }}
     {% if credentials %}
     <ul class="account-devices">
         {% for credential in credentials %}

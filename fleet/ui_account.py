@@ -51,14 +51,14 @@ _Challenge = Annotated[int | None, Form(ge=1, le=2**31 - 1)]
 _Assertion = Annotated[str, Form(max_length=16384)]
 _FRESH_FOR = timedelta(minutes=5)
 _NOTICE = {
-    "profile": "Profil gespeichert.",
-    "confirmed": "Identität bestätigt. Die Bestätigung gilt 5 Minuten.",
-    "totp": "Die Authenticator-App wurde neu eingerichtet.",
-    "cancelled": "Einrichtung abgebrochen. Ihr bisheriger Code gilt weiter.",
-    "device": "Das Gerät wurde abgemeldet.",
-    "others": "Alle anderen Geräte wurden abgemeldet.",
-    "passkey_added": "Passkey hinzugefügt.",
-    "passkey_removed": "Passkey entfernt.",
+    "profile": ("Profil gespeichert.", "profil"),
+    "confirmed": ("Identität bestätigt. Die Bestätigung gilt 5 Minuten.", "sicherheit"),
+    "totp": ("Die Authenticator-App wurde neu eingerichtet.", "authenticator"),
+    "cancelled": ("Einrichtung abgebrochen. Ihr bisheriger Code gilt weiter.", "authenticator"),
+    "device": ("Das Gerät wurde abgemeldet.", "geraete"),
+    "others": ("Alle anderen Geräte wurden abgemeldet.", "geraete"),
+    "passkey_added": ("Passkey hinzugefügt.", "passkeys"),
+    "passkey_removed": ("Passkey entfernt.", "passkeys"),
 }
 
 
@@ -125,6 +125,7 @@ def _render(
         for row in sessions
     ]
     credentials = database.list_webauthn_credentials(account.user.id)
+    notice_text, notice_section = _NOTICE.get(notice, ("", ""))
     return templates.TemplateResponse(
         request,
         "account.html",
@@ -137,7 +138,8 @@ def _render(
             "credentials": credentials,
             "webauthn_enabled": webauthn_enabled,
             "can_passkey_confirm": webauthn_enabled and bool(credentials),
-            "notice": _NOTICE.get(notice, ""),
+            "notice": notice_text,
+            "notice_section": notice_section,
             "error": error,
             "error_section": section,
             "show_confirm": confirm,

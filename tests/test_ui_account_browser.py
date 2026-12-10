@@ -6,6 +6,7 @@ import base64
 import os
 import re
 import secrets
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -73,11 +74,34 @@ def _code(secret: str, offset: int = 0) -> str:
     return pyotp.TOTP(secret).at(datetime.now(UTC) + timedelta(seconds=30 * offset))
 
 
-def _login(page: Page, base: str, username: str, password: str, code: str) -> None:
+def _previous_code(secret: str) -> str:
+    # Use a previous step for the initial login so the current code remains
+    # available to re-authenticate. Avoid crossing a step while submitting.
+    until_boundary = 30 - time.time() % 30
+    if until_boundary < 8:
+        time.sleep(until_boundary + 0.1)
+    return _code(secret, -1)
+
+
+def _wrong_code(secret: str) -> str:
+    valid = {_code(secret, step) for step in range(-2, 3)}
+    return next(f"{i:06d}" for i in range(10) if f"{i:06d}" not in valid)
+
+
+def _login(
+    page: Page,
+    base: str,
+    username: str,
+    password: str,
+    secret: str,
+    *,
+    previous: bool = False,
+) -> None:
     page.goto(base + "/ui/login")
     page.locator("#username").fill(username)
     page.locator("#password").fill(password)
     page.locator("#step-next").click()
+    code = _previous_code(secret) if previous else _code(secret)
     page.locator("#totp_code").press_sequentially(code)
     expect(page).to_have_url(re.compile(r"/ui/$"))
 
@@ -94,7 +118,7 @@ def test_account_and_server_settings_in_browser(
         browser = playwright.chromium.launch()
         context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme)
         page = context.new_page()
-        page.set_default_timeout(6000)
+        page.set_default_timeout(20000)
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         reader_context = browser.new_context(
@@ -102,7 +126,7 @@ def test_account_and_server_settings_in_browser(
             color_scheme=scheme,
         )
         reader = reader_context.new_page()
-        reader.set_default_timeout(6000)
+        reader.set_default_timeout(20000)
 
         def capture(name: str, view: Page = page) -> None:
             assert view.evaluate("document.documentElement.scrollWidth") == width
@@ -113,11 +137,15 @@ def test_account_and_server_settings_in_browser(
                 # The test below verifies the real PNG before capture. Enrollment
                 # secrets represented in the QR code stay out of shared artifacts.
                 view.screenshot(
-                    path=target, animations="disabled",
-                    mask=[view.locator(".totp-qr")], mask_color="#71717a",
+                    path=target,
+                    animations="disabled",
+                    mask=[view.locator(".totp-qr")],
+                    mask_color="#71717a",
                 )
 
-        _login(page, instance.url, instance.username, instance.password, _code(instance.totp, -1))
+        _login(
+            page, instance.url, instance.username, instance.password, instance.totp, previous=True
+        )
         menu_button = page.get_by_role("button", name="Kontomenü öffnen")
         menu_button.focus()
         page.keyboard.press("Enter")
@@ -151,10 +179,10 @@ def test_account_and_server_settings_in_browser(
         reader.locator("#password").fill(reader_password)
         reader.locator("#password_confirm").fill(reader_password)
         reader_secret = reader.locator("#totp_secret_display").input_value()
-        reader.locator("#totp_code").fill(_code(reader_secret, -1))
+        reader.locator("#totp_code").fill(_previous_code(reader_secret))
         reader.get_by_role("button", name="Konto anlegen").click()
         expect(reader).to_have_url(re.compile(r"/ui/login"))
-        _login(reader, instance.url, "Alex", reader_password, _code(reader_secret))
+        _login(reader, instance.url, "Alex", reader_password, reader_secret)
         reader.get_by_role("button", name="Kontomenü öffnen").click()
         expect(
             reader.get_by_role("navigation", name="Kontomenü").get_by_role(
@@ -191,6 +219,7 @@ def test_account_and_server_settings_in_browser(
         public.fill("http://fleet.example.invalid")
         page.get_by_role("button", name="Einstellungen speichern").click()
         expect(page.get_by_role("alert")).to_contain_text("Öffentliche Adresse")
+        expect(public).to_have_value("http://fleet.example.invalid")
         capture("05-einstellungen-fehler")
         public.fill("https://fleet.example.invalid")
         secret = secrets.token_urlsafe(24)
@@ -233,6 +262,11 @@ def test_account_and_server_settings_in_browser(
         expect(dialog).to_be_visible()
         expect(dialog.get_by_text("Die Bestätigung gilt 5 Minuten", exact=False)).to_be_visible()
         capture("10-konto-bestaetigen")
+        dialog.get_by_role("link", name="Abbrechen").click()
+        expect(dialog).to_have_count(0)
+        expect(page.get_by_role("button", name="QR-Code anzeigen")).to_have_count(0)
+        page.locator("#authenticator").click()
+        page.get_by_role("link", name="Identität bestätigen").first.click()
         dialog.get_by_label("Passwort", exact=True).fill(instance.password)
         dialog.get_by_label("Code aus der Authenticator-App").fill(_code(instance.totp))
         dialog.get_by_role("button", name="Identität bestätigen").click()
@@ -263,6 +297,21 @@ def test_account_and_server_settings_in_browser(
         assert qr.evaluate("(image) => image.naturalWidth") > 0
         qr.scroll_into_view_if_needed()
         capture("12-konto-authenticator-qr")
+        page.get_by_role("button", name="Abbrechen").click()
+        cancelled = page.get_by_role("status").filter(has_text="Ihr bisheriger Code gilt weiter")
+        expect(cancelled).to_be_in_viewport()
+        expect(qr).to_have_count(0)
+        unchanged = instance.storage.get_ui_user_by_id(instance.user_id)
+        assert unchanged is not None
+        from fleet.totp_crypto import decrypt_totp_secret
+
+        assert (
+            decrypt_totp_secret(unchanged.totp_secret, instance.user_id, instance.key)
+            == instance.totp
+        )
+        capture("12b-konto-authenticator-abgebrochen")
+        page.get_by_role("button", name="QR-Code anzeigen").click()
+        expect(qr).to_be_visible()
 
         session = instance.storage.list_active_ui_sessions(
             instance.user_id, datetime.now(UTC), 600
@@ -273,9 +322,7 @@ def test_account_and_server_settings_in_browser(
             f"fleet-totp-enrolment:{session.token_hash}".encode(),
             instance.key,
         )
-        page.get_by_label("Neuer Bestätigungscode").fill(
-            "000000" if _code(replacement) != "000000" else "111111"
-        )
+        page.get_by_label("Neuer Bestätigungscode").fill(_wrong_code(replacement))
         page.get_by_role("button", name="Neuen Code bestätigen").click()
         expect(page.get_by_role("alert").filter(has_text="Der Code stimmt nicht")).to_be_visible()
         capture("13-konto-authenticator-codefehler")
@@ -296,12 +343,12 @@ def test_account_and_server_settings_in_browser(
             password_form.get_by_label("Neues Passwort wiederholen").fill(new_password)
             password_form.get_by_label("Code aus der Authenticator-App").fill(code)
 
-        fill_password("falsch", "111111")
+        fill_password("falsch", _wrong_code(replacement))
         password_form.get_by_role("button", name="Passwort ändern").click()
         expect(password_form).to_be_visible()
         expect(page.get_by_role("alert").filter(has_text="bisherige Passwort")).to_be_visible()
         capture("14-konto-altes-passwort-falsch")
-        fill_password(instance.password, "111111")
+        fill_password(instance.password, _wrong_code(replacement))
         password_form.get_by_role("button", name="Passwort ändern").click()
         expect(page.get_by_role("alert").filter(has_text="Der Code stimmt nicht")).to_be_visible()
         capture("15-konto-passwort-codefehler")

@@ -18,6 +18,7 @@ from fleet.permissions import Permission
 from fleet.server_settings import (
     FIELDS,
     NOTIFIER_FIELDS,
+    PUBLIC_URL,
     SECTIONS,
     WEBAUTHN_ORIGIN,
     WEBAUTHN_RP_ID,
@@ -62,6 +63,7 @@ def _render(
     error: str = "",
     saved: bool = False,
     status: int = 200,
+    draft: Mapping[str, str] | None = None,
 ) -> HTMLResponse:
     try:
         stored = database.fleet_settings(FIELDS.keys())
@@ -72,6 +74,8 @@ def _render(
         status = 503
     values = effective_values(tuple(FIELDS), stored)
     values[WEBAUTHN_ORIGIN], values[WEBAUTHN_RP_ID] = passkey_values(values)
+    if draft:
+        values.update(draft)
     sections: list[tuple[str, list[dict[str, Any]]]] = []
     for title, fields in SECTIONS:
         sections.append(
@@ -117,6 +121,23 @@ async def _form_data(request: Request) -> FormData:
     return await request.form()
 
 
+def _safe_draft(form: FormData) -> dict[str, str]:
+    draft = {}
+    for name, field in FIELDS.items():
+        value = form.get(name)
+        if (
+            not isinstance(value, str)
+            or field.secret
+            or field.kind == "derived"
+            or env_value(name) is not None
+            or len(value) > field.length
+            or (field.kind == "url" and "@" in value)
+        ):
+            continue
+        draft[name] = value
+    return draft
+
+
 def _changes(form: FormData) -> dict[str, str | None]:
     changes: dict[str, str | None] = {}
     for name, field in FIELDS.items():
@@ -132,6 +153,10 @@ def _changes(form: FormData) -> dict[str, str | None]:
             raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.")
         value = value if name == SMTP_PASSWORD_ENV else value.strip()
         if not valid_field(field, value):
+            if name == PUBLIC_URL:
+                raise InputError(
+                    "Geben Sie unter „Öffentliche Adresse“ eine HTTPS-Adresse ohne Pfad ein."
+                )
             raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.")
         if clear and not field.secret:
             raise InputError(f"Leeren Sie das Feld „{field.label}“ direkt im Formular.")
@@ -209,7 +234,9 @@ def settings_submit(
     except SettingsChanged as exc:
         return _render(request, admin, database, error=str(exc), status=409)
     except InputError as exc:
-        return _render(request, admin, database, error=str(exc), status=400)
+        return _render(
+            request, admin, database, error=str(exc), status=400, draft=_safe_draft(form)
+        )
     except TotpKeyError:
         return _render(
             request,
@@ -226,5 +253,6 @@ def settings_submit(
             database,
             error="Speichern fehlgeschlagen. Versuchen Sie es erneut.",
             status=500,
+            draft=_safe_draft(form),
         )
     return RedirectResponse("/ui/settings?saved=1", status_code=303)
