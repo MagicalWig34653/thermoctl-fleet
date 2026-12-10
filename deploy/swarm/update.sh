@@ -65,7 +65,7 @@ say() { printf '[%s] %s\n' "$(elapsed)" "$*"; }
 STEP=0; STEPS=6
 step() { STEP=$((STEP + 1)); printf '\n[%s] == Step %d/%d: %s\n' "$(elapsed)" "$STEP" "$STEPS" "$*"; }
 die() { echo "[$(elapsed)] Fehler: $*" >&2; exit 1; }
-need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 wird benötigt, ist aber nicht installiert."; }
 need curl
 [ "$DRY" = 1 ] || need docker
 

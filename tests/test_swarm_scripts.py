@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import pty
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -1113,13 +1114,24 @@ def test_a_missing_setting_names_it_the_file_and_the_next_step(
                        ("FLEET_ALERTS_SECRET", "alerts")]
 )
 def test_the_named_next_step_repairs_the_file(
-    stub: dict[str, str], key: str, value: str
+    stub: dict[str, str], tmp_path: Path, key: str, value: str
 ) -> None:
-    _set_env(stub, NEW_ENV.replace(f"{key}={value}\n", ""))
-    out = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
-    command = re.search(r"deploy/swarm/settings\.sh (--env \S+ --set \S+)=", out.stderr)
+    # A folder with a blank, the file given relative: the command must still work from anywhere.
+    folder = tmp_path / "My Fleet"
+    folder.mkdir()
+    (folder / "prod.env").write_text(NEW_ENV.replace(f"{key}={value}\n", ""))
+    stub["FLEET_SWARM_ENV"] = "prod.env"
+    out = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(SWARM / "update.sh"), "--tag", "sha-2222222", "--yes"],
+        env=stub, cwd=folder, capture_output=True, text=True, check=False, timeout=120,
+    )
+    command = re.search(r"dann: (.*)<Name>$", out.stderr, re.MULTILINE)
     assert command, out.stderr
-    _ok(_run("settings.sh", stub, *command[1].split()[:-1], f"{key}={value}"))
+    _ok(subprocess.run(  # noqa: S603 -- the command the message names
+        shlex.split(command[1] + value), env=stub, cwd="/",
+        capture_output=True, text=True, check=False, timeout=120,
+    ))
+    stub["FLEET_SWARM_ENV"] = str(folder / "prod.env")
     _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
 
 
@@ -1129,7 +1141,8 @@ def test_a_missing_env_file_is_explained(stub: dict[str, str], script: str) -> N
     result = _run(script, stub)
     assert result.returncode != 0
     _explains(result.stderr, "Konfiguration", stub["FLEET_SWARM_ENV"])
-    assert "setup.sh" in result.stderr
+    # A typo in --env-file must not send people to setup.sh first.
+    assert "den Pfad prüfen" in result.stderr and "setup.sh" in result.stderr
 
 
 @pytest.mark.parametrize(("script", "option"), [
@@ -1147,16 +1160,28 @@ def test_an_option_without_its_value_is_explained(
     assert f"{script} --help" in result.stderr
 
 
+@pytest.mark.parametrize("name", ["${FLEET_PROXY_NETWORK}", "${FLEET_PROXY_NETWORK:?set it}"])
 @pytest.mark.parametrize("script", ["update.sh", "scripts/swarm-deploy.sh"])
 def test_an_overlay_without_its_network_name_is_explained(
-    stub: dict[str, str], script: str
+    stub: dict[str, str], script: str, name: str
 ) -> None:
-    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text((SWARM / "override.example.yaml").read_text())
+    # Today's example, and a copy made from the example before.
+    example = (SWARM / "override.example.yaml").read_text()
+    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text(
+        example.replace('name: "${FLEET_PROXY_NETWORK}"', f'name: "{name}"')
+    )
     args = ["--tag", "sha-2222222", "--yes"] if script == "update.sh" else []
     result = _run(script, stub, *args)
     assert result.returncode != 0
     _explains(result.stdout + result.stderr, "FLEET_PROXY_NETWORK", stub["FLEET_SWARM_ENV"])
     assert not any(c.startswith("docker stack") for c in _calls(stub))
+
+
+def test_an_overlay_with_its_own_fallback_network_still_deploys(stub: dict[str, str]) -> None:
+    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text(
+        OVERRIDE.replace('name: "proxy"', 'name: "${FLEET_PROXY_NETWORK:-fleet-proxy}"')
+    )
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
 
 
 def test_no_message_shows_a_value_from_the_file(stub: dict[str, str]) -> None:

@@ -35,13 +35,16 @@ need_value() { # SCRIPT OPTION WHAT VALUE
 missing_env_file() { # PATH
   die "Die Konfiguration fehlt: die Datei gibt es nicht.
 Ort: $1
-Nächster Schritt: bei einer neuen Installation deploy/swarm/setup.sh ausführen, sonst die ./.env aus der Sicherung zurücklegen."
+Nächster Schritt: den Pfad prüfen. Stimmt er: bei einer neuen Installation deploy/swarm/setup.sh ausführen, sonst die Datei aus der Sicherung zurücklegen."
 }
 
 # A value the env file (env_file) must have.
 require_setting() { # KEY VALUE
   [[ -z "$2" ]] || return 0
-  local what next set="deploy/swarm/settings.sh --env $env_file --set" stack=${FLEET_STACK:-fleet}
+  local what next set file=$env_file stack=${FLEET_STACK:-fleet}
+  # Absolute and quoted: the named command has to work from any folder.
+  [[ $file == /* ]] || file="$PWD/$file"
+  set="$(printf '%q --env %q' "$swarm_dir/settings.sh" "$file") --set"
   case "$1" in
     FLEET_STACK)
       what='der Name des Swarm-Stacks'
@@ -62,7 +65,7 @@ Kein neues Secret anlegen: mit einem neuen Schlüssel gilt keine Anmeldung mit C
 Läuft der Proxy über den veröffentlichten Port, stattdessen $override_file löschen." ;;
   esac
   die "In der Konfiguration fehlt $1: $what.
-Ort: $env_file
+Ort: $file
 Nächster Schritt: $next"
 }
 
@@ -165,8 +168,8 @@ check_node() {
 check_override() {
   if [[ -z "${FLEET_PROXY_NETWORK:-}" ]]; then
     # An overlay file that names the network cannot work without it.
-    # shellcheck disable=SC2016 # the literal text ${FLEET_PROXY_NETWORK in the file
-    ! grep -qs '^[^#]*\${FLEET_PROXY_NETWORK' "$override_file" || require_setting FLEET_PROXY_NETWORK ''
+    # With its own fallback (:-name) it can.
+    ! grep -Eqs '^[^#]*\$\{FLEET_PROXY_NETWORK(\}|:?\?)' "$override_file" || require_setting FLEET_PROXY_NETWORK ''
     return 0
   fi
   [[ -f "$override_file" ]] ||

@@ -112,7 +112,7 @@ HAVE_ENV=0
 [ "${#LEGACY[@]}" = 0 ] || [ ! -e "$ENV_FILE" ] || die "Konfiguration gibt es schon: $ENV_FILE. Aktualisieren mit deploy/swarm/update.sh."
 if [ -f "$ENV_FILE" ]; then HAVE_ENV=1; parse_kv "$ENV_FILE" E_; fi
 if [ -n "$ANSWERS_FILE" ]; then
-  [ -f "$ANSWERS_FILE" ] || die "Antwortdatei nicht gefunden: $ANSWERS_FILE"
+  [ -f "$ANSWERS_FILE" ] || die "Antwortdatei nicht gefunden: $ANSWERS_FILE. Nächster Schritt: den Pfad hinter --answers-file prüfen."
   parse_kv "$ANSWERS_FILE" A_
 fi
 REUSE=0
