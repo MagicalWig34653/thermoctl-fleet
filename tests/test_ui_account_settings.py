@@ -466,3 +466,49 @@ def test_setting_secret_rotates_with_existing_command(
         read_settings(database, "FLEET_ALERT_SMTP_PASSWORD")["FLEET_ALERT_SMTP_PASSWORD"] == secret
     )
     assert database.fleet_settings({"FLEET_ALERT_SMTP_PASSWORD"}) != old_ciphertext
+
+
+def test_smtp_host_change_requires_replacing_saved_credentials(
+    client: TestClient,
+    database: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import secrets
+
+    from fleet.server_settings import read_settings
+
+    for name in (
+        "FLEET_ALERT_SMTP_PASSWORD",
+        "FLEET_ALERT_SMTP_USER",
+        "FLEET_ALERT_SMTP_HOST",
+        "FLEET_ALERT_SMTP_FROM",
+        "FLEET_ALERT_SMTP_TO",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    login_with_role(client, database, ensure_admin_role(database))
+    page = client.get("/ui/settings")
+    configured = client.post(
+        "/ui/settings",
+        data={
+            "csrf_token": csrf(page.text),
+            "revision": settings_revision(page.text),
+            "FLEET_ALERT_SMTP_HOST": "smtp.example.invalid",
+            "FLEET_ALERT_SMTP_FROM": "fleet@example.invalid",
+            "FLEET_ALERT_SMTP_TO": "alerts@example.invalid",
+            "FLEET_ALERT_SMTP_PASSWORD": secrets.token_urlsafe(24),
+        },
+    )
+    assert configured.status_code == 200 and "Einstellungen gespeichert" in configured.text
+    moved = client.post(
+        "/ui/settings",
+        data={
+            "csrf_token": csrf(configured.text),
+            "revision": settings_revision(configured.text),
+            "FLEET_ALERT_SMTP_HOST": "new-smtp.example.invalid",
+        },
+    )
+    assert moved.status_code == 400
+    assert "Zugangsdaten" in moved.text
+    assert read_settings(database, "FLEET_ALERT_SMTP_HOST") == {
+        "FLEET_ALERT_SMTP_HOST": "smtp.example.invalid",
+    }

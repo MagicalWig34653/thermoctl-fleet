@@ -187,6 +187,18 @@ def settings_submit(
                 "Die Einstellungen wurden in der Zwischenzeit geändert. "
                 "Prüfen Sie die aktuellen Werte und speichern Sie erneut."
             )
+        if (
+            candidate.get(SMTP_HOST_ENV)
+            and previous.get(SMTP_HOST_ENV) != candidate.get(SMTP_HOST_ENV)
+            and any(
+                previous.get(name) and previous[name] == candidate.get(name)
+                for name in (SMTP_USER_ENV, SMTP_PASSWORD_ENV)
+            )
+        ):
+            raise InputError(
+                "Der Mailserver wurde geändert. Geben Sie die SMTP-Zugangsdaten erneut ein "
+                "oder entfernen Sie die gespeicherten Werte."
+            )
         if any(previous.get(name) != candidate.get(name) for name in NOTIFIER_FIELDS):
             _validate_notifications(candidate)
 
