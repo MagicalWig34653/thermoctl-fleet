@@ -779,7 +779,7 @@ search_menu() {
 }
 show_notes() {
   ui_msg "$(crumb Hinweise)" "Wirkung der Einstellungen
-- Diese Werte stehen in der Env-Datei. Du änderst sie hier oder in der Datei, nicht in der Weboberfläche.
+- Diese Werte stehen in der Env-Datei. Ändern lassen sie sich hier oder in der Datei, nicht in der Weboberfläche.
 - Eine Änderung wirkt erst nach einem Rollout (Anwenden).
 
 Speichern und Anwenden

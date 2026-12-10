@@ -1065,6 +1065,8 @@ def test_the_notes_in_the_menu_promise_nothing_in_the_web_ui(
     assert "Wirkung der Einstellungen" in shown
     assert "PWA" not in shown and "live" not in shown
     assert "nicht in der Weboberfläche" in shown
+    # The script says "Sie" elsewhere; no switching to "du".
+    assert not re.search(r"\b([Dd]u|[Dd]ein\w*)\b", shown)
 
 
 # --- A missing value is explained in German (card AEB5B1E5) --------------------
