@@ -10,6 +10,10 @@ or proxy network name now gives a German message with what is missing, where, an
 (it was the shell's `parameter null or not set`). Verified against the `docker` stand-in of the
 tests, not on a server.
 
+Follow-up from the acceptance check (2026-12-10): `settings.sh --info` on a secret now says it
+lives in a Docker secret (it claimed the env file right below "never in the file"), and read-only
+values no longer promise that a change applies with the next rollout.
+
 ## Swarm scripts follow Todolino's deploy template (2026-12-08, card CE966788, draft PR #68)
 
 `deploy/swarm/*` and `scripts/swarm-deploy.sh` have the template's structure and options; every

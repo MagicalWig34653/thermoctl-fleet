@@ -1038,6 +1038,40 @@ def test_settings_says_where_a_value_is_changed_and_when_it_applies(
     assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
 
 
+def _table_keys() -> list[tuple[str, str, bool]]:
+    """(key, type, is secret) for every setting --info can show."""
+
+    rows = [
+        line.split("\t")
+        for line in (SWARM / "config-extra.tsv").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    return [(row[0], row[2], row[9] == "1") for row in rows]
+
+
+@pytest.mark.parametrize(("key", "kind", "secret"), _table_keys())
+def test_info_says_for_every_setting_where_it_really_lives(
+    stub: dict[str, str], key: str, kind: str, secret: bool
+) -> None:
+    info = _ok(_run("settings.sh", stub, "--info", key))
+    if secret:
+        # Never "in the env file" right under "never in the file" (M1).
+        assert "nur in der Env-Datei" not in info
+        assert "steht im Docker-Secret" in info
+        holder = {"DB_PASSWORD": "DB_PASSWORD_SECRET", "FLEET_TOTP_KEY": "FLEET_TOTP_SECRET"}
+        assert holder.get(key, "FLEET_ALERTS_SECRET") in info
+        # The script cannot know the value, so it must not call it empty.
+        assert "Aktuell:" not in info and "Default:" not in info
+        # The TOTP key must not be presented as something to swap.
+        assert ("keine Anmeldung mit Code" in info) == (key == "FLEET_TOTP_KEY")
+        assert ("nach dem nächsten Rollout" in info) == (key != "FLEET_TOTP_KEY")
+    elif kind == "readonly":
+        assert "nur in der Env-Datei" in info and "nur an" in info
+        assert "Rollout" not in info.split("Wirkung:")[1]
+    else:
+        assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
+
+
 def test_the_notes_in_the_menu_promise_nothing_in_the_web_ui(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
@@ -1143,6 +1177,7 @@ def test_a_missing_env_file_is_explained(stub: dict[str, str], script: str) -> N
     result = _run(script, stub)
     assert result.returncode != 0
     _explains(result.stderr, "Konfiguration", stub["FLEET_SWARM_ENV"])
+    assert "Die Datei mit der Konfiguration gibt es nicht." in result.stderr
     # A typo in --env-file must not send people to setup.sh first.
     assert "den Pfad prüfen" in result.stderr and "setup.sh" in result.stderr
 
