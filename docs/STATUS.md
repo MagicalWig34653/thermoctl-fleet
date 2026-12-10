@@ -1,6 +1,14 @@
 # Status
 
-Last updated: 2026-12-08.
+Last updated: 2026-12-10.
+
+## Three small fixes from the owner's walkthrough (2026-12-10, card AEB5B1E5)
+
+`GET /` redirects to `/ui/` (it was a 404). `settings.sh` no longer says values can be changed in
+the PWA: they are only in the env file. In `deploy/swarm` a missing value, option value, env file
+or proxy network name now gives a German message with what is missing, where, and the next step
+(it was the shell's `parameter null or not set`). Verified against the `docker` stand-in of the
+tests, not on a server.
 
 ## Swarm scripts follow Todolino's deploy template (2026-12-08, card CE966788, draft PR #68)
 

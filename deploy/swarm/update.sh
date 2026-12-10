@@ -25,6 +25,7 @@
 #     path; therefore not in a dry run.
 #   - takeover of FLEET_DATABASE_SECRET and FLEET_IMAGE_REF, and the old call with an image reference.
 #   - no pinned service.
+#   - missing values are explained in German (lib.sh need_value, require_setting) instead of the shell's own message.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -38,12 +39,15 @@ YES=0
 WAIT_SECONDS=600
 RECHECK_AFTER="${UPDATE_RECHECK_AFTER:-60}"
 
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$SCRIPT_DIR/lib.sh"
+
 usage() { awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); if ($0 ~ /^Template:/) exit; print; next } NR > 2 { exit }' "$0"; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --env-file) ENV_FILE="${2:?missing value for --env-file}"; shift 2 ;;
-    --tag) TAG="${2:?missing value for --tag}"; shift 2 ;;
-    --stack) STACK="${2:?missing value for --stack}"; shift 2 ;;
+    --env-file) need_value update.sh "$1" "der Pfad der Konfiguration" "${2:-}"; ENV_FILE="$2"; shift 2 ;;
+    --tag) need_value update.sh "$1" "der Image-Tag (z. B. sha-1234567)" "${2:-}"; TAG="$2"; shift 2 ;;
+    --stack) need_value update.sh "$1" "der Name des Stacks" "${2:-}"; STACK="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --force) FORCE=1; shift ;;
     --yes|-y) YES=1; shift ;;
@@ -60,13 +64,11 @@ elapsed() { local t=$(( $(date +%s) - START_TIME )); printf '%02d:%02d' $((t / 6
 say() { printf '[%s] %s\n' "$(elapsed)" "$*"; }
 STEP=0; STEPS=6
 step() { STEP=$((STEP + 1)); printf '\n[%s] == Step %d/%d: %s\n' "$(elapsed)" "$STEP" "$STEPS" "$*"; }
-die() { echo "[$(elapsed)] error: $*" >&2; exit 1; }
+die() { echo "[$(elapsed)] Fehler: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required"; }
 need curl
 [ "$DRY" = 1 ] || need docker
 
-# shellcheck source-path=SCRIPTDIR source=lib.sh
-. "$SCRIPT_DIR/lib.sh"
 # shellcheck source-path=SCRIPTDIR source=changes.sh
 . "$SCRIPT_DIR/changes.sh"
 # shellcheck source-path=SCRIPTDIR source=lock.sh
@@ -87,11 +89,12 @@ else
 fi
 
 if [ -n "$ENV_FILE" ]; then env_file="$ENV_FILE"; else default_env_file; ENV_FILE="$env_file"; fi
-[ -f "$ENV_FILE" ] || die "env file not found: $ENV_FILE"
+[ -f "$ENV_FILE" ] || missing_env_file "$ENV_FILE"
 
 # setup.sh records the stack name as FLEET_STACK; --stack wins.
 [ -n "$STACK" ] || STACK="$(env_value FLEET_STACK)"
-[[ "$STACK" =~ ^[a-z][a-z0-9_-]*$ ]] || die "invalid stack name: $STACK"
+require_setting FLEET_STACK "$STACK"
+[[ "$STACK" =~ ^[a-z][a-z0-9_-]*$ ]] || die "Ungültiger Stack-Name (Kleinbuchstaben, Ziffern, _ -). Ort: FLEET_STACK in $ENV_FILE oder --stack."
 read_env
 export FLEET_STACK="$STACK"
 check_values

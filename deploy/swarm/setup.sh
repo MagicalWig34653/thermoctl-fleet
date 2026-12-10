@@ -29,6 +29,7 @@
 #   - no replicas, S3, APNs, mail, passkey and settings-key steps: Fleet runs one replica and has no such features
 #     or sets them with settings.sh.
 #   - the TLS proxy settings FLEET_PUBLIC_URL and FLEET_UI_TRUSTED_PROXIES instead of RP_ID/RP_ORIGIN.
+#   - missing option values are explained in German (lib.sh need_value) instead of the shell's own message.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -45,14 +46,17 @@ DRY=0
 YES=0
 LEGACY=()
 
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$SCRIPT_DIR/lib.sh"
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --env-file) ENV_FILE="${2:?missing value for --env-file}"; shift 2 ;;
-    --answers-file) ANSWERS_FILE="${2:?missing value for --answers-file}"; shift 2 ;;
+    --env-file) need_value setup.sh "$1" "der Pfad der Konfiguration" "${2:-}"; ENV_FILE="$2"; shift 2 ;;
+    --answers-file) need_value setup.sh "$1" "der Pfad der Antwortdatei" "${2:-}"; ANSWERS_FILE="$2"; shift 2 ;;
     --non-interactive) NONINTERACTIVE=1; shift ;;
     --reconfigure) RECONFIGURE=1; shift ;;
-    --stack) STACK_ARG="${2:?missing value for --stack}"; shift 2 ;;
-    --tag) TAG_ARG="${2:?missing value for --tag}"; shift 2 ;;
+    --stack) need_value setup.sh "$1" "der Name des Stacks" "${2:-}"; STACK_ARG="$2"; shift 2 ;;
+    --tag) need_value setup.sh "$1" "der Image-Tag (z. B. sha-1234567)" "${2:-}"; TAG_ARG="$2"; shift 2 ;;
     --swarm-init) SWARM_INIT=1; shift ;;
     --skip-checks) SKIP_CHECKS=1; shift ;;
     --no-deploy) NO_DEPLOY=1; shift ;;
@@ -73,9 +77,6 @@ STEP=0
 step() { STEP=$((STEP + 1)); printf '\n[%s] == Schritt %d: %s\n' "$(elapsed)" "$STEP" "$*"; }
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 wird benötigt, ist aber nicht installiert"; }
 interactive() { [ "$NONINTERACTIVE" = 0 ] && [ -t 0 ]; }
-
-# shellcheck source-path=SCRIPTDIR source=lib.sh
-. "$SCRIPT_DIR/lib.sh"
 
 # The old call: it asked nothing about the stack and did not start anything.
 LEGACY_REF=""
