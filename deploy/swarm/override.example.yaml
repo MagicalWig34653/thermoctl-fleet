@@ -24,4 +24,4 @@ services:
 networks:
   proxy:
     external: true
-    name: "${FLEET_PROXY_NETWORK:?set FLEET_PROXY_NETWORK in ./.env}"
+    name: "${FLEET_PROXY_NETWORK}" # from ./.env; the scripts stop with a message when it is missing

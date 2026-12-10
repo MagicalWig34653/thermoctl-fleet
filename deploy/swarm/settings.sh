@@ -27,6 +27,8 @@
 #   - kein --generate, keine Platzierungs-, APNs-, GitHub- und S3-Prüfungen: diese Funktionen gibt es nicht.
 #   - Typ "readonly" für FLEET_NODE_ID und Altnamen: ein falscher Manager würde auf leere Daten zeigen.
 #   - --secret-file kennt DB_PASSWORD und FLEET_ALERTS (die beiden Secrets, die man selbst befüllt).
+#   - keine Wirkungsarten "live"/"Neustart": Fleets Oberfläche ändert keine dieser Werte, alle stehen nur in der Datei.
+#   - fehlende Optionswerte melden sich auf Deutsch (lib.sh need_value) statt mit der Meldung der Shell.
 
 set -euo pipefail
 
@@ -56,7 +58,7 @@ die() { echo "Fehler: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- Tabellen und Vorlage
 declare -a KEYS=()
-declare -A T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_APPLY=() T_SECRET=() T_SUM=() T_ORIGIN=()
+declare -A T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_SECRET=() T_SUM=() T_ORIGIN=()
 declare -A TPL_VAL=() T_HELP=()
 
 load_help() { # optionale Datei key<TAB>Text; "\n" im Text = Zeilenumbruch
@@ -70,14 +72,14 @@ load_help() { # optionale Datei key<TAB>Text; "\n" im Text = Zeilenumbruch
 }
 
 load_table() { # Datei Herkunft(registry|extra)
-  local f="$1" origin="$2" k g ty d u mn mx ch ap se sm
+  local f="$1" origin="$2" k g ty d u mn mx ch se sm
   [ -r "$f" ] || die "Tabelle fehlt: $f"
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
-  while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
+  while IFS=$'\x1f' read -r k g ty d u mn mx ch _ se sm; do # _ = Spalte apply der Vorlage
     [ -n "$k" ] || continue
     if [ -n "${T_GROUP[$k]+x}" ]; then continue; fi
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
-    T_CHOICES[$k]="$ch"; T_APPLY[$k]="$ap"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_ORIGIN[$k]="$origin"
+    T_CHOICES[$k]="$ch"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_ORIGIN[$k]="$origin"
     KEYS+=("$k")
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$f")
   return 0
@@ -117,20 +119,6 @@ is_secretlike() { # Tabelle entscheidet; unbekannte Namen mit PASSWORD/KEY/SECRE
 }
 is_known() { [ -n "${T_GROUP[$1]+x}" ]; }
 
-apply_label() {
-  case "${T_APPLY[$1]}" in
-    live) echo "live" ;;
-    restart) echo "Neustart" ;;
-    *) echo "nur ENV" ;;
-  esac
-}
-effect_text() {
-  case "${T_APPLY[$1]}" in
-    live) echo "live: auch in der PWA änderbar; ein Wert in der Datei hat Vorrang und sperrt dort das Feld; wirkt nach dem nächsten Rollout" ;;
-    restart) echo "Neustart: wird beim Start gelesen (auch in der PWA änderbar); ein Wert in der Datei sperrt dort das Feld; wirkt nach dem nächsten Rollout" ;;
-    *) echo "nur ENV: nur über die Datei, wirkt nach dem nächsten Rollout" ;;
-  esac
-}
 
 # Name des Swarm-Secrets, aus dem ein Geheimnis stammt (für Hinweise).
 secret_ref() { # KEY -> Variable, die den Secret-Namen trägt
@@ -657,17 +645,16 @@ state_label() {
   else echo Default; fi
   return 0
 }
-item_desc() { # KEY Breite -> "Wert  Zustand  Wirkung" (Wert wird auf die Breite gekürzt)
+item_desc() { # KEY Breite -> "Wert  Zustand" (Wert wird auf die Breite gekürzt)
   local k="$1" dw="${2:-34}" v u vb
   if [ "${T_SECRET[$k]}" = 1 ]; then printf 'Geheimnis (nicht in der Datei)'; return 0; fi
   v="$(eff_value "$k")"; u="${T_UNIT[$k]}"
   if is_secretlike "$k" && [ -n "$v" ]; then v="***"; fi
-  if [ "$dw" -ge 32 ]; then vb=$((dw - 19)); elif [ "$dw" -ge 20 ]; then vb=$((dw - 9)); else vb=$dw; fi
+  if [ "$dw" -ge 20 ]; then vb=$((dw - 9)); else vb=$dw; fi
   [ "$vb" -ge 6 ] || vb=6; [ "$vb" -le 26 ] || vb=26
   if [ -z "$v" ]; then v="(leer)"; elif [ -n "$u" ] && [ $((${#v} + ${#u} + 1)) -le "$vb" ]; then v="$v $u"; fi
   if [ "${#v}" -gt "$vb" ]; then v="${v:0:$((vb - 1))}~"; fi
-  if [ "$dw" -ge 32 ]; then printf '%-*s %-8s %s' "$vb" "$v" "$(state_label "$k")" "$(apply_label "$k")"
-  elif [ "$dw" -ge 20 ]; then printf '%-*s %s' "$vb" "$v" "$(state_label "$k")"
+  if [ "$dw" -ge 20 ]; then printf '%-*s %s' "$vb" "$v" "$(state_label "$k")"
   else printf '%s' "$v"; fi
   return 0
 }
@@ -675,7 +662,8 @@ info_text() { # KEY -> Erklärung (lang, falls vorhanden) plus Typ, Default, akt
   local k="$1" h="${T_HELP[$1]:-}"
   [ -n "$h" ] || h="${T_SUM[$k]}"
   printf '%s\n\nTyp:      %s\nDefault:  %s\nAktuell:  %s (%s)\nWirkung:  %s' \
-    "$h" "$(describe_type "$k")" "$(show_val "$k" "$(default_of "$k")")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$(effect_text "$k")"
+    "$h" "$(describe_type "$k")" "$(show_val "$k" "$(default_of "$k")")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" \
+    "steht nur in der Env-Datei; wirkt nach dem nächsten Rollout"
 }
 PARENT_CRUMB=""
 reset_key() {
@@ -755,7 +743,7 @@ group_menu() { # Index
     ui_size; dw=$((W - kw - 9))
     items=()
     for k in "${keys[@]}"; do items+=("$k" "$(item_desc "$k" "$dw")"); done
-    intro="Enter: bearbeiten, Esc: zurück. Spalten: Wert | Zustand | Wirkung"
+    intro="Enter: bearbeiten, Esc: zurück. Spalten: Wert | Zustand"
     if [ "$idx" -eq 0 ]; then intro="Mindestangaben für eine lauffähige Installation (Passwörter und Schlüssel fragt setup.sh). $intro"; fi
     fit_menu "${#keys[@]}" 1
     if wt --title "$(crumb "$title")" ${GSEL[$idx]:+--default-item "${GSEL[$idx]}"} --menu "$intro" "$FIT_H" @W "$FIT_LH" "${items[@]}"; then
@@ -791,10 +779,8 @@ search_menu() {
 }
 show_notes() {
   ui_msg "$(crumb Hinweise)" "Wirkung der Einstellungen
-- live: Der Dienst übernimmt Werte auch aus der PWA. Eine Variable in der Datei hat Vorrang und sperrt das Feld dort; sie wirkt nach einem Rollout (Anwenden).
-- Neustart: wird beim Start der Dienste gelesen; wirkt nach einem Rollout.
-- nur ENV: nur über die Datei, wirkt nach einem Rollout.
-Wer eine Einstellung in der PWA ändern lassen will, nimmt sie aus der Datei (Zurücksetzen) und rollt neu aus.
+- Diese Werte stehen in der Env-Datei. Ändern lassen sie sich hier oder in der Datei, nicht in der Weboberfläche.
+- Eine Änderung wirkt erst nach einem Rollout (Anwenden).
 
 Speichern und Anwenden
 - Änderungen sammelt das Menü im Speicher. Beim Speichern erscheint eine Übersicht mit Prüfung; vorher entsteht eine Sicherung <Datei>.bak.JJJJMMTT-HHMMSS.
@@ -805,15 +791,14 @@ Speichern und Anwenden
 }
 
 build_review() { # Datei
-  local f="$1" k old new line m lbl before after
+  local f="$1" k old new line m before after
   {
     echo "ÄNDERUNGEN"
     for k in $(printf '%s\n' ${PEND_SET[@]+"${!PEND_SET[@]}"} ${PEND_UNSET[@]+"${!PEND_UNSET[@]}"} | sort -u); do
       [ -n "$k" ] || continue
       if in_file "$k"; then old="$(show_val "$k" "${ENV_VAL[$k]}")"; else old="(Default: $(show_val "$k" "$(default_of "$k")"))"; fi
       if [ -n "${PEND_SET[$k]+x}" ]; then new="$(show_val "$k" "${PEND_SET[$k]}")"; else new="(Default: $(show_val "$k" "$(default_of "$k")"), Zeile wird auskommentiert)"; fi
-      lbl="$(apply_label "$k")"
-      echo "  $k: $old  ->  $new   [$lbl]"
+      echo "  $k: $old  ->  $new"
     done
     echo
     echo "WIRKUNG: erst nach \"Jetzt anwenden\" (Menü Anwenden: update.sh, Migration, dann Rolling Update)."
@@ -942,7 +927,7 @@ main_menu() {
       items+=("${MENU_TITLES[$i]}" "${d:0:dw}")
     done
     d="Prüfen, speichern ($(pending_count) offen)"
-    items+=("Suchen" "Filtern nach Text" "Hinweise" "live / Neustart / nur ENV" "SecretAnlegen" "Neues Secret aus einer Datei" \
+    items+=("Suchen" "Filtern nach Text" "Hinweise" "Wann Änderungen wirken" "SecretAnlegen" "Neues Secret aus einer Datei" \
             "Speichern" "${d:0:dw}" "Anwenden" "Ausrollen (mit Bestätigung)")
     t="Gruppe wählen (Enter), Esc beendet."
     if [ "$ROWS" -lt 24 ] || [ "$COLS" -lt 80 ]; then t+=$'\n'"Terminal ${COLS}x${ROWS}: empfohlen 80x24 oder größer."; fi
@@ -971,7 +956,7 @@ cli_list() {
   printf '%-38s %-26s %-18s %s\n' VARIABLE WERT DEFAULT QUELLE
   for k in "${KEYS[@]}"; do
     if [ "${T_SECRET[$k]}" = 1 ]; then
-      printf '%-38s %-26s %-18s %s\n' "$k" "(Geheimnis)" "-" "Swarm-Secret/PWA"
+      printf '%-38s %-26s %-18s %s\n' "$k" "(Geheimnis)" "-" "Swarm-Secret"
       continue
     fi
     v="$(eff_value "$k")"
@@ -1041,13 +1026,13 @@ main() {
   local want_menu=1 rc=0 act before="" after="" line mutate=0 new_err=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --env) ENV_FILE="${2:?--env braucht einen Pfad}"; shift 2 ;;
+      --env) need_value settings.sh "$1" "der Pfad der Konfiguration" "${2:-}"; ENV_FILE="$2"; shift 2 ;;
       --list) actions+=("list"); want_menu=0; shift ;;
-      --get) actions+=("get:${2:?--get braucht einen Namen}"); want_menu=0; shift 2 ;;
-      --set) actions+=("set:${2:?--set braucht KEY=VALUE}"); want_menu=0; shift 2 ;;
-      --unset) actions+=("unset:${2:?--unset braucht einen Namen}"); want_menu=0; shift 2 ;;
-      --info) actions+=("info:${2:?--info braucht einen Namen}"); want_menu=0; shift 2 ;;
-      --secret-file) actions+=("secretfile:${2:?--secret-file braucht KEY=PFAD}"); want_menu=0; shift 2 ;;
+      --get) need_value settings.sh "$1" "der Name der Variablen" "${2:-}"; actions+=("get:$2"); want_menu=0; shift 2 ;;
+      --set) need_value settings.sh "$1" "die Angabe KEY=VALUE" "${2:-}"; actions+=("set:$2"); want_menu=0; shift 2 ;;
+      --unset) need_value settings.sh "$1" "der Name der Variablen" "${2:-}"; actions+=("unset:$2"); want_menu=0; shift 2 ;;
+      --info) need_value settings.sh "$1" "der Name der Variablen" "${2:-}"; actions+=("info:$2"); want_menu=0; shift 2 ;;
+      --secret-file) need_value settings.sh "$1" "die Angabe KEY=PFAD" "${2:-}"; actions+=("secretfile:$2"); want_menu=0; shift 2 ;;
       --check) actions+=("check"); want_menu=0; shift ;;
       -h|--help) usage; exit 0 ;;
       *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;

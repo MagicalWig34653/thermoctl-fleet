@@ -10,6 +10,8 @@
 #   - own entrypoint (TOTP and alert secrets, builds the database URL from DB_*), mounted as a config; configs carry
 #     a content hash in their name, because Swarm cannot change a config in place.
 #   - optional override.yaml (proxy overlay) instead of feature overlays: Fleet has no S3/APNs/mail overlays.
+#   - no required-variable syntax for the image: its message is English and unhelpful; the scripts always set it and
+#     check ./.env before, with a German message (lib.sh require_setting).
 # Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
 # stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
 # config-registry.tsv (no generated register).
@@ -19,7 +21,7 @@ version: "3.8"
 x-image-repository: ghcr.io/magicalwig34653/thermoctl-fleet
 
 x-fleet: &fleet
-  image: ${FLEET_IMAGE:?Run update.sh}
+  image: ${FLEET_IMAGE} # set by scripts/swarm-deploy.sh; deploy only through setup.sh or update.sh
   networks: [internal]
   user: "10001:10001"
   entrypoint: ["/bin/sh", "/fleet-entrypoint.sh"]

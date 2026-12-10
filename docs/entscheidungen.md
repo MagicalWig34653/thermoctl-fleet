@@ -1,5 +1,11 @@
 # Entscheidungen
 
+## 2026-12-10: Fehlende Angaben meldet lib.sh, nicht die Shell; keine „live“-Einstellungen (Karte AEB5B1E5)
+- Entscheidung: In `deploy/swarm` gibt es keine `${VAR:?}` mehr. `lib.sh` (`require_setting`, `need_value`, `missing_env_file`) nennt Angabe, Ort und nächsten Schritt und gibt nie einen Wert aus der Datei aus. In `stack.yaml` und `override.example.yaml` stehen die Variablen ohne Pflicht-Syntax; geprüft wird vorher in den Skripten.
+- Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Fleets Oberfläche ändert keine dieser Werte, alle 29 stehen als `envOnly` in `config-extra.tsv`.
+- `GET /` leitet auf `/ui/` weiter (relativ, damit der TLS-Proxy Schema und Host behält).
+- Grund: Linos Rundgang vom 9.12. („/“ gab 404, falscher Text, „parameter null or not set“ ohne Hilfe).
+
 ## 2026-12-08: Swarm-Skripte sind Todolinos Deploy-Vorlage (Karte CE966788)
 - Entscheidung: `deploy/swarm/*` und `scripts/swarm-deploy.sh` folgen Todolino `deploy` 213b64de mit denselben Optionen. Jede Abweichung steht mit Grund im Dateikopf. Lino 8.12.: „Erst an die Vorlage angleichen, #68 bleibt bis dahin Entwurf“.
 - Ersetzt: das gemeinsame Menü `menu.sh` (jetzt `settings.sh` mit `config-*.tsv`), das Overlay `stack.mariadb.yaml` (jetzt in `stack.yaml`, Zeilen `# mariadb` entfallen bei SQLite), „update.sh migriert nicht“ (jetzt Migrationsdienst vor jedem Rollout, SQLite mit Sicherung `<db>.vor-<Stand>`), die Verbindungsprüfung mit dem Fleet-Abbild (jetzt `mariadb:12.3`, `select 1`) und `FLEET_IMAGE_REF` (jetzt `FLEET_IMAGE_TAG`, `update.sh` benennt um).

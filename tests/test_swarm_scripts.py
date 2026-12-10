@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import pty
+import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -1013,3 +1015,181 @@ def test_a_deploy_never_starts_a_url_installation_on_sqlite(stub: dict[str, str]
     assert result.returncode != 0
     assert "update.sh" in result.stderr
     assert not [c for c in _calls(stub) if c.startswith("STACK")]
+
+
+# --- No promises the web UI cannot keep (card AEB5B1E5) ------------------------
+
+PROMISE_FILES = ["deploy/swarm/settings.sh", "deploy/swarm/setup.sh",
+                 "deploy/swarm/update.sh", "docs/SWARM.md"]
+
+
+@pytest.mark.parametrize("path", PROMISE_FILES)
+def test_no_file_says_a_setting_can_be_changed_in_the_web_ui(path: str) -> None:
+    text = (ROOT / path).read_text()
+    assert not re.findall(r"^.*(?:\bPWA\b|\blive[:/ ]+(?:auch|Neustart)).*$", text, re.MULTILINE)
+
+
+def test_settings_says_where_a_value_is_changed_and_when_it_applies(
+    stub: dict[str, str],
+) -> None:
+    listing = _ok(_run("settings.sh", stub, "--list"))
+    info = _ok(_run("settings.sh", stub, "--info", "FLEET_PUBLIC_URL"))
+    assert "PWA" not in listing + info
+    assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
+
+
+def test_the_notes_in_the_menu_promise_nothing_in_the_web_ui(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    log = tmp_path / "whiptail.log"
+    double = tmp_path / "ui" / "whiptail"
+    double.parent.mkdir()
+    # First menu: open "Hinweise"; everything afterwards is confirmed or left.
+    double.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\037" "$@" >> "$WT_LOG"; printf "\\036" >> "$WT_LOG"\n'
+        '[[ " $* " == *" --menu "* ]] || exit 0\n'
+        '[ -e "$WT_LOG.picked" ] && exit 1\n: > "$WT_LOG.picked"; printf Hinweise >&2\n'
+    )
+    double.chmod(0o755)
+    stub.update(PATH=f"{double.parent}:{stub['PATH']}", WT_LOG=str(log), TERM="xterm")
+    master, slave = pty.openpty()
+    try:
+        subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "settings.sh")],
+            env=stub, stdin=slave, stdout=slave, stderr=subprocess.PIPE, check=False, timeout=45,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    shown = log.read_text()
+    assert "Wirkung der Einstellungen" in shown
+    assert "PWA" not in shown and "live" not in shown
+    assert "nicht in der Weboberfläche" in shown
+    # The script says "Sie" elsewhere; no switching to "du".
+    assert not re.search(r"\b([Dd]u|[Dd]ein\w*)\b", shown)
+
+
+# --- A missing value is explained in German (card AEB5B1E5) --------------------
+
+
+def test_no_file_in_deploy_swarm_leaves_the_message_to_the_shell() -> None:
+    found = [
+        f"{path.name}: {line.strip()}"
+        for path in sorted(SWARM.iterdir()) if path.is_file()
+        for line in path.read_text().splitlines()
+        if re.search(r"\$\{[A-Za-z0-9_]+:?\?", line)
+    ]
+    assert not found, found
+
+
+def _explains(out: str, what: str, where: str) -> None:
+    assert what in out, out
+    assert f"Ort: {where}" in out, out
+    assert "Nächster Schritt:" in out, out
+    assert "parameter null or not set" not in out, out
+
+
+@pytest.mark.parametrize(("script", "args"), [
+    ("update.sh", ["--tag", "sha-2222222", "--yes"]),
+    ("healthcheck.sh", []),
+    ("scripts/swarm-deploy.sh", []),
+])
+@pytest.mark.parametrize(
+    "key", ["FLEET_STACK", "FLEET_NODE_ID", "FLEET_TOTP_SECRET", "FLEET_ALERTS_SECRET"]
+)
+def test_a_missing_setting_names_it_the_file_and_the_next_step(
+    stub: dict[str, str], script: str, args: list[str], key: str
+) -> None:
+    _set_env(stub, "".join(
+        line for line in NEW_ENV.splitlines(keepends=True) if not line.startswith(f"{key}=")
+    ))
+    before = _env_text(stub)
+    result = _run(script, stub, *args)
+    assert result.returncode != 0
+    _explains(result.stdout + result.stderr, key, stub["FLEET_SWARM_ENV"])
+    assert _env_text(stub) == before
+    assert not any(c.startswith(("docker stack", "docker secret create")) for c in _calls(stub))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"), [("FLEET_STACK", "t"), ("FLEET_TOTP_SECRET", "totp"),
+                       ("FLEET_ALERTS_SECRET", "alerts")]
+)
+def test_the_named_next_step_repairs_the_file(
+    stub: dict[str, str], tmp_path: Path, key: str, value: str
+) -> None:
+    # A folder with a blank, the file given relative: the command must still work from anywhere.
+    folder = tmp_path / "My Fleet"
+    folder.mkdir()
+    (folder / "prod.env").write_text(NEW_ENV.replace(f"{key}={value}\n", ""))
+    stub["FLEET_SWARM_ENV"] = "prod.env"
+    out = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(SWARM / "update.sh"), "--tag", "sha-2222222", "--yes"],
+        env=stub, cwd=folder, capture_output=True, text=True, check=False, timeout=120,
+    )
+    command = re.search(r"dann: (.*)<Name>$", out.stderr, re.MULTILINE)
+    assert command, out.stderr
+    _ok(subprocess.run(  # noqa: S603 -- the command the message names
+        shlex.split(command[1] + value), env=stub, cwd="/",
+        capture_output=True, text=True, check=False, timeout=120,
+    ))
+    stub["FLEET_SWARM_ENV"] = str(folder / "prod.env")
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+
+
+@pytest.mark.parametrize("script", ["update.sh", "healthcheck.sh"])
+def test_a_missing_env_file_is_explained(stub: dict[str, str], script: str) -> None:
+    Path(stub["FLEET_SWARM_ENV"]).unlink()
+    result = _run(script, stub)
+    assert result.returncode != 0
+    _explains(result.stderr, "Konfiguration", stub["FLEET_SWARM_ENV"])
+    # A typo in --env-file must not send people to setup.sh first.
+    assert "den Pfad prüfen" in result.stderr and "setup.sh" in result.stderr
+
+
+@pytest.mark.parametrize(("script", "option"), [
+    *(("setup.sh", o) for o in ("--env-file", "--answers-file", "--stack", "--tag")),
+    *(("update.sh", o) for o in ("--env-file", "--tag", "--stack")),
+    *(("settings.sh", o) for o in
+      ("--env", "--get", "--set", "--unset", "--info", "--secret-file")),
+])
+def test_an_option_without_its_value_is_explained(
+    stub: dict[str, str], script: str, option: str
+) -> None:
+    result = _run(script, stub, option)
+    assert result.returncode == 64, result.stdout + result.stderr
+    _explains(result.stderr, option, f"Aufruf von {script}")
+    assert f"{script} --help" in result.stderr
+
+
+@pytest.mark.parametrize("name", ["${FLEET_PROXY_NETWORK}", "${FLEET_PROXY_NETWORK:?set it}"])
+@pytest.mark.parametrize("script", ["update.sh", "scripts/swarm-deploy.sh"])
+def test_an_overlay_without_its_network_name_is_explained(
+    stub: dict[str, str], script: str, name: str
+) -> None:
+    # Today's example, and a copy made from the example before.
+    example = (SWARM / "override.example.yaml").read_text()
+    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text(
+        example.replace('name: "${FLEET_PROXY_NETWORK}"', f'name: "{name}"')
+    )
+    args = ["--tag", "sha-2222222", "--yes"] if script == "update.sh" else []
+    result = _run(script, stub, *args)
+    assert result.returncode != 0
+    _explains(result.stdout + result.stderr, "FLEET_PROXY_NETWORK", stub["FLEET_SWARM_ENV"])
+    assert not any(c.startswith("docker stack") for c in _calls(stub))
+
+
+def test_an_overlay_with_its_own_fallback_network_still_deploys(stub: dict[str, str]) -> None:
+    Path(stub["FLEET_SWARM_OVERRIDE"]).write_text(
+        OVERRIDE.replace('name: "proxy"', 'name: "${FLEET_PROXY_NETWORK:-fleet-proxy}"')
+    )
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+
+
+def test_no_message_shows_a_value_from_the_file(stub: dict[str, str]) -> None:
+    marker = "sehr-geheim-4711"
+    _set_env(stub, NEW_ENV.replace("FLEET_TOTP_SECRET=totp\n", "")
+             + f"FLEET_TOTP_KEY={marker}\nDB_PASSWORD={marker}\n")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert marker not in result.stdout + result.stderr

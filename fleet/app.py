@@ -32,7 +32,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sse_starlette.sse import EventSourceResponse
 
 from fleet.age_key_block import AgeRecipientError, validate_age_recipient
@@ -626,6 +626,14 @@ app.include_router(ui_router)
 app.include_router(external_router)
 app.include_router(maintenance_router)
 install_security_headers(app)
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    """The bare address is what people type: send them to the UI. Relative, so
+    a TLS proxy in front keeps its scheme and host."""
+
+    return RedirectResponse("/ui/")
 
 
 @app.get("/healthz")
