@@ -947,7 +947,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
   position:absolute;z-index:11;right:0;top:calc(100% + 6px);
   display:grid;width:min(230px, calc(100vw - 32px));padding:5px;
   border:1px solid var(--border);border-radius:var(--radius);
-  background:var(--popover);box-shadow:0 6px 24px #0003;
+  background:var(--card, var(--background));
+  box-shadow:0 6px 24px color-mix(in oklch, var(--shade) 65%, transparent);
 }
 .avatar-menu-panel a,.avatar-menu-panel button{
   display:flex;align-items:center;gap:9px;min-height:44px;width:100%;
@@ -970,7 +971,6 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .settings-field .settings-clear input{width:auto}
 @media (max-width:767px){.settings-fields{grid-template-columns:1fr}}
 
-.avatar-menu-panel{background:var(--card, var(--background))}
 .account-card{scroll-margin-top:76px}
 .account-card h2,.account-confirm h2{margin-bottom:10px}
 .account-form{margin-top:12px;gap:7px;max-width:520px}
@@ -989,7 +989,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
   position:fixed;inset:0;margin:auto;max-height:calc(100dvh - 32px);width:min(520px,calc(100% - 32px));
   overflow:auto;color:var(--foreground);background:var(--card, var(--background));
 }
-.account-confirm::backdrop{background:#0008}
+.account-confirm::backdrop{background:var(--shade)}
 .account-form input[autocomplete="one-time-code"]{max-width:13em}
 .account-form [role="alert"]:empty{display:none}
 .account-card button:disabled{opacity:.7;cursor:default}
