@@ -48,9 +48,6 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="button" type="submit">Überall außer hier abmelden</button>
     </form>
-    {% else %}
-    <p class="field-help">Außer diesem Gerät ist kein weiteres angemeldet.</p>
-    <button class="button" type="button" disabled>Überall außer hier abmelden</button>
     {% endif %}
 </section>
 <section class="panel account-card" id="sicherheit" aria-labelledby="security-heading">

@@ -251,10 +251,20 @@ def test_account_and_server_settings_in_browser(
         devices.get_by_role("button", name="Firefox auf Windows abmelden").click()
         expect(devices.get_by_text("Firefox auf Windows")).to_have_count(0)
         devices.get_by_role("button", name="Überall außer hier abmelden").click()
-        expect(
-            devices.get_by_text("Außer diesem Gerät ist kein weiteres angemeldet.")
-        ).to_be_visible()
+        expect(devices.get_by_role("status")).to_have_text("Alle anderen Geräte wurden abgemeldet.")
+        expect(devices.get_by_role("listitem")).to_have_count(1)
+        expect(devices.get_by_role("button", name="Überall außer hier abmelden")).to_have_count(0)
         capture("09-konto-nur-dieses-geraet")
+
+        passkeys = page.get_by_role("region", name="Passkeys")
+        passkey_hint = passkeys.get_by_text(
+            "Bestätigen Sie Ihre Identität, um Passkeys zu verwalten."
+        )
+        passkey_link = passkeys.get_by_role("link", name="Identität bestätigen")
+        hint_box = passkey_hint.bounding_box()
+        link_box = passkey_link.bounding_box()
+        assert hint_box is not None and link_box is not None
+        assert link_box["y"] - (hint_box["y"] + hint_box["height"]) >= 8
 
         page.locator("#authenticator").click()
         page.get_by_role("link", name="Identität bestätigen").first.click()
@@ -273,7 +283,7 @@ def test_account_and_server_settings_in_browser(
 
         cdp = context.new_cdp_session(page)
         cdp.send("WebAuthn.enable")
-        cdp.send(
+        authenticator = cdp.send(
             "WebAuthn.addVirtualAuthenticator",
             {
                 "options": {
@@ -285,7 +295,6 @@ def test_account_and_server_settings_in_browser(
                 }
             },
         )
-        passkeys = page.get_by_role("region", name="Passkeys")
         passkeys.get_by_label("Bezeichnung").fill("Chromium auf diesem Gerät")
         passkeys.get_by_role("button", name="Passkey hinzufügen").click()
         expect(passkeys.get_by_text("Chromium auf diesem Gerät")).to_be_visible()
@@ -300,6 +309,10 @@ def test_account_and_server_settings_in_browser(
         page.get_by_role("button", name="Abbrechen").click()
         cancelled = page.get_by_role("status").filter(has_text="Ihr bisheriger Code gilt weiter")
         expect(cancelled).to_be_in_viewport()
+        summary_box = page.locator("#authenticator").bounding_box()
+        notice_box = cancelled.bounding_box()
+        assert summary_box is not None and notice_box is not None
+        assert notice_box["y"] - (summary_box["y"] + summary_box["height"]) >= 8
         expect(qr).to_have_count(0)
         unchanged = instance.storage.get_ui_user_by_id(instance.user_id)
         assert unchanged is not None
@@ -352,6 +365,26 @@ def test_account_and_server_settings_in_browser(
         password_form.get_by_role("button", name="Passwort ändern").click()
         expect(page.get_by_role("alert").filter(has_text="Der Code stimmt nicht")).to_be_visible()
         capture("15-konto-passwort-codefehler")
+        fill_password(instance.password, "")
+        cdp.send(
+            "WebAuthn.setResponseOverrideBits",
+            {
+                "authenticatorId": authenticator["authenticatorId"],
+                "isBogusSignature": True,
+            },
+        )
+        password_form.get_by_role("button", name="Mit Passkey ändern").click()
+        expect(
+            page.get_by_role("alert").filter(has_text="Der Passkey konnte nicht bestätigt werden")
+        ).to_be_visible()
+        capture("15b-konto-passkey-fehler")
+        cdp.send(
+            "WebAuthn.setResponseOverrideBits",
+            {
+                "authenticatorId": authenticator["authenticatorId"],
+                "isBogusSignature": False,
+            },
+        )
         fill_password(instance.password, "")
         password_form.get_by_role("button", name="Mit Passkey ändern").click()
         expect(page.get_by_role("status").filter(has_text="Passwort geändert")).to_be_visible()

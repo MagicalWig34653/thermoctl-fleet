@@ -973,6 +973,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 
 .account-card{scroll-margin-top:76px}
 .account-card h2,.account-confirm h2{margin-bottom:10px}
+.account-card > .field-help + .button{margin-top:12px}
 .account-form{margin-top:12px;gap:7px;max-width:520px}
 .account-form > button{justify-self:start;margin-top:8px}
 .account-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
@@ -983,6 +984,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .account-devices svg{vertical-align:middle}
 .account-disclosure{border-top:1px solid var(--border);padding:4px 0 12px}
 .account-disclosure summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:600;scroll-margin-top:75px}
+.account-disclosure summary + .notice{margin-top:10px}
 .account-disclosure p,.account-confirm p{margin-bottom:9px}
 .totp-qr{display:block;width:216px;max-width:100%;height:auto;image-rendering:pixelated}
 .account-confirm{

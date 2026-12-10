@@ -458,7 +458,9 @@ def test_setting_secret_rotates_with_existing_command(
     old_ciphertext = database.fleet_settings({"FLEET_ALERT_SMTP_PASSWORD"})
     fresh_key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
     monkeypatch.setenv("FLEET_TOTP_KEY_NEW", fresh_key)
-    monkeypatch.setenv("FLEET_DATABASE_URL", str(database.engine.url))
+    monkeypatch.setenv(
+        "FLEET_DATABASE_URL", database.engine.url.render_as_string(hide_password=False)
+    )
     assert rotate_totp_key() == 0
     assert rotate_totp_key() == 0
     monkeypatch.setenv("FLEET_TOTP_KEY", fresh_key)
