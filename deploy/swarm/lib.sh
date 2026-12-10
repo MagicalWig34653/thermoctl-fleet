@@ -33,7 +33,7 @@ need_value() { # SCRIPT OPTION WHAT VALUE
 }
 
 missing_env_file() { # PATH
-  die "Die Konfiguration fehlt: die Datei gibt es nicht.
+  die "Die Datei mit der Konfiguration gibt es nicht.
 Ort: $1
 Nächster Schritt: den Pfad prüfen. Stimmt er: bei einer neuen Installation deploy/swarm/setup.sh ausführen, sonst die Datei aus der Sicherung zurücklegen."
 }
