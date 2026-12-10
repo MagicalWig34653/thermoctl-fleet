@@ -444,7 +444,9 @@ def _parse_smtp_notifier(env: Mapping[str, str]) -> SmtpNotifier | None:
     )
 
 
-def load_notifiers_from_env(env: Mapping[str, str]) -> list[Notifier]:
+def load_notifiers_from_env(
+    env: Mapping[str, str], *, warn_if_empty: bool = True
+) -> list[Notifier]:
     """Builds the active notifier list from environment variables (project
     owner decision, 2026-09-24): `FLEET_ALERT_WEBHOOK_URLS` (comma
     separated) and/or `FLEET_ALERT_SMTP_*`. Both, either, or neither may be
@@ -461,16 +463,17 @@ def load_notifiers_from_env(env: Mapping[str, str]) -> list[Notifier]:
     if smtp is not None:
         notifiers.append(smtp)
 
-    if not notifiers:
+    if notifiers:
+        return notifiers
+
+    if warn_if_empty:
         logger.warning(
             "No alert channel configured (%s / %s) -- alarms will only be "
             "recorded and logged, not sent anywhere.",
             WEBHOOK_URLS_ENV,
             SMTP_HOST_ENV,
         )
-        notifiers.append(LogNotifier())
-
-    return notifiers
+    return [LogNotifier()]
 
 
 # -- the check itself -----------------------------------------------------------

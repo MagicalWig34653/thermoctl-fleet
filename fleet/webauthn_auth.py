@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -75,11 +74,20 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from fleet.server_settings import (
+    PUBLIC_URL,
+    WEBAUTHN_ORIGIN,
+    WEBAUTHN_RP_ID,
+    WEBAUTHN_RP_NAME,
+    effective_values,
+    passkey_values,
+    read_settings,
+)
 from fleet.storage import Storage, UiUserRecord, WebauthnCredentialRecord
 
-RP_ID_ENV = "FLEET_WEBAUTHN_RP_ID"
-RP_NAME_ENV = "FLEET_WEBAUTHN_RP_NAME"
-ORIGIN_ENV = "FLEET_WEBAUTHN_ORIGIN"
+RP_ID_ENV = WEBAUTHN_RP_ID
+RP_NAME_ENV = WEBAUTHN_RP_NAME
+ORIGIN_ENV = WEBAUTHN_ORIGIN
 _DEFAULT_RP_NAME = "thermoctl-fleet"
 
 # Bounded lifetime (task requirement): generous enough for a human to
@@ -89,6 +97,7 @@ CHALLENGE_LIFETIME_S = 120.0
 
 REGISTRATION_PURPOSE = "registration"
 AUTHENTICATION_PURPOSE = "authentication"
+REAUTHENTICATION_PURPOSE = "reauthentication"
 
 
 class WebauthnConfigError(ValueError):
@@ -97,31 +106,48 @@ class WebauthnConfigError(ValueError):
     ceremony anyway (see the module docstring)."""
 
 
+@dataclass(frozen=True)
+class PasskeyConfig:
+    origin: str
+    rp_id: str
+    name: str
+
+
+def _configuration(storage: Storage | None) -> PasskeyConfig:
+    names = (PUBLIC_URL, ORIGIN_ENV, RP_ID_ENV, RP_NAME_ENV)
+    values = read_settings(storage, *names) if storage else effective_values(names, {})
+    address, host = passkey_values(values)
+    return PasskeyConfig(address, host, values.get(RP_NAME_ENV, _DEFAULT_RP_NAME))
+
+
+def _required_configuration(storage: Storage | None) -> PasskeyConfig:
+    config = _configuration(storage)
+    if not config.rp_id or not config.origin:
+        raise WebauthnConfigError(f"{RP_ID_ENV} and {ORIGIN_ENV} are not configured.")
+    return config
+
+
 def rp_id() -> str:
-    value = os.environ.get(RP_ID_ENV)
+    value = _configuration(None).rp_id
     if not value:
         raise WebauthnConfigError(f"{RP_ID_ENV} is not set.")
     return value
 
 
 def rp_name() -> str:
-    return os.environ.get(RP_NAME_ENV) or _DEFAULT_RP_NAME
+    return _configuration(None).name
 
 
 def origin() -> str:
-    value = os.environ.get(ORIGIN_ENV)
+    value = _configuration(None).origin
     if not value:
         raise WebauthnConfigError(f"{ORIGIN_ENV} is not set.")
     return value
 
 
-def is_configured() -> bool:
-    """Whether both required environment variables are set -- used to
-    decide whether to offer the "sign in with a passkey"/"register a
-    passkey" UI at all (task requirement is additive: TOTP alone must keep
-    working on a deployment that has not configured WebAuthn)."""
-
-    return bool(os.environ.get(RP_ID_ENV)) and bool(os.environ.get(ORIGIN_ENV))
+def is_configured(storage: Storage | None = None) -> bool:
+    config = _configuration(storage)
+    return bool(config.rp_id and config.origin)
 
 
 # -- registration (logged-in user adding a passkey) ---------------------------------
@@ -138,10 +164,11 @@ def begin_registration(
     credentials (`exclude_credentials`) so a browser/authenticator that
     already holds one of them refuses to create a duplicate."""
 
+    config = _required_configuration(storage)
     existing = storage.list_webauthn_credentials(user.id)
     options = generate_registration_options(
-        rp_id=rp_id(),
-        rp_name=rp_name(),
+        rp_id=config.rp_id,
+        rp_name=config.name,
         user_name=user.username,
         user_id=str(user.id).encode("ascii"),
         user_display_name=user.username,
@@ -193,11 +220,12 @@ def complete_registration(
         return RegistrationOutcome(ok=False)
 
     try:
+        config = _required_configuration(storage)
         verified = verify_registration_response(
             credential=credential_json,
             expected_challenge=challenge,
-            expected_rp_id=rp_id(),
-            expected_origin=origin(),
+            expected_rp_id=config.rp_id,
+            expected_origin=config.origin,
             require_user_verification=True,
         )
     except InvalidRegistrationResponse:
@@ -219,7 +247,8 @@ def complete_registration(
 
 
 def begin_login_authentication(
-    storage: Storage, user: UiUserRecord | None, pre_csrf: str, now: datetime
+    storage: Storage, user: UiUserRecord | None, pre_csrf: str, now: datetime,
+    *, purpose: str = AUTHENTICATION_PURPOSE,
 ) -> str:
     """Starts an authentication ceremony for the login second-factor step.
 
@@ -243,12 +272,12 @@ def begin_login_authentication(
         else []
     )
     options = generate_authentication_options(
-        rp_id=rp_id(),
+        rp_id=_required_configuration(storage).rp_id,
         allow_credentials=allow_credentials,
         user_verification=UserVerificationRequirement.REQUIRED,
     )
     challenge_id = storage.create_webauthn_challenge(
-        purpose=AUTHENTICATION_PURPOSE,
+        purpose=purpose,
         user_id=user.id if user is not None else None,
         challenge=options.challenge,
         binding=pre_csrf,
@@ -273,6 +302,8 @@ def verify_login_assertion(
     challenge_id: int,
     assertion_json: str,
     now: datetime,
+    *,
+    purpose: str = AUTHENTICATION_PURPOSE,
 ) -> LoginAssertionOutcome:
     """Verifies a login-time passkey assertion. Does **not** itself update
     `sign_count`/`last_used_at` or reset the account lock -- the caller
@@ -292,7 +323,7 @@ def verify_login_assertion(
     """
 
     challenge = storage.consume_webauthn_challenge(
-        challenge_id, AUTHENTICATION_PURPOSE, pre_csrf, now
+        challenge_id, purpose, pre_csrf, now
     )
     if challenge is None:
         return LoginAssertionOutcome(ok=False)
@@ -345,11 +376,12 @@ def verify_login_assertion(
         return LoginAssertionOutcome(ok=False, credential=credential, clone_suspected=True)
 
     try:
+        config = _required_configuration(storage)
         verified = verify_authentication_response(
             credential=assertion_json,
             expected_challenge=challenge,
-            expected_rp_id=rp_id(),
-            expected_origin=origin(),
+            expected_rp_id=config.rp_id,
+            expected_origin=config.origin,
             credential_public_key=credential.public_key,
             credential_current_sign_count=credential.sign_count,
             require_user_verification=True,

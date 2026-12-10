@@ -14,12 +14,13 @@ only ever needs deciding once.
 Every stored timestamp in this codebase is naive UTC (see
 `fleet/storage.py`'s own module docstring) -- `format_local_datetime`
 attaches UTC to a naive value (an already-aware value is trusted and
-converted directly) before converting to Europe/Berlin, DST included, so
+converted directly) before converting to the display zone (Europe/Berlin by
+default), DST included, so
 a landlord reading "19:46 Uhr" never has to mentally add an hour.
 
 `format_activity_time` and `format_stand` are the two short variants the
 portfolio activity feed and the sidebar footer show ("gestern, 14:28 Uhr",
-"heute, 14:32"); they read the same Berlin wall clock.
+"heute, 14:32"); they read the same display time zone.
 
 **Durations** ("< 1 Min.", "2 Std.", "5 Tagen") come from `duration_text`
 and `relative_duration` here too, so house view, tasks and apartment page
@@ -39,17 +40,20 @@ one place a landlord sees a bare date (device acquisition date,
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from fleet.storage import BERLIN, naive_utc
 
+display_timezone: ContextVar[ZoneInfo] = ContextVar("fleet_display_timezone", default=BERLIN)
 
-def _berlin(moment: datetime) -> datetime:
-    """`moment` (naive UTC, or already timezone-aware) on the Berlin wall
-    clock, DST included. An aware value is trusted and converted directly."""
+
+def _local(moment: datetime) -> datetime:
+    """Converts stored UTC to the requested display time zone."""
 
     aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    return aware.astimezone(BERLIN)
+    return aware.astimezone(display_timezone.get())
 
 
 def format_local_datetime(moment: datetime) -> str:
@@ -57,16 +61,16 @@ def format_local_datetime(moment: datetime) -> str:
     date/time, e.g. `"04.10.2026, 19:46 Uhr"`. See this module's own
     docstring for the naive-UTC assumption and why Europe/Berlin."""
 
-    return _berlin(moment).strftime("%d.%m.%Y, %H:%M") + " Uhr"
+    return _local(moment).strftime("%d.%m.%Y, %H:%M") + " Uhr"
 
 
 def format_activity_time(moment: datetime, now: datetime) -> str:
     """`"14:28 Uhr"` for today, `"gestern, 14:28 Uhr"`, else `"04.10., 14:28 Uhr"`
-    (Europe/Berlin, like every absolute time in this UI)."""
+    (in the display time zone)."""
 
-    local = _berlin(moment)
+    local = _local(moment)
     clock = local.strftime("%H:%M") + " Uhr"
-    days = (_berlin(now).date() - local.date()).days
+    days = (_local(now).date() - local.date()).days
     if days == 0:
         return clock
     if days == 1:
@@ -77,7 +81,7 @@ def format_activity_time(moment: datetime, now: datetime) -> str:
 def format_stand(now: datetime) -> str:
     """`"heute, 14:32"` -- the "Letzter Stand" line of the sidebar footer."""
 
-    return "heute, " + _berlin(now).strftime("%H:%M")
+    return "heute, " + _local(now).strftime("%H:%M")
 
 
 def duration_text(seconds: float) -> str:

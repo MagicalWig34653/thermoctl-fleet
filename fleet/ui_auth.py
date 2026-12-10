@@ -99,6 +99,7 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from typing import overload
 
 import pyotp
 from argon2 import PasswordHasher
@@ -373,7 +374,7 @@ def _strip_port(candidate: str) -> str:
     return candidate
 
 
-def resolve_client_ip(request: Request) -> str:
+def resolve_client_ip(request: Request, *, trusted_proxies: str | None = None) -> str:
     """The address a login attempt is throttled by (P3.0 round 3): `request
     .client.host` by default. `X-Forwarded-For` is honoured **only** when
     the direct TCP peer itself is inside `FLEET_UI_TRUSTED_PROXIES`
@@ -404,7 +405,9 @@ def resolve_client_ip(request: Request) -> str:
     """
 
     direct_peer = request.client.host if request.client is not None else "unknown"
-    networks = _parse_trusted_proxies(os.environ.get(_TRUSTED_PROXIES_ENV, ""))
+    if trusted_proxies is None:
+        trusted_proxies = os.environ.get(_TRUSTED_PROXIES_ENV, "")
+    networks = _parse_trusted_proxies(trusted_proxies)
 
     resolved = direct_peer
     if networks and _ip_in_networks(direct_peer, networks):
@@ -694,7 +697,9 @@ def authenticate(
         return user
 
     assert matched_totp_step is not None
-    if not storage.record_ui_login_success(user.id, matched_totp_step):
+    if not storage.record_ui_login_success(
+        user.id, matched_totp_step, expected_secret=user.totp_secret,
+    ):
         # Lost the replay race to a concurrent request presenting the same
         # code -- same outcome as any other failure, including being
         # counted toward the lockout threshold.
@@ -734,29 +739,45 @@ class NewSession:
     csrf_token: str
 
 
-def create_session(storage: Storage, user_id: int, now: datetime) -> NewSession:
+@overload
+def create_session(
+    storage: Storage, user_id: int, now: datetime, *, user_agent: str | None = None
+) -> NewSession: ...
+
+
+@overload
+def create_session(
+    storage: Storage, user_id: int, now: datetime, *, user_agent: str | None = None,
+    expected_credentials: tuple[str, str],
+) -> NewSession | None: ...
+
+
+def create_session(
+    storage: Storage, user_id: int, now: datetime, *, user_agent: str | None = None,
+    expected_credentials: tuple[str, str] | None = None,
+) -> NewSession | None:
     """Mints and stores a brand-new session (never reuses an existing
     token -- see the module docstring's "session lifecycle" note)."""
 
     token = secrets.token_urlsafe(32)
     csrf_token = secrets.token_urlsafe(32)
-    storage.create_ui_session(
+    created = storage.create_ui_session(
         user_id=user_id,
         token_hash=hash_token(token),
         csrf_token=csrf_token,
         now=now,
         absolute_lifetime_s=session_absolute_lifetime_s(),
+        user_agent=user_agent[:255] if user_agent else None,
+        expected_credentials=expected_credentials,
     )
-    return NewSession(token=token, csrf_token=csrf_token)
+    return NewSession(token=token, csrf_token=csrf_token) if created else None
 
 
 @dataclass(frozen=True)
 class AuthenticatedUiSession:
     user: UiUserRecord
     session: UiSessionRecord
-    # F11: filled by `require_permission` (read from the database per
-    # request, never cached in the session). Empty on a session that only
-    # went through `require_ui_user`.
+    # Permissions are read per request by `require_ui_user`, never cached in the session.
     permissions: frozenset[Permission] = frozenset()
 
 
@@ -839,6 +860,8 @@ def require_ui_user(
     authenticated = get_valid_session(storage, session_token, datetime.now(UTC))
     if authenticated is None:
         raise unauthenticated
+    granted = storage.get_ui_role_permissions(authenticated.user.role_id)
+    authenticated = replace(authenticated, permissions=granted)
     request.state.ui_session = authenticated
     return authenticated
 
@@ -850,16 +873,11 @@ def require_permission(permission: Permission) -> Callable[..., AuthenticatedUiS
     immediately, within an existing session."""
 
     def dependency(
-        request: Request,
         authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
-        storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     ) -> AuthenticatedUiSession:
-        granted = storage.get_ui_role_permissions(authenticated.user.role_id)
-        if permission not in granted:
+        if permission not in authenticated.permissions:
             raise HTTPException(status_code=403, detail=MISSING_PERMISSION_DETAIL)
-        with_permissions = replace(authenticated, permissions=granted)
-        request.state.ui_session = with_permissions
-        return with_permissions
+        return authenticated
 
     # Read by tests/test_ui_route_coverage.py to prove every route declares one.
     dependency.__ui_permission__ = permission  # type: ignore[attr-defined]

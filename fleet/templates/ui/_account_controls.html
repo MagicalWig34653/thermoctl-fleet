@@ -1,0 +1,19 @@
+{% macro account_error(error, current, section) -%}
+    {% if error and current == section %}
+    <p class="notice error" role="alert" tabindex="-1" data-account-feedback>{{ error }}</p>
+    {% endif %}
+{%- endmacro %}
+
+{% macro account_proof(id) -%}
+    <label for="{{ id }}">Code aus der Authenticator-App</label>
+    <input id="{{ id }}" name="totp_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+{%- endmacro %}
+
+{% macro passkey_fields(enabled, label) -%}
+    {% if enabled %}
+    <input type="hidden" name="webauthn_assertion">
+    <input type="hidden" name="webauthn_challenge_id">
+    <button type="button" class="button" data-reauth-passkey>{{ label }}</button>
+    <p class="error" role="alert" data-passkey-error></p>
+    {% endif %}
+{%- endmacro %}

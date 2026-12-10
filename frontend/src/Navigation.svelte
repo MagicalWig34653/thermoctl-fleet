@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    Box, ClipboardList, House, KeyRound, LayoutGrid, Network, RefreshCw, Wifi,
+    Box, ClipboardList, House, KeyRound, LayoutGrid, Network, RefreshCw, Settings, Users, Wifi,
   } from '@lucide/svelte';
 
   export type NavLink = {
@@ -16,7 +16,7 @@
   const icons = new Map([
     ['box', Box], ['tasks', ClipboardList], ['home', House],
     ['key', KeyRound], ['grid', LayoutGrid], ['network', Network], ['update', RefreshCw],
-    ['wifi', Wifi],
+    ['wifi', Wifi], ['settings', Settings], ['users', Users],
   ]);
   // An unknown name falls back to the grid glyph like fleet/templates/ui/_icons.html, so a
   // missing entry never drops the symbol and pushes the label out of line.

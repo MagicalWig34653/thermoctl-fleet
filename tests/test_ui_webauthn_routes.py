@@ -476,7 +476,7 @@ def test_register_complete_happy_path_creates_a_listable_credential(
     account_page = client.get("/ui/account/webauthn")
     assert account_page.status_code == 200
     assert "My Test Key" in account_page.text
-    assert credential_id.hex() in account_page.text
+    assert storage.get_webauthn_credential(credential_id) is not None
 
 
 def test_register_complete_rejects_replayed_challenge(
@@ -512,12 +512,24 @@ def test_register_complete_rejects_replayed_challenge(
     assert second.status_code == 400
 
 
+def _confirm_account(
+    client: TestClient, storage: Storage, username: str, password: str, secret: str, csrf: str,
+) -> None:
+    _reset_totp_replay_watermark(storage, username)
+    result = client.post("/ui/account/reauth", data={
+        "csrf_token": csrf, "password": password, "totp_code": _totp_now(secret, datetime.now(UTC)),
+    })
+    assert result.status_code == 200 and "Identität bestätigt" in result.text
+
+
 def test_delete_credential_removes_it_and_is_audited(
     client: TestClient, password: str, totp_secret: str, user_id: int, storage: Storage
 ) -> None:
     credential_id, _authenticator, csrf_token = _register_passkey_via_http(
         client, password, totp_secret, storage
     )
+
+    _confirm_account(client, storage, USERNAME, password, totp_secret, csrf_token)
 
     response = client.post(
         "/ui/account/webauthn/delete",
@@ -568,6 +580,9 @@ def test_delete_credential_cannot_remove_another_users_credential(
     other_account_page = other_client.get("/ui/account/webauthn")
     other_csrf = _extract_hidden_field(other_account_page.text, "csrf_token")
 
+    _confirm_account(
+        other_client, storage, "other-landlord", other_password, other_totp_secret, other_csrf
+    )
     response = other_client.post(
         "/ui/account/webauthn/delete",
         data={"csrf_token": other_csrf, "credential_id": credential_id.hex()},

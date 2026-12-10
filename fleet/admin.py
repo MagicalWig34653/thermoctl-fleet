@@ -37,6 +37,7 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 
 from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS
+from fleet.server_settings import rotate_setting_secrets
 from fleet.storage import AdminOutcome, create_storage
 from fleet.totp_crypto import (
     TOTP_KEY_ENV,
@@ -239,6 +240,15 @@ def rotate_totp_key() -> int:
             continue
         storage.set_ui_user_totp_secret(user.id, encrypt_totp_secret(plaintext, user.id, new_key))
         rotated += 1
+    try:
+        rotate_setting_secrets(storage, old_key, new_key)
+    except TotpDecryptionError:
+        print(
+            "Could not decrypt saved notification credentials with either key. "
+            "Fix the key pair and repeat before switching the deployment key.",
+            file=sys.stderr,
+        )
+        return 1
     print(
         f"Rotated {rotated} user(s) to the new TOTP key"
         + (f" ({already_rotated} already on it, skipped)." if already_rotated else ".")

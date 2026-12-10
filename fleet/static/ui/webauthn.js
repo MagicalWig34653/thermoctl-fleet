@@ -98,7 +98,10 @@
       if (errorBox) {
         errorBox.textContent = "";
       }
-      const username = document.getElementById("username").value;
+      const usernameInput = document.getElementById("username");
+      const passwordInput = document.getElementById("password");
+      if (!usernameInput.reportValidity() || !passwordInput.reportValidity()) return;
+      const username = usernameInput.value;
       const preCsrf = form.querySelector('input[name="pre_csrf"]').value;
       postForm("/ui/login/webauthn/begin", { username: username, pre_csrf: preCsrf })
         .then(function (response) {
@@ -138,12 +141,10 @@
         errorBox.textContent = "";
       }
       const csrfToken = document.getElementById("csrf_token").value;
-      const totpCode = document.getElementById("reauth_totp_code").value;
       const label = document.getElementById("passkey_label").value || "Passkey";
 
       postForm("/ui/account/webauthn/register/begin", {
         csrf_token: csrfToken,
-        totp_code: totpCode,
       })
         .then(function (response) {
           if (!response.ok) {
@@ -168,7 +169,7 @@
           if (!response || !response.ok) {
             throw new Error("register failed");
           }
-          window.location.reload();
+          window.location.assign("/ui/account?saved=passkey_added#passkeys");
         })
         .catch(function () {
           if (errorBox) {
@@ -178,9 +179,38 @@
     });
   }
 
+  function initAccountPasskeys() {
+    document.querySelectorAll("[data-reauth-passkey]").forEach(function (button) {
+      button.addEventListener("click", async function () {
+        const form = button.form;
+        if (!form.reportValidity()) return;
+        const errorBox = form.querySelector("[data-passkey-error]");
+        errorBox.textContent = "";
+        button.disabled = true;
+        try {
+          const response = await postForm("/ui/account/reauth/passkey", {
+            csrf_token: form.elements.namedItem("csrf_token").value,
+          });
+          if (!response.ok) throw new Error("could not start confirmation");
+          const options = await response.json();
+          const credential = await navigator.credentials.get({
+            publicKey: optionsToPublicKey(options, false),
+          });
+          form.elements.namedItem("webauthn_assertion").value = assertionCredentialToJson(credential);
+          form.elements.namedItem("webauthn_challenge_id").value = String(options.fleetChallengeId);
+          form.submit();
+        } catch {
+          errorBox.textContent = "Der Passkey konnte nicht bestätigt werden. Versuchen Sie es erneut.";
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
   function init() {
     initLoginButton();
     initRegisterForm();
+    initAccountPasskeys();
   }
 
   if (document.readyState === "loading") {

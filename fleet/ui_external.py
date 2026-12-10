@@ -31,6 +31,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.external_api import end_instance_and_remove_backups, pairing_code_hash
 from fleet.permissions import Permission
+from fleet.server_settings import (
+    BACKUP_STALE,
+    DEFAULT_BACKUP_STALE,
+    DEFAULT_EXTERNAL_STALE,
+    EXTERNAL_STALE,
+    read_settings,
+)
 from fleet.storage import ExternalInstanceRecord, Storage, get_storage
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, has_permission, require_permission
 from fleet.ui_format import format_local_datetime, naive_utc, relative_duration
@@ -49,10 +56,6 @@ _NEEDS_BACKUPS = Depends(require_permission(Permission.BACKUPS_MANAGE))
 
 PAIRING_CODE_LIFETIME = timedelta(hours=24)
 MAX_NAME_LENGTH = 100  # mirrors migration 0021
-_STALE_AFTER_ENV = "FLEET_EXTERNAL_STALE_AFTER_S"
-_DEFAULT_STALE_AFTER_S = 20 * 60.0  # four missed reports at the 5-minute rhythm
-_BACKUP_STALE_AFTER_ENV = "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S"
-_DEFAULT_BACKUP_STALE_AFTER_S = 36 * 3600.0  # a daily backup plus a day and a half of slack
 _MAX_ID = 2**31 - 1
 _InstanceIdPath = Annotated[int, Path(ge=1, le=_MAX_ID)]
 
@@ -89,18 +92,9 @@ def generate_pairing_code() -> str:
     return "".join(secrets.choice(PAIRING_CODE_ALPHABET) for _ in range(PAIRING_CODE_LENGTH))
 
 
-def _stale_after() -> timedelta:
-    return timedelta(seconds=float(os.environ.get(_STALE_AFTER_ENV, _DEFAULT_STALE_AFTER_S)))
-
-
-def _backup_stale_after() -> timedelta:
-    return timedelta(
-        seconds=float(os.environ.get(_BACKUP_STALE_AFTER_ENV, _DEFAULT_BACKUP_STALE_AFTER_S))
-    )
-
-
 def _backup_cell(
-    record: ExternalInstanceRecord, latest: datetime | None, naive_now: datetime
+    record: ExternalInstanceRecord, latest: datetime | None, naive_now: datetime,
+    backup_stale_after: timedelta
 ) -> tuple[str, str]:
     """`(text, badge)` of the "Backup" cell. Only a paired, active instance can have
     a backup state; an open request wins over the age so the landlord sees that the
@@ -113,7 +107,7 @@ def _backup_cell(
     if latest is None:
         return "Noch kein Backup", "gray"
     age = relative_duration(naive_now, latest)
-    if naive_now - latest > _backup_stale_after():
+    if naive_now - latest > backup_stale_after:
         return f"Backup überfällig (vor {age})", "warn"
     return f"vor {age}", ""
 
@@ -125,14 +119,23 @@ def _rooms_text(count: int | None) -> str:
 
 
 def build_row(
-    record: ExternalInstanceRecord, now: datetime, latest_backup_at: datetime | None = None
+    record: ExternalInstanceRecord, now: datetime, latest_backup_at: datetime | None = None,
+    *, stale_after: timedelta | None = None, backup_stale_after: timedelta | None = None,
 ) -> ExternalRow:
     """`latest_backup_at` is aware UTC (as `Storage.latest_external_backup_at_by_instance`
     returns it)."""
 
     naive_now = naive_utc(now)
     latest = naive_utc(latest_backup_at) if latest_backup_at else None
-    backup, backup_badge = _backup_cell(record, latest, naive_now)
+    if stale_after is None:
+        stale_after = timedelta(
+            seconds=float(os.environ.get(EXTERNAL_STALE, DEFAULT_EXTERNAL_STALE))
+        )
+    if backup_stale_after is None:
+        backup_stale_after = timedelta(
+            seconds=float(os.environ.get(BACKUP_STALE, DEFAULT_BACKUP_STALE))
+        )
+    backup, backup_badge = _backup_cell(record, latest, naive_now, backup_stale_after)
     detail = ""
     if record.ended_at is not None:
         who = "Vom Besitzer" if record.ended_by == "owner" else "Von Ihnen"
@@ -149,7 +152,7 @@ def build_row(
     elif record.health is None:
         status, badge = "Gekoppelt", ""
         detail = "Noch keine Statusmeldung."
-    elif record.last_seen_at is not None and naive_now - record.last_seen_at > _stale_after():
+    elif record.last_seen_at is not None and naive_now - record.last_seen_at > stale_after:
         status, badge = (
             f"Keine Meldung seit {relative_duration(naive_now, record.last_seen_at)}",
             "warn",
@@ -199,6 +202,14 @@ def _render(
     return response
 
 
+def _status_limits(storage: Storage) -> tuple[timedelta, timedelta]:
+    values = read_settings(storage, EXTERNAL_STALE, BACKUP_STALE)
+    return (
+        timedelta(seconds=float(values[EXTERNAL_STALE])),
+        timedelta(seconds=float(values[BACKUP_STALE])),
+    )
+
+
 def _list_response(
     request: Request,
     storage: Storage,
@@ -210,8 +221,10 @@ def _list_response(
 ) -> HTMLResponse:
     now = datetime.now(UTC)
     latest = storage.latest_external_backup_at_by_instance()
+    stale_after, backup_stale_after = _status_limits(storage)
     rows = [
-        build_row(record, now, latest.get(record.id))
+        build_row(record, now, latest.get(record.id),
+                  stale_after=stale_after, backup_stale_after=backup_stale_after)
         for record in storage.list_external_instances()
     ]
     return _render(
@@ -340,7 +353,11 @@ def external_backups_page(
         )
         for summary in summaries
     ]
-    row = build_row(record, now, summaries[0].created_at if summaries else None)
+    stale_after, backup_stale_after = _status_limits(storage)
+    row = build_row(
+        record, now, summaries[0].created_at if summaries else None,
+        stale_after=stale_after, backup_stale_after=backup_stale_after,
+    )
     return _render(
         request,
         "external_backups.html",

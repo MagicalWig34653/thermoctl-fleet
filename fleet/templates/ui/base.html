@@ -56,13 +56,14 @@ one helper from real data, never hard-coded.
     "updates" if _path.startswith("/ui/rollouts") else
     "nutzer" if _path.startswith("/ui/users") else
     "wartung" if _path.startswith("/ui/maintenance") else
+    "einstellungen" if _path.startswith("/ui/settings") else
     "konto" if _path.startswith("/ui/account") else
     none %}
 {% set crumb_labels = {
     "uebersicht": "Übersicht", "wohnungen": "Wohnungen", "aufgaben": "Aufgaben", "funk": "Zigbee-Netz",
-    "einrichtung": "Einrichtung", "extern": "Externe Instanzen", "updates": "Updates", "nutzer": "Nutzer und Rollen", "wartung": "Wartungszugang", "konto": "Konto"} %}
+    "einrichtung": "Einrichtung", "extern": "Externe Instanzen", "updates": "Updates", "nutzer": "Benutzer und Rollen", "wartung": "Wartungszugang", "konto": "Mein Konto", "einstellungen": "Einstellungen"} %}
 {% set nav = nav_counts() %}
-{% set initials = (ui_session.user.username[:2] | upper) %}
+{% set initials = ((ui_session.user.display_name or ui_session.user.username)[:2] | upper) %}
 <aside class="sidebar" id="sidebar" aria-label="Seitenleiste">
     <a class="icon-button sidebar-close" href="#main" data-action="menu-close" aria-label="Menü schließen">{{ icons.icon("close") }}</a>
     <a class="brand" href="/ui/" aria-label="thermoctl fleet, Übersicht">
@@ -86,16 +87,7 @@ one helper from real data, never hard-coded.
     </nav>
     <div class="sidebar-bottom">
         <div class="service-note"><span class="dot"></span>Fleet-Dienst erreichbar<br><span class="service-stand">Letzter Stand{% if nav %} · {{ nav.stand }}{% endif %}</span></div>
-        <div class="account-wrap">
-            <a class="account" href="/ui/account/webauthn" {% if active_area == "konto" %}aria-current="page"{% endif %}>
-                <span class="avatar" aria-hidden="true">{{ initials }}</span>
-                <span class="account-text"><span>{{ ui_session.user.username }}</span><small>Konto &amp; Passkeys</small></span>
-            </a>
-            <form class="logout-form" method="post" action="/ui/logout">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="logout-button" type="submit">{{ icons.icon("logout") }}Abmelden</button>
-            </form>
-        </div>
+
     </div>
 </aside>
 <a class="menu-shade" href="#main" data-action="menu-close" aria-label="Menü schließen" tabindex="-1"></a>
@@ -106,7 +98,21 @@ one helper from real data, never hard-coded.
         <div class="top-actions">
             <div id="fleet-appearance"></div>
             <a class="icon-button{% if nav and nav.tasks %} bell-dot{% endif %}" href="/ui/tasks" aria-label="Offene Aufgaben{% if nav and nav.tasks %} ({{ nav.tasks }}){% endif %}">{{ icons.icon("bell") }}</a>
-            <a href="/ui/account/webauthn" class="avatar" aria-label="Konto öffnen">{{ initials }}</a>
+            <details class="avatar-menu">
+                <summary class="icon-button avatar-toggle" role="button" aria-label="Kontomenü öffnen">
+                    <span class="avatar" aria-hidden="true">{{ initials }}</span>
+                </summary>
+                <nav class="avatar-menu-panel" aria-label="Kontomenü">
+                    <a href="/ui/account"{% if active_area == "konto" %} aria-current="page"{% endif %}>{{ icons.icon("user") }}Mein Konto</a>
+                    {% for link in account_links(ui_session.permissions) %}
+                    <a href="{{ link.href }}"{% if active_area == link.area %} aria-current="page"{% endif %}>{{ icons.icon(link.icon) }}{{ link.label }}</a>
+                    {% endfor %}
+                    <form class="logout-form" method="post" action="/ui/logout">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button type="submit">{{ icons.icon("logout") }}Abmelden</button>
+                    </form>
+                </nav>
+            </details>
         </div>
     </header>
 {% endif %}

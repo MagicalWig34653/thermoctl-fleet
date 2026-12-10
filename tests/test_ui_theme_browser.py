@@ -268,7 +268,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 menu = page.get_by_role("link", name="Menü öffnen")
                 menu.click()
                 nav = page.get_by_role("navigation", name="Hauptnavigation")
-                expect(nav.get_by_role("link", name="Nutzer und Rollen")).to_be_visible()
+                expect(nav.get_by_role("link", name="Benutzer und Rollen")).to_be_visible()
                 expect(page.locator("a.skip")).to_have_attribute("inert", "")
                 page.keyboard.press("Escape")
                 expect(menu).to_be_focused()
@@ -326,7 +326,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
             expect(plain.locator("tbody tr")).to_have_count(16)
             plain.get_by_role("link", name="Menü öffnen").click()
             expect(plain.get_by_role("navigation").get_by_role(
-                "link", name="Nutzer und Rollen"
+                "link", name="Benutzer und Rollen"
             )).to_be_visible()
 
         appearance = page.get_by_role("button", name="Darstellung ändern")

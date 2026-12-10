@@ -1,4 +1,4 @@
-"""The "Nutzer und Rollen" pages (F11, plan task 6)."""
+"""The "Benutzer und Rollen" pages (F11, plan task 6)."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def post(client: TestClient, path: str, **data: object) -> object:
 def test_page_lists_users_roles_and_nav_link(client: TestClient, me: UiUserRecord) -> None:
     response = client.get("/ui/users")
     assert response.status_code == 200
-    assert "Nutzer und Rollen" in response.text
+    assert "Benutzer und Rollen" in response.text
     assert me.username in response.text
     assert "Verwalter" in response.text
     assert response.headers["cache-control"] == "no-store"

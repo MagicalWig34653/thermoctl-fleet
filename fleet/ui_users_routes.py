@@ -1,4 +1,4 @@
-"""The "Nutzer und Rollen" management pages (F11).
+"""The "Benutzer und Rollen" management pages (F11).
 
 Registered on the `/ui` router of `fleet.ui_routes` (imported at the bottom of
 that module), so the route-coverage test sees every route here. Each route
@@ -13,7 +13,6 @@ functions from `fleet.ui_users` are only called first for friendlier texts
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -22,6 +21,7 @@ from fastapi import Depends, Form, HTTPException, Path, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from fleet.permissions import Permission, parse_permissions
+from fleet.server_settings import PUBLIC_URL, read_settings
 from fleet.storage import (
     MANUAL_LOCK_UNTIL,
     AdminOutcome,
@@ -32,7 +32,7 @@ from fleet.storage import (
 )
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, require_permission
 from fleet.ui_format import format_local_datetime, naive_utc
-from fleet.ui_routes import FLEET_PUBLIC_URL_ENV, router, templates
+from fleet.ui_routes import router, templates
 from fleet.ui_users import (
     BUSY,
     PERMISSION_LABELS,
@@ -207,8 +207,12 @@ def users_page(
     request: Request,
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
+    rolle: str = "",
 ) -> HTMLResponse:
-    return _users_response(request, storage, authenticated)
+    return _users_response(
+        request, storage, authenticated,
+        notice="Rolle geändert." if rolle == "geaendert" else None,
+    )
 
 
 @router.get("/users/roles/new", response_class=HTMLResponse)
@@ -331,7 +335,7 @@ def users_invite_submit(
         return _users_response(request, storage, authenticated, error=str(error), status_code=400)
     invitation = storage.get_ui_invitation_by_hash(hash_token(token))
     role = storage.get_ui_role(role_id)
-    base_url = os.environ.get(FLEET_PUBLIC_URL_ENV) or str(request.base_url)
+    base_url = read_settings(storage, PUBLIC_URL).get(PUBLIC_URL) or str(request.base_url)
     link = f"{base_url.rstrip('/')}/ui/invite/{token}"
     return _render(
         request,
@@ -383,7 +387,7 @@ def user_role_submit(
         return _users_response(
             request, storage, authenticated, error=error, status_code=_error_status(error)
         )
-    return RedirectResponse(url="/ui/users", status_code=303)
+    return RedirectResponse(url="/ui/users?rolle=geaendert", status_code=303)
 
 
 @router.post("/users/{user_id}/lock")

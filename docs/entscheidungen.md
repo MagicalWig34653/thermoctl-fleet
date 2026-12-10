@@ -1,5 +1,14 @@
 # Entscheidungen
 
+## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
+
+- Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Start- und Infrastrukturwerte bleiben beim bestehenden Server-Menü.
+- Benachrichtigungszugänge werden mit dem vorhandenen Installationsschlüssel verschlüsselt, je Feld gebunden und bei `rotate-totp-key` mit umgestellt. SMTP und Webhooks übernehmen die Einstellung für den nächsten Alarmlauf. Die Zeitzone betrifft die Anzeige. Die einstellbaren Grenzwerte betreffen ausbleibende Meldungen externer Instanzen und veraltete Sicherungen.
+- Die Passwortlos-Freigabe verwendet weiterhin ausschließlich die Proxy- und Netzkonfiguration des Servers. Die Werte für Proxys aus der Oberfläche werden für die Auflösung der Client-Adresse beim Anmeldelimit verwendet.
+- Für „Mein Konto“ bestätigt Fleet die Identität für fünf Minuten pro Sitzung. Ein Passwortwechsel erfordert immer das alte Passwort und einen zweiten Faktor und meldet alle Sitzungen ab. Ein neuer Authenticator-Schlüssel bleibt bis zur erfolgreichen Prüfung des ersten neuen Codes verschlüsselt in der aktuellen Sitzung.
+- Grund: Der Avatar gibt Zugriff auf das eigene Konto und, je nach Rolle, auf Benutzer und Server-Einstellungen. Die Eingaben greifen in die bestehenden Funktionen ein, während Betreiber-Vorgaben und vorhandene Installationen Vorrang behalten.
+
+
 ## 2026-12-10: Fehlende Angaben meldet lib.sh, nicht die Shell; keine „live“-Einstellungen (Karte AEB5B1E5)
 - Entscheidung: In `deploy/swarm` gibt es keine `${VAR:?}` mehr. `lib.sh` (`require_setting`, `need_value`, `missing_env_file`) nennt Angabe, Ort und nächsten Schritt und gibt nie einen Wert aus der Datei aus. In `stack.yaml` und `override.example.yaml` stehen die Variablen ohne Pflicht-Syntax; geprüft wird vorher in den Skripten.
 - Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Fleets Oberfläche ändert keine dieser Werte, alle 29 stehen als `envOnly` in `config-extra.tsv`.
