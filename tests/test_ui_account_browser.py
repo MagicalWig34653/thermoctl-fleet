@@ -110,7 +110,12 @@ def test_account_and_server_settings_in_browser(
                 target = Path(output) / f"{width}-{scheme}-{name}.png"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 view.evaluate("document.fonts.ready")
-                view.screenshot(path=target, animations="disabled")
+                # The test below verifies the real PNG before capture. Enrollment
+                # secrets represented in the QR code stay out of shared artifacts.
+                view.screenshot(
+                    path=target, animations="disabled",
+                    mask=[view.locator(".totp-qr")], mask_color="#71717a",
+                )
 
         _login(page, instance.url, instance.username, instance.password, _code(instance.totp, -1))
         menu_button = page.get_by_role("button", name="Kontomenü öffnen")
