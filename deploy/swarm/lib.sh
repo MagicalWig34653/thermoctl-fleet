@@ -21,6 +21,54 @@ declare -F say >/dev/null || say() { printf '%s\n' "$*"; }
 declare -F die >/dev/null || die() { echo "$*" >&2; exit 1; }
 fail() { die "$*"; }
 
+# ---------------------------------------------------------------- missing input
+# Every message says what is missing, where, and what to do next. It never prints a value from the file.
+
+# An option given without its value (or with an empty one).
+need_value() { # SCRIPT OPTION WHAT VALUE
+  [[ -z "${4:-}" ]] || return 0
+  printf 'Fehler: Nach %s fehlt %s.\nOrt: Aufruf von %s\nNächster Schritt: den Befehl mit dem Wert hinter %s wiederholen; alle Optionen zeigt %s --help.\n' \
+    "$2" "$3" "$1" "$2" "$1" >&2
+  exit 64
+}
+
+missing_env_file() { # PATH
+  die "Die Konfiguration fehlt: die Datei gibt es nicht.
+Ort: $1
+Nächster Schritt: den Pfad prüfen. Stimmt er: bei einer neuen Installation deploy/swarm/setup.sh ausführen, sonst die Datei aus der Sicherung zurücklegen."
+}
+
+# A value the env file (env_file) must have.
+require_setting() { # KEY VALUE
+  [[ -z "$2" ]] || return 0
+  local what next set file=$env_file stack=${FLEET_STACK:-fleet}
+  # Absolute and quoted: the named command has to work from any folder.
+  [[ $file == /* ]] || file="$PWD/$file"
+  set="$(printf '%q --env %q' "$swarm_dir/settings.sh" "$file") --set"
+  case "$1" in
+    FLEET_STACK)
+      what='der Name des Swarm-Stacks'
+      next="den Namen mit 'docker stack ls' nachsehen, dann: $set FLEET_STACK=<Name>" ;;
+    FLEET_NODE_ID)
+      what='die ID des Swarm-Managers, auf dem die Daten liegen'
+      next="auf diesem Manager 'docker info --format {{.Swarm.NodeID}}' ausführen und die Zeile FLEET_NODE_ID=<ID> in die Datei schreiben." ;;
+    FLEET_TOTP_SECRET)
+      what='der Name des Docker-Secrets mit dem Schlüssel für die Anmeldecodes'
+      next="den Namen mit 'docker secret ls' nachsehen (meist ${stack}_totp_v1), dann: $set FLEET_TOTP_SECRET=<Name>
+Kein neues Secret anlegen: mit einem neuen Schlüssel gilt keine Anmeldung mit Code mehr." ;;
+    FLEET_ALERTS_SECRET)
+      what='der Name des Docker-Secrets für die Alarm-Zugänge'
+      next="den Namen mit 'docker secret ls' nachsehen (meist ${stack}_alerts_v1), dann: $set FLEET_ALERTS_SECRET=<Name>" ;;
+    FLEET_PROXY_NETWORK)
+      what="der Name des Proxy-Netzes, das $override_file verlangt"
+      next="den Namen mit 'docker network ls' nachsehen, dann: $set FLEET_PROXY_NETWORK=<Name>
+Läuft der Proxy über den veröffentlichten Port, stattdessen $override_file löschen." ;;
+  esac
+  die "In der Konfiguration fehlt $1: $what.
+Ort: $file
+Nächster Schritt: $next"
+}
+
 # Optional, untracked: attaches an existing proxy overlay (override.example.yaml).
 override_file=${FLEET_SWARM_OVERRIDE:-"$swarm_dir/override.yaml"}
 database_url=sqlite:////data/fleet.sqlite3
@@ -47,7 +95,7 @@ env_value() {
 
 # Exports every KEY=VALUE of env_file; nothing is executed. Empty values stay unset.
 read_env() {
-  [[ -f "$env_file" ]] || die "env file not found: $env_file (zuerst setup.sh)"
+  [[ -f "$env_file" ]] || missing_env_file "$env_file"
   unset DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET FLEET_DATABASE_SECRET PUBLISHED_PORT \
     FLEET_PROXY_NETWORK FLEET_IMAGE_TAG FLEET_IMAGE_REF
   local line key value
@@ -90,7 +138,9 @@ local_node() {
 # Everything that can be checked without docker; stops with the reason.
 check_values() {
   local key
-  : "${FLEET_STACK:?FLEET_STACK fehlt in $env_file}" "${FLEET_NODE_ID:?}" "${FLEET_TOTP_SECRET:?}" "${FLEET_ALERTS_SECRET:?}"
+  for key in FLEET_STACK FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET; do
+    require_setting "$key" "${!key:-}"
+  done
   valid_name "$FLEET_STACK" || die 'Ungültiger Stack-Name.'
   if [[ -n "${PUBLISHED_PORT:-}" ]] && ! [[ "$PUBLISHED_PORT" =~ ^[1-9][0-9]{0,4}$ && "$PUBLISHED_PORT" -le 65535 ]]; then
     die 'PUBLISHED_PORT muss eine Portnummer von 1 bis 65535 sein.'
@@ -116,7 +166,12 @@ check_node() {
 # The proxy overlay is optional. An installation that names one needs override.yaml, otherwise the proxy would
 # silently lose its route after the next update.
 check_override() {
-  [[ -n "${FLEET_PROXY_NETWORK:-}" ]] || return 0
+  if [[ -z "${FLEET_PROXY_NETWORK:-}" ]]; then
+    # An overlay file that names the network cannot work without it.
+    # With its own fallback (:-name) it can.
+    ! grep -Eqs '^[^#]*\$\{FLEET_PROXY_NETWORK(\}|:?\?)' "$override_file" || require_setting FLEET_PROXY_NETWORK ''
+    return 0
+  fi
   [[ -f "$override_file" ]] ||
     die "FLEET_PROXY_NETWORK ist gesetzt, aber $override_file fehlt. cp $swarm_dir/override.example.yaml $override_file (docs/SWARM.md, Rückweg) oder FLEET_PROXY_NETWORK leeren."
   [[ "$(docker network inspect --format '{{.Driver}} {{.Scope}}' "$FLEET_PROXY_NETWORK")" == 'overlay swarm' ]] ||
