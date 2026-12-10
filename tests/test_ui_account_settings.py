@@ -135,7 +135,7 @@ def test_account_profile_and_devices(client: TestClient, database: Storage) -> N
     assert page.status_code == 200
     assert "Angemeldete Geräte" in page.text
     assert "Dieses Gerät" in page.text
-    assert "Überall außer hier abmelden" in page.text
+    assert "Überall außer hier abmelden" not in page.text
 
     result = client.post(
         "/ui/account/profile",
@@ -313,6 +313,7 @@ def test_device_revocation_is_scoped_and_excludes_expired_sessions(
     assert foreign_session is not None
     page = client.get("/ui/account")
     assert "Firefox auf Linux" in page.text and "Dieses Gerät" in page.text
+    assert "Überall außer hier abmelden" in page.text
     assert "Chrome auf Windows" not in page.text and "Safari auf iPhone" not in page.text
     assert (
         client.post(
