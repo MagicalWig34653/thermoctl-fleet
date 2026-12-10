@@ -278,8 +278,14 @@ def test_account_and_server_settings_in_browser(
         page.locator("#authenticator").click()
         page.get_by_role("link", name="Identität bestätigen").first.click()
         dialog.get_by_label("Passwort", exact=True).fill(instance.password)
+        dialog.get_by_label("Code aus der Authenticator-App").fill(_wrong_code(instance.totp))
+        dialog.get_by_role("button", name="Identität bestätigen").click()
+        expect(dialog.get_by_role("alert")).to_contain_text("Der Code stimmt nicht")
+        capture("10b-konto-bestaetigen-codefehler")
+        dialog.get_by_label("Passwort", exact=True).fill(instance.password)
         dialog.get_by_label("Code aus der Authenticator-App").fill(_code(instance.totp))
         dialog.get_by_role("button", name="Identität bestätigen").click()
+        expect(dialog).to_have_count(0)
 
         cdp = context.new_cdp_session(page)
         cdp.send("WebAuthn.enable")
@@ -337,18 +343,25 @@ def test_account_and_server_settings_in_browser(
         )
         page.get_by_label("Neuer Bestätigungscode").fill(_wrong_code(replacement))
         page.get_by_role("button", name="Neuen Code bestätigen").click()
-        expect(page.get_by_role("alert").filter(has_text="Der Code stimmt nicht")).to_be_visible()
+        code_error = page.get_by_role("alert").filter(has_text="Der Code stimmt nicht")
+        expect(code_error).to_be_visible()
         capture("13-konto-authenticator-codefehler")
         page.get_by_label("Neuer Bestätigungscode").fill(_code(replacement))
         page.get_by_role("button", name="Neuen Code bestätigen").click()
         expect(page.get_by_role("status")).to_contain_text("wurde neu eingerichtet")
         expect(qr).to_have_count(0)
+        expect(code_error).to_have_count(0)
         page.get_by_role("status").scroll_into_view_if_needed()
         capture("13b-konto-authenticator-geaendert")
 
+        page.goto(instance.url + "/ui/account")
         page.locator("#passwort").click()
         password_form = page.locator('form[action="/ui/account/password"]')
         new_password = secrets.token_urlsafe(24)
+        expect(password_form.get_by_label("Bisheriges Passwort")).to_have_value("")
+        expect(page.get_by_role("alert")).to_have_count(0)
+        page.locator("#passwort").evaluate("element => element.scrollIntoView()")
+        capture("13c-konto-passwort-vorher")
 
         def fill_password(old_password: str, code: str) -> None:
             password_form.get_by_label("Bisheriges Passwort").fill(old_password)
@@ -356,9 +369,29 @@ def test_account_and_server_settings_in_browser(
             password_form.get_by_label("Neues Passwort wiederholen").fill(new_password)
             password_form.get_by_label("Code aus der Authenticator-App").fill(code)
 
+        fill_password(instance.password, "")
+        # Cancel one native browser request with an AbortSignal. The server
+        # still provides the real challenge and the browser handles the abort.
+        page.evaluate("""() => {
+          const get = navigator.credentials.get.bind(navigator.credentials);
+          navigator.credentials.get = function (options) {
+            delete this.get;
+            return get({ ...options, signal: AbortSignal.abort() });
+          };
+        }""")
+        use_passkey = password_form.get_by_role("button", name="Mit Passkey ändern")
+        use_passkey.click()
+        browser_error = password_form.locator("[data-passkey-error]")
+        expect(browser_error).to_contain_text("Der Passkey konnte nicht bestätigt werden")
+        expect(use_passkey).to_be_enabled()
+        expect(password_form.get_by_label("Bisheriges Passwort")).to_have_value(instance.password)
+        browser_error.scroll_into_view_if_needed()
+        capture("13d-konto-passkey-browser-fehler")
+
         fill_password("falsch", _wrong_code(replacement))
         password_form.get_by_role("button", name="Passwort ändern").click()
         expect(password_form).to_be_visible()
+        expect(browser_error).to_be_hidden()
         expect(page.get_by_role("alert").filter(has_text="bisherige Passwort")).to_be_visible()
         capture("14-konto-altes-passwort-falsch")
         fill_password(instance.password, _wrong_code(replacement))
