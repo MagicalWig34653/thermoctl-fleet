@@ -1,5 +1,10 @@
 # Entscheidungen
 
+## 2026-12-11: In einer unvollständigen `.env` schlägt die Vorgabe den leeren Vorlagenwert (Karte F7C96276)
+
+Fehlen Kernwerte, gilt die Datei als Kopie der Vorlage oder abgebrochener Lauf: setup.sh fragt alles neu, und ein leerer
+Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im Wegwerf-Swarm (Mitschrift
+`docs/einrichtung-mitschrift-2026-12-11.md`). Grund: sonst blieb die Frage ohne Vorschlag und ohne gültige Eingabe hängen.
 ## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
 
 - Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Start- und Infrastrukturwerte bleiben beim bestehenden Server-Menü.
