@@ -202,6 +202,8 @@ tbody tr[data-detail]:hover{background:var(--secondary)}
 .health-bars i.missing{background:var(--danger)}
 .detail-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:24px}
 .back{margin-bottom:22px}
+.meta{font-size:12px;color:var(--fleet-muted-text);margin:8px 0 12px}
+.field-note{display:block;font-size:12px;color:var(--fleet-muted-text);margin-top:4px}
 .notice{display:flex;gap:12px;padding:17px;border:1px solid var(--warning);border-radius:8px;background:var(--warning-surface);margin:0 0 20px;font-size:12px}
 .notice svg{color:var(--warning)}
 .notice p{color:var(--fleet-muted-text);font-size:11px;margin-top:3px}

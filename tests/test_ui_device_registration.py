@@ -631,3 +631,48 @@ def test_confirm_submit_over_length_reason_rerenders_with_error(
     assert "Grund" in response.text
     assert "höchstens 500 Zeichen" in response.text
     assert storage.get_device("sn-1").state == "reported"  # type: ignore[union-attr]
+
+
+# --- the way from "Vorbereitet" to a connected base station is guided (acceptance f-a8295936) ---
+
+
+def test_the_prepared_page_says_what_to_do_with_the_code_and_what_happens_next(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    csrf_token = _login_and_get_csrf(
+        client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
+    )
+    html = client.post(
+        "/ui/inventory/devices/sn-1/prepare", data={"csrf_token": csrf_token}
+    ).text
+
+    assert "So geht es weiter" in html
+    for step in (
+        "/boot/firmware/agent-registration.json",
+        "tools.flash_tui",
+        "Basisstation einschalten",
+        "Bestätigungscode",
+        "Registrierung bestätigen",
+    ):
+        assert step in html, step
+    # The code stays the first <pre> (a copy button and a dated validity line sit next to it).
+    assert "copy-button" in html and 'data-copy="' in html
+    assert 'class="meta"' in html and "Gültig bis" in html
+    assert "Zur Registrierung bestätigen" in html
+
+
+def test_the_confirm_page_says_where_the_code_comes_from_and_what_the_reason_is_for(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    _register_device(storage)
+    _prepare_and_report(storage, verification_code="verif-secret-abc")
+    _login(client, password, totp_secret)
+
+    html = client.get("/ui/inventory/devices/confirm").text
+
+    assert "docker logs thermoctl-agent" in html  # where the device shows the code
+    assert "Status-LED" in html
+    assert "z. B. Erstinstallation" in html  # what goes into the reason
+    assert "Zurück zur Einrichtung" in html and "Zurück zum Inventar" not in html

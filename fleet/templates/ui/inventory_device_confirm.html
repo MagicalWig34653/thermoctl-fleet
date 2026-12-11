@@ -20,10 +20,11 @@
 {% endif %}
 
 {% if rows %}
+<p class="subtitle">Den Bestätigungscode zeigt die Basisstation selbst an: das Status-LED-Programm meldet ihn, außerdem steht er im Protokoll des Agent (<code>docker logs thermoctl-agent</code>) und in <code>/var/lib/thermoctl-agent/registration_status</code>. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
 {% for row in rows %}
 <article class="inventory-property panel">
     <h2>{{ row.device_id }} ({{ row.model }})</h2>
-    <p>Schlüssel-Fingerabdruck (zum Abgleich mit der Geräteanzeige): {{ row.fingerprint }}</p>
+    <p>Schlüssel-Fingerabdruck (zum Abgleich mit dem Fingerabdruck, den die Basisstation ausgibt): {{ row.fingerprint }}</p>
     <p>Gemeldet: {{ row.reported_at }}</p>
     <form class="ui-form" method="post" action="{{ row.confirm_href }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -34,11 +35,12 @@
                 {% endfor %}
             </select>
         </label>
-        <label for="verification_code_{{ row.device_id }}"><span class="field-label-text">Bestätigungscode (vom Gerät angezeigt)<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
+        <label for="verification_code_{{ row.device_id }}"><span class="field-label-text">Bestätigungscode (vom Gerät, siehe Hinweis oben)<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <input type="text" id="verification_code_{{ row.device_id }}" name="verification_code" required>
         </label>
         <label for="reason_{{ row.device_id }}"><span class="field-label-text">Grund<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="reason_{{ row.device_id }}" name="reason" required>
+            <input type="text" id="reason_{{ row.device_id }}" name="reason" required placeholder="z. B. Erstinstallation">
+            <span class="field-note">Kurz festhalten, warum Sie das Gerät zuordnen, z. B. Erstinstallation oder Austausch. Der Grund steht im Verlauf.</span>
         </label>
         <label>
             <input type="checkbox" name="replace_previous" value="1">
@@ -59,5 +61,5 @@
 <p>Keine Geräte warten auf Bestätigung.</p>
 {% endif %}
 
-<p class="back"><a class="text-button" href="/ui/inventory">Zurück zum Inventar</a></p>
+<p class="back"><a class="text-button" href="/ui/inventory">Zurück zur Einrichtung</a></p>
 {% endblock %}

@@ -15,7 +15,7 @@ Skripte und Stack folgen Todolinos Deploy-Vorlage (gleiche Namen und
 Optionen). Jede Abweichung steht mit Grund im Kopf der betroffenen Datei.
 
 Der Datenknoten ist ein aktiver Docker-Swarm-Manager auf amd64 oder arm64.
-Führe die folgenden Befehle mit dem Docker-Kontext dieses Managers aus.
+Führen Sie die folgenden Befehle mit dem Docker-Kontext dieses Managers aus.
 Benötigt werden Docker Engine, Git, Bash, OpenSSL, ein vorhandener
 TLS-Reverse-Proxy, eine Firewall vor den Swarm-Knoten und Zugriff auf GHCR. Bei einem privaten Image vorab
 `docker login ghcr.io` ausführen.
@@ -23,9 +23,13 @@ TLS-Reverse-Proxy, eine Firewall vor den Swarm-Knoten und Zugriff auf GHCR. Bei 
 ```bash
 git clone --branch deploy --single-branch https://github.com/MagicalWig34653/thermoctl-fleet.git
 cd thermoctl-fleet
-./deploy/swarm/setup.sh     # fragt alles ab, startet Fleet und prüft /healthz
-./deploy/swarm/admin.sh exec python -m fleet.admin create-user '<BENUTZERNAME>'
+./deploy/swarm/setup.sh     # fragt nur Entscheidungen und Passwörter ab, startet Fleet, prüft /healthz
 ```
+
+`setup.sh` legt den ersten Zugang an (am Terminal; Passwort tippen Sie selbst), legt auf Wunsch Datenbank und
+Datenbank-Benutzer an und endet mit einer Liste, was noch fehlt. Der ganze Weg bis zur ersten Wohnung steht in
+[EINRICHTUNG.md](EINRICHTUNG.md), Proxy und Firewall in [PROXY.md](PROXY.md). Ohne Terminal oder später legt
+`./deploy/swarm/admin.sh exec python -m fleet.admin create-user '<BENUTZERNAME>'` einen weiteren Zugang an.
 
 Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über
 das Swarm-Routing-Mesh (`mode: ingress`): Jeder Knoten nimmt auf
@@ -39,8 +43,8 @@ Overlay anbindet, nimmt `override.yaml` (siehe „Proxy-Overlay (optional)“).
 Es schreibt `./.env` im Projektordner (Swarm-Block von `.env.example`, Modus
 0600), legt Datenvolume und Docker-Secrets an, migriert die Datenbank, rollt
 aus und prüft `/healthz`. Die CLI von `create-user` fragt das Passwort
-interaktiv ab. Übernimm ihre TOTP-Daten in deine Authenticator-App und melde
-dich unter `/ui/login` per HTTPS an.
+interaktiv ab. Übernehmen Sie die TOTP-Daten in Ihre Authenticator-App und melden
+Sie sich unter `/ui/login` per HTTPS an.
 
 ### Befehle
 

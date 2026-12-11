@@ -180,7 +180,7 @@ def test_create_user_handles_a_concurrent_duplicate_insert_cleanly(
 
     assert exit_code == 1
     captured = capsys.readouterr()
-    assert "already exists" in captured.err
+    assert "gibt es schon" in captured.err
 
     # And the pre-existing account itself is untouched -- the race did not
     # partially overwrite anything.
@@ -741,4 +741,4 @@ def test_create_user_also_prints_the_key_for_typing_it_in(
     out = capsys.readouterr().out
     uri = next(line for line in out.splitlines() if line.startswith("otpauth://"))
     secret = uri.split("secret=")[1].split("&")[0]
-    assert f"Key to type in by hand: {secret}" in out
+    assert f"Schlüssel zum Abtippen: {secret}" in out
