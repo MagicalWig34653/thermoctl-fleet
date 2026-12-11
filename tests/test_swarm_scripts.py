@@ -1454,3 +1454,67 @@ def test_setup_without_a_terminal_names_the_command_for_the_first_account(
     out = _ok(result)
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "admin.sh exec python -m fleet.admin create-user" in out
+
+
+# --- setup.sh reads the certificate pin from the public address (card F7C96276) ----------
+
+_REAL_OPENSSL = shutil.which("openssl") or "/usr/bin/openssl"
+
+
+@pytest.fixture
+def served_certificate(stub: dict[str, str], tmp_path: Path) -> str:
+    """`openssl s_client` answers with a throw-away certificate; everything
+    else is the real openssl. Returns the pin that certificate has."""
+    cert, key = tmp_path / "served.crt", tmp_path / "served.key"
+    subprocess.run(  # noqa: S603 -- fixed argument list
+        [_REAL_OPENSSL, "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+         "-subj", "/CN=fleet.example.org", "-keyout", str(key), "-out", str(cert)],
+        check=True, capture_output=True,
+    )
+    der = subprocess.run(  # noqa: S603 -- fixed argument list
+        [_REAL_OPENSSL, "x509", "-in", str(cert), "-outform", "DER"],
+        check=True, capture_output=True,
+    ).stdout
+    import hashlib
+
+    stand_in = Path(stub["PATH"].split(":")[0]) / "openssl"
+    stand_in.write_text(
+        f'#!/usr/bin/env bash\n[[ "$1" == s_client ]] && {{ cat {cert}; exit 0; }}\n'
+        f'exec {_REAL_OPENSSL} "$@"\n'
+    )
+    stand_in.chmod(0o755)
+    return f"sha256:{hashlib.sha256(der).hexdigest()}"
+
+
+def test_setup_offers_the_pin_of_the_served_certificate(
+    stub: dict[str, str], tmp_path: Path, served_certificate: str
+) -> None:
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n\n"))
+    assert served_certificate in out
+    assert f"FLEET_CERT_FINGERPRINT={served_certificate}" in (tmp_path / "new.env").read_text()
+
+
+def test_setup_without_a_terminal_never_pins_a_certificate_by_itself(
+    stub: dict[str, str], tmp_path: Path, served_certificate: str
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy")
+    out = _ok(result)
+    assert "FLEET_CERT_FINGERPRINT=\n" in target.read_text()
+    assert served_certificate not in target.read_text()
+    assert "Fingerabdruck" in out and "settings.sh" in out
+
+
+def test_setup_takes_a_pin_from_the_answers(stub: dict[str, str], tmp_path: Path) -> None:
+    pin = "sha256:" + "ab" * 32
+    answers = ANSWERS + f"DB_PASSWORD=x\nFLEET_CERT_FINGERPRINT={pin}\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    _ok(result)
+    assert f"FLEET_CERT_FINGERPRINT={pin}\n" in target.read_text()
+
+
+def test_setup_rejects_a_pin_in_the_wrong_format(stub: dict[str, str], tmp_path: Path) -> None:
+    answers = ANSWERS + "DB_PASSWORD=x\nFLEET_CERT_FINGERPRINT=AB:CD\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    assert result.returncode != 0
+    assert "Fingerabdruck" in result.stdout + result.stderr
+    assert not target.exists()
