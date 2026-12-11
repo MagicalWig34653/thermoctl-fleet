@@ -8,7 +8,7 @@
 {% block content %}
 {# Inventory view model supplies the objects and devices for these three
    server-rendered sections. Forms and their submitted fields are unchanged. #}
-<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>Gut eingerichtet.</h1><p class="subtitle">Liegenschaften organisieren und Basisstationen in Betrieb nehmen.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Verwaltung</div>{% if view.property_groups %}<h1>Gut eingerichtet.</h1><p class="subtitle">Liegenschaften organisieren und Basisstationen in Betrieb nehmen.</p>{% else %}<h1>Hier fängt die Einrichtung an.</h1><p class="subtitle">Legen Sie zuerst eine Liegenschaft an, dann eine Wohnung darin und danach die Basisstation, die dort hängt.</p>{% endif %}</div></div>
 
 {% if error %}
 <p class="error" role="alert">{{ error }}</p>

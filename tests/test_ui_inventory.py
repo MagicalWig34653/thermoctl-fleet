@@ -2092,6 +2092,26 @@ def test_register_form_starts_with_the_values_of_the_newest_device(
     assert 'name="watchdog_version" required value="0.2.0"' in page
 
 
+def test_empty_setup_page_says_where_to_start(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory?bereich=objekte").text
+    assert "Gut eingerichtet." not in page
+    assert "Hier fängt die Einrichtung an." in page
+    assert "Legen Sie zuerst eine Liegenschaft an" in page
+
+
+def test_setup_page_with_a_property_keeps_its_heading(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.create_property("P", "x")
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory?bereich=objekte").text
+    assert "Gut eingerichtet." in page
+    assert "Hier fängt die Einrichtung an." not in page
+
+
 def test_register_form_is_empty_for_the_first_device(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:

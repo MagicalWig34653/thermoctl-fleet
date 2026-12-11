@@ -1456,6 +1456,21 @@ def test_setup_without_a_terminal_names_the_command_for_the_first_account(
     assert "admin.sh exec python -m fleet.admin create-user" in out
 
 
+def test_setup_names_the_backup_for_mariadb(stub: dict[str, str], tmp_path: Path) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n")
+    out = _ok(result)
+    assert "mariadb-dump --single-transaction" in out
+    assert "fleet_totp_key" in out and "fleet_alerts" in out
+    assert "admin.sh backup" not in out
+
+
+def test_setup_names_the_backup_for_sqlite(stub: dict[str, str], tmp_path: Path) -> None:
+    answers = ANSWERS.replace("DB_HOST=db.test\n", "DB_HOST=-\n")
+    out = _ok(_setup(stub, tmp_path, answers)[0])
+    assert "admin.sh backup" in out
+    assert "mariadb-dump" not in out
+
+
 # --- setup.sh reads the certificate pin from the public address (card F7C96276) ----------
 
 _REAL_OPENSSL = shutil.which("openssl") or "/usr/bin/openssl"

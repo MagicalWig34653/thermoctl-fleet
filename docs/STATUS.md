@@ -2,6 +2,18 @@
 
 Last updated: 2026-12-11.
 
+## Walkthrough, backup hint and empty states (2026-12-11, card F7C96276)
+
+Verified on a throwaway swarm (docker-in-docker, SQLite because the Colima disk was full): `setup.sh`
+from zero (public URL, alarm mail, passkeys, certificate pin read from the served certificate, first
+account), then in the browser: property, apartment, device (form pre-filled), "Vorbereiten",
+`python -m agent register` against the HTTPS address with pin, confirmation in the UI, heartbeats:
+the overview shows "100 % verbunden". `setup.sh` now ends with a concrete backup step (MariaDB:
+`mariadb-dump --single-transaction` plus keys and data volume; SQLite: `admin.sh backup`). An
+installation without any property says where to start ("Hier fängt die Einrichtung an.") and the
+overview says "Noch keine Wohnung" instead of "0 % verbunden". Not automated: a scheduled backup
+(cron/timer) -- left to the operator, the step names what to back up.
+
 ## setup.sh asks for alarm mail, derives passkeys, creates the first account (2026-12-11, card F7C96276)
 
 `setup.sh` asks for the alarm mail server (host, TLS, port, sender, recipients; empty = "alarms go

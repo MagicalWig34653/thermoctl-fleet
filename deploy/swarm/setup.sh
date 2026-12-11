@@ -557,7 +557,11 @@ next_step=0
 todo() { next_step=$((next_step + 1)); echo "  $next_step. $*"; }
 todo "Reverse Proxy/TLS auf Port $PUBLISHED_PORT der Swarm-Knoten zeigen lassen, Port per Firewall schützen."
 [ "$first_account_pending" = 0 ] || todo "Ersten Benutzer anlegen: $create_command (docs/SWARM.md)."
-todo "Sicherung einrichten (docs/SWARM.md)."
+if [ -n "$DB_HOST" ]; then
+  todo "Sicherung einrichten: die Datenbank mit mariadb-dump --single-transaction sichern, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+else
+  todo "Sicherung einrichten: ./deploy/swarm/admin.sh backup <Zieldatei>, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+fi
 todo "Einstellungen: deploy/swarm/settings.sh   Updates: deploy/swarm/update.sh"
 [ "$SWARM_CREATED" = 0 ] || echo "  Hinweis: Dieses Skript hat den Swarm initialisiert ('docker swarm leave --force' macht das rückgängig)."
 say "Fertig nach $(elapsed)."
