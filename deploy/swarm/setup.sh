@@ -111,6 +111,22 @@ HAVE_ENV=0
 # As before: the old call never rewrites an existing configuration.
 [ "${#LEGACY[@]}" = 0 ] || [ ! -e "$ENV_FILE" ] || die "Konfiguration gibt es schon: $ENV_FILE. Aktualisieren mit deploy/swarm/update.sh."
 if [ -f "$ENV_FILE" ]; then HAVE_ENV=1; parse_kv "$ENV_FILE" E_; fi
+# A half-finished env file (aborted setup, hand copy of .env.example): what is empty or still a <PLACEHOLDER> counts
+# as not answered, so the value comes from the answers, the questions or the defaults. It is named, never silent.
+INCOMPLETE=()
+if [ "$HAVE_ENV" = 1 ]; then
+  for key in FLEET_STACK FLEET_IMAGE_TAG FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET; do
+    v="E_$key"
+    # An installation from before names its image by FLEET_IMAGE_REF; update.sh takes that over.
+    [ "$key" != FLEET_IMAGE_TAG ] || [ -z "${E_FLEET_IMAGE_REF-}" ] || continue
+    if [ -z "${!v-}" ] || [[ "${!v}" =~ ^\<.*\>$ ]]; then INCOMPLETE+=("$key"); unset "$v"; fi
+  done
+  if [ "${#INCOMPLETE[@]}" != 0 ]; then
+    printf 'Die Konfiguration ist unvollständig.\nOrt: %s\nEs fehlt oder ist noch ein Platzhalter: %s\n' \
+      "$ENV_FILE" "${INCOMPLETE[*]}"
+    printf 'Nächster Schritt: nichts, setup.sh ergänzt das jetzt. Vorhandene Werte bleiben, die alte Datei liegt danach als %s.bak.\n' "$ENV_FILE"
+  fi
+fi
 if [ -n "$ANSWERS_FILE" ]; then
   [ -f "$ANSWERS_FILE" ] || die "Antwortdatei nicht gefunden: $ANSWERS_FILE. Nächster Schritt: den Pfad hinter --answers-file prüfen."
   parse_kv "$ANSWERS_FILE" A_
@@ -276,8 +292,14 @@ step "Externe MariaDB"
 # MariaDB is the standard: SQLite only when asked for (DB_HOST= or "-"), or when an existing installation has it.
 lookup DB_HOST ''
 db_validator=valid_dbhost
-if [ "$SRC" = default ] && [ "$HAVE_ENV" = 0 ]; then
-  [ "$NONINTERACTIVE" = 0 ] || die "MariaDB ist der Standard: DB_HOST angeben (Antwortdatei oder SETUP_DB_HOST); DB_HOST= wählt SQLite."
+# A file without any DB_HOST line is no answer either, unless the data volume proves an installation on SQLite.
+if [ "$SRC" = default ] && { [ "$HAVE_ENV" = 0 ] || { ! grep -Eq '^DB_HOST=' "$ENV_FILE" && ! docker_ok volume inspect "${FLEET_STACK}_data"; }; }; then
+  if [ "$NONINTERACTIVE" = 1 ]; then
+    [ "$HAVE_ENV" = 0 ] || die "In der Konfiguration fehlt DB_HOST: die Adresse der MariaDB.
+Ort: $ENV_FILE
+Nächster Schritt: DB_HOST in die Antwortdatei oder als SETUP_DB_HOST angeben und setup.sh wiederholen; DB_HOST= wählt SQLite im Volume."
+    die "MariaDB ist der Standard: DB_HOST angeben (Antwortdatei oder SETUP_DB_HOST); DB_HOST= wählt SQLite."
+  fi
   db_validator=valid_dbhost_asked
 fi
 ask DB_HOST "MariaDB-Server (Hostname oder IP; - = SQLite im Volume)" "" "$db_validator" \

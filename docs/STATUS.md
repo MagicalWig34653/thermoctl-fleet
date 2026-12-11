@@ -2,6 +2,15 @@
 
 Last updated: 2026-12-11.
 
+## setup.sh repairs a half-finished env file (2026-12-11, card F7C96276)
+
+`GET /` already redirects to `/ui/` (card AEB5B1E5, test `tests/test_root_redirect.py`). `setup.sh`
+now names what an existing env file lacks (empty or still a `<PLACEHOLDER>` from `.env.example`) in
+German and fills it in (answers, questions, defaults; existing values stay, the old file becomes
+`.bak`). A file without any `DB_HOST` line is no answer for SQLite unless the data volume exists.
+`update.sh`, `healthcheck.sh` and `admin.sh` point at `setup.sh` when more than one value is missing.
+Verified against the `docker` stand-in of the tests, not yet on a real swarm.
+
 ## Unprotected second paths and dead code removed from `Storage` (2026-12-11, card B67449CE)
 
 Gone: `set_ui_role_permissions`, `set_ui_user_role`, `delete_ui_role`, `mark_ui_invitation_used`,

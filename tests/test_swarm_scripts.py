@@ -1228,3 +1228,88 @@ def test_no_message_shows_a_value_from_the_file(stub: dict[str, str]) -> None:
     result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
     assert result.returncode != 0
     assert marker not in result.stdout + result.stderr
+
+
+# --- A half-finished env file is named in German and repaired by setup.sh (card F7C96276) ---
+
+_REQUIRED = ("FLEET_STACK", "FLEET_IMAGE_TAG", "FLEET_NODE_ID", "FLEET_TOTP_SECRET",
+             "FLEET_ALERTS_SECRET")
+_HALF_ENV = (
+    "FLEET_PUBLIC_URL=https://fleet.example.org\nFLEET_UI_TRUSTED_PROXIES=10.0.0.0/24\n"
+    "DB_HOST=db.test\nDB_PORT=3306\nDB_NAME=fleet\nDB_USER=fleet\n"
+)
+
+
+def _setup_on(stub: dict[str, str], tmp_path: Path, env_text: str, *args: str,
+              answers: str = "CHECK_NETWORK=dbnet\n") -> tuple[
+                  subprocess.CompletedProcess[str], Path]:
+    """setup.sh --non-interactive on an env file that already exists."""
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    target = tmp_path / "half.env"
+    target.write_text(env_text)
+    answers_file = tmp_path / "answers"
+    answers_file.write_text(answers + f"DB_PASSWORD={DB_PASSWORD}\n")
+    result = _run("setup.sh", stub, "--non-interactive", "--env-file", str(target),
+                  "--answers-file", str(answers_file), "--tag", "sha-2222222", *args)
+    return result, target
+
+
+def test_setup_names_what_a_half_finished_env_file_lacks_and_repairs_it(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup_on(stub, tmp_path, _HALF_ENV)
+    out = _ok(result)
+    assert "Die Konfiguration ist unvollständig" in out
+    assert f"Ort: {target}" in out
+    for key in ("FLEET_STACK", "FLEET_NODE_ID", "FLEET_TOTP_SECRET", "FLEET_ALERTS_SECRET"):
+        assert key in out
+    text = target.read_text()
+    for line in ("FLEET_STACK=fleet", "FLEET_NODE_ID=NODE1", "FLEET_TOTP_SECRET=fleet_totp_v1",
+                 "FLEET_ALERTS_SECRET=fleet_alerts_v1", "FLEET_IMAGE_TAG=sha-2222222",
+                 "FLEET_PUBLIC_URL=https://fleet.example.org"):
+        assert line in text
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+    assert (Path(stub["STUB"]) / "secret_fleet_totp_v1").exists()
+
+
+def test_setup_treats_the_placeholders_of_the_template_as_missing(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # What a hand copy of .env.example leaves behind.
+    copied = _HALF_ENV + "".join(
+        f"{key}=<{key.removeprefix('FLEET_')}>\n" for key in _REQUIRED
+    )
+    result, target = _setup_on(stub, tmp_path, copied)
+    out = _ok(result)
+    assert "Die Konfiguration ist unvollständig" in out
+    assert "=<" not in target.read_text()
+    assert "FLEET_STACK=fleet" in target.read_text()
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+
+
+def test_setup_does_not_guess_sqlite_when_the_env_file_never_named_a_database(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup_on(stub, tmp_path, "FLEET_STACK=t\n", "--no-deploy")
+    assert result.returncode != 0
+    out = result.stdout + result.stderr
+    assert "DB_HOST" in out and "Die Konfiguration ist unvollständig" in out
+    assert "Nächster Schritt" in out
+    assert not list(Path(stub["STUB"]).glob("secret_*"))
+    assert target.read_text() == "FLEET_STACK=t\n"
+
+
+def test_setup_stays_quiet_about_a_complete_env_file(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup_on(stub, tmp_path, NEW_ENV + "DB_HOST=\n", "--no-deploy")
+    assert "unvollständig" not in _ok(result)
+
+
+def test_update_points_at_setup_for_a_missing_setting(stub: dict[str, str]) -> None:
+    _set_env(stub, NEW_ENV.replace("FLEET_STACK=t\n", ""))
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "setup.sh" in result.stderr

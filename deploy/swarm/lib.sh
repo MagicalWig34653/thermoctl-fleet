@@ -66,7 +66,8 @@ Läuft der Proxy über den veröffentlichten Port, stattdessen $override_file l�
   esac
   die "In der Konfiguration fehlt $1: $what.
 Ort: $file
-Nächster Schritt: $next"
+Nächster Schritt: $next
+Fehlt mehr als eine Angabe, ergänzt deploy/swarm/setup.sh die Datei in einem Zug."
 }
 
 # Optional, untracked: attaches an existing proxy overlay (override.example.yaml).
