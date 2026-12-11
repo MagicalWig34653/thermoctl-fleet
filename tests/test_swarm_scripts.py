@@ -1664,19 +1664,22 @@ def test_swarm_md_no_longer_sends_the_reader_to_create_user_by_hand_as_a_step() 
 def test_a_hand_copied_template_is_asked_again_instead_of_taken_as_the_answers(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    # .env.example copied to .env: empty values are no decisions, so the questions come (found on a real
-    # swarm: the file silently chose SQLite and no address, no alarm mail).
+    # .env.example copied to .env: empty values are no decisions, so the questions come
+    # (found on a real swarm: the file silently chose SQLite and no address, no alarm mail).
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
     del stub["FLEET_SWARM_ENV"]
     target = tmp_path / "copy.env"
     shutil.copy(ROOT / ".env.example", target)
     no_tls = Path(stub["PATH"].split(":")[0]) / "openssl"  # the address answers nothing here
-    no_tls.write_text(f'#!/usr/bin/env bash\n[[ "$1" == s_client ]] && exit 1\nexec {_REAL_OPENSSL} "$@"\n')
+    no_tls.write_text(
+        f'#!/usr/bin/env bash\n[[ "$1" == s_client ]] && exit 1\nexec {_REAL_OPENSSL} "$@"\n'
+    )
     no_tls.chmod(0o755)
     answers = tmp_path / "answers"
     answers.write_text(f"CHECK_NETWORK=dbnet\nDB_PASSWORD={DB_PASSWORD}\n")
-    typed = b"\nhttps://fleet.example.org\n\ndb.test\n\n\n\n\n\n"  # stack, address, mail, db host, 4 db fields
+    # stack, address, mail, db host, then the four database fields
+    typed = b"\nhttps://fleet.example.org\n\ndb.test\n\n\n\n\n\n"
     master, slave = pty.openpty()
     try:
         os.write(master, typed)
@@ -1687,7 +1690,8 @@ def test_a_hand_copied_template_is_asked_again_instead_of_taken_as_the_answers(
                 env=stub, stdin=slave, capture_output=True, text=True, check=False, timeout=20,
             )
         except subprocess.TimeoutExpired as hung:
-            pytest.fail("waits for an answer: " + (hung.stdout or b"").decode() + (hung.stderr or b"").decode())
+            seen = (hung.stdout or b"").decode() + (hung.stderr or b"").decode()
+            pytest.fail("waits for an answer: " + seen)
     finally:
         os.close(master)
         os.close(slave)
