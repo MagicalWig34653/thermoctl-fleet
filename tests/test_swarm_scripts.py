@@ -524,7 +524,7 @@ def test_setup_checks_the_database_creates_secrets_and_deploys(
     assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
 
 
-def test_setup_asks_for_the_name_of_the_password_secret(
+def test_setup_takes_the_name_of_the_password_secret_from_the_answers_without_asking(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
     stub["STUB_FRESH"] = "1"
@@ -532,12 +532,12 @@ def test_setup_asks_for_the_name_of_the_password_secret(
     del stub["FLEET_SWARM_ENV"]
     answers = tmp_path / "answers"
     answers.write_text(ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\n"
-                       f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\n")
+                       f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\nDB_PASSWORD_SECRET=my_db_secret\n")
     target = tmp_path / "new.env"
-    # Prompts need a terminal; everything but the secret name comes from the answers file.
+    # Prompts need a terminal; port, database, user and secret name are no questions any more.
     master, slave = pty.openpty()
     try:
-        os.write(master, b"\n\nmy_db_secret\n")  # stack name, mail server, secret name
+        os.write(master, b"\n\n")  # stack name, mail server
         result = subprocess.run(  # noqa: S603 -- fixed argument list
             [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
              "--answers-file", str(answers), "--stack", "t", "--tag", "sha-2222222",
@@ -1431,8 +1431,8 @@ def _setup_with_terminal(
 def test_setup_creates_the_first_account_when_there_is_none(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    # Typed: stack, mail server (empty), secret name, user name.
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\nlino\n"))
+    # Typed: stack, mail server (empty), user name.
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\nlino\n"))
     assert (Path(stub["STUB"]) / "created_user").read_text().strip() == "lino"
     assert "Es gibt noch kein Konto" in out
 
@@ -1440,7 +1440,7 @@ def test_setup_creates_the_first_account_when_there_is_none(
 def test_setup_leaves_the_first_account_for_later_on_an_empty_answer(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n"))
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "admin.sh exec python -m fleet.admin create-user" in out
 
@@ -1449,7 +1449,7 @@ def test_setup_does_not_ask_again_when_an_account_exists(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
     stub["STUB_USERS"] = "2"
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n"))
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "Es gibt schon 2 Konten" in out
 

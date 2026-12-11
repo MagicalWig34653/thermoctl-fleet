@@ -343,11 +343,13 @@ wait_for_rollout() {
 # ---------------------------------------------------------------- database
 # Connection check as in the template: throwaway mariadb container, `select 1`, optional CHECK_NETWORK. The
 # password goes through the environment of the docker client, never through arguments.
+# The client's English notes about its own options say nothing to the reader; real errors pass.
+mariadb_noise() { grep -v -e '^WARNING: option --ssl-verify-server-cert' || true; }
 database_check() { # PASSWORD
   local net_args=()
   [[ -z "${CHECK_NETWORK:-}" ]] || net_args=(--network "$CHECK_NETWORK")
   MYSQL_PWD="$1" docker run --rm "${net_args[@]+"${net_args[@]}"}" -e MYSQL_PWD mariadb:12.3 \
-    mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null
+    mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null 2> >(mariadb_noise >&2)
 }
 
 # Creates the database and its user as the MariaDB administrator (a throwaway container, the SQL goes in through
@@ -359,7 +361,7 @@ database_provision() { # ADMIN_PASSWORD NEW_PASSWORD
   printf 'CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4;\nCREATE USER IF NOT EXISTS '"'%s'@'%%'"' IDENTIFIED BY '"'%s'"';\nGRANT ALL PRIVILEGES ON `%s`.* TO '"'%s'@'%%'"';\n' \
     "$DB_NAME" "$DB_USER" "$2" "$DB_NAME" "$DB_USER" |
     MYSQL_PWD="$1" docker run --rm -i "${net_args[@]+"${net_args[@]}"}" -e MYSQL_PWD mariadb:12.3 \
-      mariadb -h "$DB_HOST" -P "$DB_PORT" -u "${DB_ADMIN_USER}" >/dev/null
+      mariadb -h "$DB_HOST" -P "$DB_PORT" -u "${DB_ADMIN_USER}" >/dev/null 2> >(mariadb_noise >&2)
 }
 
 # The subnet of Docker's ingress network: from Fleet's side that is where requests over the published port come from.

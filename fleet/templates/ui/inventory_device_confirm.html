@@ -20,7 +20,7 @@
 {% endif %}
 
 {% if rows %}
-<p class="subtitle">Den Bestätigungscode zeigt die Basisstation selbst an: das Status-LED-Programm meldet ihn, außerdem steht er im Protokoll des Agent (<code>docker logs thermoctl-agent</code>) und in <code>/var/lib/thermoctl-agent/registration_status</code>. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
+<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Er steht an der Basisstation (Bildschirm und Tastatur) im Konsolenmenü unter „View logs“, dann „Agent“, oder in <code>/var/lib/thermoctl-agent/registration_status</code>. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
 {% for row in rows %}
 <article class="inventory-property panel">
     <h2>{{ row.device_id }} ({{ row.model }})</h2>

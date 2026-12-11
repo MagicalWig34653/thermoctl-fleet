@@ -168,6 +168,12 @@ ask() { # VAR "German prompt" default validator [explanation]
     if "$validator" "$val"; then printf -v "$var" '%s' "$val"; return 0; fi
   done
 }
+take() { # VAR default validator: the value without a question, invalid ones stop with the name
+  local var="$1"
+  lookup "$var" "$2"
+  "$3" "$LV" 2>/dev/null || { "$3" "$LV" || true; die "ungültiger Wert für $var ('$LV', Quelle: $SRC). Nächster Schritt: in der Antwortdatei oder $ENV_FILE korrigieren."; }
+  printf -v "$var" '%s' "$LV"
+}
 confirm() { # prompt default(y|n) -> 0 for yes
   local prompt="$1" def="$2" a hint='[j/N]'
   [ "$def" = y ] && hint='[J/n]'
@@ -396,10 +402,12 @@ ask DB_HOST "MariaDB-Server (Hostname oder IP; - = SQLite im Volume)" "" "$db_va
 [ "$DB_HOST" != - ] || DB_HOST=""
 DB_PORT=3306; DB_NAME=fleet; DB_USER=fleet; DB_PASSWORD_SECRET=""; DB_ADMIN_USER=""
 if [ -n "$DB_HOST" ]; then
-  ask DB_PORT "Port" 3306 valid_dbport
-  ask DB_NAME "Datenbankname" fleet valid_ident
-  ask DB_USER "Datenbankbenutzer" fleet valid_ident
-  ask DB_PASSWORD_SECRET "Name des Swarm-Secrets für das DB-Passwort" "$(db_secret_default "$FLEET_STACK")" valid_ident
+  # Port, database name, user and secret name are no decisions: the defaults (or the existing file, the answers file,
+  # SETUP_<KEY>) apply without a question and are named in the summary.
+  take DB_PORT 3306 valid_dbport
+  take DB_NAME fleet valid_ident
+  take DB_USER fleet valid_ident
+  take DB_PASSWORD_SECRET "$(db_secret_default "$FLEET_STACK")" valid_ident
   # Database and user are created here when the MariaDB administrator is named; without one they must exist.
   if [ "$DRY" = 0 ] && ! secret_exists "$DB_PASSWORD_SECRET" && [ -z "$(provided_secret DB_PASSWORD)" ]; then
     ask DB_ADMIN_USER "MariaDB-Administrator, der Datenbank und Benutzer anlegt (leer = beides gibt es schon)" "" valid_admin_user \
@@ -507,6 +515,7 @@ fi
 mv -- "$tmp" "$TARGET"
 chmod 600 "$TARGET"
 say "Konfiguration geschrieben: $TARGET"
+[ "$HAVE_ENV" = 0 ] || say "Die alte Datei liegt als $TARGET.bak."
 
 if [ "$DRY" = 1 ]; then
   echo "Trockenlauf, es würde ausgeführt:"
@@ -607,7 +616,7 @@ else
   item ' ' "Öffentliche HTTPS-Adresse festlegen und den Reverse Proxy darauf einrichten (docs/PROXY.md); Adresse eintragen mit deploy/swarm/settings.sh."
 fi
 item ' ' "Port $PUBLISHED_PORT nur für den Reverse Proxy offen (von hier aus nicht prüfbar). Auf einem anderen Rechner im Netz: curl -m 5 http://<Adresse-dieses-Servers>:$PUBLISHED_PORT/healthz - das muss scheitern (Firewall: docs/PROXY.md, Abschnitt Firewall)."
-if [ -n "$FLEET_CERT_FINGERPRINT" ]; then item x "Zertifikat-Fingerabdruck für die Basisstationen ist hinterlegt."
+if [ -n "$FLEET_CERT_FINGERPRINT" ] && [ -n "$FLEET_PUBLIC_URL" ]; then item x "Zertifikat-Fingerabdruck für die Basisstationen ist hinterlegt."
 else item ' ' "Zertifikat-Fingerabdruck eintragen, sobald der Proxy mit seinem Zertifikat antwortet (deploy/swarm/settings.sh); ohne ihn gibt es keine Registrierungsdateien."; fi
 if [ "$first_account_pending" = 0 ]; then item x "Es gibt ein Konto zum Anmelden."
 else item ' ' "Ersten Benutzer anlegen: $create_command"; fi

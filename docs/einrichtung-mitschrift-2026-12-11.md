@@ -233,3 +233,13 @@ Was jetzt noch fehlt
 
 [Exit 0]
 ```
+
+## Nachtrag (Abnahme f-e9e7b23f)
+
+- Port, Datenbankname, Datenbankbenutzer und Secret-Name fragt `setup.sh` nicht mehr; Vorgaben gelten, Änderung über
+  Antwortdatei oder `SETUP_<NAME>`. Die englischen Hinweise des MariaDB-Clients werden ausgefiltert; nach dem Schreiben
+  der Konfiguration nennt das Skript die gesicherte alte Datei (`.env.bak`).
+- Der Bestätigungscode erscheint nicht auf einer LED, sondern im Konsolenmenü der Basisstation („View logs“ > „Agent“).
+  Seiten und Anleitung sagen das jetzt.
+- Nicht erledigt: Die Firewall wird weiter nur mit Befehl und Prüfauftrag beschrieben (von diesem Server aus lässt sich
+  „von außen gesperrt“ nicht beweisen). Ein erneuter Swarm-Lauf bis zur angebundenen Wohnung steht aus.

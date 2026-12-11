@@ -51,8 +51,7 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
    `python -m tools.flash_image flash ... --registration-code <Code>` (README, Abschnitt Flash-Tool). Ein
    bereits laufendes Gerät: die Datei als `/boot/firmware/agent-registration.json` ablegen.
 5. Basisstation einschalten und ans Netz hängen. Sie meldet sich bei Fleet und zeigt einen
-   **Bestätigungscode** (Status-LED-Programm, außerdem im Protokoll des Agent:
-   `docker logs thermoctl-agent` und in der Datei `/var/lib/thermoctl-agent/registration_status`).
+   **Bestätigungscode** (die LEDs zeigen ihn nicht; an der Basisstation mit Bildschirm und Tastatur im Konsolenmenü „View logs“, dann „Agent“, oder per SSH `docker logs thermoctl-agent`; auch in der Datei `/var/lib/thermoctl-agent/registration_status`).
 6. In Fleet unter **Einrichtung > Registrierung bestätigen**: den Bestätigungscode vom Gerät eintragen, die
    Wohnung wählen, beim Grund kurz festhalten, was Sie tun (z. B. „Erstinstallation“). Das Gerät ist
    zugeordnet.

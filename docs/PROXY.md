@@ -26,8 +26,9 @@ Stand: nach der Beschreibung der Oberfläche, nicht an Ihrer Version geprüft; M
 3. In den Regel-Einstellungen: Host-Header nicht umschreiben (*Preserve Host* an bzw. nichts eintragen),
    `X-Forwarded-For` und `X-Forwarded-Proto` an lassen.
 4. Unter den erweiterten Einstellungen der Regel den Lese-/Antwort-Timeout hoch setzen (mindestens 120 s),
-   und, wenn vorhanden, Pufferung/Kompression für diese Regel ausschalten. Gilt für die ganze Regel;
-   `/v1/commands` ist der Pfad, der es braucht.
+   und Pufferung/Kompression für diese Regel ausschalten, sofern Ihre Zoraxy-Version die Einstellung hat
+   (an einem laufenden Zoraxy nicht nachgeprüft: die Namen der Felder können abweichen; bei nginx und Caddy
+   unten sind die Zeilen geprüft). Gilt für die ganze Regel; `/v1/commands` ist der Pfad, der es braucht.
 5. Prüfen: `curl -i https://fleet.example.org/healthz` liefert `200`. Danach in `setup.sh` die Adresse
    eintragen (`deploy/swarm/settings.sh`) und den Fingerabdruck übernehmen (`setup.sh` liest ihn vom Zertifikat).
 

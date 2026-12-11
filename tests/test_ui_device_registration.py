@@ -672,7 +672,7 @@ def test_the_confirm_page_says_where_the_code_comes_from_and_what_the_reason_is_
 
     html = client.get("/ui/inventory/devices/confirm").text
 
-    assert "docker logs thermoctl-agent" in html  # where the device shows the code
-    assert "Status-LED" in html
+    assert "View logs" in html  # where the code is found on the device
+    assert "Status-LED" not in html
     assert "z. B. Erstinstallation" in html  # what goes into the reason
     assert "Zurück zur Einrichtung" in html and "Zurück zum Inventar" not in html
