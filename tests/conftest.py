@@ -26,8 +26,8 @@ from typing import Any
 import pyotp
 import pytest
 
-from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS
-from fleet.storage import Storage, UiUserRecord
+from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS, Permission
+from fleet.storage import AdminOutcome, Storage, UiUserRecord
 from fleet.totp_crypto import encrypt_totp_secret
 from fleet.ui_auth import generate_totp_secret, hash_password
 from tests import server_database
@@ -118,6 +118,16 @@ def ensure_admin_role(storage: Storage) -> int:
     if role is None:  # pragma: no cover -- migration 0020 always creates it
         role = storage.create_ui_role(ADMIN_ROLE_NAME, ALL_PERMISSIONS)
     return role.id
+
+
+def set_role_permissions(storage: Storage, role_id: int, permissions: set[Permission]) -> None:
+    """Changes a role's permissions the way the service does
+    (`Storage.update_ui_role`, name unchanged) and fails on a refusal."""
+
+    role = storage.get_ui_role(role_id)
+    assert role is not None
+    outcome = storage.update_ui_role(role_id, role.name, permissions, datetime.now(UTC))
+    assert outcome is AdminOutcome.OK, outcome
 
 
 def create_ui_user_with_totp(

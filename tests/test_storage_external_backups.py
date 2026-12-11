@@ -53,7 +53,7 @@ def _backup(
     ).backup_id
 
 
-def test_create_list_get_and_path_are_scoped_to_the_instance(storage: Storage) -> None:
+def test_create_list_and_path_are_scoped_to_the_instance(storage: Storage) -> None:
     first, second = _paired(storage, "1"), _paired(storage, "2")
     older = _backup(storage, first, at=NOW - timedelta(days=1), path="first/old.bin")
     newer = _backup(storage, first, path="first/new.bin")
@@ -64,10 +64,8 @@ def test_create_list_get_and_path_are_scoped_to_the_instance(storage: Storage) -
     assert listed[0].kind == BackupKind.OPERATIONAL_DATA.value
     assert listed[0].size_bytes == 12 and listed[0].created_at.tzinfo is not None
 
-    assert storage.get_external_backup(first, newer) is not None
-    assert storage.get_external_backup(first, foreign) is None  # not another instance's
     assert storage.get_external_backup_storage_path(first, newer) == "first/new.bin"
-    assert storage.get_external_backup_storage_path(first, foreign) is None
+    assert storage.get_external_backup_storage_path(first, foreign) is None  # not another's
     assert storage.get_external_backup_storage_path(first, "nope") is None
 
 

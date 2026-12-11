@@ -4769,23 +4769,6 @@ class Storage:
                 )
             ) or 0
 
-    def has_open_alarm_for_apartment(self, apartment_id: str) -> bool:
-        """Whether any alarm of `apartment_id` is still open -- independent of
-        which page of the alarm list is on screen."""
-
-        with self.session() as session:
-            return (
-                session.scalar(
-                    select(AlarmRecord.id)
-                    .where(
-                        AlarmRecord.apartment_id == apartment_id,
-                        AlarmRecord.cleared_at.is_(None),
-                    )
-                    .limit(1)
-                )
-                is not None
-            )
-
     def count_alarms_for_apartment(self, apartment_id: str) -> int:
         """Total of the rows `list_alarms_for_apartment` pages through."""
 
@@ -7308,48 +7291,6 @@ class Storage:
             ).all()
         return parse_permissions(names) | {Permission.VIEW}
 
-    def set_ui_role_permissions(self, role_id: int, permissions: Iterable[Permission]) -> None:
-        with self.session() as session:
-            session.execute(
-                delete(UiRolePermissionRecord).where(UiRolePermissionRecord.role_id == role_id)
-            )
-            for permission in {*permissions, Permission.VIEW}:
-                session.add(UiRolePermissionRecord(role_id=role_id, permission=permission.value))
-
-    def delete_ui_role(self, role_id: int) -> bool:
-        """Deletes a role unless an account or an open invitation still uses
-        it (returns `False` then). Permission rows are removed explicitly:
-        SQLite does not enforce `ON DELETE CASCADE` without a pragma."""
-
-        with self.session() as session:
-            in_use = session.scalar(
-                select(func.count())
-                .select_from(UiUserRecord)
-                .where(UiUserRecord.role_id == role_id)
-            )
-            pending = session.scalar(
-                select(func.count())
-                .select_from(UiInvitationRecord)
-                .where(UiInvitationRecord.role_id == role_id, UiInvitationRecord.used_at.is_(None))
-            )
-            if in_use or pending:
-                return False
-            session.execute(
-                delete(UiRolePermissionRecord).where(UiRolePermissionRecord.role_id == role_id)
-            )
-            session.execute(delete(UiInvitationRecord).where(UiInvitationRecord.role_id == role_id))
-            result = cast(
-                CursorResult[Any],
-                session.execute(delete(UiRoleRecord).where(UiRoleRecord.id == role_id)),
-            )
-            return result.rowcount == 1
-
-    def set_ui_user_role(self, user_id: int, role_id: int) -> None:
-        with self.session() as session:
-            session.execute(
-                update(UiUserRecord).where(UiUserRecord.id == user_id).values(role_id=role_id)
-            )
-
     # -- ui administration with transactional lock-out protection (F11) ------
     #
     # Every mutation that can take the last usable `users.manage` holder away
@@ -7528,7 +7469,9 @@ class Storage:
     def delete_ui_role_checked(self, role_id: int) -> AdminOutcome:
         """Deletes an unused role; `ROLE_IN_USE` while an account or an open
         invitation still has it. Checked and deleted in one transaction, so
-        a concurrent assignment cannot slip in between."""
+        a concurrent assignment cannot slip in between. Permission rows are
+        removed explicitly: SQLite does not enforce `ON DELETE CASCADE`
+        without a pragma."""
 
         with self.session() as session:
             self._begin_exclusive(session)
@@ -7626,16 +7569,12 @@ class Storage:
                 session.expunge(record)
             return record
 
-    def mark_ui_invitation_used(self, invitation_id: int, now: datetime) -> bool:
+    @staticmethod
+    def _consume_invitation(session: Session, invitation_id: int, now: datetime) -> bool:
         """Atomically consumes an invitation: `True` for exactly one caller
         (`UPDATE ... WHERE used_at IS NULL`, rowcount 1), `False` for every
         concurrent or later one."""
 
-        with self.session() as session:
-            return self._consume_invitation(session, invitation_id, now)
-
-    @staticmethod
-    def _consume_invitation(session: Session, invitation_id: int, now: datetime) -> bool:
         result = cast(
             CursorResult[Any],
             session.execute(
@@ -7939,13 +7878,6 @@ class Storage:
                 record.locked_until = None
                 record.failed_attempts = 0
                 record.failure_window_started_at = None
-
-    def delete_ui_user(self, user_id: int) -> None:
-        with self.session() as session:
-            record = session.get(UiUserRecord, user_id)
-            if record is not None:
-                session.delete(record)
-            session.execute(delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id))
 
     # -- per-IP login throttle (P3.0 round 3) -------------------------------------
 
@@ -8639,18 +8571,6 @@ class Storage:
                 .order_by(ExternalBackupRecord.created_at.desc(), ExternalBackupRecord.id.desc())
             ).all()
             return [self._external_backup_summary(row) for row in rows]
-
-    def get_external_backup(self, instance_id: int, backup_id: str) -> BackupSummary | None:
-        """`None` for an unknown id *and* for one of another instance."""
-
-        with self.session() as session:
-            row = session.scalar(
-                select(ExternalBackupRecord).where(
-                    ExternalBackupRecord.instance_id == instance_id,
-                    ExternalBackupRecord.backup_id == backup_id,
-                )
-            )
-            return None if row is None else self._external_backup_summary(row)
 
     def get_external_backup_storage_path(self, instance_id: int, backup_id: str) -> str | None:
         with self.session() as session:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -13,10 +14,17 @@ from fastapi.testclient import TestClient
 
 from fleet.hardening import install_error_handlers
 from fleet.permissions import Permission
-from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
+from fleet.storage import (
+    AdminOutcome,
+    Storage,
+    UiUserRecord,
+    create_storage,
+    get_storage,
+    upgrade,
+)
 from fleet.ui_auth import AuthenticatedUiSession, has_permission, require_permission
 from fleet.ui_routes import router as ui_router
-from tests.conftest import login_with_role
+from tests.conftest import ensure_admin_role, login_with_role, set_role_permissions
 from tests.test_ui_route_coverage import dependency_permissions, ui_api_routes
 
 PROBE_PATH = "/ui/_probe"
@@ -57,11 +65,11 @@ def test_missing_permission_gives_403_and_removal_is_immediate(
     login_as(role_id=role.id)
 
     assert client.get(PROBE_PATH).status_code == 403
-    storage.set_ui_role_permissions(role.id, {Permission.INVENTORY_MANAGE})
+    set_role_permissions(storage, role.id, {Permission.INVENTORY_MANAGE})
     granted = client.get(PROBE_PATH)
     assert granted.status_code == 200
     assert granted.json() == {"has": True}
-    storage.set_ui_role_permissions(role.id, set())
+    set_role_permissions(storage, role.id, set())
     assert client.get(PROBE_PATH).status_code == 403  # same session
 
 
@@ -73,7 +81,7 @@ def test_role_change_takes_effect_in_the_same_session(
     user = login_as(role_id=weak.id)
     assert client.get(PROBE_PATH).status_code == 403
 
-    storage.set_ui_user_role(user.id, strong.id)
+    assert storage.change_ui_user_role(user.id, strong.id, datetime.now(UTC)) is AdminOutcome.OK
 
     assert client.get(PROBE_PATH).status_code == 200
 
@@ -167,7 +175,7 @@ def test_route_matrix_403_without_the_permission_and_open_with_only_it(
     denied = real_client.request(method, path, data={} if method == "POST" else None)
     assert denied.status_code == 403, (method, path)
 
-    storage.set_ui_role_permissions(role.id, {permission})  # same session
+    set_role_permissions(storage, role.id, {permission})  # same session
     allowed = real_client.request(
         method, path, data={} if method == "POST" else None, follow_redirects=False
     )
@@ -317,11 +325,14 @@ def test_read_only_ui_apis_respect_role_changes(real_client: TestClient, storage
     assert all(link["area"] != "nutzer" for link in shell.json()["links"])
     assert real_client.get(apartments_path).status_code == 200
 
-    storage.set_ui_role_permissions(role.id, {Permission.VIEW, Permission.USERS_MANAGE})
+    set_role_permissions(storage, role.id, {Permission.VIEW, Permission.USERS_MANAGE})
     shell = real_client.get(shell_path)
     assert any(link["area"] == "nutzer" for link in shell.json()["links"])
 
-    storage.set_ui_role_permissions(role.id, {Permission.VIEW})
+    # A second manager, otherwise taking `users.manage` away again is refused.
+    admin = ensure_admin_role(storage)
+    storage.create_ui_user("zweiter", "h", "", datetime.now(UTC), role_id=admin)
+    set_role_permissions(storage, role.id, {Permission.VIEW})
     shell = real_client.get(shell_path)
     assert shell.status_code == 200
     assert all(link["area"] != "nutzer" for link in shell.json()["links"])

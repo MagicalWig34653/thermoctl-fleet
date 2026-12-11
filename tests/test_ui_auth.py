@@ -452,10 +452,10 @@ def test_authenticate_accepts_a_naive_utc_now(
 def test_get_valid_session_rejects_when_the_user_was_deleted(
     storage: Storage, user_id: int
 ) -> None:
-    """`Storage.delete_ui_user` cascades to that user's sessions (see its
-    own docstring) -- to exercise `get_valid_session`'s own "the session
-    still exists but the user behind it does not" branch, the user row is
-    removed directly here, without going through that cascade."""
+    """`Storage.remove_ui_user` also deletes that user's sessions -- to
+    exercise `get_valid_session`'s own "the session still exists but the
+    user behind it does not" branch, the user row is removed directly here,
+    without going through that path."""
 
     now = datetime.now(UTC)
     new_session = create_session(storage, user_id, now)

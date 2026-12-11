@@ -28,6 +28,7 @@ from fleet.storage import DesiredStateOutcomeRecord, Storage, create_storage, ge
 from fleet.ui_apartment import (
     DEFAULT_HISTORY_DAYS,
     MAX_HISTORY_DAYS,
+    _absence_alarm_open,
     build_apartment_detail,
     build_desired_state_outcome_display,
     clamp_history_days,
@@ -1620,18 +1621,17 @@ def test_build_list_paging_hint_and_links() -> None:
     assert (last.hint, last.older_page, last.newer_page) == ("Zeige 101–120 von 120", None, 2)
 
 
-def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
-    storage: Storage,
-) -> None:
+def test_absence_alarm_open_ignores_cleared_and_other_apartments(storage: Storage) -> None:
     storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
     storage.set_apartment_token("other", secrets.token_urlsafe(32))
-    assert storage.has_open_alarm_for_apartment(APARTMENT) is False
+    assert _absence_alarm_open(storage, APARTMENT) is False
     storage.raise_alarm("other", "not_reporting", "high", BASE_TIME)
+    assert _absence_alarm_open(storage, APARTMENT) is False
     alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", BASE_TIME)
     assert alarm is not None
-    assert storage.has_open_alarm_for_apartment(APARTMENT) is True
+    assert _absence_alarm_open(storage, APARTMENT) is True
     storage.clear_alarm(alarm.id, BASE_TIME + timedelta(minutes=1))
-    assert storage.has_open_alarm_for_apartment(APARTMENT) is False
+    assert _absence_alarm_open(storage, APARTMENT) is False
 
 
 # -- eMMC wear panel (card 027AE586) -------------------------------------------
