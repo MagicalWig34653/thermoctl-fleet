@@ -1,6 +1,14 @@
 # Status
 
-Last updated: 2026-12-10.
+Last updated: 2026-12-11.
+
+## Unprotected second paths and dead code removed from `Storage` (2026-12-11, card B67449CE)
+
+Gone: `set_ui_role_permissions`, `set_ui_user_role`, `delete_ui_role`, `mark_ui_invitation_used`,
+`delete_ui_user`, `get_external_backup`, `has_open_alarm_for_apartment`. Nothing outside the tests
+called them; the rules those tests checked are now checked on the methods the service uses.
+`category_of` had already gone with `deploy/swarm/menu.sh`. Open from the same card: twelve unused
+CSS classes in `fleet/static/ui/`, left for after PR #70, which edits `fleet-ui.css`.
 
 ## Three small fixes from the owner's walkthrough (2026-12-10, card AEB5B1E5)
 

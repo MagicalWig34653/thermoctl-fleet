@@ -1,5 +1,9 @@
 # Entscheidungen
 
+## 2026-12-11: Rollen, Konten, Einladungen ändert `Storage` nur über die geschützten Wege (Karte B67449CE)
+- Entscheidung: Es gibt nur `update_ui_role`, `change_ui_user_role`, `delete_ui_role_checked`, `remove_ui_user` und `redeem_ui_invitation`. Die kurzen Zweitwege sind gelöscht; Tests ändern Rechte über dieselben Methoden wie der Dienst (`tests/conftest.py: set_role_permissions`).
+- Grund: Den Zweitwegen fehlten Schutz des letzten Verwalters, Schreibsperre vor dem Prüfen bzw. das Anlegen des Kontos. Wer sie später aufruft, kann den letzten Verwalter aussperren.
+
 ## 2026-12-10: Fehlende Angaben meldet lib.sh, nicht die Shell; keine „live“-Einstellungen (Karte AEB5B1E5)
 - Entscheidung: In `deploy/swarm` gibt es keine `${VAR:?}` mehr. `lib.sh` (`require_setting`, `need_value`, `missing_env_file`) nennt Angabe, Ort und nächsten Schritt und gibt nie einen Wert aus der Datei aus. In `stack.yaml` und `override.example.yaml` stehen die Variablen ohne Pflicht-Syntax; geprüft wird vorher in den Skripten.
 - Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Fleets Oberfläche ändert keine dieser Werte, alle 29 stehen als `envOnly` in `config-extra.tsv`.
