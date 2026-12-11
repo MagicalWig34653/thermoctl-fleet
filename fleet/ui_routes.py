@@ -33,14 +33,19 @@ from fastapi.templating import Jinja2Templates
 
 from fleet import ui_z2m_form, webauthn_auth
 from fleet.age_key_block import AgeKeyBlockError, validate_single_x25519_stanza
-from fleet.alarms import Notifier, NotifierConfigError, load_notifiers_from_env
+from fleet.alarms import (
+    Notifier,
+    NotifierConfigError,
+    alert_channel_configured,
+    load_notifiers_from_env,
+)
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.desired_state_sources import DISPLAY_SOURCES
 from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
-from fleet.storage import COMMAND_EXPIRY, Storage, get_storage
+from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
@@ -86,6 +91,7 @@ from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,
     DEFAULT_APARTMENT_STATE,
+    DEVICE_LIFECYCLE_LABELS,
     MAX_APARTMENT_ID_LENGTH,
     MAX_DEVICE_ID_LENGTH,
     MAX_DEVICE_MODEL_LENGTH,
@@ -159,6 +165,9 @@ templates.env.filters["ui_view"] = jsonable_encoder
 # split into two path segments at the routing layer). Used for every link
 # to `/ui/apartments/{id}` -- `index.html` (P3.1) and nowhere yet in
 # `apartment.html` itself, which only ever links relatively (`?days=...`).
+templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
+    state, state
+)
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
@@ -258,7 +267,11 @@ def get_ui_notifiers() -> list[Notifier]:
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_form(request: Request, invited: str | None = None) -> HTMLResponse:
+def login_form(
+    request: Request,
+    invited: str | None = None,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> HTMLResponse:
     """Renders the login form with a fresh pre-session CSRF cookie/field
     pair (P3.0 requirement: "SameSite plus a pre-session CSRF cookie/token
     pair" -- there is no session yet at this point for a server-side CSRF
@@ -273,6 +286,7 @@ def login_form(request: Request, invited: str | None = None) -> HTMLResponse:
             "pre_csrf": pre_csrf,
             "error": None,
             "notice": _INVITE_DONE_NOTICE if invited == "1" else None,
+            "first_start": storage.count_ui_users() == 0,
             "webauthn_enabled": webauthn_auth.is_configured(),
             "passwordless_available": webauthn_auth.is_configured()
             and is_passwordless_network(resolve_client_ip(request)),
@@ -870,6 +884,7 @@ def index(
             "csrf_token": authenticated.session.csrf_token,
             "overview": overview,
             "list_view": list_view,
+            "alerts_nowhere": not alert_channel_configured(os.environ),
         },
     )
     response.headers["Cache-Control"] = "no-store"
@@ -1266,6 +1281,13 @@ def register_device_submit(
             acquisition_date=parsed_date,
             image_version=image_version.strip(),
             watchdog_version=watchdog_version.strip(),
+        )
+    except DeviceExistsError:
+        return _inventory_response(
+            request, storage, authenticated, device_filter=None,
+            error=f"Diese Hardware-ID ist schon registriert: {id.strip()}. "
+            "Jede Basisstation hat eine eigene.",
+            status_code=400,
         )
     except ValueError as exc:
         return _inventory_response(

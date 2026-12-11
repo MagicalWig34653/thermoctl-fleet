@@ -756,3 +756,31 @@ def test_house_view_with_no_apartments_shows_the_empty_state(
 
     assert response.status_code == 200
     assert "Noch keine Wohnungen eingerichtet." in response.text
+
+
+# -- The overview says when no alarm can go anywhere (card F7C96276, M5) ----------
+
+_ALARMS_NOWHERE = "Alarme gehen noch nirgends hin"
+
+
+def test_overview_warns_that_alarms_go_nowhere_without_a_channel(
+    client: TestClient, password: str, totp_secret: str, user_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("FLEET_ALERT_WEBHOOK_URLS", "FLEET_ALERT_SMTP_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    _login(client, password, totp_secret)
+    page = client.get("/ui/").text
+    assert _ALARMS_NOWHERE in page
+    assert "settings.sh" in page
+
+
+def test_overview_stays_quiet_with_a_mail_channel(
+    client: TestClient, password: str, totp_secret: str, user_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FLEET_ALERT_SMTP_HOST", "smtp.example.org")
+    monkeypatch.setenv("FLEET_ALERT_SMTP_FROM", "fleet@example.org")
+    monkeypatch.setenv("FLEET_ALERT_SMTP_TO", "lino@example.org")
+    _login(client, password, totp_secret)
+    assert _ALARMS_NOWHERE not in client.get("/ui/").text

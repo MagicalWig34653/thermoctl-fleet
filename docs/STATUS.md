@@ -2,6 +2,37 @@
 
 Last updated: 2026-12-11.
 
+## Walkthrough, backup hint and empty states (2026-12-11, card F7C96276)
+
+Verified on a throwaway swarm (docker-in-docker, SQLite because the Colima disk was full): `setup.sh`
+from zero (public URL, alarm mail, passkeys, certificate pin read from the served certificate, first
+account), then in the browser: property, apartment, device (form pre-filled), "Vorbereiten",
+`python -m agent register` against the HTTPS address with pin, confirmation in the UI, heartbeats:
+the overview shows "100 % verbunden". `setup.sh` now ends with a concrete backup step (MariaDB:
+`mariadb-dump --single-transaction` plus keys and data volume; SQLite: `admin.sh backup`). An
+installation without any property says where to start ("Hier fängt die Einrichtung an.") and the
+overview says "Noch keine Wohnung" instead of "0 % verbunden". Not automated: a scheduled backup
+(cron/timer) -- left to the operator, the step names what to back up.
+
+## setup.sh asks for alarm mail, derives passkeys, creates the first account (2026-12-11, card F7C96276)
+
+`setup.sh` asks for the alarm mail server (host, TLS, port, sender, recipients; empty = "alarms go
+nowhere yet", said out loud) and derives `FLEET_WEBAUTHN_ORIGIN/RP_ID/RP_NAME` from the public
+address (a value set by hand stays). After the health check it asks `fleet.admin count-users` and,
+at a terminal, offers to create the first administrator (password typed by the user, TOTP key shown
+once, now also as text to type in); without a terminal it names the command. The login page of an
+installation without any account says so instead of "Willkommen zurück". The SMTP login (a secret)
+is not asked here: that belongs to card 0429CCCE.
+
+## setup.sh repairs a half-finished env file (2026-12-11, card F7C96276)
+
+`GET /` already redirects to `/ui/` (card AEB5B1E5, test `tests/test_root_redirect.py`). `setup.sh`
+now names what an existing env file lacks (empty or still a `<PLACEHOLDER>` from `.env.example`) in
+German and fills it in (answers, questions, defaults; existing values stay, the old file becomes
+`.bak`). A file without any `DB_HOST` line is no answer for SQLite unless the data volume exists.
+`update.sh`, `healthcheck.sh` and `admin.sh` point at `setup.sh` when more than one value is missing.
+Verified against the `docker` stand-in of the tests, not yet on a real swarm.
+
 ## Unprotected second paths and dead code removed from `Storage` (2026-12-11, card B67449CE)
 
 Gone: `set_ui_role_permissions`, `set_ui_user_role`, `delete_ui_role`, `mark_ui_invitation_used`,

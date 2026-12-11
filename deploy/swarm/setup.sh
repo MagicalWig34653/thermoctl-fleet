@@ -111,6 +111,22 @@ HAVE_ENV=0
 # As before: the old call never rewrites an existing configuration.
 [ "${#LEGACY[@]}" = 0 ] || [ ! -e "$ENV_FILE" ] || die "Konfiguration gibt es schon: $ENV_FILE. Aktualisieren mit deploy/swarm/update.sh."
 if [ -f "$ENV_FILE" ]; then HAVE_ENV=1; parse_kv "$ENV_FILE" E_; fi
+# A half-finished env file (aborted setup, hand copy of .env.example): what is empty or still a <PLACEHOLDER> counts
+# as not answered, so the value comes from the answers, the questions or the defaults. It is named, never silent.
+INCOMPLETE=()
+if [ "$HAVE_ENV" = 1 ]; then
+  for key in FLEET_STACK FLEET_IMAGE_TAG FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET; do
+    v="E_$key"
+    # An installation from before names its image by FLEET_IMAGE_REF; update.sh takes that over.
+    [ "$key" != FLEET_IMAGE_TAG ] || [ -z "${E_FLEET_IMAGE_REF-}" ] || continue
+    if [ -z "${!v-}" ] || [[ "${!v}" =~ ^\<.*\>$ ]]; then INCOMPLETE+=("$key"); unset "$v"; fi
+  done
+  if [ "${#INCOMPLETE[@]}" != 0 ]; then
+    printf 'Die Konfiguration ist unvollständig.\nOrt: %s\nEs fehlt oder ist noch ein Platzhalter: %s\n' \
+      "$ENV_FILE" "${INCOMPLETE[*]}"
+    printf 'Nächster Schritt: nichts, setup.sh ergänzt das jetzt. Vorhandene Werte bleiben, die alte Datei liegt danach als %s.bak.\n' "$ENV_FILE"
+  fi
+fi
 if [ -n "$ANSWERS_FILE" ]; then
   [ -f "$ANSWERS_FILE" ] || die "Antwortdatei nicht gefunden: $ANSWERS_FILE. Nächster Schritt: den Pfad hinter --answers-file prüfen."
   parse_kv "$ANSWERS_FILE" A_
@@ -165,6 +181,18 @@ valid_tag() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || bad "Image-Ta
 valid_port() { { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; } || bad "Port 1-65535"; }
 valid_public_url() { [ -z "$1" ] || [[ "$1" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || bad "Adresse wie https://fleet.example.org (leer = später)"; }
 valid_proxies() { [ -z "$1" ] || [[ "$1" =~ ^[0-9a-fA-F.:,/]+$ ]] || bad "IPs/CIDRs, durch Komma getrennt (leer = später)"; }
+valid_mail_host() { [ -z "$1" ] || [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || bad "Adresse des Mailservers, ohne Port (leer = später)"; }
+valid_mailbox() { [[ "$1" =~ ^[^[:space:],@]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || bad "Absender: eine Mail-Adresse wie fleet@example.org"; }
+valid_mail_list() {
+  local a
+  [ -n "$1" ] || { bad "Empfänger: mindestens eine Mail-Adresse"; return 1; }
+  while IFS= read -r a; do
+    [[ "$a" =~ ^[^[:space:],@]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { bad "Empfänger: Mail-Adressen, durch Komma getrennt ($a)"; return 1; }
+  done < <(tr ',' '\n' <<< "$1")
+}
+valid_tls_mode() { [ "$1" = starttls ] || [ "$1" = implicit ] || bad "Verschlüsselung: starttls oder implicit"; }
+valid_username() { [ -z "$1" ] || [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$ ]] || bad "Benutzername: Buchstaben, Ziffern, . _ - @ (leer = später)"; }
+valid_fingerprint() { [ -z "$1" ] || [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]] || bad "Fingerabdruck: sha256: und 64 Hexzeichen in Kleinbuchstaben (leer = später)"; }
 valid_dbhost() { [ -z "$1" ] || [ "$1" = - ] || valid_db_value DB_HOST "$1" || bad "$DB_ERR"; }
 valid_dbhost_asked() { [ -n "$1" ] || { bad "Bitte die Adresse der MariaDB eingeben (- wählt SQLite)."; return 1; }; valid_dbhost "$1"; }
 valid_dbport() { valid_db_value DB_PORT "$1" || bad "$DB_ERR"; }
@@ -266,18 +294,76 @@ fi
 # ---------------------------------------------------------------- Step 3: address and port
 step "Öffentliche Adresse und Port"
 ask FLEET_PUBLIC_URL "Öffentliche HTTPS-Adresse (leer = später)" "" valid_public_url "Der TLS-Reverse-Proxy ist extern und leitet an PUBLISHED_PORT weiter."
+# The pin base stations hold for the public certificate. Offered from what the address serves now, but only
+# when somebody is there to confirm it; without a terminal only an answer or the existing value counts.
+lookup FLEET_CERT_FINGERPRINT ''; FLEET_CERT_FINGERPRINT="$LV"
+if [ -n "$FLEET_PUBLIC_URL" ] && [ -z "$FLEET_CERT_FINGERPRINT" ] && interactive && [ "$DRY" = 0 ]; then
+  say "Lese das Zertifikat von $FLEET_PUBLIC_URL ..."
+  proposal="$(cert_fingerprint_of "$FLEET_PUBLIC_URL")"
+  if [ -n "$proposal" ]; then
+    printf '\nBasisstationen prüfen Fleet am Fingerabdruck dieses Zertifikats.\n'
+    while :; do
+      printf 'Fingerabdruck des Zertifikats (leer = später) [%s]: ' "$proposal"
+      IFS= read -r FLEET_CERT_FINGERPRINT || die "Eingabe abgebrochen"
+      FLEET_CERT_FINGERPRINT="${FLEET_CERT_FINGERPRINT:-$proposal}"
+      valid_fingerprint "$FLEET_CERT_FINGERPRINT" && break
+    done
+  else
+    warn "Von $FLEET_PUBLIC_URL war kein Zertifikat zu lesen (Reverse Proxy schon eingerichtet?)."
+  fi
+fi
+valid_fingerprint "$FLEET_CERT_FINGERPRINT" || die "ungültiger FLEET_CERT_FINGERPRINT"
+if [ -n "$FLEET_PUBLIC_URL" ] && [ -z "$FLEET_CERT_FINGERPRINT" ]; then
+  warn "Ohne Fingerabdruck des Zertifikats gibt es keine Registrierungsdateien für Basisstationen. Nachtragen: deploy/swarm/settings.sh (Adresse und Proxy)."
+fi
 ask FLEET_UI_TRUSTED_PROXIES "Adresse(n) des Proxys aus Sicht von Fleet, IP/CIDR (leer = später)" "" valid_proxies \
   "Über den veröffentlichten Port ist das das ingress-Subnetz: docker network inspect ingress."
 ask PUBLISHED_PORT "Port auf jedem Swarm-Knoten" 28000 valid_port "Pflicht: per Firewall nur für den Reverse Proxy erreichbar (docs/SWARM.md)."
 PUBLISHED_PORT="${PUBLISHED_PORT:-28000}"
+
+# Alarm mail and passkeys. The mail server's login is a secret and stays out of the env file (settings.sh).
+step "Alarme und Passkeys"
+ask FLEET_ALERT_SMTP_HOST "Mailserver für Alarm-Mails (leer = später)" "" valid_mail_host \
+  "Fleet meldet, wenn sich eine Wohnung nicht mehr meldet. Ohne Mailserver geht kein Alarm hinaus."
+# shellcheck disable=SC2034 # PORT and FROM are read through ${!key} when the env file is written
+FLEET_ALERT_SMTP_PORT=""
+# shellcheck disable=SC2034
+FLEET_ALERT_SMTP_FROM=""
+FLEET_ALERT_SMTP_TO=""; FLEET_ALERT_SMTP_TLS_MODE=""
+if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then
+  ask FLEET_ALERT_SMTP_TLS_MODE "Verschlüsselung (starttls oder implicit)" starttls valid_tls_mode
+  default_smtp_port=587; [ "$FLEET_ALERT_SMTP_TLS_MODE" != implicit ] || default_smtp_port=465
+  ask FLEET_ALERT_SMTP_PORT "Port des Mailservers" "$default_smtp_port" valid_port
+  ask FLEET_ALERT_SMTP_FROM "Absender der Alarm-Mails" "" valid_mailbox
+  ask FLEET_ALERT_SMTP_TO "Empfänger der Alarm-Mails (mehrere mit Komma)" "" valid_mail_list
+  say "Alarme gehen per Mail an $FLEET_ALERT_SMTP_TO. Braucht der Mailserver eine Anmeldung: deploy/swarm/settings.sh (Geheimnisse)."
+else
+  warn "Alarme gehen noch nirgends hin. Später einrichten: deploy/swarm/settings.sh (Alarme)."
+fi
+# Passkeys follow from the public address; a value set by hand stays.
+passkey_default() { # KEY value-if-public-address
+  lookup "$1" ''
+  if [ -n "$LV" ] || [ -z "$FLEET_PUBLIC_URL" ]; then printf -v "$1" '%s' "$LV"; else printf -v "$1" '%s' "$2"; fi
+}
+public_base="${FLEET_PUBLIC_URL%/}"; public_host="${public_base#https://}"; public_host="${public_host%%:*}"
+passkey_default FLEET_WEBAUTHN_ORIGIN "$public_base"
+passkey_default FLEET_WEBAUTHN_RP_ID "$public_host"
+passkey_default FLEET_WEBAUTHN_RP_NAME Fleet
+[ -z "$FLEET_PUBLIC_URL" ] || say "Passkeys: Adresse $FLEET_WEBAUTHN_ORIGIN, Domain $FLEET_WEBAUTHN_RP_ID."
 
 # ---------------------------------------------------------------- Step 4: external MariaDB
 step "Externe MariaDB"
 # MariaDB is the standard: SQLite only when asked for (DB_HOST= or "-"), or when an existing installation has it.
 lookup DB_HOST ''
 db_validator=valid_dbhost
-if [ "$SRC" = default ] && [ "$HAVE_ENV" = 0 ]; then
-  [ "$NONINTERACTIVE" = 0 ] || die "MariaDB ist der Standard: DB_HOST angeben (Antwortdatei oder SETUP_DB_HOST); DB_HOST= wählt SQLite."
+# A file without any DB_HOST line is no answer either, unless the data volume proves an installation on SQLite.
+if [ "$SRC" = default ] && { [ "$HAVE_ENV" = 0 ] || { ! grep -Eq '^DB_HOST=' "$ENV_FILE" && ! docker_ok volume inspect "${FLEET_STACK}_data"; }; }; then
+  if [ "$NONINTERACTIVE" = 1 ]; then
+    [ "$HAVE_ENV" = 0 ] || die "In der Konfiguration fehlt DB_HOST: die Adresse der MariaDB.
+Ort: $ENV_FILE
+Nächster Schritt: DB_HOST in die Antwortdatei oder als SETUP_DB_HOST angeben und setup.sh wiederholen; DB_HOST= wählt SQLite im Volume."
+    die "MariaDB ist der Standard: DB_HOST angeben (Antwortdatei oder SETUP_DB_HOST); DB_HOST= wählt SQLite."
+  fi
   db_validator=valid_dbhost_asked
 fi
 ask DB_HOST "MariaDB-Server (Hostname oder IP; - = SQLite im Volume)" "" "$db_validator" \
@@ -332,6 +418,7 @@ cat <<SUMMARY
   Image:      ${LEGACY_REF:-$IMAGE_BASE:$FLEET_IMAGE_TAG}
   Adresse:    ${FLEET_PUBLIC_URL:-(noch keine)}
   Port:       $PUBLISHED_PORT (alle Swarm-Knoten)
+  Alarme:     $([ -n "$FLEET_ALERT_SMTP_HOST" ] && echo "Mail an $FLEET_ALERT_SMTP_TO" || echo 'noch nirgends hin')
   Datenbank:  $([ -n "$DB_HOST" ] && echo "MariaDB $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME" || echo "SQLite im Volume ${FLEET_STACK}_data")
   Env-Datei:  $ENV_FILE
 SUMMARY
@@ -359,7 +446,7 @@ while IFS= read -r line; do
     *=*)
       key="${line%%=*}"; written="$written$key "
       case "$key" in
-        FLEET_STACK|FLEET_IMAGE_TAG|FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|PUBLISHED_PORT|FLEET_PUBLIC_URL|FLEET_UI_TRUSTED_PROXIES|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD_SECRET)
+        FLEET_STACK|FLEET_IMAGE_TAG|FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|PUBLISHED_PORT|FLEET_PUBLIC_URL|FLEET_CERT_FINGERPRINT|FLEET_UI_TRUSTED_PROXIES|FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD_SECRET)
           printf '%s=%s\n' "$key" "${!key}" ;;
         *) printf '%s=%s\n' "$key" "$(get "$key" "${line#*=}")" ;;
       esac ;;
@@ -443,11 +530,38 @@ for base in ${FLEET_PUBLIC_URL:+"${FLEET_PUBLIC_URL%/}"} "http://127.0.0.1:${PUB
 done
 [ "$checked" = 1 ] || warn "Von außen selbst prüfen; der Container ist gesund."
 
+# ---------------------------------------------------------------- Step 12: first account
+step "Erster Zugang"
+create_command="deploy/swarm/admin.sh exec python -m fleet.admin create-user NAME"
+first_account_pending=0
+users="$(FLEET_SWARM_ENV="$ENV_FILE" "$SCRIPT_DIR/admin.sh" exec python -m fleet.admin count-users 2>/dev/null | tr -dc '0-9' || true)"
+if [ -z "$users" ]; then
+  warn "Konten nicht prüfbar. Falls noch keins existiert: $create_command"
+elif [ "$users" != 0 ]; then
+  say "Es gibt schon $users $([ "$users" = 1 ] && echo Konto || echo Konten); kein weiteres nötig."
+else
+  say "Es gibt noch kein Konto."
+  if interactive; then
+    ask FIRST_ADMIN "Benutzername des ersten Administrators (leer = später)" "" valid_username \
+      "Passwort und Authenticator-Schlüssel legt das Skript gleich mit dir fest; das Passwort tippst du selbst ein."
+    if [ -n "$FIRST_ADMIN" ]; then
+      FLEET_SWARM_ENV="$ENV_FILE" "$SCRIPT_DIR/admin.sh" exec python -m fleet.admin create-user "$FIRST_ADMIN" ||
+        warn "Das Konto wurde nicht angelegt. Nachholen: $create_command"
+    else first_account_pending=1; fi
+  else first_account_pending=1; fi
+fi
+
 echo
 echo "Nächste Schritte"
-echo "  1. Reverse Proxy/TLS auf Port $PUBLISHED_PORT der Swarm-Knoten zeigen lassen, Port per Firewall schützen."
-echo "  2. Ersten Benutzer anlegen: deploy/swarm/admin.sh (docs/SWARM.md)."
-echo "  3. Sicherung einrichten (docs/SWARM.md)."
-echo "  4. Einstellungen: deploy/swarm/settings.sh   Updates: deploy/swarm/update.sh"
+next_step=0
+todo() { next_step=$((next_step + 1)); echo "  $next_step. $*"; }
+todo "Reverse Proxy/TLS auf Port $PUBLISHED_PORT der Swarm-Knoten zeigen lassen, Port per Firewall schützen."
+[ "$first_account_pending" = 0 ] || todo "Ersten Benutzer anlegen: $create_command (docs/SWARM.md)."
+if [ -n "$DB_HOST" ]; then
+  todo "Sicherung einrichten: die Datenbank mit mariadb-dump --single-transaction sichern, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+else
+  todo "Sicherung einrichten: ./deploy/swarm/admin.sh backup <Zieldatei>, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+fi
+todo "Einstellungen: deploy/swarm/settings.sh   Updates: deploy/swarm/update.sh"
 [ "$SWARM_CREATED" = 0 ] || echo "  Hinweis: Dieses Skript hat den Swarm initialisiert ('docker swarm leave --force' macht das rückgängig)."
 say "Fertig nach $(elapsed)."

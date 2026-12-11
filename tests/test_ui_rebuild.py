@@ -24,7 +24,11 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_nav import NavCounts, build_nav_counts, nav_counts_from_overview
 from fleet.ui_overview import build_overview
 from protocol.backups import BackupKind
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import (
+    create_ui_user_with_totp,
+    ensure_admin_role,
+    store_encrypted_totp_secret,
+)
 from tests.test_ui_overview import (
     APARTMENT_A,
     APARTMENT_B,
@@ -310,8 +314,13 @@ def test_mobile_menu_works_as_a_plain_link_without_javascript(
 @pytest.mark.parametrize(
     "path",
     [
-        "/ui/", "/ui/apartments", "/ui/tasks", "/ui/inventory",
-        "/ui/rollouts", "/ui/rollouts/new", "/ui/account/webauthn",
+        "/ui/",
+        "/ui/apartments",
+        "/ui/tasks",
+        "/ui/inventory",
+        "/ui/rollouts",
+        "/ui/rollouts/new",
+        "/ui/account/webauthn",
     ],
 )
 def test_pages_satisfy_the_csp_no_inline_style_script_or_handler(
@@ -661,8 +670,11 @@ def test_confirmation_pages_are_rebuilt_cards_with_csrf_and_a_cancel_link(
 
 
 def test_login_is_one_form_with_both_steps_and_the_unchanged_field_names(
-    client: TestClient,
+    client: TestClient, storage: Storage
 ) -> None:
+    # An installation with at least one account (without one the page says where to start).
+    ensure_admin_role(storage)
+    create_ui_user_with_totp(storage, "vorhanden", "x", "JBSWY3DPEHPK3PXP", datetime.now(UTC))
     html = client.get("/ui/login").text
 
     assert html.count("<form") == 1

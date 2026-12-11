@@ -714,3 +714,31 @@ def test_rotate_totp_key_row_decryptable_by_neither_key_still_fails_loudly(
     assert "landlord-corrupted" in captured_err
     assert "FLEET_TOTP_KEY" in captured_err
     assert "FLEET_TOTP_KEY_NEW" in captured_err
+
+
+def test_count_users_prints_how_many_accounts_exist(
+    database_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert admin_module.main(["count-users"]) == 0
+    assert capsys.readouterr().out.strip() == "0"
+    storage = create_storage(database_url)
+    storage.create_ui_user(
+        username="landlord",
+        password_hash=hash_password("irrelevant-but-long-enough"),
+        totp_secret="",
+        created_at=datetime.now(UTC),
+        role_id=ensure_admin_role(storage),
+    )
+    assert admin_module.main(["count-users"]) == 0
+    assert capsys.readouterr().out.strip() == "1"
+
+
+def test_create_user_also_prints_the_key_for_typing_it_in(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _patch_password(monkeypatch, secrets.token_urlsafe(16))
+    assert admin_module.main(["create-user", "landlord"]) == 0
+    out = capsys.readouterr().out
+    uri = next(line for line in out.splitlines() if line.startswith("otpauth://"))
+    secret = uri.split("secret=")[1].split("&")[0]
+    assert f"Key to type in by hand: {secret}" in out
