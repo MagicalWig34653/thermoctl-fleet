@@ -133,6 +133,9 @@ if [ -n "$ANSWERS_FILE" ]; then
 fi
 REUSE=0
 if [ "$HAVE_ENV" = 1 ] && [ "$RECONFIGURE" = 0 ]; then REUSE=1; fi
+# A file that still lacks its core values is a hand copy of the template or an aborted run: its empty lines are no
+# decisions, so every question comes again (existing values are the proposals).
+[ "${#INCOMPLETE[@]}" = 0 ] || REUSE=0
 [ -z "${E_FLEET_DATABASE_SECRET-}" ] || die "Diese Installation nutzt noch das alte URL-Secret: zuerst deploy/swarm/update.sh ausführen (übernimmt sie)."
 
 # Value precedence: answers file > SETUP_<KEY> environment > existing env file > default.
@@ -142,7 +145,8 @@ lookup() { # key default -> LV (value) and SRC; not for use inside $(...)
   local k="$1" d="$2" v
   v="A_$k"; if [ -n "${!v+x}" ]; then SRC=answer; LV="${!v}"; return 0; fi
   v="SETUP_$k"; if [ -n "${!v+x}" ]; then SRC="env"; LV="${!v}"; return 0; fi
-  v="E_$k"; if [ -n "${!v+x}" ]; then SRC=existing; LV="${!v}"; return 0; fi
+  # In an unfinished file an empty line is an unanswered template field, so the default wins over it.
+  v="E_$k"; if [ -n "${!v+x}" ] && { [ -n "${!v}" ] || [ -z "$d" ] || [ "${#INCOMPLETE[@]}" = 0 ]; }; then SRC=existing; LV="${!v}"; return 0; fi
   SRC=default; LV="$d"
 }
 get() { lookup "$@"; printf '%s' "$LV"; } # value only (safe in $(...))
@@ -378,7 +382,7 @@ step "Externe MariaDB"
 lookup DB_HOST ''
 db_validator=valid_dbhost
 # A file without any DB_HOST line is no answer either, unless the data volume proves an installation on SQLite.
-if [ "$SRC" = default ] && { [ "$HAVE_ENV" = 0 ] || { ! grep -Eq '^DB_HOST=' "$ENV_FILE" && ! docker_ok volume inspect "${FLEET_STACK}_data"; }; }; then
+if { [ "$SRC" = default ] || { [ "${#INCOMPLETE[@]}" != 0 ] && [ -z "$LV" ]; }; } && { [ "$HAVE_ENV" = 0 ] || [ "${#INCOMPLETE[@]}" != 0 ] || { ! grep -Eq '^DB_HOST=' "$ENV_FILE" && ! docker_ok volume inspect "${FLEET_STACK}_data"; }; }; then
   if [ "$NONINTERACTIVE" = 1 ]; then
     [ "$HAVE_ENV" = 0 ] || die "In der Konfiguration fehlt DB_HOST: die Adresse der MariaDB.
 Ort: $ENV_FILE
