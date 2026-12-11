@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-11.
 
+## setup.sh asks for alarm mail, derives passkeys, creates the first account (2026-12-11, card F7C96276)
+
+`setup.sh` asks for the alarm mail server (host, TLS, port, sender, recipients; empty = "alarms go
+nowhere yet", said out loud) and derives `FLEET_WEBAUTHN_ORIGIN/RP_ID/RP_NAME` from the public
+address (a value set by hand stays). After the health check it asks `fleet.admin count-users` and,
+at a terminal, offers to create the first administrator (password typed by the user, TOTP key shown
+once, now also as text to type in); without a terminal it names the command. The login page of an
+installation without any account says so instead of "Willkommen zurück". The SMTP login (a secret)
+is not asked here: that belongs to card 0429CCCE.
+
 ## setup.sh repairs a half-finished env file (2026-12-11, card F7C96276)
 
 `GET /` already redirects to `/ui/` (card AEB5B1E5, test `tests/test_root_redirect.py`). `setup.sh`

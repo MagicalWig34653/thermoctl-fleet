@@ -7666,6 +7666,14 @@ class Storage:
                 session.expunge(record)
             return record
 
+    def count_ui_users(self) -> int:
+        """Number of UI accounts. Zero only on a fresh installation: the
+        login page then says that the first account still has to be created
+        on the server instead of greeting somebody who cannot exist."""
+
+        with self.session() as session:
+            return session.scalar(select(func.count()).select_from(UiUserRecord)) or 0
+
     def get_ui_user_by_id(self, user_id: int) -> UiUserRecord | None:
         with self.session() as session:
             record = session.get(UiUserRecord, user_id)

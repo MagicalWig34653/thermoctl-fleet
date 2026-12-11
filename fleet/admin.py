@@ -166,6 +166,15 @@ def create_user(username: str, role_name: str | None = None) -> int:
     print(f"User {username!r} created.")
     print("Add this account to an authenticator app (shown once):")
     print(totp_provisioning_uri(normalized_username, totp_secret))
+    print(f"Key to type in by hand: {totp_secret}")
+    return 0
+
+
+def count_users() -> int:
+    """`count-users` -- how many UI accounts exist. `deploy/swarm/setup.sh`
+    asks this before it offers to create the first one."""
+
+    print(create_storage(_require_database_url()).count_ui_users())
     return 0
 
 
@@ -329,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Role of the new account (default: Administrator, created if missing).",
     )
 
+    subparsers.add_parser("count-users", help="Print how many UI accounts exist.")
+
     reset_totp_parser = subparsers.add_parser(
         "reset-totp", help="Generate a new TOTP secret for an existing account."
     )
@@ -364,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "create-user":
         return create_user(args.username, args.role)
+    if args.command == "count-users":
+        return count_users()
     if args.command == "reset-totp":
         return reset_totp(args.username)
     if args.command == "unlock":

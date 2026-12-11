@@ -64,9 +64,17 @@
                 </div>
 
                 <span class="factor-icon js-only" data-step-only="2">{{ icons.icon("phone") }}</span>
+                {% if first_start %}
+                <h1 data-step-only="1">Fleet läuft.</h1>
+                {% else %}
                 <h1 data-step-only="1">Willkommen zurück.</h1>
+                {% endif %}
                 <h1 class="js-only" data-step-only="2">Noch ein sicherer Schritt.</h1>
+                {% if first_start %}
+                <p class="intro" data-step-only="1">Es gibt noch kein Konto. Das erste legt <code>deploy/swarm/setup.sh</code> auf dem Server an, von Hand mit <code>deploy/swarm/admin.sh exec python -m fleet.admin create-user NAME</code> (siehe docs/SWARM.md).</p>
+                {% else %}
                 <p class="intro" data-step-only="1">Melden Sie sich an, um Ihre Liegenschaften<br>im Blick zu behalten.</p>
+                {% endif %}
                 <p class="intro js-only" data-step-only="2">Öffnen Sie Ihre Authenticator-App und geben Sie<br>den sechsstelligen Bestätigungscode ein.</p>
 
                 <form method="post" action="/ui/login" id="login-form" class="auth-form">

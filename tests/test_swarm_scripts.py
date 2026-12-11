@@ -145,6 +145,8 @@ case "$1" in
       *url-parts*)
         [[ "${STUB_URL_FAIL:-0}" == 1 ]] && { echo "Adresse mit Zusätzen" >&2; exit 1; }
         printf 'db.test\n3307\nfleetdb\nfleetuser\n' ;;
+      *count-users*) echo "${STUB_USERS:-0}" ;;
+      *create-user*) echo "${args#*create-user }" > "$STUB/created_user" ;;
       *url-password*)
         [[ "${STUB_URL_PASSWORD_FAIL:-0}" == 1 ]] && exit 1
         printf '%sx' "$STUB_URL_PASSWORD" ;;
@@ -1389,3 +1391,65 @@ def test_setup_leaves_the_passkey_address_empty_without_a_public_address(
     result, target = _setup(stub, tmp_path, answers, "--no-deploy")
     _ok(result)
     assert "FLEET_WEBAUTHN_ORIGIN=\n" in target.read_text()
+
+
+# --- setup.sh creates the first account (card F7C96276, M6) ----------------------
+
+
+def _setup_with_terminal(
+    stub: dict[str, str], tmp_path: Path, answers: str, typed: bytes
+) -> subprocess.CompletedProcess[str]:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    answers_file = tmp_path / "answers"
+    answers_file.write_text(
+        ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\nDB_USER=fleet\n"
+        + f"DB_PASSWORD={DB_PASSWORD}\n" + answers
+    )
+    master, slave = pty.openpty()
+    try:
+        os.write(master, typed)
+        return subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "setup.sh"), "--env-file", str(tmp_path / "new.env"),
+             "--answers-file", str(answers_file), "--stack", "t", "--tag", "sha-2222222", "--yes"],
+            env=stub, stdin=slave, capture_output=True, text=True, check=False, timeout=60,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def test_setup_creates_the_first_account_when_there_is_none(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # Typed: stack, image tag, mail server (empty), secret name, user name.
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\nlino\n"))
+    assert (Path(stub["STUB"]) / "created_user").read_text().strip() == "lino"
+    assert "Es gibt noch kein Konto" in out
+
+
+def test_setup_leaves_the_first_account_for_later_on_an_empty_answer(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n"))
+    assert not (Path(stub["STUB"]) / "created_user").exists()
+    assert "admin.sh exec python -m fleet.admin create-user" in out
+
+
+def test_setup_does_not_ask_again_when_an_account_exists(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_USERS"] = "2"
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n"))
+    assert not (Path(stub["STUB"]) / "created_user").exists()
+    assert "Es gibt schon 2 Konten" in out
+
+
+def test_setup_without_a_terminal_names_the_command_for_the_first_account(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n")
+    out = _ok(result)
+    assert not (Path(stub["STUB"]) / "created_user").exists()
+    assert "admin.sh exec python -m fleet.admin create-user" in out

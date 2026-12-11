@@ -191,6 +191,7 @@ valid_mail_list() {
   done < <(tr ',' '\n' <<< "$1")
 }
 valid_tls_mode() { [ "$1" = starttls ] || [ "$1" = implicit ] || bad "Verschlüsselung: starttls oder implicit"; }
+valid_username() { [ -z "$1" ] || [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$ ]] || bad "Benutzername: Buchstaben, Ziffern, . _ - @ (leer = später)"; }
 valid_dbhost() { [ -z "$1" ] || [ "$1" = - ] || valid_db_value DB_HOST "$1" || bad "$DB_ERR"; }
 valid_dbhost_asked() { [ -n "$1" ] || { bad "Bitte die Adresse der MariaDB eingeben (- wählt SQLite)."; return 1; }; valid_dbhost "$1"; }
 valid_dbport() { valid_db_value DB_PORT "$1" || bad "$DB_ERR"; }
@@ -506,10 +507,31 @@ for base in ${FLEET_PUBLIC_URL:+"${FLEET_PUBLIC_URL%/}"} "http://127.0.0.1:${PUB
 done
 [ "$checked" = 1 ] || warn "Von außen selbst prüfen; der Container ist gesund."
 
+# ---------------------------------------------------------------- Step 12: first account
+step "Erster Zugang"
+create_command="deploy/swarm/admin.sh exec python -m fleet.admin create-user NAME"
+first_account_pending=0
+users="$(FLEET_SWARM_ENV="$ENV_FILE" "$SCRIPT_DIR/admin.sh" exec python -m fleet.admin count-users 2>/dev/null | tr -dc '0-9' || true)"
+if [ -z "$users" ]; then
+  warn "Konten nicht prüfbar. Falls noch keins existiert: $create_command"
+elif [ "$users" != 0 ]; then
+  say "Es gibt schon $users $([ "$users" = 1 ] && echo Konto || echo Konten); kein weiteres nötig."
+else
+  say "Es gibt noch kein Konto."
+  if interactive; then
+    ask FIRST_ADMIN "Benutzername des ersten Administrators (leer = später)" "" valid_username \
+      "Passwort und Authenticator-Schlüssel legt das Skript gleich mit dir fest; das Passwort tippst du selbst ein."
+    if [ -n "$FIRST_ADMIN" ]; then
+      FLEET_SWARM_ENV="$ENV_FILE" "$SCRIPT_DIR/admin.sh" exec python -m fleet.admin create-user "$FIRST_ADMIN" ||
+        warn "Das Konto wurde nicht angelegt. Nachholen: $create_command"
+    else first_account_pending=1; fi
+  else first_account_pending=1; fi
+fi
+
 echo
 echo "Nächste Schritte"
 echo "  1. Reverse Proxy/TLS auf Port $PUBLISHED_PORT der Swarm-Knoten zeigen lassen, Port per Firewall schützen."
-echo "  2. Ersten Benutzer anlegen: deploy/swarm/admin.sh (docs/SWARM.md)."
+[ "$first_account_pending" = 0 ] || echo "  2. Ersten Benutzer anlegen: $create_command (docs/SWARM.md)."
 echo "  3. Sicherung einrichten (docs/SWARM.md)."
 echo "  4. Einstellungen: deploy/swarm/settings.sh   Updates: deploy/swarm/update.sh"
 [ "$SWARM_CREATED" = 0 ] || echo "  Hinweis: Dieses Skript hat den Swarm initialisiert ('docker swarm leave --force' macht das rückgängig)."

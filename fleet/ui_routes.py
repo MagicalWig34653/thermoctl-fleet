@@ -258,7 +258,11 @@ def get_ui_notifiers() -> list[Notifier]:
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_form(request: Request, invited: str | None = None) -> HTMLResponse:
+def login_form(
+    request: Request,
+    invited: str | None = None,
+    storage: Storage = Depends(get_storage),
+) -> HTMLResponse:
     """Renders the login form with a fresh pre-session CSRF cookie/field
     pair (P3.0 requirement: "SameSite plus a pre-session CSRF cookie/token
     pair" -- there is no session yet at this point for a server-side CSRF
@@ -273,6 +277,7 @@ def login_form(request: Request, invited: str | None = None) -> HTMLResponse:
             "pre_csrf": pre_csrf,
             "error": None,
             "notice": _INVITE_DONE_NOTICE if invited == "1" else None,
+            "first_start": storage.count_ui_users() == 0,
             "webauthn_enabled": webauthn_auth.is_configured(),
             "passwordless_available": webauthn_auth.is_configured()
             and is_passwordless_network(resolve_client_ip(request)),
