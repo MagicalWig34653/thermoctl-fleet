@@ -26,7 +26,9 @@ from fleet.server_settings import (
     effective_values,
     encode_setting,
     env_value,
+    from_display,
     passkey_values,
+    to_display,
     valid_field,
 )
 from fleet.storage import Storage, get_storage
@@ -84,7 +86,11 @@ def _render(
                 [
                     {
                         "field": field,
-                        "value": values.get(field.name, ""),
+                        "value": (
+                            values.get(field.name, "")
+                            if draft and field.name in draft
+                            else to_display(field, values.get(field.name, ""))
+                        ),
                         "locked": env_value(field.name) is not None,
                         "configured": field.name in stored or env_value(field.name) is not None,
                     }
@@ -152,6 +158,7 @@ def _changes(form: FormData) -> dict[str, str | None]:
         if not isinstance(value, str):
             raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.")
         value = value if name == SMTP_PASSWORD_ENV else value.strip()
+        value = from_display(field, value)
         if not valid_field(field, value):
             if name == PUBLIC_URL:
                 raise InputError(

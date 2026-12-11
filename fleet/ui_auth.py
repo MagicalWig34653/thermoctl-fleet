@@ -800,6 +800,7 @@ class AuthenticatedUiSession:
     session: UiSessionRecord
     # Permissions are read per request by `require_ui_user`, never cached in the session.
     permissions: frozenset[Permission] = frozenset()
+    role_name: str = ""
 
 
 def has_permission(authenticated: AuthenticatedUiSession, permission: Permission) -> bool:
@@ -882,7 +883,10 @@ def require_ui_user(
     if authenticated is None:
         raise unauthenticated
     granted = storage.get_ui_role_permissions(authenticated.user.role_id)
-    authenticated = replace(authenticated, permissions=granted)
+    role = storage.get_ui_role(authenticated.user.role_id)
+    authenticated = replace(
+        authenticated, permissions=granted, role_name=role.name if role else ""
+    )
     request.state.ui_session = authenticated
     return authenticated
 

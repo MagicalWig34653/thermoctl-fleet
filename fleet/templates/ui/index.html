@@ -26,7 +26,7 @@
 </div>
 
 {% if alerts_nowhere %}
-<div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Alarme gehen noch nirgends hin.</b><p>Meldet sich eine Wohnung nicht mehr, sieht man das nur hier. Eine Alarm-Mail richtet <code>deploy/swarm/settings.sh</code> ein (Bereich Alarme).</p></div></div>
+<div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Alarme gehen noch nirgends hin.</b><p>Meldet sich eine Wohnung nicht mehr, sieht man das nur hier. {% if can_manage_settings %}Eine Alarm-Mail richten Sie unter <a href="/ui/settings#settings-3">Einstellungen, Benachrichtigungen</a> ein.{% else %}Eine Alarm-Mail richtet die Administration unter Einstellungen, Benachrichtigungen ein.{% endif %}</p></div></div>
 {% endif %}
 
 <section id="fleet-metrics" class="metrics" aria-label="Portfolio in Zahlen"

@@ -772,7 +772,8 @@ def test_overview_warns_that_alarms_go_nowhere_without_a_channel(
     _login(client, password, totp_secret)
     page = client.get("/ui/").text
     assert _ALARMS_NOWHERE in page
-    assert "settings.sh" in page
+    assert "settings.sh" not in page
+    assert 'href="/ui/settings#settings-3"' in page
 
 
 def test_overview_stays_quiet_with_a_mail_channel(

@@ -12,6 +12,10 @@
     <label for="invite-link"><span class="field-label-text">Einladungslink</span>
         <input type="text" id="invite-link" value="{{ link }}" readonly>
     </label>
+    <p><button type="button" class="button primary copy-button" data-copy="{{ link }}">Link kopieren</button></p>
     <p><a class="text-button" href="/ui/users">&larr; Zurück zu Benutzer und Rollen</a></p>
 </section>
+{% endblock %}
+{% block scripts %}
+<script src="/ui/static/copy.js"></script>
 {% endblock %}

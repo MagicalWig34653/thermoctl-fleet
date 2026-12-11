@@ -957,6 +957,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 .avatar-menu-panel a:hover,.avatar-menu-panel button:hover,
 .avatar-menu-panel a[aria-current]{background:var(--muted)}
+.avatar-menu-who{display:flex;flex-direction:column;gap:2px;margin:0;padding:8px 10px 10px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.avatar-menu-who span{color:var(--fleet-muted-text);font-size:11px}
 .avatar-menu-panel .logout-form{border-top:1px solid var(--border);margin:3px 0 0;padding-top:3px}
 
 .settings-form,.account-sections{display:grid;gap:16px;justify-items:start}
