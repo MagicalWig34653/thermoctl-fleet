@@ -181,6 +181,16 @@ valid_tag() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || bad "Image-Ta
 valid_port() { { [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; } || bad "Port 1-65535"; }
 valid_public_url() { [ -z "$1" ] || [[ "$1" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || bad "Adresse wie https://fleet.example.org (leer = später)"; }
 valid_proxies() { [ -z "$1" ] || [[ "$1" =~ ^[0-9a-fA-F.:,/]+$ ]] || bad "IPs/CIDRs, durch Komma getrennt (leer = später)"; }
+valid_mail_host() { [ -z "$1" ] || [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || bad "Adresse des Mailservers, ohne Port (leer = später)"; }
+valid_mailbox() { [[ "$1" =~ ^[^[:space:],@]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || bad "Absender: eine Mail-Adresse wie fleet@example.org"; }
+valid_mail_list() {
+  local a
+  [ -n "$1" ] || { bad "Empfänger: mindestens eine Mail-Adresse"; return 1; }
+  while IFS= read -r a; do
+    [[ "$a" =~ ^[^[:space:],@]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { bad "Empfänger: Mail-Adressen, durch Komma getrennt ($a)"; return 1; }
+  done < <(tr ',' '\n' <<< "$1")
+}
+valid_tls_mode() { [ "$1" = starttls ] || [ "$1" = implicit ] || bad "Verschlüsselung: starttls oder implicit"; }
 valid_dbhost() { [ -z "$1" ] || [ "$1" = - ] || valid_db_value DB_HOST "$1" || bad "$DB_ERR"; }
 valid_dbhost_asked() { [ -n "$1" ] || { bad "Bitte die Adresse der MariaDB eingeben (- wählt SQLite)."; return 1; }; valid_dbhost "$1"; }
 valid_dbport() { valid_db_value DB_PORT "$1" || bad "$DB_ERR"; }
@@ -287,6 +297,36 @@ ask FLEET_UI_TRUSTED_PROXIES "Adresse(n) des Proxys aus Sicht von Fleet, IP/CIDR
 ask PUBLISHED_PORT "Port auf jedem Swarm-Knoten" 28000 valid_port "Pflicht: per Firewall nur für den Reverse Proxy erreichbar (docs/SWARM.md)."
 PUBLISHED_PORT="${PUBLISHED_PORT:-28000}"
 
+# Alarm mail and passkeys. The mail server's login is a secret and stays out of the env file (settings.sh).
+step "Alarme und Passkeys"
+ask FLEET_ALERT_SMTP_HOST "Mailserver für Alarm-Mails (leer = später)" "" valid_mail_host \
+  "Fleet meldet, wenn sich eine Wohnung nicht mehr meldet. Ohne Mailserver geht kein Alarm hinaus."
+# shellcheck disable=SC2034 # PORT and FROM are read through ${!key} when the env file is written
+FLEET_ALERT_SMTP_PORT=""
+# shellcheck disable=SC2034
+FLEET_ALERT_SMTP_FROM=""
+FLEET_ALERT_SMTP_TO=""; FLEET_ALERT_SMTP_TLS_MODE=""
+if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then
+  ask FLEET_ALERT_SMTP_TLS_MODE "Verschlüsselung (starttls oder implicit)" starttls valid_tls_mode
+  default_smtp_port=587; [ "$FLEET_ALERT_SMTP_TLS_MODE" != implicit ] || default_smtp_port=465
+  ask FLEET_ALERT_SMTP_PORT "Port des Mailservers" "$default_smtp_port" valid_port
+  ask FLEET_ALERT_SMTP_FROM "Absender der Alarm-Mails" "" valid_mailbox
+  ask FLEET_ALERT_SMTP_TO "Empfänger der Alarm-Mails (mehrere mit Komma)" "" valid_mail_list
+  say "Alarme gehen per Mail an $FLEET_ALERT_SMTP_TO. Braucht der Mailserver eine Anmeldung: deploy/swarm/settings.sh (Geheimnisse)."
+else
+  warn "Alarme gehen noch nirgends hin. Später einrichten: deploy/swarm/settings.sh (Alarme)."
+fi
+# Passkeys follow from the public address; a value set by hand stays.
+passkey_default() { # KEY value-if-public-address
+  lookup "$1" ''
+  if [ -n "$LV" ] || [ -z "$FLEET_PUBLIC_URL" ]; then printf -v "$1" '%s' "$LV"; else printf -v "$1" '%s' "$2"; fi
+}
+public_base="${FLEET_PUBLIC_URL%/}"; public_host="${public_base#https://}"; public_host="${public_host%%:*}"
+passkey_default FLEET_WEBAUTHN_ORIGIN "$public_base"
+passkey_default FLEET_WEBAUTHN_RP_ID "$public_host"
+passkey_default FLEET_WEBAUTHN_RP_NAME Fleet
+[ -z "$FLEET_PUBLIC_URL" ] || say "Passkeys: Adresse $FLEET_WEBAUTHN_ORIGIN, Domain $FLEET_WEBAUTHN_RP_ID."
+
 # ---------------------------------------------------------------- Step 4: external MariaDB
 step "Externe MariaDB"
 # MariaDB is the standard: SQLite only when asked for (DB_HOST= or "-"), or when an existing installation has it.
@@ -354,6 +394,7 @@ cat <<SUMMARY
   Image:      ${LEGACY_REF:-$IMAGE_BASE:$FLEET_IMAGE_TAG}
   Adresse:    ${FLEET_PUBLIC_URL:-(noch keine)}
   Port:       $PUBLISHED_PORT (alle Swarm-Knoten)
+  Alarme:     $([ -n "$FLEET_ALERT_SMTP_HOST" ] && echo "Mail an $FLEET_ALERT_SMTP_TO" || echo 'noch nirgends hin')
   Datenbank:  $([ -n "$DB_HOST" ] && echo "MariaDB $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME" || echo "SQLite im Volume ${FLEET_STACK}_data")
   Env-Datei:  $ENV_FILE
 SUMMARY
@@ -381,7 +422,7 @@ while IFS= read -r line; do
     *=*)
       key="${line%%=*}"; written="$written$key "
       case "$key" in
-        FLEET_STACK|FLEET_IMAGE_TAG|FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|PUBLISHED_PORT|FLEET_PUBLIC_URL|FLEET_UI_TRUSTED_PROXIES|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD_SECRET)
+        FLEET_STACK|FLEET_IMAGE_TAG|FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|PUBLISHED_PORT|FLEET_PUBLIC_URL|FLEET_UI_TRUSTED_PROXIES|FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD_SECRET)
           printf '%s=%s\n' "$key" "${!key}" ;;
         *) printf '%s=%s\n' "$key" "$(get "$key" "${line#*=}")" ;;
       esac ;;

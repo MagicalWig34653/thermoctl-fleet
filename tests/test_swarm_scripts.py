@@ -528,7 +528,7 @@ def test_setup_asks_for_the_name_of_the_password_secret(
     # Prompts need a terminal; everything but the secret name comes from the answers file.
     master, slave = pty.openpty()
     try:
-        os.write(master, b"\n\nmy_db_secret\n")  # stack name, image tag, secret name
+        os.write(master, b"\n\n\nmy_db_secret\n")  # stack name, image tag, mail server, secret name
         result = subprocess.run(  # noqa: S603 -- fixed argument list
             [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
              "--answers-file", str(answers), "--stack", "t", "--tag", "sha-2222222",
@@ -1313,3 +1313,79 @@ def test_update_points_at_setup_for_a_missing_setting(stub: dict[str, str]) -> N
     result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
     assert result.returncode != 0
     assert "setup.sh" in result.stderr
+
+
+# --- setup.sh asks for the alarm mail and derives the passkey address (card F7C96276, M5/S8) ---
+
+_MAIL = (
+    "FLEET_ALERT_SMTP_HOST=smtp.example.org\nFLEET_ALERT_SMTP_FROM=fleet@example.org\n"
+    "FLEET_ALERT_SMTP_TO=lino@example.org,vaty@example.org\n"
+)
+
+
+def test_setup_takes_the_alarm_mail_settings_and_names_what_is_left(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n" + _MAIL, "--no-deploy")
+    out = _ok(result)
+    text = target.read_text()
+    for line in ("FLEET_ALERT_SMTP_HOST=smtp.example.org", "FLEET_ALERT_SMTP_PORT=587",
+                 "FLEET_ALERT_SMTP_FROM=fleet@example.org",
+                 "FLEET_ALERT_SMTP_TO=lino@example.org,vaty@example.org",
+                 "FLEET_ALERT_SMTP_TLS_MODE=starttls"):
+        assert line in text
+    assert "Alarme gehen per Mail an lino@example.org,vaty@example.org" in out
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+
+
+def test_setup_warns_that_alarms_go_nowhere_without_a_channel(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy")
+    out = _ok(result)
+    assert "Alarme gehen noch nirgends hin" in out
+    assert "settings.sh" in out
+
+
+@pytest.mark.parametrize(("line", "reason"), [
+    ("FLEET_ALERT_SMTP_FROM=kein-mail", "Absender"),
+    ("FLEET_ALERT_SMTP_TO=a@b.de,kaputt", "Empfänger"),
+    ("FLEET_ALERT_SMTP_TLS_MODE=ssl", "starttls"),
+])
+def test_setup_rejects_a_broken_alarm_mail_answer(
+    stub: dict[str, str], tmp_path: Path, line: str, reason: str
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n" + _MAIL + line + "\n",
+                            "--no-deploy")
+    assert result.returncode != 0
+    assert reason in result.stdout + result.stderr
+    assert not target.exists()
+
+
+def test_setup_derives_the_passkey_address_from_the_public_address(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy")
+    _ok(result)
+    text = target.read_text()
+    assert "FLEET_WEBAUTHN_ORIGIN=https://fleet.example.org\n" in text
+    assert "FLEET_WEBAUTHN_RP_ID=fleet.example.org\n" in text
+    assert "FLEET_WEBAUTHN_RP_NAME=Fleet\n" in text
+
+
+def test_setup_keeps_a_passkey_address_that_was_set_by_hand(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    answers = ANSWERS + "DB_PASSWORD=x\nFLEET_WEBAUTHN_RP_ID=example.org\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    _ok(result)
+    assert "FLEET_WEBAUTHN_RP_ID=example.org\n" in target.read_text()
+
+
+def test_setup_leaves_the_passkey_address_empty_without_a_public_address(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    answers = ANSWERS.replace("FLEET_PUBLIC_URL=https://fleet.example.org\n", "") + "DB_PASSWORD=x\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    _ok(result)
+    assert "FLEET_WEBAUTHN_ORIGIN=\n" in target.read_text()
