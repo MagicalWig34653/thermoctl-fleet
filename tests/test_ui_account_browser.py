@@ -150,6 +150,10 @@ def test_account_and_server_settings_in_browser(
         expect(notice).to_be_visible()
         expect(page.get_by_role("link", name="Einstellungen, Benachrichtigungen")).to_be_visible()
         assert "settings.sh" not in page.content()
+        decoration = page.get_by_role("link", name="Einstellungen, Benachrichtigungen").evaluate(
+            "node => getComputedStyle(node).textDecorationLine"
+        )
+        assert decoration == "underline"
         capture("00-uebersicht-alarmhinweis")
         menu_button = page.get_by_role("button", name="Kontomenü öffnen")
         menu_button.focus()

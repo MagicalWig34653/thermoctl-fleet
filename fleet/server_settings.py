@@ -136,7 +136,7 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
                 "Sicherung überfällig nach (Stunden)",
                 "number",
                 str(DEFAULT_BACKUP_STALE),
-                help="Eine ältere Sicherung einer externen Instanz gilt als veraltet.",
+                help="Ist die letzte Sicherung älter als dieser Wert, gilt sie als veraltet.",
                 unit=3600,
             ),
         ),
