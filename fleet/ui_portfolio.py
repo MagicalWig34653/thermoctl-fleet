@@ -214,7 +214,9 @@ def build_metrics(
         apartment_count=total,
         property_text="in " + plural(len(groups), "Liegenschaft", "Liegenschaften"),
         reachable_count=reachable,
-        reachable_foot=f"{german_percent(reachable, total)} % verbunden",
+        reachable_foot=(
+            f"{german_percent(reachable, total)} % verbunden" if total else "Noch keine Wohnung"
+        ),
         reachable_ok=total > 0 and reachable == total,
         attention_count=attention,
         attention_foot=attention_breakdown(kind_counts) or "Nichts zu tun",

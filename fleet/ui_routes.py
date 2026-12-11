@@ -37,7 +37,11 @@ from starlette.concurrency import run_in_threadpool
 
 from fleet import ui_z2m_form, webauthn_auth
 from fleet.age_key_block import AgeKeyBlockError, validate_single_x25519_stanza
-from fleet.alarms import Notifier, load_notifiers_from_env
+from fleet.alarms import (
+    LogNotifier,
+    Notifier,
+    load_notifiers_from_env,
+)
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.desired_state_sources import DISPLAY_SOURCES
@@ -52,7 +56,7 @@ from fleet.server_settings import (
     notification_channels,
     read_settings,
 )
-from fleet.storage import COMMAND_EXPIRY, Storage, get_storage
+from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
@@ -99,6 +103,7 @@ from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,
     DEFAULT_APARTMENT_STATE,
+    DEVICE_LIFECYCLE_LABELS,
     MAX_APARTMENT_ID_LENGTH,
     MAX_DEVICE_ID_LENGTH,
     MAX_DEVICE_MODEL_LENGTH,
@@ -172,6 +177,9 @@ templates.env.filters["ui_view"] = jsonable_encoder
 # split into two path segments at the routing layer). Used for every link
 # to `/ui/apartments/{id}` -- `index.html` (P3.1) and nowhere yet in
 # `apartment.html` itself, which only ever links relatively (`?days=...`).
+templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
+    state, state
+)
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
@@ -238,6 +246,17 @@ def _set_pre_csrf_cookie(response: Response, value: str) -> None:
     )
 
 
+def _alert_channel_configured(storage: Storage) -> bool:
+    """True when a real channel is set up (database values, environment first).
+    A broken configuration counts as "no channel": startup refuses it loudly,
+    this only keeps the overview honest."""
+
+    try:
+        return any(not isinstance(n, LogNotifier) for n in notification_channels(storage))
+    except (ValueError, SQLAlchemyError):
+        return False
+
+
 def get_ui_notifiers(
     storage: Annotated[Storage | None, Depends(get_storage)] = None,
 ) -> list[Notifier]:
@@ -289,6 +308,7 @@ def login_form(
             "pre_csrf": pre_csrf,
             "error": None,
             "notice": notice,
+            "first_start": storage.count_ui_users() == 0,
             "webauthn_enabled": webauthn_enabled,
             "passwordless_available": webauthn_enabled
             and _passwordless_available(
@@ -885,6 +905,7 @@ def index(
             "csrf_token": authenticated.session.csrf_token,
             "overview": overview,
             "list_view": list_view,
+            "alerts_nowhere": not _alert_channel_configured(storage),
         },
     )
     response.headers["Cache-Control"] = "no-store"
@@ -1281,6 +1302,13 @@ def register_device_submit(
             acquisition_date=parsed_date,
             image_version=image_version.strip(),
             watchdog_version=watchdog_version.strip(),
+        )
+    except DeviceExistsError:
+        return _inventory_response(
+            request, storage, authenticated, device_filter=None,
+            error=f"Diese Hardware-ID ist schon registriert: {id.strip()}. "
+            "Jede Basisstation hat eine eigene.",
+            status_code=400,
         )
     except ValueError as exc:
         return _inventory_response(

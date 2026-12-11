@@ -2054,3 +2054,98 @@ def test_replace_device_templates_have_no_inline_style_or_script() -> None:
     assert "<style" not in text
     assert "<script" not in text
     assert "style=" not in text
+
+
+# -- Registering a base station needs less typing (card F7C96276, M10) ------------
+
+
+def _register_form(client: TestClient) -> str:
+    return client.get("/ui/inventory?bereich=basisstationen").text
+
+
+def test_register_form_has_a_date_field_set_to_today(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = _register_form(client)
+    today = date.today().isoformat()
+    field = 'type="date" id="device_acquisition_date" name="acquisition_date" required'
+    assert f'{field} value="{today}"' in page
+    assert "JJJJ-MM-TT" not in page
+
+
+def test_register_form_starts_with_the_values_of_the_newest_device(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    for number, version in ((1, "2026.1"), (2, "2026.3")):
+        storage.register_device(
+            f"sn-{number}",
+            model="Pi 5",
+            acquisition_date=date(2026, number, 1),
+            image_version=version,
+            watchdog_version=f"0.{number}.0",
+        )
+    _login_and_get_csrf(client, password, totp_secret)
+    page = _register_form(client)
+    assert 'name="model" required value="Pi 5"' in page
+    assert 'name="image_version" required value="2026.3"' in page
+    assert 'name="watchdog_version" required value="0.2.0"' in page
+
+
+def test_empty_setup_page_says_where_to_start(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory?bereich=objekte").text
+    assert "Gut eingerichtet." not in page
+    assert "Hier fängt die Einrichtung an." in page
+    assert "Legen Sie zuerst eine Liegenschaft an" in page
+
+
+def test_setup_page_with_a_property_keeps_its_heading(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.create_property("P", "x")
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory?bereich=objekte").text
+    assert "Gut eingerichtet." in page
+    assert "Hier fängt die Einrichtung an." not in page
+
+
+def test_register_form_is_empty_for_the_first_device(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = _register_form(client)
+    assert 'name="model" required value=""' in page
+
+
+def test_registering_a_known_id_again_explains_it_in_german(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.register_device(
+        "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
+        image_version="2026.1", watchdog_version="0.1.0",
+    )
+    csrf_token = _login_and_get_csrf(client, password, totp_secret)
+    response = client.post(
+        "/ui/inventory/devices",
+        data={"id": "sn-1", "model": "Pi 5", "acquisition_date": "2026-01-15",
+              "image_version": "2026.1", "watchdog_version": "0.1.0", "csrf_token": csrf_token},
+    )
+    assert response.status_code == 400
+    assert "Diese Hardware-ID ist schon registriert" in response.text
+    assert "already exists" not in response.text
+
+
+def test_prepare_page_shows_the_state_in_german(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.register_device(
+        "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
+        image_version="2026.1", watchdog_version="0.1.0",
+    )
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory/devices/sn-1/prepare").text
+    assert f"Zustand: {DEVICE_LIFECYCLE_LABELS['registered']}" in page
+    assert "Zustand: registered" not in page

@@ -35,7 +35,7 @@ from fleet.maintenance_signer import (
     HttpGrantSigner,
     create_signer_app,
 )
-from fleet.storage import Storage, create_storage, get_storage, upgrade
+from fleet.storage import AdminOutcome, Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.maintenance import (
     MCP_SERVER_NAME,
@@ -552,7 +552,10 @@ def test_mcp_user_needs_the_maintenance_permission(
     from fleet.permissions import Permission
 
     role = storage.create_ui_role("Nur Ansicht", frozenset({Permission.VIEW}))
-    storage.set_ui_user_role(user_id, role.id)
+    # A second administrator, otherwise demoting the only one is refused.
+    admin = ensure_admin_role(storage)
+    storage.create_ui_user("zweiter", "h", "", datetime.now(UTC), role_id=admin)
+    assert storage.change_ui_user_role(user_id, role.id, datetime.now(UTC)) is AdminOutcome.OK
     assert _rpc(client, ready, "tools/list").status_code == 403
     assert client.get("/ui/maintenance").status_code == 403
 

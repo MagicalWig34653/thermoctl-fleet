@@ -145,6 +145,8 @@ case "$1" in
       *url-parts*)
         [[ "${STUB_URL_FAIL:-0}" == 1 ]] && { echo "Adresse mit Zusätzen" >&2; exit 1; }
         printf 'db.test\n3307\nfleetdb\nfleetuser\n' ;;
+      *count-users*) echo "${STUB_USERS:-0}" ;;
+      *create-user*) echo "${args#*create-user }" > "$STUB/created_user" ;;
       *url-password*)
         [[ "${STUB_URL_PASSWORD_FAIL:-0}" == 1 ]] && exit 1
         printf '%sx' "$STUB_URL_PASSWORD" ;;
@@ -528,7 +530,7 @@ def test_setup_asks_for_the_name_of_the_password_secret(
     # Prompts need a terminal; everything but the secret name comes from the answers file.
     master, slave = pty.openpty()
     try:
-        os.write(master, b"\n\nmy_db_secret\n")  # stack name, image tag, secret name
+        os.write(master, b"\n\n\nmy_db_secret\n")  # stack name, image tag, mail server, secret name
         result = subprocess.run(  # noqa: S603 -- fixed argument list
             [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
              "--answers-file", str(answers), "--stack", "t", "--tag", "sha-2222222",
@@ -1038,6 +1040,40 @@ def test_settings_says_where_a_value_is_changed_and_when_it_applies(
     assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
 
 
+def _table_keys() -> list[tuple[str, str, bool]]:
+    """(key, type, is secret) for every setting --info can show."""
+
+    rows = [
+        line.split("\t")
+        for line in (SWARM / "config-extra.tsv").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    return [(row[0], row[2], row[9] == "1") for row in rows]
+
+
+@pytest.mark.parametrize(("key", "kind", "secret"), _table_keys())
+def test_info_says_for_every_setting_where_it_really_lives(
+    stub: dict[str, str], key: str, kind: str, secret: bool
+) -> None:
+    info = _ok(_run("settings.sh", stub, "--info", key))
+    if secret:
+        # Never "in the env file" right under "never in the file" (M1).
+        assert "nur in der Env-Datei" not in info
+        assert "steht im Docker-Secret" in info
+        holder = {"DB_PASSWORD": "DB_PASSWORD_SECRET", "FLEET_TOTP_KEY": "FLEET_TOTP_SECRET"}
+        assert holder.get(key, "FLEET_ALERTS_SECRET") in info
+        # The script cannot know the value, so it must not call it empty.
+        assert "Aktuell:" not in info and "Default:" not in info
+        # The TOTP key must not be presented as something to swap.
+        assert ("keine Anmeldung mit Code" in info) == (key == "FLEET_TOTP_KEY")
+        assert ("nach dem nächsten Rollout" in info) == (key != "FLEET_TOTP_KEY")
+    elif kind == "readonly":
+        assert "nur in der Env-Datei" in info and "nur an" in info
+        assert "Rollout" not in info.split("Wirkung:")[1]
+    else:
+        assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
+
+
 def test_the_notes_in_the_menu_promise_nothing_in_the_web_ui(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
@@ -1143,6 +1179,7 @@ def test_a_missing_env_file_is_explained(stub: dict[str, str], script: str) -> N
     result = _run(script, stub)
     assert result.returncode != 0
     _explains(result.stderr, "Konfiguration", stub["FLEET_SWARM_ENV"])
+    assert "Die Datei mit der Konfiguration gibt es nicht." in result.stderr
     # A typo in --env-file must not send people to setup.sh first.
     assert "den Pfad prüfen" in result.stderr and "setup.sh" in result.stderr
 
@@ -1193,3 +1230,306 @@ def test_no_message_shows_a_value_from_the_file(stub: dict[str, str]) -> None:
     result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
     assert result.returncode != 0
     assert marker not in result.stdout + result.stderr
+
+
+# --- A half-finished env file is named in German and repaired by setup.sh (card F7C96276) ---
+
+_REQUIRED = ("FLEET_STACK", "FLEET_IMAGE_TAG", "FLEET_NODE_ID", "FLEET_TOTP_SECRET",
+             "FLEET_ALERTS_SECRET")
+_HALF_ENV = (
+    "FLEET_PUBLIC_URL=https://fleet.example.org\nFLEET_UI_TRUSTED_PROXIES=10.0.0.0/24\n"
+    "DB_HOST=db.test\nDB_PORT=3306\nDB_NAME=fleet\nDB_USER=fleet\n"
+)
+
+
+def _setup_on(stub: dict[str, str], tmp_path: Path, env_text: str, *args: str,
+              answers: str = "CHECK_NETWORK=dbnet\n") -> tuple[
+                  subprocess.CompletedProcess[str], Path]:
+    """setup.sh --non-interactive on an env file that already exists."""
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    target = tmp_path / "half.env"
+    target.write_text(env_text)
+    answers_file = tmp_path / "answers"
+    answers_file.write_text(answers + f"DB_PASSWORD={DB_PASSWORD}\n")
+    result = _run("setup.sh", stub, "--non-interactive", "--env-file", str(target),
+                  "--answers-file", str(answers_file), "--tag", "sha-2222222", *args)
+    return result, target
+
+
+def test_setup_names_what_a_half_finished_env_file_lacks_and_repairs_it(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup_on(stub, tmp_path, _HALF_ENV)
+    out = _ok(result)
+    assert "Die Konfiguration ist unvollständig" in out
+    assert f"Ort: {target}" in out
+    for key in ("FLEET_STACK", "FLEET_NODE_ID", "FLEET_TOTP_SECRET", "FLEET_ALERTS_SECRET"):
+        assert key in out
+    text = target.read_text()
+    for line in ("FLEET_STACK=fleet", "FLEET_NODE_ID=NODE1", "FLEET_TOTP_SECRET=fleet_totp_v1",
+                 "FLEET_ALERTS_SECRET=fleet_alerts_v1", "FLEET_IMAGE_TAG=sha-2222222",
+                 "FLEET_PUBLIC_URL=https://fleet.example.org"):
+        assert line in text
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+    assert (Path(stub["STUB"]) / "secret_fleet_totp_v1").exists()
+
+
+def test_setup_treats_the_placeholders_of_the_template_as_missing(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # What a hand copy of .env.example leaves behind.
+    copied = _HALF_ENV + "".join(
+        f"{key}=<{key.removeprefix('FLEET_')}>\n" for key in _REQUIRED
+    )
+    result, target = _setup_on(stub, tmp_path, copied)
+    out = _ok(result)
+    assert "Die Konfiguration ist unvollständig" in out
+    assert "=<" not in target.read_text()
+    assert "FLEET_STACK=fleet" in target.read_text()
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+
+
+def test_setup_does_not_guess_sqlite_when_the_env_file_never_named_a_database(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup_on(stub, tmp_path, "FLEET_STACK=t\n", "--no-deploy")
+    assert result.returncode != 0
+    out = result.stdout + result.stderr
+    assert "DB_HOST" in out and "Die Konfiguration ist unvollständig" in out
+    assert "Nächster Schritt" in out
+    assert not list(Path(stub["STUB"]).glob("secret_*"))
+    assert target.read_text() == "FLEET_STACK=t\n"
+
+
+def test_setup_stays_quiet_about_a_complete_env_file(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup_on(stub, tmp_path, NEW_ENV + "DB_HOST=\n", "--no-deploy")
+    assert "unvollständig" not in _ok(result)
+
+
+def test_update_points_at_setup_for_a_missing_setting(stub: dict[str, str]) -> None:
+    _set_env(stub, NEW_ENV.replace("FLEET_STACK=t\n", ""))
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "setup.sh" in result.stderr
+
+
+# --- setup.sh asks for the alarm mail and derives the passkey address (card F7C96276, M5/S8) ---
+
+_MAIL = (
+    "FLEET_ALERT_SMTP_HOST=smtp.example.org\nFLEET_ALERT_SMTP_FROM=fleet@example.org\n"
+    "FLEET_ALERT_SMTP_TO=lino@example.org,vaty@example.org\n"
+)
+
+
+def test_setup_takes_the_alarm_mail_settings_and_names_what_is_left(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n" + _MAIL, "--no-deploy")
+    out = _ok(result)
+    text = target.read_text()
+    for line in ("FLEET_ALERT_SMTP_HOST=smtp.example.org", "FLEET_ALERT_SMTP_PORT=587",
+                 "FLEET_ALERT_SMTP_FROM=fleet@example.org",
+                 "FLEET_ALERT_SMTP_TO=lino@example.org,vaty@example.org",
+                 "FLEET_ALERT_SMTP_TLS_MODE=starttls"):
+        assert line in text
+    assert "Alarme gehen per Mail an lino@example.org,vaty@example.org" in out
+    assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
+
+
+def test_setup_warns_that_alarms_go_nowhere_without_a_channel(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy")
+    out = _ok(result)
+    assert "Alarme gehen noch nirgends hin" in out
+    assert "settings.sh" in out
+
+
+@pytest.mark.parametrize(("line", "reason"), [
+    ("FLEET_ALERT_SMTP_FROM=kein-mail", "Absender"),
+    ("FLEET_ALERT_SMTP_TO=a@b.de,kaputt", "Empfänger"),
+    ("FLEET_ALERT_SMTP_TLS_MODE=ssl", "starttls"),
+])
+def test_setup_rejects_a_broken_alarm_mail_answer(
+    stub: dict[str, str], tmp_path: Path, line: str, reason: str
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n" + _MAIL + line + "\n",
+                            "--no-deploy")
+    assert result.returncode != 0
+    assert reason in result.stdout + result.stderr
+    assert not target.exists()
+
+
+def test_setup_derives_the_passkey_address_from_the_public_address(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy")
+    _ok(result)
+    text = target.read_text()
+    assert "FLEET_WEBAUTHN_ORIGIN=https://fleet.example.org\n" in text
+    assert "FLEET_WEBAUTHN_RP_ID=fleet.example.org\n" in text
+    assert "FLEET_WEBAUTHN_RP_NAME=Fleet\n" in text
+
+
+def test_setup_keeps_a_passkey_address_that_was_set_by_hand(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    answers = ANSWERS + "DB_PASSWORD=x\nFLEET_WEBAUTHN_RP_ID=example.org\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    _ok(result)
+    assert "FLEET_WEBAUTHN_RP_ID=example.org\n" in target.read_text()
+
+
+def test_setup_leaves_the_passkey_address_empty_without_a_public_address(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    no_url = ANSWERS.replace("FLEET_PUBLIC_URL=https://fleet.example.org\n", "")
+    answers = no_url + "DB_PASSWORD=x\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    _ok(result)
+    assert "FLEET_WEBAUTHN_ORIGIN=\n" in target.read_text()
+
+
+# --- setup.sh creates the first account (card F7C96276, M6) ----------------------
+
+
+def _setup_with_terminal(
+    stub: dict[str, str], tmp_path: Path, answers: str, typed: bytes
+) -> subprocess.CompletedProcess[str]:
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    del stub["FLEET_SWARM_ENV"]
+    answers_file = tmp_path / "answers"
+    answers_file.write_text(
+        ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\nDB_USER=fleet\n"
+        + f"DB_PASSWORD={DB_PASSWORD}\n" + answers
+    )
+    master, slave = pty.openpty()
+    try:
+        os.write(master, typed)
+        return subprocess.run(  # noqa: S603 -- fixed argument list
+            [BASH, str(SWARM / "setup.sh"), "--env-file", str(tmp_path / "new.env"),
+             "--answers-file", str(answers_file), "--stack", "t", "--tag", "sha-2222222", "--yes"],
+            env=stub, stdin=slave, capture_output=True, text=True, check=False, timeout=60,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def test_setup_creates_the_first_account_when_there_is_none(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # Typed: stack, image tag, mail server (empty), secret name, user name.
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\nlino\n"))
+    assert (Path(stub["STUB"]) / "created_user").read_text().strip() == "lino"
+    assert "Es gibt noch kein Konto" in out
+
+
+def test_setup_leaves_the_first_account_for_later_on_an_empty_answer(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n"))
+    assert not (Path(stub["STUB"]) / "created_user").exists()
+    assert "admin.sh exec python -m fleet.admin create-user" in out
+
+
+def test_setup_does_not_ask_again_when_an_account_exists(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_USERS"] = "2"
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n"))
+    assert not (Path(stub["STUB"]) / "created_user").exists()
+    assert "Es gibt schon 2 Konten" in out
+
+
+def test_setup_without_a_terminal_names_the_command_for_the_first_account(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n")
+    out = _ok(result)
+    assert not (Path(stub["STUB"]) / "created_user").exists()
+    assert "admin.sh exec python -m fleet.admin create-user" in out
+
+
+def test_setup_names_the_backup_for_mariadb(stub: dict[str, str], tmp_path: Path) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n")
+    out = _ok(result)
+    assert "mariadb-dump --single-transaction" in out
+    assert "fleet_totp_key" in out and "fleet_alerts" in out
+    assert "admin.sh backup" not in out
+
+
+def test_setup_names_the_backup_for_sqlite(stub: dict[str, str], tmp_path: Path) -> None:
+    answers = ANSWERS.replace("DB_HOST=db.test\n", "DB_HOST=-\n")
+    out = _ok(_setup(stub, tmp_path, answers)[0])
+    assert "admin.sh backup" in out
+    assert "mariadb-dump" not in out
+
+
+# --- setup.sh reads the certificate pin from the public address (card F7C96276) ----------
+
+_REAL_OPENSSL = shutil.which("openssl") or "/usr/bin/openssl"
+
+
+@pytest.fixture
+def served_certificate(stub: dict[str, str], tmp_path: Path) -> str:
+    """`openssl s_client` answers with a throw-away certificate; everything
+    else is the real openssl. Returns the pin that certificate has."""
+    cert, key = tmp_path / "served.crt", tmp_path / "served.key"
+    subprocess.run(  # noqa: S603 -- fixed argument list
+        [_REAL_OPENSSL, "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+         "-subj", "/CN=fleet.example.org", "-keyout", str(key), "-out", str(cert)],
+        check=True, capture_output=True,
+    )
+    der = subprocess.run(  # noqa: S603 -- fixed argument list
+        [_REAL_OPENSSL, "x509", "-in", str(cert), "-outform", "DER"],
+        check=True, capture_output=True,
+    ).stdout
+    import hashlib
+
+    stand_in = Path(stub["PATH"].split(":")[0]) / "openssl"
+    stand_in.write_text(
+        f'#!/usr/bin/env bash\n[[ "$1" == s_client ]] && {{ cat {cert}; exit 0; }}\n'
+        f'exec {_REAL_OPENSSL} "$@"\n'
+    )
+    stand_in.chmod(0o755)
+    return f"sha256:{hashlib.sha256(der).hexdigest()}"
+
+
+def test_setup_offers_the_pin_of_the_served_certificate(
+    stub: dict[str, str], tmp_path: Path, served_certificate: str
+) -> None:
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n\n"))
+    assert served_certificate in out
+    assert f"FLEET_CERT_FINGERPRINT={served_certificate}" in (tmp_path / "new.env").read_text()
+
+
+def test_setup_without_a_terminal_never_pins_a_certificate_by_itself(
+    stub: dict[str, str], tmp_path: Path, served_certificate: str
+) -> None:
+    result, target = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n", "--no-deploy")
+    out = _ok(result)
+    assert "FLEET_CERT_FINGERPRINT=\n" in target.read_text()
+    assert served_certificate not in target.read_text()
+    assert "Fingerabdruck" in out and "settings.sh" in out
+
+
+def test_setup_takes_a_pin_from_the_answers(stub: dict[str, str], tmp_path: Path) -> None:
+    pin = "sha256:" + "ab" * 32
+    answers = ANSWERS + f"DB_PASSWORD=x\nFLEET_CERT_FINGERPRINT={pin}\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    _ok(result)
+    assert f"FLEET_CERT_FINGERPRINT={pin}\n" in target.read_text()
+
+
+def test_setup_rejects_a_pin_in_the_wrong_format(stub: dict[str, str], tmp_path: Path) -> None:
+    answers = ANSWERS + "DB_PASSWORD=x\nFLEET_CERT_FINGERPRINT=AB:CD\n"
+    result, target = _setup(stub, tmp_path, answers, "--no-deploy")
+    assert result.returncode != 0
+    assert "Fingerabdruck" in result.stdout + result.stderr
+    assert not target.exists()

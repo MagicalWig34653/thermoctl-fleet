@@ -264,7 +264,7 @@ def test_metrics_all_good_and_empty_fleet_wording(storage: Storage) -> None:
 
     empty = build_metrics([], [], {}, {}, NOW)
     assert empty.apartment_count == 0
-    assert empty.reachable_foot == "0 % verbunden"
+    assert empty.reachable_foot == "Noch keine Wohnung"
     assert empty.reachable_ok is False
     assert empty.backup_foot == "Noch keine Wohnung"
 

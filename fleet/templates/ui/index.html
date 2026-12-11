@@ -25,6 +25,10 @@
     <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
 </div>
 
+{% if alerts_nowhere %}
+<div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Alarme gehen noch nirgends hin.</b><p>Meldet sich eine Wohnung nicht mehr, sieht man das nur hier. Eine Alarm-Mail richtet <code>deploy/swarm/settings.sh</code> ein (Bereich Alarme).</p></div></div>
+{% endif %}
+
 <section id="fleet-metrics" class="metrics" aria-label="Portfolio in Zahlen"
          data-ui-view="{{ m | ui_view | tojson | forceescape }}">
     <div class="metric">

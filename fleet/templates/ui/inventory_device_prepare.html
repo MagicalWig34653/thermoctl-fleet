@@ -18,7 +18,7 @@
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
-<p>Modell: {{ device.model }}, Zustand: {{ device.state }}</p>
+<p>Modell: {{ device.model }}, Zustand: {{ device.state | device_state_label }}</p>
 
 <form class="ui-form panel" method="post" action="/ui/inventory/devices/{{ device.id | urlpath }}/prepare">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

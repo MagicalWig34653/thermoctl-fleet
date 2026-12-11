@@ -27,7 +27,7 @@
 #   - kein --generate, keine Platzierungs-, APNs-, GitHub- und S3-Prüfungen: diese Funktionen gibt es nicht.
 #   - Typ "readonly" für FLEET_NODE_ID und Altnamen: ein falscher Manager würde auf leere Daten zeigen.
 #   - --secret-file kennt DB_PASSWORD und FLEET_ALERTS (die beiden Secrets, die man selbst befüllt).
-#   - keine Wirkungsarten "live"/"Neustart": Fleets Oberfläche ändert keine dieser Werte, alle stehen nur in der Datei.
+#   - keine Wirkungsarten "live"/"Neustart": Fleets Oberfläche ändert keine dieser Werte; sie stehen in der Datei, Geheimnisse im Docker-Secret.
 #   - fehlende Optionswerte melden sich auf Deutsch (lib.sh need_value) statt mit der Meldung der Shell.
 
 set -euo pipefail
@@ -659,11 +659,21 @@ item_desc() { # KEY Breite -> "Wert  Zustand" (Wert wird auf die Breite gekürzt
   return 0
 }
 info_text() { # KEY -> Erklärung (lang, falls vorhanden) plus Typ, Default, aktueller Wert
-  local k="$1" h="${T_HELP[$1]:-}"
+  local k="$1" h="${T_HELP[$1]:-}" ref effect
   [ -n "$h" ] || h="${T_SUM[$k]}"
-  printf '%s\n\nTyp:      %s\nDefault:  %s\nAktuell:  %s (%s)\nWirkung:  %s' \
-    "$h" "$(describe_type "$k")" "$(show_val "$k" "$(default_of "$k")")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" \
-    "steht nur in der Env-Datei; wirkt nach dem nächsten Rollout"
+  printf '%s\n\nTyp:      %s\n' "$h" "$(describe_type "$k")"
+  # Ein Geheimnis liegt im Docker-Secret: ohne Default/Aktuell, denn das Skript kennt den Wert nicht.
+  if [ "${T_SECRET[$k]}" = 1 ]; then
+    ref="$(secret_ref "$k")"
+    effect="ein neues Secret wirkt nach dem nächsten Rollout"
+    [ "$ref" != FLEET_TOTP_SECRET ] || effect="nicht ersetzen, sonst gilt keine Anmeldung mit Code mehr"
+    printf 'Wirkung:  steht im Docker-Secret (Name in %s); %s' "$ref" "$effect"
+    return 0
+  fi
+  effect="wirkt nach dem nächsten Rollout"
+  [ "${T_TYPE[$k]}" != readonly ] || effect="dieses Skript zeigt den Wert nur an"
+  printf 'Default:  %s\nAktuell:  %s (%s)\nWirkung:  steht nur in der Env-Datei; %s' \
+    "$(show_val "$k" "$(default_of "$k")")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$effect"
 }
 PARENT_CRUMB=""
 reset_key() {

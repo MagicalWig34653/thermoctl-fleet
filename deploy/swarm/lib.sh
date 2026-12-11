@@ -33,7 +33,7 @@ need_value() { # SCRIPT OPTION WHAT VALUE
 }
 
 missing_env_file() { # PATH
-  die "Die Konfiguration fehlt: die Datei gibt es nicht.
+  die "Die Datei mit der Konfiguration gibt es nicht.
 Ort: $1
 Nächster Schritt: den Pfad prüfen. Stimmt er: bei einer neuen Installation deploy/swarm/setup.sh ausführen, sonst die Datei aus der Sicherung zurücklegen."
 }
@@ -66,7 +66,8 @@ Läuft der Proxy über den veröffentlichten Port, stattdessen $override_file l�
   esac
   die "In der Konfiguration fehlt $1: $what.
 Ort: $file
-Nächster Schritt: $next"
+Nächster Schritt: $next
+Fehlt mehr als eine Angabe, ergänzt deploy/swarm/setup.sh die Datei in einem Zug."
 }
 
 # Optional, untracked: attaches an existing proxy overlay (override.example.yaml).
@@ -107,6 +108,24 @@ read_env() {
     case "$value" in \"*\"|\'*\') value="${value:1:${#value}-2}" ;; esac
     if [[ -n "$value" ]]; then export "$key=$value"; else unset "$key"; fi
   done < "$env_file"
+}
+
+# The pin Fleet gives base stations: sha256: and the SHA-256 of the leaf certificate the public address serves now.
+# Prints nothing when the address does not answer. Only a proposal: whoever runs setup.sh confirms it.
+cert_fingerprint_of() { # https://host[:port]
+  local rest host port der hash
+  rest=${1#https://}; rest=${rest%%/*}; host=${rest%%:*}; port=443
+  [[ "$rest" != *:* ]] || port=${rest##*:}
+  der=$(mktemp)
+  # shellcheck disable=SC2064
+  trap "rm -f -- '$der'" RETURN
+  local bounded=()
+  ! command -v timeout >/dev/null 2>&1 || bounded=(timeout 10)
+  "${bounded[@]+"${bounded[@]}"}" openssl s_client -connect "$host:$port" -servername "$host" </dev/null 2>/dev/null |
+    openssl x509 -outform DER > "$der" 2>/dev/null || true
+  [[ -s "$der" ]] || return 0
+  hash=$(openssl dgst -sha256 -r < "$der" | awk '{ print $1 }')
+  [[ ! "$hash" =~ ^[0-9a-f]{64}$ ]] || printf 'sha256:%s' "$hash"
 }
 
 valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; }

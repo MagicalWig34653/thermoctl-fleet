@@ -9,6 +9,18 @@
 - Grund: Der Avatar gibt Zugriff auf das eigene Konto und, je nach Rolle, auf Benutzer und Server-Einstellungen. Die Eingaben greifen in die bestehenden Funktionen ein, während Betreiber-Vorgaben und vorhandene Installationen Vorrang behalten.
 
 
+## 2026-12-11: Halb fertige `.env` ergänzt setup.sh, es rät kein SQLite (Karte F7C96276)
+
+Leere Werte und `<PLATZHALTER>` aus `.env.example` zählen in `setup.sh` als nicht beantwortet; das Skript nennt sie
+auf Deutsch (Ort, Name, nächster Schritt) und ergänzt sie aus Antworten, Fragen und Vorgaben. Fehlt `DB_HOST` ganz,
+gilt das nur dann als SQLite, wenn das Datenvolumen des Stacks schon existiert; sonst fragt `setup.sh` nach der
+MariaDB. Grund: eine abgebrochene Einrichtung darf nicht stumm eine neue SQLite-Datenbank neben der echten anlegen.
+`GET /` leitet schon seit AEB5B1E5 auf `/ui/`, dafür kein zweiter Weg.
+
+## 2026-12-11: Rollen, Konten, Einladungen ändert `Storage` nur über die geschützten Wege (Karte B67449CE)
+- Entscheidung: Es gibt nur `update_ui_role`, `change_ui_user_role`, `delete_ui_role_checked`, `remove_ui_user` und `redeem_ui_invitation`. Die kurzen Zweitwege sind gelöscht; Tests ändern Rechte über dieselben Methoden wie der Dienst (`tests/conftest.py: set_role_permissions`).
+- Grund: Den Zweitwegen fehlten Schutz des letzten Verwalters, Schreibsperre vor dem Prüfen bzw. das Anlegen des Kontos. Wer sie später aufruft, kann den letzten Verwalter aussperren.
+
 ## 2026-12-10: Fehlende Angaben meldet lib.sh, nicht die Shell; keine „live“-Einstellungen (Karte AEB5B1E5)
 - Entscheidung: In `deploy/swarm` gibt es keine `${VAR:?}` mehr. `lib.sh` (`require_setting`, `need_value`, `missing_env_file`) nennt Angabe, Ort und nächsten Schritt und gibt nie einen Wert aus der Datei aus. In `stack.yaml` und `override.example.yaml` stehen die Variablen ohne Pflicht-Syntax; geprüft wird vorher in den Skripten.
 - Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Fleets Oberfläche ändert keine dieser Werte, alle 29 stehen als `envOnly` in `config-extra.tsv`.

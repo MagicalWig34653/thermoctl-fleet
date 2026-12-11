@@ -20,7 +20,7 @@ from fleet.storage import (
     hash_token,
     upgrade,
 )
-from tests.conftest import login_with_role
+from tests.conftest import login_with_role, set_role_permissions
 
 NOW = datetime.now(UTC)
 
@@ -390,7 +390,7 @@ def test_rollout_detail_hides_actions_without_permission(
     login_with_role(client, storage, role.id)
     assert f"/ui/rollouts/{rollout.id}/cancel" not in client.get(f"/ui/rollouts/{rollout.id}").text
 
-    storage.set_ui_role_permissions(role.id, {Permission.ROLLOUTS_MANAGE})
+    set_role_permissions(storage, role.id, {Permission.ROLLOUTS_MANAGE})
     assert f"/ui/rollouts/{rollout.id}/cancel" in client.get(f"/ui/rollouts/{rollout.id}").text
 
 
@@ -406,7 +406,8 @@ def test_apartment_page_hides_controls_the_role_lacks(client: TestClient, storag
     assert "/tenant-change/confirm" not in page.text
     assert "/restore" not in page.text
 
-    storage.set_ui_role_permissions(
+    set_role_permissions(
+        storage,
         reader.id,
         {Permission.COMMANDS_SEND, Permission.TENANT_CHANGE, Permission.DESIRED_STATE_EDIT},
     )

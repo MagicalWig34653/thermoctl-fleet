@@ -457,10 +457,10 @@ def test_authenticate_accepts_a_naive_utc_now(
 def test_get_valid_session_rejects_when_the_user_was_deleted(
     storage: Storage, user_id: int
 ) -> None:
-    """`Storage.delete_ui_user` cascades to that user's sessions (see its
-    own docstring) -- to exercise `get_valid_session`'s own "the session
-    still exists but the user behind it does not" branch, the user row is
-    removed directly here, without going through that cascade."""
+    """`Storage.remove_ui_user` also deletes that user's sessions -- to
+    exercise `get_valid_session`'s own "the session still exists but the
+    user behind it does not" branch, the user row is removed directly here,
+    without going through that path."""
 
     now = datetime.now(UTC)
     new_session = create_session(storage, user_id, now)
@@ -1538,3 +1538,25 @@ def test_is_passwordless_network_matches_an_ipv4_mapped_ipv6_client(
     monkeypatch.setenv("FLEET_UI_PASSWORDLESS_NETWORKS", "8.8.8.0/24")
     assert is_passwordless_network("::ffff:8.8.8.8") is True
     assert is_passwordless_network("::ffff:9.9.9.9") is False
+
+
+# -- First start: no account exists yet (card F7C96276, M6) -----------------------
+
+
+def test_login_of_a_fresh_installation_says_there_is_no_account_yet(client: TestClient) -> None:
+    _, page = _get_login_form(client)
+    assert "Es gibt noch kein Konto" in page
+    assert "create-user" in page
+    assert "Willkommen zurück" not in page
+
+
+def test_login_with_an_account_does_not_show_the_first_start_hint(
+    client: TestClient, user_id: int
+) -> None:
+    _, page = _get_login_form(client)
+    assert "Es gibt noch kein Konto" not in page
+    assert "Willkommen zurück" in page
+
+
+def test_count_ui_users(storage: Storage, user_id: int) -> None:
+    assert storage.count_ui_users() == 1
