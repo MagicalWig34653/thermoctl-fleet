@@ -261,7 +261,7 @@ def get_ui_notifiers() -> list[Notifier]:
 def login_form(
     request: Request,
     invited: str | None = None,
-    storage: Storage = Depends(get_storage),
+    storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> HTMLResponse:
     """Renders the login form with a fresh pre-session CSRF cookie/field
     pair (P3.0 requirement: "SameSite plus a pre-session CSRF cookie/token

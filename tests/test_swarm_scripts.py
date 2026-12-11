@@ -1387,7 +1387,8 @@ def test_setup_keeps_a_passkey_address_that_was_set_by_hand(
 def test_setup_leaves_the_passkey_address_empty_without_a_public_address(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    answers = ANSWERS.replace("FLEET_PUBLIC_URL=https://fleet.example.org\n", "") + "DB_PASSWORD=x\n"
+    no_url = ANSWERS.replace("FLEET_PUBLIC_URL=https://fleet.example.org\n", "")
+    answers = no_url + "DB_PASSWORD=x\n"
     result, target = _setup(stub, tmp_path, answers, "--no-deploy")
     _ok(result)
     assert "FLEET_WEBAUTHN_ORIGIN=\n" in target.read_text()
