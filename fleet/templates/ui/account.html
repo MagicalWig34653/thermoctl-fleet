@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+{% from "_account_controls.html" import account_error, account_notice, account_proof, passkey_fields %}
+
+{% block title %}Mein Konto – thermoctl-fleet{% endblock %}
+{% block main_class %}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Mein Konto</h1>
+    <p class="subtitle">{{ ui_session.user.display_name or ui_session.user.username }}</p>
+</div></div>
+<div class="account-sections">
+<section class="panel account-card" id="profil" aria-labelledby="profile-heading">
+    <h2 id="profile-heading">Profil</h2>
+    {{ account_notice(notice, notice_section, "profil") }}
+    {{ account_error(error, error_section, "profil") }}
+    <form class="ui-form account-form" method="post" action="/ui/account/profile">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="display-name">Anzeigename</label>
+        <input id="display-name" name="display_name" maxlength="120" autocomplete="name"
+            value="{{ ui_session.user.display_name or '' }}">
+        <label for="account-email">E-Mail-Adresse</label>
+        <input id="account-email" name="email" type="email" maxlength="254" autocomplete="email"
+            value="{{ ui_session.user.email or '' }}">
+        <button class="button primary" type="submit">Profil speichern</button>
+    </form>
+</section>
+<section class="panel account-card" id="geraete" aria-labelledby="devices-heading">
+    <h2 id="devices-heading">Angemeldete Geräte</h2>
+    {{ account_notice(notice, notice_section, "geraete") }}
+    {{ account_error(error, error_section, "geraete") }}
+    <ul class="account-devices">
+        {% for device in devices %}
+        <li class="list-row">
+            <div class="device-info">
+                <strong>{{ "Dieses Gerät" if device.current else device.name }}</strong>
+                <small class="field-help">{% if device.current %}{{ device.name }} · {% endif %}Zuletzt aktiv {{ device.last_seen }}</small>
+            </div>
+            <form method="post" action="/ui/account/devices/revoke">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="session_id" value="{{ device.id }}">
+                <button class="button" type="submit" {% if not device.current %}aria-label="{{ device.name }} abmelden"{% endif %}>Abmelden</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+    {% if devices | length > 1 %}
+    <form method="post" action="/ui/account/devices/revoke">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="button" type="submit">Überall außer hier abmelden</button>
+    </form>
+    {% endif %}
+</section>
+<section class="panel account-card" id="sicherheit" aria-labelledby="security-heading">
+    <h2 id="security-heading">Sicherheit</h2>
+    {{ account_notice(notice, notice_section, "sicherheit") }}
+    <details class="account-disclosure" {% if error_section == "passwort" %}open{% endif %}>
+        <summary id="passwort">Passwort ändern</summary>
+        <p class="field-help">Der Wechsel meldet Sie auf allen Geräten ab.</p>
+        {{ account_error(error, error_section, "passwort") }}
+        <form class="ui-form account-form" method="post" action="/ui/account/password">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="old-password">Bisheriges Passwort</label>
+            <input id="old-password" type="password" name="old_password" autocomplete="current-password" maxlength="1024" required>
+            <label for="new-password">Neues Passwort</label>
+            <input id="new-password" type="password" name="new_password" autocomplete="new-password"
+                minlength="{{ min_password_length }}" maxlength="1024" aria-describedby="password-length" required>
+            <small class="field-help" id="password-length">Mindestens {{ min_password_length }} Zeichen.</small>
+            <label for="new-password-again">Neues Passwort wiederholen</label>
+            <input id="new-password-again" type="password" name="new_password_again" autocomplete="new-password"
+                minlength="{{ min_password_length }}" maxlength="1024" required>
+            {{ account_proof("password-code") }}
+            <div class="account-actions">
+                <button class="button primary" type="submit">Passwort ändern</button>
+                {{ passkey_fields(can_passkey_confirm, "Mit Passkey ändern") }}
+            </div>
+        </form>
+    </details>
+    <details class="account-disclosure" {% if pending or error_section == "authenticator" or notice_section == "authenticator" or fresh %}open{% endif %}>
+        <summary id="authenticator">Authenticator-App neu einrichten</summary>
+        {{ account_notice(notice, notice_section, "authenticator") }}
+        {{ account_error(error, error_section, "authenticator") }}
+        {% if pending %}
+        <p>Scannen Sie den QR-Code mit Ihrer Authenticator-App und geben Sie den neuen Code ein. Der bisherige Eintrag bleibt bis dahin gültig.</p>
+        <img class="totp-qr" src="/ui/account/totp/qr" alt="QR-Code zum Einrichten der Authenticator-App" width="216" height="216">
+        <form class="ui-form account-form" method="post" action="/ui/account/totp/confirm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="new-totp-code">Neuer Bestätigungscode</label>
+            <input id="new-totp-code" name="totp_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+            <div class="account-actions">
+                <button class="button primary" type="submit">Neuen Code bestätigen</button>
+                <button class="button" type="submit" formaction="/ui/account/totp/cancel" formnovalidate>Abbrechen</button>
+            </div>
+        </form>
+        {% else %}
+        <p class="field-help">Richten Sie die App erneut ein, wenn Sie das Gerät gewechselt haben.</p>
+        {% if fresh %}
+        <form method="post" action="/ui/account/totp/start">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="button" type="submit">QR-Code anzeigen</button>
+        </form>
+        {% else %}
+        <a class="button" href="/ui/account?confirm=1#sicherheit">Identität bestätigen</a>
+        {% endif %}
+        {% endif %}
+    </details>
+</section>
+<section class="panel account-card" id="passkeys" aria-labelledby="passkeys-heading">
+    <h2 id="passkeys-heading">Passkeys</h2>
+    {{ account_notice(notice, notice_section, "passkeys") }}
+    {% if credentials %}
+    <ul class="account-devices">
+        {% for credential in credentials %}
+        <li class="list-row"><span>{{ icons.icon("key") }} {{ credential.label }}</span>
+            {% if fresh %}
+            <form method="post" action="/ui/account/webauthn/delete">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="credential_id" value="{{ credential.id.hex() }}">
+                <button type="submit" class="button button--danger">Entfernen</button>
+            </form>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% elif webauthn_enabled %}
+    <p class="field-help">Noch kein Passkey registriert.</p>
+    {% endif %}
+    {% if webauthn_enabled and fresh %}
+    <form id="webauthn-register-reauth-form" class="ui-form account-form">
+        <label for="passkey_label">Bezeichnung</label>
+        <input id="passkey_label" type="text" value="Passkey" maxlength="255" required>
+        <input type="hidden" id="csrf_token" value="{{ csrf_token }}">
+        <p id="webauthn-register-error" class="error" role="alert"></p>
+        <button type="submit" class="button primary">Passkey hinzufügen</button>
+    </form>
+    {% elif webauthn_enabled %}
+    <p class="field-help">Bestätigen Sie Ihre Identität, um Passkeys zu verwalten.</p>
+    <a class="button" href="/ui/account?confirm=1#passkeys">Identität bestätigen</a>
+    {% else %}
+    <p class="field-help">Passkeys sind auf diesem Server noch nicht eingerichtet.</p>
+    {% endif %}
+</section>
+</div>
+{% if show_confirm %}
+<dialog class="account-confirm panel" data-account-confirm open aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Bitte bestätigen Sie, dass Sie es sind</h2>
+    <p class="field-help">Die Bestätigung gilt 5 Minuten, auch für weitere Änderungen an der Anmeldung.</p>
+    {{ account_error(error, error_section, "bestaetigen") }}
+    <form class="ui-form account-form" method="post" action="/ui/account/reauth">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="confirm-password">Passwort</label>
+        <input id="confirm-password" type="password" name="password" autocomplete="current-password" maxlength="1024" autofocus>
+        {{ account_proof("confirm-code") }}
+        <div class="account-actions">
+            <button class="button primary" type="submit">Identität bestätigen</button>
+            {{ passkey_fields(can_passkey_confirm, "Mit Passkey bestätigen") }}
+            <a class="button" href="/ui/account#sicherheit">Abbrechen</a>
+        </div>
+    </form>
+</dialog>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="/ui/static/account.js"></script>
+{% if webauthn_enabled %}<script src="/ui/static/webauthn.js"></script>{% endif %}
+{% endblock %}

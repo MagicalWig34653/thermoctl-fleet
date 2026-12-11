@@ -1,5 +1,18 @@
 # Status
 
+## 2026-12-10: Server-Einstellungen und eigenes Konto (DE463E28)
+
+Das Avatar-Menü führt zu „Mein Konto“, „Benutzer und Rollen“, „Einstellungen“ und „Abmelden“.
+Für Server-Einstellungen prüft Fleet `settings.manage`. Vorhandene Administratoren erhalten
+dieses Recht mit Migration 0027. Server-Einstellungen gelten live. Bei Benachrichtigungen gilt
+der nächste Alarmlauf, bei `.env`-Änderungen gilt weiterhin der nächste Prozessstart. Felder mit
+einer nicht leeren Vorgabe aus der Serverumgebung bleiben in der Oberfläche gesperrt.
+
+„Mein Konto“ bündelt Profil, Passkeys, Authenticator-App, Passwort und angemeldete Geräte. Eine
+erneute Bestätigung gilt fünf Minuten pro Gerät. Passwortwechsel beendet alle Sitzungen.
+Bei einem neuen Authenticator-Schlüssel bleibt der alte bis zum erfolgreich bestätigten Code aktiv.
+
+
 Last updated: 2026-12-11.
 
 ## Walkthrough, backup hint and empty states (2026-12-11, card F7C96276)

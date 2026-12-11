@@ -115,19 +115,22 @@ def encrypt_totp_secret(secret: str, user_id: int, key: bytes) -> str:
     `user_id` as associated data. Returns a base64 string safe to store in
     `ui_users.totp_secret`."""
 
-    aesgcm = AESGCM(key)
+    return encrypt_secret(secret, _associated_data(user_id), key)
+
+
+def encrypt_secret(secret: str, context: bytes, key: bytes) -> str:
     nonce = os.urandom(_NONCE_LENGTH_BYTES)
-    associated_data = _associated_data(user_id)
-    ciphertext = aesgcm.encrypt(nonce, secret.encode("utf-8"), associated_data)
+    ciphertext = AESGCM(key).encrypt(nonce, secret.encode("utf-8"), context)
     return base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
 
 
 def decrypt_totp_secret(blob: str, user_id: int, key: bytes) -> str:
-    """Reverses `encrypt_totp_secret`. Raises `TotpDecryptionError` for any
-    of: wrong key, tampered/truncated ciphertext, or a blob encrypted for a
-    *different* user id (associated-data mismatch -- the "secret swapped
-    between users" case the task calls out explicitly)."""
+    """Decrypts a TOTP secret only in the context of its original user id."""
 
+    return decrypt_secret(blob, _associated_data(user_id), key)
+
+
+def decrypt_secret(blob: str, context: bytes, key: bytes) -> str:
     try:
         raw = base64.urlsafe_b64decode(_pad_b64(blob))
     except ValueError as exc:
@@ -136,9 +139,8 @@ def decrypt_totp_secret(blob: str, user_id: int, key: bytes) -> str:
         raise TotpDecryptionError("TOTP ciphertext is too short to contain a nonce.")
     nonce, ciphertext = raw[:_NONCE_LENGTH_BYTES], raw[_NONCE_LENGTH_BYTES:]
     aesgcm = AESGCM(key)
-    associated_data = _associated_data(user_id)
     try:
-        plaintext = aesgcm.decrypt(nonce, ciphertext, associated_data)
+        plaintext = aesgcm.decrypt(nonce, ciphertext, context)
     except InvalidTag as exc:
         raise TotpDecryptionError(
             "TOTP ciphertext could not be decrypted (wrong key, tampered "
@@ -155,7 +157,9 @@ __all__ = [
     "TOTP_KEY_ENV",
     "TotpDecryptionError",
     "TotpKeyError",
+    "decrypt_secret",
     "decrypt_totp_secret",
+    "encrypt_secret",
     "encrypt_totp_secret",
     "load_totp_key",
 ]

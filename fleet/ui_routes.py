@@ -22,7 +22,9 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from datetime import time as time_of_day
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pydantic
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Form, HTTPException, Request
@@ -30,13 +32,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from fleet import ui_z2m_form, webauthn_auth
 from fleet.age_key_block import AgeKeyBlockError, validate_single_x25519_stanza
 from fleet.alarms import (
+    LogNotifier,
     Notifier,
-    NotifierConfigError,
-    alert_channel_configured,
     load_notifiers_from_env,
 )
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
@@ -45,6 +48,14 @@ from fleet.desired_state_sources import DISPLAY_SOURCES
 from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
+from fleet.server_settings import (
+    CERT_FINGERPRINT,
+    DISPLAY_TIMEZONE,
+    PUBLIC_URL,
+    TRUSTED_PROXIES,
+    notification_channels,
+    read_settings,
+)
 from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
@@ -75,6 +86,7 @@ from fleet.ui_auth import (
     ip_throttle_window_s,
     is_passwordless_network,
     normalize_username,
+    passwordless_client_ip,
     require_permission,
     require_ui_user,
     resolve_client_ip,
@@ -85,7 +97,7 @@ from fleet.ui_auth import (
     webauthn_begin_throttle_key,
     webauthn_begin_throttle_threshold,
 )
-from fleet.ui_format import format_local_datetime
+from fleet.ui_format import display_timezone, format_local_datetime
 from fleet.ui_house import build_house_overview, place_text, status_tone
 from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
@@ -234,31 +246,28 @@ def _set_pre_csrf_cookie(response: Response, value: str) -> None:
     )
 
 
-def get_ui_notifiers() -> list[Notifier]:
-    """FastAPI dependency: the same P2.2 alert channels
-    (`fleet.alarms.load_notifiers_from_env`) used for absence alarms, now
-    also used to fire the "UI account locked" notification (P3.0 round 3).
-    Loaded fresh from `FLEET_ALERT_*` env vars on every call -- deliberately
-    **not** cached the way `fleet.storage.get_storage` caches its `Storage`
-    singleton: a login attempt is not a hot path the way heartbeat
-    ingestion is, and a test that monkeypatches these env vars per test
-    must see the change take effect immediately, not after resetting a
-    shared cache in between.
-
-    **A broken `FLEET_ALERT_*` configuration must not also break login
-    itself** -- unlike `fleet/app.py`'s lifespan (which parses this once,
-    loudly, at process startup, exactly so a bad config is caught before
-    anything else runs), this dependency runs on *every* login POST; a
-    `NotifierConfigError` here is logged and treated as "no notifier
-    configured" (an empty list -- `notify_ui_account_locked` then simply
-    has nothing to call) rather than turned into a 500 for a login attempt
-    that has nothing to do with alerting configuration.
-    """
+def _alert_channel_configured(storage: Storage) -> bool:
+    """True when a real channel is set up (database values, environment first).
+    A broken configuration counts as "no channel": startup refuses it loudly,
+    this only keeps the overview honest."""
 
     try:
+        return any(not isinstance(n, LogNotifier) for n in notification_channels(storage))
+    except (ValueError, SQLAlchemyError):
+        return False
+
+
+def get_ui_notifiers(
+    storage: Annotated[Storage | None, Depends(get_storage)] = None,
+) -> list[Notifier]:
+    """Reads live notifier settings. Bad alert configuration never prevents login."""
+
+    try:
+        if storage is not None:
+            return notification_channels(storage)
         return load_notifiers_from_env(os.environ)
-    except NotifierConfigError:
-        logger.exception(
+    except (ValueError, SQLAlchemyError):
+        logger.error(
             "FLEET_ALERT_* configuration is invalid -- UI account-lock "
             "notifications are disabled until it is fixed (login itself is "
             "unaffected)."
@@ -266,10 +275,16 @@ def get_ui_notifiers() -> list[Notifier]:
         return []
 
 
+def _passwordless_available(request: Request, effective_proxies: str) -> bool:
+    address = passwordless_client_ip(request, effective_proxies)
+    return address is not None and is_passwordless_network(address)
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_form(
     request: Request,
     invited: str | None = None,
+    changed: str | None = None,
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> HTMLResponse:
     """Renders the login form with a fresh pre-session CSRF cookie/field
@@ -279,24 +294,33 @@ def login_form(
     pattern instead)."""
 
     pre_csrf = secrets.token_urlsafe(32)
+    webauthn_enabled = webauthn_auth.is_configured(storage)
+    notice = _INVITE_DONE_NOTICE if invited == "1" else None
+    if changed == "password":
+        notice = (
+            "Passwort geändert. Melden Sie sich mit dem neuen Passwort "
+            "und einem neuen Bestätigungscode oder Passkey an."
+        )
     response = templates.TemplateResponse(
         request,
         "login.html",
         {
             "pre_csrf": pre_csrf,
             "error": None,
-            "notice": _INVITE_DONE_NOTICE if invited == "1" else None,
+            "notice": notice,
             "first_start": storage.count_ui_users() == 0,
-            "webauthn_enabled": webauthn_auth.is_configured(),
-            "passwordless_available": webauthn_auth.is_configured()
-            and is_passwordless_network(resolve_client_ip(request)),
+            "webauthn_enabled": webauthn_enabled,
+            "passwordless_available": webauthn_enabled
+            and _passwordless_available(
+                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+            ),
         },
     )
     _set_pre_csrf_cookie(response, pre_csrf)
     return response
 
 
-def _generic_login_failure_response(request: Request) -> Response:
+def _generic_login_failure_response(request: Request, storage: Storage) -> Response:
     # Same generic response for every failure reason (P3.0 requirement) --
     # a fresh pre-session CSRF pair, same as the GET form, so the form the
     # user is looking at keeps working for a retry. Shared between the
@@ -304,15 +328,18 @@ def _generic_login_failure_response(request: Request) -> Response:
     # below -- both must be indistinguishable from each other too, not
     # just from each other's individual failure reasons.
     new_pre_csrf = secrets.token_urlsafe(32)
+    webauthn_enabled = webauthn_auth.is_configured(storage)
     response: Response = templates.TemplateResponse(
         request,
         "login.html",
         {
             "pre_csrf": new_pre_csrf,
             "error": _GENERIC_LOGIN_ERROR,
-            "webauthn_enabled": webauthn_auth.is_configured(),
-            "passwordless_available": webauthn_auth.is_configured()
-            and is_passwordless_network(resolve_client_ip(request)),
+            "webauthn_enabled": webauthn_enabled,
+            "passwordless_available": webauthn_enabled
+            and _passwordless_available(
+                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+            ),
         },
         status_code=401,
     )
@@ -376,11 +403,13 @@ def login_webauthn_begin(
 
     if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured():
+    if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
     now = datetime.now(UTC)
-    client_ip = resolve_client_ip(request)
+    client_ip = resolve_client_ip(
+        request, trusted_proxies=read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    )
     if not storage.reserve_ip_login_attempt(
         webauthn_begin_throttle_key(client_ip),
         now,
@@ -413,7 +442,8 @@ def login_submit(
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     now = datetime.now(UTC)
-    client_ip = resolve_client_ip(request)
+    proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    client_ip = resolve_client_ip(request, trusted_proxies=proxies)
 
     # Per-IP throttle (P3.0 round 4: **reserve-then-verify**, replacing
     # round 3's check-then-act "is_ip_login_blocked, then record a failure
@@ -435,7 +465,7 @@ def login_submit(
         ip_throttle_window_s(),
         ip_throttle_duration_s(),
     ):
-        return _generic_login_failure_response(request)
+        return _generic_login_failure_response(request, storage)
 
     # P6.2: a non-empty `webauthn_assertion` selects the passkey second
     # factor instead of `totp_code` -- never both (a malformed/missing
@@ -450,7 +480,7 @@ def login_submit(
         except ValueError:
             parsed_challenge_id = None
         if parsed_challenge_id is None:
-            return _generic_login_failure_response(request)
+            return _generic_login_failure_response(request, storage)
         user = authenticate(
             storage,
             username,
@@ -465,7 +495,9 @@ def login_submit(
             # Owner decision 2026-10-03: from a configured external network,
             # a passkey alone suffices -- but only when no password was
             # typed at all; a typed password is always verified as usual.
-            passwordless=password == "" and is_passwordless_network(client_ip),
+            passwordless=password == "" and _passwordless_available(
+                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+            ),
         )
     else:
         user = authenticate(
@@ -473,14 +505,19 @@ def login_submit(
         )
 
     if user is None:
-        return _generic_login_failure_response(request)
+        return _generic_login_failure_response(request, storage)
 
     # Give this request's reservation back -- a legitimate, successful
     # login must not spend down the IP's failure budget (P3.0 round 4:
     # "a legitimate user is not penalised for their successful attempt").
     storage.release_ip_login_attempt(client_ip, now)
 
-    new_session = create_session(storage, user.id, now)
+    new_session = create_session(
+        storage, user.id, now, user_agent=request.headers.get("user-agent"),
+        expected_credentials=(user.password_hash, user.totp_secret),
+    )
+    if new_session is None:
+        return _generic_login_failure_response(request, storage)
     response: Response = RedirectResponse(url="/ui/", status_code=303)
     _set_session_cookie(response, new_session.token)
     # The pre-session pair authorized nothing beyond this one POST; clearing
@@ -686,36 +723,11 @@ def logout(
 # -- passkeys / WebAuthn account management (P6.2) -----------------------------------
 
 
-@router.get("/account/webauthn", response_class=HTMLResponse)
-def webauthn_account_page(
-    request: Request,
-    authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
-    storage: Storage = Depends(get_storage),  # noqa: B008
-) -> HTMLResponse:
-    """Lists the logged-in user's registered passkeys and offers the
-    "register a new one" / "remove" actions (task requirement: "credentials
-    listable and removable in the UI")."""
-
-    credentials = storage.list_webauthn_credentials(authenticated.user.id)
-    response = templates.TemplateResponse(
-        request,
-        "webauthn_account.html",
-        {
-            "ui_session": authenticated,
-            "csrf_token": authenticated.session.csrf_token,
-            "credentials": credentials,
-            "webauthn_enabled": webauthn_auth.is_configured(),
-        },
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
 @router.post("/account/webauthn/register/begin")
 def webauthn_register_begin(
     request: Request,
     csrf_token: str = Form(...),
-    totp_code: str = Form(...),
+    totp_code: str = Form(default=""),
     authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
@@ -736,20 +748,24 @@ def webauthn_register_begin(
     del request
     if not check_csrf(authenticated.session.csrf_token, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured():
+    if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
+
+    from fleet.ui_account import recently_confirmed
 
     now = datetime.now(UTC)
     user = authenticated.user
-    try:
-        totp_secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
-    except (TotpKeyError, TotpDecryptionError):
-        logger.exception("Could not decrypt TOTP secret for user %r during re-auth.", user.username)
-        raise HTTPException(status_code=403, detail="Re-authentication failed.") from None
-
-    matched_step = verify_totp(totp_secret, totp_code, now, user.last_totp_step)
-    if matched_step is None or not storage.record_ui_login_success(user.id, matched_step):
-        raise HTTPException(status_code=403, detail="Re-authentication failed.")
+    if not recently_confirmed(authenticated, now):
+        # Keep the original account's fresh TOTP re-check for direct callers.
+        try:
+            totp_secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
+        except (TotpKeyError, TotpDecryptionError):
+            raise HTTPException(status_code=403, detail="Re-authentication failed.") from None
+        matched_step = verify_totp(totp_secret, totp_code, now, user.last_totp_step)
+        if matched_step is None or not storage.record_ui_login_success(
+            user.id, matched_step, expected_secret=user.totp_secret,
+        ):
+            raise HTTPException(status_code=403, detail="Re-authentication failed.")
 
     options_json = webauthn_auth.begin_registration(
         storage, user, authenticated.session.token_hash, now
@@ -770,7 +786,7 @@ def webauthn_register_complete(
     del request
     if not check_csrf(authenticated.session.csrf_token, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured():
+    if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
     stripped_label = label.strip()[:255] or "Passkey"
@@ -820,12 +836,17 @@ def webauthn_delete_credential(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid credential id.") from None
 
+    from fleet.ui_account import recently_confirmed
+
+    if not recently_confirmed(authenticated, datetime.now(UTC)):
+        return RedirectResponse("/ui/account?confirm=1#sicherheit", status_code=303)
+
     deleted = storage.delete_webauthn_credential(raw_credential_id, authenticated.user.id)
     if deleted:
         storage.write_webauthn_credential_audit_log(
             authenticated.user.username, "deleted", raw_credential_id, ""
         )
-    return RedirectResponse(url="/ui/account/webauthn", status_code=303)
+    return RedirectResponse(url="/ui/account?saved=passkey_removed#passkeys", status_code=303)
 
 
 @dataclass(frozen=True)
@@ -884,7 +905,7 @@ def index(
             "csrf_token": authenticated.session.csrf_token,
             "overview": overview,
             "list_view": list_view,
-            "alerts_nowhere": not alert_channel_configured(os.environ),
+            "alerts_nowhere": not _alert_channel_configured(storage),
         },
     )
     response.headers["Cache-Control"] = "no-store"
@@ -1447,7 +1468,6 @@ def apartment_edit_submit(
 # unset, the result page shows a clear hint instead of inventing one.
 # -----------------------------------------------------------------------------
 
-FLEET_PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
 # Format (fixed by P5.0, docs/STATUS.md's own P5.0 section):
 # `sha256:<64 lowercase hex characters>` -- the SHA-256 digest of the fleet
 # server's own leaf certificate's raw DER bytes. This value is passed
@@ -1455,7 +1475,6 @@ FLEET_PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
 # it is the *agent*'s pin to check, not this service's own), but must match
 # what `agent.transport.parse_certificate_fingerprint` accepts, or a
 # correctly-configured device would reject its own cloud.
-_FLEET_CERT_FINGERPRINT_ENV = "FLEET_CERT_FINGERPRINT"
 
 
 @router.get("/inventory/devices/{device_id}/prepare", response_class=HTMLResponse)
@@ -1535,8 +1554,9 @@ def device_prepare_submit(
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    fleet_address = os.environ.get(FLEET_PUBLIC_URL_ENV)
-    certificate_fingerprint = os.environ.get(_FLEET_CERT_FINGERPRINT_ENV)
+    settings = read_settings(storage, PUBLIC_URL, CERT_FINGERPRINT)
+    fleet_address = settings.get(PUBLIC_URL)
+    certificate_fingerprint = settings.get(CERT_FINGERPRINT)
     registration_file_json: str | None = None
     if fleet_address and certificate_fingerprint:
         registration_file_json = AgentRegistrationFile(
@@ -3392,6 +3412,11 @@ def apartment_detail(
     return response
 
 
+def _request_timezone(request: Request) -> ZoneInfo:
+    provider = request.app.dependency_overrides.get(get_storage, get_storage)
+    return ZoneInfo(read_settings(provider(), DISPLAY_TIMEZONE)[DISPLAY_TIMEZONE])
+
+
 def install_security_headers(app: object) -> None:
     """Registers the `/ui`-scoped security-header middleware on `app`
     (a `fastapi.FastAPI` instance -- typed `object` here only to avoid a
@@ -3411,10 +3436,22 @@ def install_security_headers(app: object) -> None:
 
     @app.middleware("http")  # type: ignore[attr-defined,untyped-decorator]
     async def _security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
-        response = await call_next(request)
+        path = request.url.path
+        zone_token = None
+        if path.startswith("/ui/") and SESSION_COOKIE_NAME in request.cookies:
+            if not path.startswith("/ui/static/"):
+                try:
+                    zone = await run_in_threadpool(_request_timezone, request)
+                    zone_token = display_timezone.set(zone)
+                except (SQLAlchemyError, ZoneInfoNotFoundError, ValueError):
+                    logger.error("Fleet display time zone unavailable. Using Europe/Berlin.")
+        try:
+            response = await call_next(request)
+        finally:
+            if zone_token is not None:
+                display_timezone.reset(zone_token)
         # Every response, API and UI alike (sim findings 20/21).
         response.headers["X-Content-Type-Options"] = "nosniff"
-        path = request.url.path
         if path == "/healthz" or path.startswith("/v1/"):
             # JSON only, never framed or rendered: the strictest policy.
             response.headers["Content-Security-Policy"] = "default-src 'none'"
@@ -3438,8 +3475,10 @@ def install_security_headers(app: object) -> None:
         return response
 
 
-# The "Nutzer und Rollen" pages (F11) register on this router. Imported last
+# The "Benutzer und Rollen" pages (F11) register on this router. Imported last
 # because that module imports `router` and `templates` from here.
+import fleet.ui_account  # noqa: E402,F401
 import fleet.ui_external  # noqa: E402,F401
 import fleet.ui_maintenance  # noqa: E402,F401
+import fleet.ui_settings  # noqa: E402,F401
 import fleet.ui_users_routes  # noqa: E402,F401

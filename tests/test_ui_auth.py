@@ -128,6 +128,8 @@ def test_migration_0005_creates_and_removes_ui_tables(tmp_path: object) -> None:
         "failure_window_started_at",
         "created_at",
         "role_id",  # migration 0020
+        "display_name",
+        "email",
     }
     ui_session_columns = {col["name"] for col in inspect(engine).get_columns("ui_sessions")}
     assert ui_session_columns == {
@@ -138,6 +140,9 @@ def test_migration_0005_creates_and_removes_ui_tables(tmp_path: object) -> None:
         "created_at",
         "expires_at",
         "last_seen_at",
+        "user_agent",
+        "reauthenticated_at",
+        "pending_totp_secret",
     }
     ui_login_throttle_columns = {
         col["name"] for col in inspect(engine).get_columns("ui_login_throttle")

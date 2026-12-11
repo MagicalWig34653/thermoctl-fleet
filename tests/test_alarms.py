@@ -1258,14 +1258,3 @@ def test_all_rows_poisoned_and_old_still_raises_the_absence_alarm(
     with caplog.at_level(logging.WARNING):
         assert storage.get_latest_heartbeat(APARTMENT) is None
     assert "no longer validates" in caplog.text
-
-
-def test_alert_channel_configured_knows_real_channels_only() -> None:
-    from fleet.alarms import alert_channel_configured
-
-    assert not alert_channel_configured({})
-    assert alert_channel_configured({"FLEET_ALERT_WEBHOOK_URLS": "https://hooks.example.org/x"})
-    smtp = {"FLEET_ALERT_SMTP_HOST": "smtp.example.org", "FLEET_ALERT_SMTP_FROM": "a@example.org"}
-    # Host without recipients is a broken setup, not a channel.
-    assert not alert_channel_configured(smtp)
-    assert alert_channel_configured({**smtp, "FLEET_ALERT_SMTP_TO": "b@example.org"})

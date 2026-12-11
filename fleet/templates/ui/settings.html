@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen – thermoctl-fleet{% endblock %}
+{% block main_class %}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Einstellungen</h1>
+    <p class="subtitle">Adresse, Anmeldung und Benachrichtigungen für diesen Fleet-Server.</p></div></div>
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if saved %}<p class="notice notice--success" role="status">Einstellungen gespeichert.</p>{% endif %}
+{% if available %}
+<form class="settings-form" method="post" action="/ui/settings">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="revision" value="{{ revision }}">
+    {% for title, rows in sections %}
+    <section class="panel account-card settings-section" aria-labelledby="settings-{{ loop.index }}">
+        <h2 id="settings-{{ loop.index }}">{{ title }}</h2>
+        <div class="ui-form settings-fields">
+            {% for row in rows %}
+            {% set f = row.field %}
+            {% set disabled = row.locked or f.kind == "derived" %}
+            <div class="settings-field">
+                <label for="{{ f.name }}">{{ f.label }}</label>
+                {% if f.kind == "tls" and not row.locked %}
+                <select id="{{ f.name }}" name="{{ f.name }}" aria-describedby="{{ f.name }}-info">
+                    <option value="starttls"{% if row.value == "starttls" %} selected{% endif %}>STARTTLS</option>
+                    <option value="implicit"{% if row.value == "implicit" %} selected{% endif %}>TLS (direkt)</option>
+                </select>
+                {% else %}
+                <input id="{{ f.name }}" name="{{ f.name }}"
+                    type="{{ f.kind if f.kind in ('password', 'url', 'number', 'email') else 'text' }}"
+                    {% if not f.secret %}value="{{ row.value }}"{% endif %}
+                    {% if f.kind == "number" %}min="1" step="1"{% endif %}
+                    {% if f.secret %}autocomplete="new-password"{% endif %}
+                    maxlength="{{ f.length }}" aria-describedby="{{ f.name }}-info"
+                    {% if disabled %}disabled{% endif %}>
+                {% endif %}
+                <small class="field-help" id="{{ f.name }}-info">
+                    {% if row.locked %}Durch .env vorgegeben. Ändern Sie den Wert in der Serverkonfiguration.
+                    {% elif f.kind == "derived" %}Aus der öffentlichen Adresse abgeleitet.
+                    {% elif f.secret and row.configured %}Gespeichert. Eingabe ersetzt den bisherigen Wert.
+                    {% elif f.secret %}Kein Wert gespeichert. {{ f.help }}
+                    {% else %}{{ f.help }}{% endif %}
+                </small>
+                {% if f.secret and row.configured and not row.locked %}
+                <label class="settings-clear">
+                    <input type="checkbox" name="clear_{{ f.name }}" value="1"> Gespeicherten Wert entfernen
+                </label>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    <button class="button primary" type="submit">Einstellungen speichern</button>
+</form>
+{% endif %}
+{% endblock %}

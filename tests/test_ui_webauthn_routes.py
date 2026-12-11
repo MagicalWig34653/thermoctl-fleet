@@ -476,7 +476,7 @@ def test_register_complete_happy_path_creates_a_listable_credential(
     account_page = client.get("/ui/account/webauthn")
     assert account_page.status_code == 200
     assert "My Test Key" in account_page.text
-    assert credential_id.hex() in account_page.text
+    assert storage.get_webauthn_credential(credential_id) is not None
 
 
 def test_register_complete_rejects_replayed_challenge(
@@ -512,12 +512,24 @@ def test_register_complete_rejects_replayed_challenge(
     assert second.status_code == 400
 
 
+def _confirm_account(
+    client: TestClient, storage: Storage, username: str, password: str, secret: str, csrf: str,
+) -> None:
+    _reset_totp_replay_watermark(storage, username)
+    result = client.post("/ui/account/reauth", data={
+        "csrf_token": csrf, "password": password, "totp_code": _totp_now(secret, datetime.now(UTC)),
+    })
+    assert result.status_code == 200 and "Identität bestätigt" in result.text
+
+
 def test_delete_credential_removes_it_and_is_audited(
     client: TestClient, password: str, totp_secret: str, user_id: int, storage: Storage
 ) -> None:
     credential_id, _authenticator, csrf_token = _register_passkey_via_http(
         client, password, totp_secret, storage
     )
+
+    _confirm_account(client, storage, USERNAME, password, totp_secret, csrf_token)
 
     response = client.post(
         "/ui/account/webauthn/delete",
@@ -568,6 +580,9 @@ def test_delete_credential_cannot_remove_another_users_credential(
     other_account_page = other_client.get("/ui/account/webauthn")
     other_csrf = _extract_hidden_field(other_account_page.text, "csrf_token")
 
+    _confirm_account(
+        other_client, storage, "other-landlord", other_password, other_totp_secret, other_csrf
+    )
     response = other_client.post(
         "/ui/account/webauthn/delete",
         data={"csrf_token": other_csrf, "credential_id": credential_id.hex()},
@@ -993,3 +1008,70 @@ def test_login_form_shows_the_passwordless_hint_only_in_a_known_network(
     assert re.search(r'id="password"[^>]*required', known_html) is None
     assert 'id="passwordless-hint"' not in other_html
     assert re.search(r'id="password"[^>]*required', other_html) is not None
+
+@pytest.mark.parametrize("configured_via_env", [False, True])
+@pytest.mark.parametrize("mapped", [False, True])
+def test_proxy_address_is_not_a_known_client_when_peer_is_unverified(
+    client: TestClient,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    storage: Storage,
+    known_network_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    configured_via_env: bool,
+    mapped: bool,
+) -> None:
+    from fleet.server_settings import TRUSTED_PROXIES
+
+    credential_id, authenticator, _ = _register_passkey_via_http(
+        client, password, totp_secret, storage
+    )
+    monkeypatch.delenv(TRUSTED_PROXIES, raising=False)
+    peer = f"::ffff:{KNOWN_EXTERNAL_IP}" if mapped else KNOWN_EXTERNAL_IP
+    behind_proxy = _client_from(storage, peer)
+    if configured_via_env:
+        # A request without a forwarded client is a proxy peer, not proof
+        # of membership in the known client's network.
+        monkeypatch.setenv(TRUSTED_PROXIES, KNOWN_EXTERNAL_IP)
+    else:
+        storage.change_fleet_settings({TRUSTED_PROXIES: KNOWN_EXTERNAL_IP})
+        behind_proxy.headers["X-Forwarded-For"] = OTHER_EXTERNAL_IP
+    assert _passwordless_attempt(behind_proxy, authenticator, credential_id) == 401
+    assert 'id="passwordless-hint"' not in behind_proxy.get("/ui/login").text
+    assert _passwordless_attempt(behind_proxy, authenticator, credential_id, password) == 303
+
+
+def test_reauth_passkey_failure_does_not_authorize_totp_setup(
+    client: TestClient,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    storage: Storage,
+) -> None:
+    credential_id, authenticator, csrf_token = _register_passkey_via_http(
+        client,
+        password,
+        totp_secret,
+        storage,
+    )
+    begin = client.post("/ui/account/reauth/passkey", data={"csrf_token": csrf_token})
+    assert begin.status_code == 200
+    options = begin.json()
+    wrong_origin = authenticator.get_assertion(
+        rp_id(),
+        base64url_to_bytes(options["challenge"]),
+        "https://other.invalid",
+        credential_id,
+    )
+    refused = client.post(
+        "/ui/account/reauth",
+        data={
+            "csrf_token": csrf_token,
+            "webauthn_assertion": wrong_origin,
+            "webauthn_challenge_id": options["fleetChallengeId"],
+        },
+    )
+    assert refused.status_code == 400
+    assert "Der Passkey konnte nicht bestätigt werden." in refused.text
+    assert client.post("/ui/account/totp/start", data={"csrf_token": csrf_token}).status_code == 403

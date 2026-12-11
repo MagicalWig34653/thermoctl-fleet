@@ -51,10 +51,7 @@ h1,h2,h3,p{margin:0}
 .sidebar-bottom{margin-top:auto;flex-shrink:0}
 .service-note{margin:20px 12px;padding-top:17px;border-top:1px solid var(--border);font-size:10px;color:var(--fleet-muted-text)}
 .dot{display:inline-block;width:6px;height:6px;background:var(--success);border-radius:50%;margin-right:6px}
-.account{display:flex;align-items:center;gap:10px;padding:13px 10px 0;border-top:1px solid var(--border)}
 .avatar{height:32px;width:32px;border-radius:50%;background:var(--muted);display:grid;place-items:center;font-size:10px;font-weight:600}
-.account span{font-size:12px}
-.account small{display:block;font-size:10px;color:var(--fleet-muted-text)}
 .shell{margin-left:var(--side)}
 .topbar{position:sticky;top:0;z-index:10;height:60px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px;background:color-mix(in srgb,var(--background) 85%,transparent);backdrop-filter:blur(18px)}
 .breadcrumb{font-size:12px;color:var(--fleet-muted-text)}
@@ -437,10 +434,6 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .account-card{max-width:700px}
 .privacy{margin-top:20px;font-size:11px;color:var(--fleet-muted-text);display:flex;gap:8px;align-items:center}
 .privacy svg{width:15px}
-.account-passkeys{margin-top:20px}
-.account-passkeys .list-row>span:first-child{display:flex;align-items:center;gap:8px}
-.account-passkeys .list-row svg{width:16px;height:16px;color:var(--green)}
-.account-passkeys .ui-form{margin-top:17px}
 .mobile-menu{display:none}
 
 /* ======================================================================
@@ -453,8 +446,8 @@ dialog::backdrop{background:color-mix(in oklch, var(--foreground) 33%, transpare
 .dialog-content label{display:block;font-size:12px;margin-top:16px}
 .dialog-content input,.dialog-content select{display:block;width:100%;margin-top:6px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
-.ui-form .button--danger,.account-passkeys .button--danger,.table-wrap .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
-.ui-form .button--danger:hover,.account-passkeys .button--danger:hover,.table-wrap .button--danger:hover{background:var(--redbg)}
+.ui-form .button--danger,.account-card .button--danger,.table-wrap .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
+.ui-form .button--danger:hover,.account-card .button--danger:hover,.table-wrap .button--danger:hover{background:var(--redbg)}
 .toast{position:fixed;bottom:25px;left:calc(50% + 100px);transform:translateX(-50%);background:var(--primary);color:var(--primary-foreground);padding:13px 20px;border-radius:9px;font-size:12px;box-shadow:0 5px 25px color-mix(in oklch, var(--foreground) 13%, transparent);z-index:100;max-width:90vw}
 .skip{position:fixed;top:-80px;left:20px;z-index:100;background:var(--background);padding:10px}
 .skip:focus{top:10px}
@@ -671,11 +664,6 @@ html:not(.js) .js-only{display:none}
 /* -- utilities (draft inline styles turned into classes) -- */
 .crumb-sep{padding:0 13px;color:var(--fleet-muted-text)}
 .service-note .service-stand{padding-left:12px;display:block;margin-top:4px}
-.account{color:inherit}
-.account-gear{margin-left:auto;display:flex;color:var(--fleet-muted-text)}
-.account-gear svg{width:17px;height:17px}
-.account-text{min-width:0}
-.account-text span,.account-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .map-hint{margin-top:10px}
 .results-count{margin-top:14px}
 .mt-16{margin-top:16px}
@@ -694,13 +682,7 @@ html:not(.js) .js-only{display:none}
 .text-button{font:inherit;font-size:12px;cursor:pointer}
 a.text-button{color:var(--foreground)}
 
-/* -- sidebar: logout form inside the account block, mobile close link -- */
-.account-wrap{border-top:1px solid var(--border);padding-top:13px}
-.account-wrap .account{border-top:0;padding-top:0}
-.logout-form{margin:10px 0 0}
-.logout-button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--fleet-muted-text);font-size:12px;padding:8px 10px;border-radius:7px;text-align:left}
-.logout-button:hover{background:var(--muted)}
-.logout-button svg{width:16px;height:16px}
+/* -- mobile close link -- */
 .sidebar-close{display:none}
 .mobile-menu{color:inherit}
 .topbar .bell-dot{position:relative}
@@ -771,11 +753,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .task-list .issue-top{gap:10px}
 @media(max-width:900px){.building>*{min-width:0}}
 
-/* -- review round 1 --
- * Sidebar scrolls internally when the viewport is shorter than its content;
- * the account block no longer has the (dead) theme/gear icon. */
+/* The sidebar scrolls internally if its content is taller than the viewport. */
 .sidebar{overflow-y:auto}
-.account-text{flex:1}
 .muted-cell{color:var(--fleet-muted-text)}
 .external-page{grid-template-columns:minmax(0,1fr)}
 .external-table .tiny{display:block}
@@ -959,3 +938,80 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 /* The grant just issued: after the phone cards, whose `tr:last-child` would
    otherwise paint the (last, new) card white around its marked cells. */
 .table-wrap tbody tr.is-new,.table-wrap tbody tr.is-new td,.table-wrap tbody tr.is-new:hover{background:var(--mint)}
+
+.avatar-menu{position:relative}
+.avatar-menu summary{cursor:pointer;list-style:none}
+.avatar-menu summary::-webkit-details-marker{display:none}
+.avatar-menu .avatar-toggle{width:44px;height:44px;border-radius:50%}
+.avatar-menu-panel{
+  position:absolute;z-index:11;right:0;top:calc(100% + 6px);
+  display:grid;width:min(230px, calc(100vw - 32px));padding:5px;
+  border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--card, var(--background));
+  box-shadow:0 6px 24px color-mix(in oklch, var(--shade) 65%, transparent);
+}
+.avatar-menu-panel a,.avatar-menu-panel button{
+  display:flex;align-items:center;gap:9px;min-height:44px;width:100%;
+  padding:0 10px;border:0;border-radius:6px;color:var(--foreground);
+  background:transparent;font:inherit;text-align:left;cursor:pointer;
+}
+.avatar-menu-panel a:hover,.avatar-menu-panel button:hover,
+.avatar-menu-panel a[aria-current]{background:var(--muted)}
+.avatar-menu-panel .logout-form{border-top:1px solid var(--border);margin:3px 0 0;padding-top:3px}
+
+.settings-form,.account-sections{display:grid;gap:16px;justify-items:start}
+.settings-section,.account-sections .account-card{width:100%;margin:0}
+.settings-section h2{margin-bottom:14px}
+.settings-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.settings-field{display:grid;align-content:start;gap:5px;min-width:0}
+.settings-field input,.settings-field select{width:100%}
+.settings-field input:disabled{opacity:1;color:var(--fleet-muted-text);background:var(--muted)}
+.field-help{font-size:.875rem;color:var(--fleet-muted-text);overflow-wrap:anywhere}
+.settings-field .settings-clear{display:flex;align-items:center;gap:8px;font-size:.875rem}
+.settings-field .settings-clear input{width:auto}
+@media (max-width:767px){.settings-fields{grid-template-columns:1fr}}
+
+.account-card{scroll-margin-top:76px}
+.account-card h2,.account-confirm h2{margin-bottom:10px}
+.account-card > .field-help + .button{margin-top:12px}
+.account-form{margin-top:12px;gap:7px;max-width:520px}
+.account-form > button{justify-self:start;margin-top:8px}
+.account-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.account-devices{padding:0;margin:0 0 12px;list-style:none}
+.account-devices .list-row{gap:8px;padding:12px 0}
+.account-devices .device-info{min-width:0}
+.device-info small{display:block}
+.account-devices svg{vertical-align:middle}
+.account-disclosure{border-top:1px solid var(--border);padding:4px 0 12px}
+.account-disclosure summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:600;scroll-margin-top:75px}
+.account-disclosure summary + .notice{margin-top:10px}
+.account-disclosure p,.account-confirm p{margin-bottom:9px}
+.totp-qr{display:block;width:216px;max-width:100%;height:auto;image-rendering:pixelated}
+.account-confirm{
+  position:fixed;inset:0;margin:auto;max-height:calc(100dvh - 32px);width:min(520px,calc(100% - 32px));
+  overflow:auto;color:var(--foreground);background:var(--card, var(--background));
+}
+.account-confirm::backdrop{background:var(--shade)}
+.account-form input[autocomplete="one-time-code"]{max-width:13em}
+.account-form [role="alert"]:empty{display:none}
+.account-card button:disabled{opacity:.7;cursor:default}
+#einladung{scroll-margin-top:76px}
+.settings-field input:not([type="checkbox"]),.account-form input:not([type="hidden"]){
+  min-height:44px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;
+  color:var(--foreground);background:var(--background);
+}
+.settings-field input:disabled{background:var(--muted);color:var(--fleet-muted-text)}
+.notice--success{background:var(--success-surface);border-color:var(--success)}
+.notice.error,.notice--success{font-size:.875rem}
+.permissions-cell{white-space:normal;overflow-wrap:anywhere}
+
+.account-sections .notice[role="alert"]{scroll-margin-top:80px}
+.account-disclosure:target{scroll-margin-top:80px}
+.settings-form,.account-sections,.account-confirm{
+  --account-control-line:color-mix(in srgb, var(--foreground) 47%, var(--background));
+}
+.settings-form select,.settings-field input:not([type="checkbox"]):not(:disabled),
+.account-form input:not([type="hidden"]),.account-card .button:not(.primary):not(:disabled):not(.button--danger),
+.account-confirm .button:not(.primary){
+  border-color:var(--account-control-line);
+}

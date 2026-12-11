@@ -61,7 +61,7 @@ import os
 import re
 import secrets
 import uuid
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -433,6 +433,8 @@ class UiUserRecord(Base):
     # side door into the agent API or vice versa).
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     # Argon2 encoded hash (`argon2.PasswordHasher().hash(...)`) -- carries its
     # own salt and parameters, nothing else is stored alongside it.
     password_hash: Mapped[str] = mapped_column(Text(), nullable=False)
@@ -588,6 +590,16 @@ class UiSessionRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reauthenticated_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    pending_totp_secret: Mapped[str | None] = mapped_column(Text(), nullable=True)
+
+
+class FleetSettingRecord(Base):
+    __tablename__ = "fleet_settings"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text(), nullable=False)
 
 
 class WebauthnCredentialRecord(Base):
@@ -7815,7 +7827,9 @@ class Storage:
             )
             return True
 
-    def record_ui_login_success(self, user_id: int, totp_step: int) -> bool:
+    def record_ui_login_success(
+        self, user_id: int, totp_step: int, *, expected_secret: str | None = None,
+    ) -> bool:
         """Atomically resets the failure counter and any lock, and records
         `totp_step` as the new TOTP replay watermark -- but **only** if
         `totp_step` is strictly newer than whatever is already stored
@@ -7864,6 +7878,8 @@ class Storage:
             # (no `rowcount`) even for a Core UPDATE, which always actually
             # returns a `CursorResult` at runtime -- narrowed explicitly
             # rather than silencing the check.
+            if expected_secret is not None:
+                statement = statement.where(UiUserRecord.totp_secret == expected_secret)
             result = cast(CursorResult[Any], session.execute(statement))
             return bool(result.rowcount and result.rowcount > 0)
 
@@ -8074,6 +8090,147 @@ class Storage:
                 )
             )
 
+    # -- server settings -------------------------------------------------------
+
+    def fleet_settings(self, names: Collection[str]) -> dict[str, str]:
+        with self.session() as session:
+            rows = session.scalars(
+                select(FleetSettingRecord).where(FleetSettingRecord.name.in_(names))
+            )
+            return {row.name: row.value for row in rows}
+
+    def change_fleet_settings(
+        self, changes: dict[str, str | None],
+        validate: Callable[[dict[str, str], dict[str, str]], None] | None = None,
+    ) -> None:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            values = {row.name: row for row in session.scalars(select(FleetSettingRecord))}
+            previous = {name: row.value for name, row in values.items()}
+            candidate = previous.copy()
+            for name, value in changes.items():
+                if value is None:
+                    candidate.pop(name, None)
+                else:
+                    candidate[name] = value
+            if validate is not None:
+                validate(previous, candidate)
+            for name, value in changes.items():
+                row = values.get(name)
+                if value is None:
+                    if row is not None:
+                        session.delete(row)
+                elif row is None:
+                    session.add(FleetSettingRecord(name=name, value=value))
+                else:
+                    row.value = value
+
+    # -- own account -----------------------------------------------------------
+
+    def update_ui_profile(self, user_id: int, display_name: str, email: str) -> None:
+        with self.session() as session:
+            user = session.get(UiUserRecord, user_id)
+            if user is not None:
+                user.display_name = display_name or None
+                user.email = email or None
+
+    def change_ui_password(
+        self, user_id: int, session_id: int, previous_hash: str, new_hash: str
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            user = session.get(UiUserRecord, user_id)
+            current = session.get(UiSessionRecord, session_id)
+            if (
+                user is None or user.password_hash != previous_hash
+                or current is None or current.user_id != user_id
+            ):
+                return False
+            user.password_hash = new_hash
+            session.execute(delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id))
+            return True
+
+    def mark_ui_reauthenticated(
+        self, user_id: int, session_id: int, now: datetime, expected_secret: str
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            record = session.get(UiSessionRecord, session_id)
+            user = session.get(UiUserRecord, user_id)
+            if (
+                record is None or record.user_id != user_id
+                or user is None or user.totp_secret != expected_secret
+            ):
+                return False
+            record.reauthenticated_at = naive_utc(now)
+            record.pending_totp_secret = None
+            return True
+
+    def stage_ui_totp(
+        self, user_id: int, session_id: int, encrypted: str | None, fresh_since: datetime
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            current = session.get(UiSessionRecord, session_id)
+            if (
+                current is None or current.user_id != user_id
+                or current.reauthenticated_at is None
+                or current.reauthenticated_at < fresh_since
+            ):
+                return False
+            if encrypted is None or current.pending_totp_secret is None:
+                current.pending_totp_secret = encrypted
+            return True
+
+    def replace_ui_totp(
+        self, user_id: int, session_id: int, pending: str, fresh_since: datetime,
+        encrypted: str, step: int,
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            current = session.get(UiSessionRecord, session_id)
+            user = session.get(UiUserRecord, user_id)
+            if (
+                user is None or current is None or current.user_id != user_id
+                or current.pending_totp_secret != pending
+                or current.reauthenticated_at is None
+                or current.reauthenticated_at < fresh_since
+            ):
+                return False
+            user.totp_secret = encrypted
+            user.last_totp_step = step
+            session.execute(
+                update(UiSessionRecord)
+                .where(UiSessionRecord.user_id == user_id)
+                .values(pending_totp_secret=None, reauthenticated_at=None)
+            )
+            return True
+
+    def list_active_ui_sessions(
+        self, user_id: int, now: datetime, idle_timeout_s: float
+    ) -> list[UiSessionRecord]:
+        at = naive_utc(now)
+        with self.session() as session:
+            rows = list(session.scalars(
+                select(UiSessionRecord)
+                .where(
+                    UiSessionRecord.user_id == user_id, UiSessionRecord.expires_at >= at,
+                    UiSessionRecord.last_seen_at >= at - timedelta(seconds=idle_timeout_s),
+                )
+                .order_by(UiSessionRecord.last_seen_at.desc(), UiSessionRecord.id.desc())
+            ))
+            session.expunge_all()
+            return rows
+
+    def revoke_ui_sessions(self, user_id: int, *, session_id: int, others: bool = False) -> int:
+        target = UiSessionRecord.id != session_id if others else UiSessionRecord.id == session_id
+        with self.session() as session:
+            self._begin_exclusive(session)
+            result = cast(CursorResult[Any], session.execute(
+                delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id, target)
+            ))
+            return result.rowcount
+
     # -- ui sessions (P3.0) -------------------------------------------------------
 
     def create_ui_session(
@@ -8083,9 +8240,20 @@ class Storage:
         csrf_token: str,
         now: datetime,
         absolute_lifetime_s: float,
-    ) -> None:
+        *,
+        user_agent: str | None = None,
+        expected_credentials: tuple[str, str] | None = None,
+    ) -> bool:
         normalized_now = naive_utc(now)
         with self.session() as session:
+            if expected_credentials is not None:
+                self._begin_exclusive(session)
+                user = session.get(UiUserRecord, user_id)
+                if (
+                    user is None or (user.password_hash, user.totp_secret) != expected_credentials
+                    or (user.locked_until is not None and user.locked_until >= MANUAL_LOCK_UNTIL)
+                ):
+                    return False
             session.add(
                 UiSessionRecord(
                     token_hash=token_hash,
@@ -8094,8 +8262,10 @@ class Storage:
                     created_at=normalized_now,
                     expires_at=normalized_now + timedelta(seconds=absolute_lifetime_s),
                     last_seen_at=normalized_now,
+                    user_agent=user_agent,
                 )
             )
+            return True
 
     def get_ui_session_by_token_hash(self, token_hash: str) -> UiSessionRecord | None:
         with self.session() as session:

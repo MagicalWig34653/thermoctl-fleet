@@ -1,15 +1,17 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 
-{% block title %}Nutzer und Rollen – thermoctl-fleet{% endblock %}
+{% block title %}Benutzer und Rollen – thermoctl-fleet{% endblock %}
 {% block main_class %}{% endblock %}
-{% block crumb %}Nutzer und Rollen{% endblock %}
+{% block crumb %}Benutzer und Rollen{% endblock %}
 
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>Nutzer und Rollen.</h1><p class="subtitle">Legen Sie fest, wer was in dieser Oberfläche tun darf, und laden Sie neue Personen ein.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>Benutzer und Rollen</h1><p class="subtitle">Legen Sie fest, wer was in dieser Oberfläche tun darf.</p></div>
+    <a class="button primary" href="#einladung">{{ icons.icon("plus") }} Benutzer einladen</a>
+</div>
 
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+{% if notice %}<p class="notice notice--success" role="status">{{ notice }}</p>{% endif %}
 
 <section class="panel" aria-labelledby="users-heading">
     <h2 id="users-heading">Konten</h2>
@@ -60,8 +62,8 @@
     </table></div>
 </section>
 
-<section class="panel" aria-labelledby="invite-heading">
-    <h2 id="invite-heading">Person einladen</h2>
+<section class="panel" id="einladung" aria-labelledby="invite-heading">
+    <h2 id="invite-heading">Benutzer einladen</h2>
     <p class="subtitle">Sie erhalten einen Link, den Sie der Person weitergeben. Passwort und Bestätigungscode legt die Person selbst fest. Der Link gilt 24 Stunden und nur einmal.</p>
     <form class="ui-form" method="post" action="/ui/users/invite">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -69,7 +71,7 @@
             <input type="text" id="invite-username" name="username" maxlength="255" required autocomplete="off">
         </label>
         <label for="invite-role"><span class="field-label-text">Rolle</span>
-            <select id="invite-role" name="role_id">{% for role in roles %}<option value="{{ role.id }}">{{ role.name }}</option>{% endfor %}</select>
+            <select id="invite-role" name="role_id" required><option value="" selected disabled>Rolle auswählen</option>{% for role in roles %}<option value="{{ role.id }}">{{ role.name }}</option>{% endfor %}</select>
         </label>
         <button class="button primary" type="submit">Einladung erstellen</button>
     </form>
@@ -94,6 +96,8 @@
         </tbody>
     </table></div>
     <p class="tiny muted">Aus Sicherheitsgründen wird der Link nach dem Erstellen nicht mehr angezeigt. Ziehen Sie die Einladung zurück und erstellen Sie eine neue, falls der Link verloren ging.</p>
+    {% else %}
+    <p class="field-help">Keine offenen Einladungen.</p>
     {% endif %}
 </section>
 
@@ -105,7 +109,7 @@
         {% for role in roles %}
         <tr>
             <td><strong>{{ role.name }}</strong></td>
-            <td data-label="Darf">{{ role.permissions | join(", ") }}</td>
+            <td data-label="Darf" class="permissions-cell">{{ role.permissions | join(", ") }}</td>
             <td data-label="Konten">{{ role.members }}</td>
             <td data-label="Aktionen">
                 <a class="button small" href="/ui/users/roles/{{ role.id }}/edit">Bearbeiten</a>

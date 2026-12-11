@@ -24,7 +24,7 @@ import logging
 import os
 import re
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sse_starlette.sse import EventSourceResponse
 
 from fleet.age_key_block import AgeRecipientError, validate_age_recipient
-from fleet.alarms import Notifier, check_absence_alarms, load_notifiers_from_env
+from fleet.alarms import check_absence_alarms
 from fleet.auth import (
     require_apartment_reauth_old_token,
     require_apartment_token,
@@ -56,6 +56,7 @@ from fleet.hardening import (
 from fleet.maintenance_mcp import pending_maintenance
 from fleet.maintenance_mcp import router as maintenance_router
 from fleet.rollout import advance_all_rollouts
+from fleet.server_settings import notification_channels
 from fleet.storage import (
     RecordCommandResultOutcome,
     Storage,
@@ -201,34 +202,17 @@ _DIAGNOSTIC_BUNDLE_RETENTION_CHECK_INTERVAL_ENV = (
 _DEFAULT_DIAGNOSTIC_BUNDLE_RETENTION_CHECK_INTERVAL_S = 3600.0
 
 
-async def _alarm_check_loop(  # pragma: no cover
-    interval_s: float, notifiers: Sequence[Notifier]
-) -> None:
-    # Thin scheduling wrapper, deliberately untested here (an infinite loop
-    # with a real `asyncio.sleep` would either need a real wait in the test
-    # suite or an artificial construction that tests the wrapper instead of
-    # anything real) -- the logic it calls, `check_absence_alarms`, is fully
-    # covered with an injected clock in `tests/test_alarms.py`, per the work
-    # package's own instruction that only the loop wrapper may carry this
-    # pragma. `get_storage()` failures (e.g. a missing `FLEET_DATABASE_URL`)
-    # are caught so a misconfiguration logs instead of silently killing the
-    # background task forever -- `notifiers` itself is parsed once, in
-    # `lifespan`, *before* this task ever starts (see there for why).
-    #
-    # `check_absence_alarms` is entirely synchronous, blocking I/O
-    # (SQLAlchemy, `httpx`, `smtplib` -- none of it `async`) -- cross-review:
-    # calling it directly on this coroutine would run it *on the event
-    # loop*, so a hanging SMTP server (up to its own timeout, see
-    # `fleet.alarms.SmtpConfig.timeout_s`) would freeze every other request
-    # the fleet service is serving for that whole time. Running it via
-    # `asyncio.to_thread` keeps it off the event loop -- the loop stays
-    # responsive to every other request regardless of how slow a single
-    # notifier is.
+def _check_configured_alarms() -> None:
+    storage = get_storage()
+    check_absence_alarms(storage, datetime.now(UTC), notification_channels(storage))
+
+
+async def _alarm_check_loop(interval_s: float) -> None:  # pragma: no cover
+    # Resolve settings on every check, off the event loop alongside network
+    # delivery. A configuration that cannot be read is logged and retried.
     while True:
         try:
-            await asyncio.to_thread(
-                check_absence_alarms, get_storage(), datetime.now(UTC), notifiers
-            )
+            await asyncio.to_thread(_check_configured_alarms)
         except Exception:
             logger.exception("Absence alarm check failed")
         await asyncio.sleep(interval_s)
@@ -420,19 +404,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     exercises an endpoint via `TestClient` and never enters this lifespan
     (as most of `tests/test_fleet.py` does not) is unaffected by it.
 
-    **Notifier configuration is parsed here, before the task starts** (cross-
-    review): `load_notifiers_from_env` used to be called from inside
-    `_alarm_check_loop` itself, so a misconfigured alert channel (e.g.
-    `FLEET_ALERT_SMTP_TLS_MODE=plaintext` without the explicit opt-in, or a
-    missing `FLEET_ALERT_SMTP_FROM`) raised *inside* the background task on
-    its very first iteration -- caught by the task's own `except Exception`,
-    logged once, and then the task carried on forever with **no** notifier
-    configured at all, silently, exactly the "alarms still recorded and
-    logged" fallback the module docstring describes for "nothing
-    configured", not for "something configured wrong". Parsing it here
-    instead means a bad configuration raises `NotifierConfigError` straight
-    out of application startup -- loud, not silent -- before the task (and
-    therefore any alarm evaluation at all) ever begins.
+    **Notifier configuration is validated before startup.** The alarm
+    worker then reads the effective settings on each check, so a change
+    saved in the UI is picked up on its next iteration.
 
     **P5.1c, cross-review: rotates the fleet database epoch on every
     service start, before any request is served** (`Storage.rotate_epoch`).
@@ -516,8 +490,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         totp_key()
 
     interval_s = float(os.environ.get(_ALARM_CHECK_INTERVAL_ENV, _DEFAULT_ALARM_CHECK_INTERVAL_S))
-    notifiers = load_notifiers_from_env(os.environ)
-    task = asyncio.create_task(_alarm_check_loop(interval_s, notifiers))
+    await asyncio.to_thread(notification_channels, storage_for_epoch_rotation, warn_if_empty=True)
+    task = asyncio.create_task(_alarm_check_loop(interval_s))
 
     backup_retention_interval_s = float(
         os.environ.get(_BACKUP_RETENTION_INTERVAL_ENV, _DEFAULT_BACKUP_RETENTION_INTERVAL_S)

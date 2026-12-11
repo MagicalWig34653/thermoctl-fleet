@@ -198,9 +198,16 @@ with httpx.Client(base_url="https://fleet.test", verify=tls) as client:
     users = client.get("/ui/users")
     assert users.status_code == 200
     csrf = re.search(r"""name="csrf_token" value="([^"]*)["]""", users.text)[1]
-    role_id = re.search(r"""id="invite-role" name="role_id"><option value="([0-9]+)["]""", users.text)[1]
+    role_select = re.search(
+        r"""<select\b[^>]*\sid="invite-role"[^>]*>(.*?)</select>""", users.text, re.S,
+    )
+    assert role_select is not None, "Die Einladung hat keine Rollenauswahl"
+    admin_option = re.search(
+        r"""<option\b[^>]*\svalue="([0-9]+)"[^>]*>\s*Administrator\s*</option>""", role_select[1],
+    )
+    assert admin_option is not None, "Die Rollenauswahl enthält keinen Administrator"
     invite = client.post("/ui/users/invite", data={
-        "username": "smoke-invite", "role_id": role_id, "csrf_token": csrf,
+        "username": "smoke-invite", "role_id": admin_option[1], "csrf_token": csrf,
     })
     assert invite.status_code == 200
     assert """value="https://fleet.test/ui/invite/""" in invite.text

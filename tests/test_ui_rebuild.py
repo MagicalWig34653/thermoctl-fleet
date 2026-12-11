@@ -279,7 +279,7 @@ def test_shell_has_sidebar_nav_badges_account_and_logout(
     # Active page is marked.
     assert re.search(r'class="nav-link active" href="/ui/" aria-current="page"', html)
     # Account block links to Konto, logout is a CSRF-protected POST form.
-    assert 'class="account" href="/ui/account/webauthn"' in html
+    assert 'href="/ui/account"' in html
     assert re.search(
         r'<form class="logout-form" method="post" action="/ui/logout">\s*'
         r'<input type="hidden" name="csrf_token" value="[^"]+">',
@@ -725,7 +725,7 @@ def test_passwordless_login_keeps_the_hint_and_makes_the_password_optional(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ui_routes, "is_passwordless_network", lambda ip: True)
-    monkeypatch.setattr(webauthn_auth, "is_configured", lambda: True)
+    monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: True)
 
     html = client.get("/ui/login").text
 
@@ -740,10 +740,23 @@ def test_passwordless_login_keeps_the_hint_and_makes_the_password_optional(
     assert "Mit Passkey anmelden" in html and "Mit Passkey bestätigen" in html
 
 
+def test_login_with_passkeys_requires_password_outside_a_known_network(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ui_routes, "is_passwordless_network", lambda ip: False)
+    monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: True)
+
+    html = client.get("/ui/login").text
+
+    assert "oder ohne Passwort" not in html
+    assert "Mit Passkey bestätigen" in html
+    assert re.search(r'name="password"[^>]*required', html)
+
+
 def test_login_without_passkey_support_has_no_passkey_button(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(webauthn_auth, "is_configured", lambda: False)
+    monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: False)
 
     html = client.get("/ui/login").text
 

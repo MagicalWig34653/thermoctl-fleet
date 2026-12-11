@@ -45,6 +45,24 @@
             });
         }
 
+        const avatarMenu = document.querySelector(".avatar-menu");
+        if (avatarMenu) {
+            const avatarToggle = avatarMenu.querySelector("summary");
+            avatarToggle.setAttribute("aria-expanded", String(avatarMenu.open));
+            avatarMenu.addEventListener("toggle", function () {
+                avatarToggle.setAttribute("aria-expanded", String(avatarMenu.open));
+            });
+            document.addEventListener("click", function (event) {
+                if (!avatarMenu.contains(event.target)) avatarMenu.open = false;
+            });
+            avatarMenu.addEventListener("keydown", function (event) {
+                if (event.key === "Escape" && avatarMenu.open) {
+                    avatarMenu.open = false;
+                    avatarToggle.focus();
+                }
+            });
+        }
+
         // A select change performs the same GET as the visible submit button.
         document.querySelectorAll("form[data-autosubmit] select").forEach(function (select) {
             select.addEventListener("change", function () {

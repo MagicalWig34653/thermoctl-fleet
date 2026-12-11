@@ -1,5 +1,13 @@
 # Entscheidungen
 
+## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
+
+- Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Start- und Infrastrukturwerte bleiben beim bestehenden Server-Menü.
+- Benachrichtigungszugänge werden mit dem vorhandenen Installationsschlüssel verschlüsselt, je Feld gebunden und bei `rotate-totp-key` mit umgestellt. SMTP und Webhooks übernehmen die Einstellung für den nächsten Alarmlauf. Die Zeitzone betrifft die Anzeige. Die einstellbaren Grenzwerte betreffen ausbleibende Meldungen externer Instanzen und veraltete Sicherungen.
+- Die Passwortlos-Freigabe verwendet die Proxy- und Netzkonfiguration des Servers. Mit ausschließlich in der Oberfläche eingetragenen Proxys ist ein Passwort erforderlich. Die Adresse eines Proxys zählt ohne bestätigte Client-Adresse nie als bekanntes Client-Netz. Die Proxy-Einstellungen der Oberfläche gelten für das Anmeldelimit.
+- Für „Mein Konto“ bestätigt Fleet die Identität für fünf Minuten pro Sitzung. Ein Passwortwechsel erfordert immer das alte Passwort und einen zweiten Faktor und meldet alle Sitzungen ab. Ein neuer Authenticator-Schlüssel bleibt bis zur erfolgreichen Prüfung des ersten neuen Codes verschlüsselt in der aktuellen Sitzung.
+- Grund: Der Avatar gibt Zugriff auf das eigene Konto und, je nach Rolle, auf Benutzer und Server-Einstellungen. Die Eingaben greifen in die bestehenden Funktionen ein, während Betreiber-Vorgaben und vorhandene Installationen Vorrang behalten.
+
 
 ## 2026-12-11: Halb fertige `.env` ergänzt setup.sh, es rät kein SQLite (Karte F7C96276)
 

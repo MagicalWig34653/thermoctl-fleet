@@ -28,7 +28,7 @@ UNKNOWN_ROLE = "Die gewählte Rolle existiert nicht."
 SELF_ROLE_CHANGE = "Sie können Ihre eigene Rolle nicht ändern."
 SELF_REMOVAL = "Sie können sich nicht selbst entfernen."
 LAST_USER_MANAGER = (
-    "Dies ist das letzte Konto mit der Berechtigung zur Nutzerverwaltung und bleibt erhalten."
+    "Dies ist das letzte Konto mit der Berechtigung zur Benutzerverwaltung und bleibt erhalten."
 )
 UNKNOWN_USER = "Das Konto existiert nicht."
 ROLE_IN_USE = (
@@ -39,7 +39,7 @@ ROLE_NAME_TAKEN = "Eine Rolle mit diesem Namen gibt es bereits."
 ROLE_NAME_EMPTY = "Der Name der Rolle darf nicht leer sein."
 ROLE_NAME_TOO_LONG = "Der Name der Rolle ist zu lang (höchstens 100 Zeichen)."
 LAST_MANAGER_ROLE = (
-    "Diese Änderung würde dazu führen, dass niemand mehr Nutzer und Rollen verwalten "
+    "Diese Änderung würde dazu führen, dass niemand mehr Benutzer und Rollen verwalten "
     "darf. Sie wurde nicht gespeichert."
 )
 
@@ -76,8 +76,9 @@ PERMISSION_LABELS: dict[Permission, tuple[str, str]] = {
         "Updates verteilen",
         "Rollouts anlegen, abbrechen und fortsetzen.",
     ),
+    Permission.SETTINGS_MANAGE: ("Server-Einstellungen verwalten", "Server-Einstellungen ändern"),
     Permission.USERS_MANAGE: (
-        "Nutzer und Rollen verwalten",
+        "Benutzer und Rollen verwalten",
         "Rollen, Einladungen und Konten verwalten.",
     ),
     Permission.MAINTENANCE_MCP: (

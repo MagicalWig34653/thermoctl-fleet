@@ -136,13 +136,10 @@
                     </button>
 
                     {% if webauthn_enabled %}
-                    {# P6.2: a passkey is an alternative to the password + code, not an
-                       extra field -- `webauthn.js` fills the two hidden fields above
-                       and submits this same form, leaving `totp_code` empty. One
-                       button for both steps (webauthn.js addresses it by id). #}
-                    <div class="separator"><span data-step-only="1">oder ohne Passwort</span><span class="js-only" data-step-only="2">oder anders bestätigen</span></div>
+                    {# The password requirement comes from the deployment's trusted networks. #}
+                    <div class="separator"><span data-step-only="1">{{ "oder ohne Passwort" if passwordless_available else "oder mit Passkey bestätigen" }}</span><span class="js-only" data-step-only="2">oder anders bestätigen</span></div>
                     <button class="button" type="button" id="webauthn-login-button">
-                        {{ icons.icon("key") }}<span data-step-only="1">Mit Passkey anmelden</span><span class="js-only" data-step-only="2">Mit Passkey bestätigen</span>
+                        {{ icons.icon("key") }}<span data-step-only="1">{{ "Mit Passkey anmelden" if passwordless_available else "Passwort mit Passkey bestätigen" }}</span><span class="js-only" data-step-only="2">Mit Passkey bestätigen</span>
                     </button>
                     <p class="passkey-hint"><span data-step-only="1">Touch ID, Face ID oder Sicherheitsschlüssel</span><span class="js-only" data-step-only="2">Mit einem bereits eingerichteten Passkey fortfahren.</span></p>
                     <p id="webauthn-error" class="error" role="alert"></p>
