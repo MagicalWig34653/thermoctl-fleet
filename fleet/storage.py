@@ -251,6 +251,12 @@ class HeartbeatRecord(Base):
     payload_json: Mapped[str] = mapped_column(Text(), nullable=False)
 
 
+class DeviceExistsError(ValueError):
+    """`register_device` for a hardware id that is already registered. A
+    `ValueError` still, so older callers keep working; the UI turns it into
+    a German sentence."""
+
+
 class StorageWearDayRecord(Base):
     """eMMC wear telemetry, one row per gateway and UTC day (card 027AE586,
     migration 0024). Kept apart from `heartbeats` (90-day retention): the
@@ -5240,7 +5246,7 @@ class Storage:
 
         with self.session() as session:
             if session.get(DeviceRecord, device_id) is not None:
-                raise ValueError(f"Device {device_id!r} already exists.")
+                raise DeviceExistsError(f"Device {device_id!r} already exists.")
             record = DeviceRecord(
                 id=device_id,
                 model=model,

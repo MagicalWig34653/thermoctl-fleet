@@ -40,7 +40,7 @@ from fleet.desired_state_sources import DISPLAY_SOURCES
 from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
-from fleet.storage import COMMAND_EXPIRY, Storage, get_storage
+from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
@@ -86,6 +86,7 @@ from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,
     DEFAULT_APARTMENT_STATE,
+    DEVICE_LIFECYCLE_LABELS,
     MAX_APARTMENT_ID_LENGTH,
     MAX_DEVICE_ID_LENGTH,
     MAX_DEVICE_MODEL_LENGTH,
@@ -159,6 +160,9 @@ templates.env.filters["ui_view"] = jsonable_encoder
 # split into two path segments at the routing layer). Used for every link
 # to `/ui/apartments/{id}` -- `index.html` (P3.1) and nowhere yet in
 # `apartment.html` itself, which only ever links relatively (`?days=...`).
+templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
+    state, state
+)
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
@@ -1271,6 +1275,13 @@ def register_device_submit(
             acquisition_date=parsed_date,
             image_version=image_version.strip(),
             watchdog_version=watchdog_version.strip(),
+        )
+    except DeviceExistsError:
+        return _inventory_response(
+            request, storage, authenticated, device_filter=None,
+            error=f"Diese Hardware-ID ist schon registriert: {id.strip()}. "
+            "Jede Basisstation hat eine eigene.",
+            status_code=400,
         )
     except ValueError as exc:
         return _inventory_response(
