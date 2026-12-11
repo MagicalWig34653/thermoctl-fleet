@@ -33,7 +33,12 @@ from fastapi.templating import Jinja2Templates
 
 from fleet import ui_z2m_form, webauthn_auth
 from fleet.age_key_block import AgeKeyBlockError, validate_single_x25519_stanza
-from fleet.alarms import Notifier, NotifierConfigError, load_notifiers_from_env
+from fleet.alarms import (
+    Notifier,
+    NotifierConfigError,
+    alert_channel_configured,
+    load_notifiers_from_env,
+)
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.desired_state_sources import DISPLAY_SOURCES
@@ -879,6 +884,7 @@ def index(
             "csrf_token": authenticated.session.csrf_token,
             "overview": overview,
             "list_view": list_view,
+            "alerts_nowhere": not alert_channel_configured(os.environ),
         },
     )
     response.headers["Cache-Control"] = "no-store"

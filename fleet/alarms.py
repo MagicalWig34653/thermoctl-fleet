@@ -444,6 +444,18 @@ def _parse_smtp_notifier(env: Mapping[str, str]) -> SmtpNotifier | None:
     )
 
 
+def alert_channel_configured(env: Mapping[str, str]) -> bool:
+    """True when at least one real channel (webhook or mail) is set up --
+    without logging, so a page can ask on every view. A broken
+    configuration counts as "no channel": startup already refuses it
+    loudly (`load_notifiers_from_env`), this only keeps the page honest."""
+
+    try:
+        return _parse_webhook_notifier(env) is not None or _parse_smtp_notifier(env) is not None
+    except NotifierConfigError:
+        return False
+
+
 def load_notifiers_from_env(env: Mapping[str, str]) -> list[Notifier]:
     """Builds the active notifier list from environment variables (project
     owner decision, 2026-09-24): `FLEET_ALERT_WEBHOOK_URLS` (comma
