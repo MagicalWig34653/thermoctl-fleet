@@ -1,5 +1,23 @@
 # Status
 
+## Abnahme f-1528f8be nachgebessert (2026-12-12, Karte F7C96276)
+
+`docs/EINRICHTUNG.md` und `docs/PROXY.md` gehören jetzt zum Branch `deploy` (Test: jedes dort genannte Dokument wird
+mitgeliefert). Image- und Watchdog-Version sind beim Registrieren freiwillig („unbekannt“). Nach „Bestätigen und
+zuweisen“ sagt die Seite, was zugeordnet wurde und was als Nächstes passiert. Der Text zum Bestätigungscode
+widerspricht sich nicht mehr.
+
+## Port-Firewall, Durchlauf bis „Wohnung verbunden“ (2026-12-12, Karte F7C96276)
+
+`setup.sh` setzt die Port-Firewall nach Rückfrage selbst (`deploy/swarm/firewall.sh`, `DOCKER-USER` und `INPUT`,
+systemd-Unit) und prüft von außen am Paketzähler der Regel. Halbe `.env`: auch Datenbank und öffentliche Adresse
+werden benannt. Kein „Vorbereiten“-Knopf mehr an einem schon vorbereiteten Gerät. Durchlauf von null bis zur
+verbundenen Wohnung: `docs/einrichtung-mitschrift-2026-12-12.md`.
+
+Offen: die systemd-Unit ist nicht auf einem echten Debian mit Neustart geprüft; der Weg mit echtem Systemabbild
+(flashen, einschalten) ist nicht geprüft. Aufgefallen (nicht geändert): Die Erreichbarkeits-Leiste streckt die vorhandenen Minuten auf die volle
+Breite, beschriftet sie aber mit „vor 3 Tagen“.
+
 ## 2026-12-12: Server-Menü und Oberfläche sagen dasselbe (EAB78E5A)
 
 `settings.sh` (Hinweise, `--info`), `config-extra.tsv`, SWARM/BETRIEB, `.env.example` und `entscheidungen.md`

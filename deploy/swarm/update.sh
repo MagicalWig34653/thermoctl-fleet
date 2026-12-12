@@ -115,11 +115,11 @@ CURRENT_IMAGE="${IMAGE_BASE}:${CURRENT_TAG:-?}"
 step "Find the newest image tag"
 TAG_FROM_LOOKUP=0
 if [ -n "$IMAGE_ARG" ]; then
-  say "Using the image from the argument: ${FLEET_IMAGE:-$TAG}"
+  say "Image aus dem Aufruf: ${FLEET_IMAGE:-$TAG}"
 elif [ -z "$TAG" ]; then
   find_newest_sha_tag; TAG_FROM_LOOKUP=1
 else
-  say "Using the tag from --tag: ${TAG}"
+  say "Tag aus --tag: ${TAG}"
 fi
 
 NEW_IMAGE="${FLEET_IMAGE:-${IMAGE_BASE}:${TAG}}"
@@ -270,7 +270,7 @@ if [ "$YES" = 0 ]; then
   read -r answer || answer=""
   case "$answer" in y|Y|yes|j|J|ja) ;; *) echo "Aborted."; exit 1 ;; esac
 else
-  say "Confirmation skipped (--yes)."
+  say "Bestätigung übersprungen (--yes)."
 fi
 
 step "Take the deployment lock and check again"
@@ -305,14 +305,14 @@ if [ -n "$TAG" ]; then
   awk -v tag="$TAG" '/^FLEET_IMAGE_(TAG|REF)=/ { if (!done) print "FLEET_IMAGE_TAG=" tag; done=1; next } {print} END{if(!done) print "FLEET_IMAGE_TAG=" tag}' "$ENV_FILE" > "$TMP"
   cat "$TMP" > "$ENV_FILE"; rm -f "$TMP"
   if grep -q '^FLEET_IMAGE_REF=' "${ENV_FILE}.bak"; then say "FLEET_IMAGE_REF heißt jetzt FLEET_IMAGE_TAG."; fi
-  say "Wrote FLEET_IMAGE_TAG=${TAG} (backup: ${ENV_FILE}.bak)."
+  say "FLEET_IMAGE_TAG=${TAG} geschrieben (Sicherung: ${ENV_FILE}.bak)."
 else
   # A digest has no tag: the env file keeps the reference, so later runs and settings.sh redeploy exactly this.
   TAG_WRITTEN=1
   TMP="$(umask 077; mktemp "${ENV_FILE}.XXXXXX")"
   awk -v ref="$FLEET_IMAGE" '/^FLEET_IMAGE_(TAG|REF)=/ { if (!done) print "FLEET_IMAGE_REF=" ref; done=1; next } {print} END{if(!done) print "FLEET_IMAGE_REF=" ref}' "$ENV_FILE" > "$TMP"
   cat "$TMP" > "$ENV_FILE"; rm -f "$TMP"
-  say "Wrote FLEET_IMAGE_REF=${FLEET_IMAGE} (Image ohne Tag; backup: ${ENV_FILE}.bak)."
+  say "FLEET_IMAGE_REF=${FLEET_IMAGE} geschrieben (Image ohne Tag; Sicherung: ${ENV_FILE}.bak)."
 fi
 
 step "Migrate and start the rolling update (scripts/swarm-deploy.sh)"
@@ -335,4 +335,4 @@ if [ -n "${FLEET_PUBLIC_URL:-}" ]; then
 else
   say "FLEET_PUBLIC_URL is not set in the env file; skipping the public check."
 fi
-say "Done in $(elapsed)."
+say "Fertig nach $(elapsed)."

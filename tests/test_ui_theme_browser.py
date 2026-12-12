@@ -1295,3 +1295,51 @@ def test_the_new_grant_row_is_marked_as_a_whole_card(demo_server: BrowserDemo, w
         )
         assert colours["row"] == colours["mint"] == colours["cell"], colours
         browser.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_active_menu_entry_is_readable_and_the_sidebar_fills_a_long_page(
+    demo_server: BrowserDemo, theme: str
+) -> None:
+    # Acceptance f-a8295936 (B5, B6): a dark screenshot showed a light pill and a short sidebar;
+    # both came from the shot, not the page. This keeps the page honest.
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 700})
+        page.goto(demo_server.base + "/ui/login")
+        page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+        # The menu fades its colours over .15 s: a reading taken at once sees the old theme (the
+        # "unreadable" finding was such a screenshot, taken in the middle of the fade).
+        page.wait_for_timeout(400)
+        active = page.locator("#nav a.nav-link.active")
+        expect(active).to_have_count(1)
+        ratio = page.evaluate(
+            """() => {
+                const link = document.querySelector('#nav a.nav-link.active');
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                const lum = (css) => {
+                    ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+                    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255)
+                        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+                        .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+                };
+                const style = getComputedStyle(link);
+                const pair = [lum(style.color), lum(style.backgroundColor)].sort((a, b) => b - a);
+                return (pair[0] + 0.05) / (pair[1] + 0.05);
+            }"""
+        )
+        assert ratio >= 4.5, (theme, ratio)
+        sidebar = page.locator(".sidebar").bounding_box()
+        assert sidebar is not None
+        assert sidebar["height"] >= 700
+        page.evaluate("document.body.style.minHeight = '2400px'; window.scrollTo(0, 1500)")
+        scrolled = page.locator(".sidebar").bounding_box()
+        assert scrolled is not None and scrolled["y"] == 0
+        browser.close()

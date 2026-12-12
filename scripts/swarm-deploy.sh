@@ -136,4 +136,4 @@ done
 [[ "$state" == complete ]] || { echo 'Migration timeout' >&2; exit 1; }
 docker service logs --raw --tail 3 "${STACK}_migrate" 2>/dev/null || true
 FLEET_REPLICAS=1 docker stack deploy --detach=true --resolve-image never --with-registry-auth "${compose_args[@]}" "$STACK"
-echo "Migration complete; rollout started. Check health before accepting rollout."
+echo "Migration fertig, Rollout gestartet. Vor der Übernahme die Gesundheit prüfen."

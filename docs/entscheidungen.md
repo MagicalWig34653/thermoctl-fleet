@@ -1,5 +1,25 @@
 # Entscheidungen
 
+## 2026-12-12: Versionen beim Registrieren eines Geräts sind freiwillig (Karte F7C96276, Abnahme f-1528f8be B21)
+
+Das Gerät wird angelegt, bevor die Speicherkarte beschrieben ist; Image- und Watchdog-Version kennt dann niemand.
+Leer gelassen wird „unbekannt“ gespeichert. Keine Migration, das Protokollfeld bleibt Pflicht.
+
+## 2026-12-12: Die Port-Firewall setzt `setup.sh` selbst, mit Rückfrage (Karte F7C96276, Abnahme f-e9e7b23f S3/S12)
+
+Eigenes `deploy/swarm/firewall.sh` (Kette `FLEET-FIREWALL` in `DOCKER-USER` und `INPUT`, nur der veröffentlichte
+Port, systemd-Dienst gegen Neustarts). Durchgelassen: die genannte Proxy-Adresse, lo und die Docker-Brücken.
+Antwortet die öffentliche Adresse nach dem Setzen nicht mehr, nimmt `setup.sh` die Regel zurück. „Von außen
+geprüft“ gilt nur, wenn die Regel nach dem Versuch des Betreibers Pakete abgewiesen hat. Grund: Die Regel
+berührt SSH nicht, ein Aussperren vom Server ist damit ausgeschlossen; ersetzt „setup.sh setzt keine Regeln“.
+Die Todolino-Vorlage (Karte 7F49288E) hat keine `${VAR:?}` ohne Text mehr (`deploy` 14725c9d), dort nichts zu tun.
+
+## 2026-12-11: In einer unvollständigen `.env` schlägt die Vorgabe den leeren Vorlagenwert (Karte F7C96276)
+
+Fehlen Kernwerte, gilt die Datei als Kopie der Vorlage oder abgebrochener Lauf: setup.sh fragt alles neu, und ein leerer
+Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im Wegwerf-Swarm (Mitschrift
+`docs/einrichtung-mitschrift-2026-12-11.md`). Grund: sonst blieb die Frage ohne Vorschlag und ohne gültige Eingabe hängen.
+
 ## 2026-12-12: Server-Menü und Oberfläche teilen sich 14 Werte, Umgebung hat Vorrang (Lino, Karte EAB78E5A)
 - Entscheidung: „Oberfläche darf sie ändern, Umgebung hat Vorrang; Server-Menü-Text wird angepasst.“ Kein Verhalten geändert. Die 14 Werte bleiben im Menü; `config-extra.tsv` markiert sie in der Spalte `apply` mit `ui` (12) oder `derived` (2: Passkey-Adresse und -Domain, in der Oberfläche nur abgeleitet angezeigt), `settings.sh` sagt das bei Hinweisen und `--info`. Zeitzone und die zwei Grenzwerte gibt es nur in Oberfläche und `.env`, nicht im Menü.
 - Grund: Menü-Text und Eintrag AEB5B1E5 behaupteten, die Oberfläche ändere keinen dieser Werte (Stand vor DE463E28). `tests/test_swarm_scripts.py` gleicht die Markierung mit `fleet/server_settings.py` ab.

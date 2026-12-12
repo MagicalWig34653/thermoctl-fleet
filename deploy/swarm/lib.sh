@@ -251,17 +251,17 @@ revision_of() {
 find_newest_sha_tag() {
   local FOLLOW_TAG="${FOLLOW_TAG:-latest}" candidate
   TAG=""
-  say "Registry: ghcr.io, repository ${REPO}"
+  say "Registry: ghcr.io, Repository ${REPO}"
   read -r TOKEN <<< "$(registry_token)" || true; [ -n "$TOKEN" ] || die "could not get a registry token (is the package public?)"
   FOLLOW_DIGEST="$(digest_of "$FOLLOW_TAG")"; [ -n "$FOLLOW_DIGEST" ] || die "tag '${FOLLOW_TAG}' not found on ghcr.io"
   say "${FOLLOW_TAG} = ${FOLLOW_DIGEST}"
   REVISION="$(revision_of "$FOLLOW_TAG" || true)"
   if [ -n "$REVISION" ]; then
     candidate="sha-${REVISION:0:7}"
-    if [ "$(digest_of "$candidate")" = "$FOLLOW_DIGEST" ]; then TAG="$candidate"; say "${FOLLOW_TAG} was built from commit ${REVISION:0:7} -> ${candidate} (verified)"; fi
+    if [ "$(digest_of "$candidate")" = "$FOLLOW_DIGEST" ]; then TAG="$candidate"; say "${FOLLOW_TAG} wurde aus Commit ${REVISION:0:7} gebaut -> ${candidate} (geprüft)"; fi
   fi
   if [ -z "$TAG" ]; then
-    say "Label lookup did not give a verified tag, comparing all sha- tags (slow with many images) ..."
+    say "Kein geprüftes Tag über das Label gefunden, vergleiche alle sha-Tags (langsam bei vielen Images) ..."
     TAGS="$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://ghcr.io/v2/${REPO}/tags/list?n=1000" | grep -o '"sha-[0-9a-f]*"' | tr -d '"' || true)"
     [ -n "$TAGS" ] || die "no sha- tags found"
     for candidate in $TAGS; do
@@ -328,7 +328,7 @@ wait_for_rollout() {
         if healthy_task; then
           task=$(local_task)
           seen=$(docker inspect --format '{{index .Config.Labels "org.thermoctl-fleet.rollout"}}' "$task" 2>/dev/null || true)
-          if [ -z "$revision" ] || [ "$seen" = "$revision" ]; then say "Rollout completed."; break; fi
+          if [ -z "$revision" ] || [ "$seen" = "$revision" ]; then say "Rollout abgeschlossen."; break; fi
         fi ;;
       paused|rollback_started|rollback_completed|rollback_paused)
         docker service inspect "$service" --format '{{.UpdateStatus.Message}}' >&2 || true
@@ -343,11 +343,30 @@ wait_for_rollout() {
 # ---------------------------------------------------------------- database
 # Connection check as in the template: throwaway mariadb container, `select 1`, optional CHECK_NETWORK. The
 # password goes through the environment of the docker client, never through arguments.
+# The client's English notes about its own options say nothing to the reader; real errors pass.
+mariadb_noise() { grep -v -e '^WARNING: option --ssl-verify-server-cert' || true; }
 database_check() { # PASSWORD
   local net_args=()
   [[ -z "${CHECK_NETWORK:-}" ]] || net_args=(--network "$CHECK_NETWORK")
   MYSQL_PWD="$1" docker run --rm "${net_args[@]+"${net_args[@]}"}" -e MYSQL_PWD mariadb:12.3 \
-    mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null
+    mariadb -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" -N -e 'select 1' "$DB_NAME" >/dev/null 2> >(mariadb_noise >&2)
+}
+
+# Creates the database and its user as the MariaDB administrator (a throwaway container, the SQL goes in through
+# stdin, so no password shows up in a process list). The new password is hex only, so it needs no quoting.
+database_provision() { # ADMIN_PASSWORD NEW_PASSWORD
+  local net_args=()
+  [[ -z "${CHECK_NETWORK:-}" ]] || net_args=(--network "$CHECK_NETWORK")
+  # shellcheck disable=SC2016 # the backticks are SQL identifier quotes, nothing to expand
+  printf 'CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4;\nCREATE USER IF NOT EXISTS '"'%s'@'%%'"' IDENTIFIED BY '"'%s'"';\nGRANT ALL PRIVILEGES ON `%s`.* TO '"'%s'@'%%'"';\n' \
+    "$DB_NAME" "$DB_USER" "$2" "$DB_NAME" "$DB_USER" |
+    MYSQL_PWD="$1" docker run --rm -i "${net_args[@]+"${net_args[@]}"}" -e MYSQL_PWD mariadb:12.3 \
+      mariadb -h "$DB_HOST" -P "$DB_PORT" -u "${DB_ADMIN_USER}" >/dev/null 2> >(mariadb_noise >&2)
+}
+
+# The subnet of Docker's ingress network: from Fleet's side that is where requests over the published port come from.
+ingress_subnet() {
+  docker network inspect ingress --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | awk 'NF { print $1; exit }'
 }
 
 # Default name of the password secret, analog to Todolino's todo_db_password. Another stack name keeps its own, so two

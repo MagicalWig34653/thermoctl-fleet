@@ -121,10 +121,14 @@ if [ "$HAVE_ENV" = 1 ]; then
     [ "$key" != FLEET_IMAGE_TAG ] || [ -z "${E_FLEET_IMAGE_REF-}" ] || continue
     if [ -z "${!v-}" ] || [[ "${!v}" =~ ^\<.*\>$ ]]; then INCOMPLETE+=("$key"); unset "$v"; fi
   done
-  if [ "${#INCOMPLETE[@]}" != 0 ]; then
-    printf 'Die Konfiguration ist unvollständig.\nOrt: %s\nEs fehlt oder ist noch ein Platzhalter: %s\n' \
-      "$ENV_FILE" "${INCOMPLETE[*]}"
-    printf 'Nächster Schritt: nichts, setup.sh ergänzt das jetzt. Vorhandene Werte bleiben, die alte Datei liegt danach als %s.bak.\n' "$ENV_FILE"
+  # Not core values, but gone without a word otherwise: no database line at all, an emptied address.
+  MISSING=(${INCOMPLETE[@]+"${INCOMPLETE[@]}"})
+  [ -n "${E_DB_HOST+x}" ] || MISSING+=("DB_HOST (Datenbank)")
+  if [ -z "${E_FLEET_PUBLIC_URL-}" ]; then MISSING+=("FLEET_PUBLIC_URL (öffentliche Adresse)"); unset E_FLEET_PUBLIC_URL; fi
+  if [ "${#MISSING[@]}" != 0 ]; then
+    missing="$(printf ', %s' "${MISSING[@]}")"
+    printf 'Die Konfiguration ist unvollständig.\nOrt: %s\nEs fehlt, ist leer oder noch ein Platzhalter: %s\n' "$ENV_FILE" "${missing#, }"
+    printf 'Nächster Schritt: nichts, setup.sh fragt danach oder ergänzt es jetzt; was offen bleibt, steht am Ende in der Liste. Vorhandene Werte bleiben, die alte Datei liegt danach als %s.bak.\n' "$ENV_FILE"
   fi
 fi
 if [ -n "$ANSWERS_FILE" ]; then
@@ -133,6 +137,9 @@ if [ -n "$ANSWERS_FILE" ]; then
 fi
 REUSE=0
 if [ "$HAVE_ENV" = 1 ] && [ "$RECONFIGURE" = 0 ]; then REUSE=1; fi
+# A file that still lacks its core values is a hand copy of the template or an aborted run: its empty lines are no
+# decisions, so every question comes again (existing values are the proposals).
+[ "${#INCOMPLETE[@]}" = 0 ] || REUSE=0
 [ -z "${E_FLEET_DATABASE_SECRET-}" ] || die "Diese Installation nutzt noch das alte URL-Secret: zuerst deploy/swarm/update.sh ausführen (übernimmt sie)."
 
 # Value precedence: answers file > SETUP_<KEY> environment > existing env file > default.
@@ -142,7 +149,8 @@ lookup() { # key default -> LV (value) and SRC; not for use inside $(...)
   local k="$1" d="$2" v
   v="A_$k"; if [ -n "${!v+x}" ]; then SRC=answer; LV="${!v}"; return 0; fi
   v="SETUP_$k"; if [ -n "${!v+x}" ]; then SRC="env"; LV="${!v}"; return 0; fi
-  v="E_$k"; if [ -n "${!v+x}" ]; then SRC=existing; LV="${!v}"; return 0; fi
+  # In an unfinished file an empty line is an unanswered template field, so the default wins over it.
+  v="E_$k"; if [ -n "${!v+x}" ] && { [ -n "${!v}" ] || [ -z "$d" ] || [ "${#INCOMPLETE[@]}" = 0 ]; }; then SRC=existing; LV="${!v}"; return 0; fi
   SRC=default; LV="$d"
 }
 get() { lookup "$@"; printf '%s' "$LV"; } # value only (safe in $(...))
@@ -163,6 +171,12 @@ ask() { # VAR "German prompt" default validator [explanation]
     val="${val:-$cur}"
     if "$validator" "$val"; then printf -v "$var" '%s' "$val"; return 0; fi
   done
+}
+take() { # VAR default validator: the value without a question, invalid ones stop with the name
+  local var="$1"
+  lookup "$var" "$2"
+  "$3" "$LV" 2>/dev/null || { "$3" "$LV" || true; die "ungültiger Wert für $var ('$LV', Quelle: $SRC). Nächster Schritt: in der Antwortdatei oder $ENV_FILE korrigieren."; }
+  printf -v "$var" '%s' "$LV"
 }
 confirm() { # prompt default(y|n) -> 0 for yes
   local prompt="$1" def="$2" a hint='[j/N]'
@@ -190,12 +204,14 @@ valid_mail_list() {
     [[ "$a" =~ ^[^[:space:],@]+@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || { bad "Empfänger: Mail-Adressen, durch Komma getrennt ($a)"; return 1; }
   done < <(tr ',' '\n' <<< "$1")
 }
+valid_firewall_proxy() { [ -z "$1" ] || [ "$1" = lokal ] || [[ "$1" =~ ^[0-9a-fA-F.:/,]+$ ]] || bad "IP-Adresse des Proxys (mehrere mit Komma), 'lokal' oder leer (= später)"; }
 valid_tls_mode() { [ "$1" = starttls ] || [ "$1" = implicit ] || bad "Verschlüsselung: starttls oder implicit"; }
 valid_username() { [ -z "$1" ] || [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$ ]] || bad "Benutzername: Buchstaben, Ziffern, . _ - @ (leer = später)"; }
 valid_fingerprint() { [ -z "$1" ] || [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]] || bad "Fingerabdruck: sha256: und 64 Hexzeichen in Kleinbuchstaben (leer = später)"; }
 valid_dbhost() { [ -z "$1" ] || [ "$1" = - ] || valid_db_value DB_HOST "$1" || bad "$DB_ERR"; }
 valid_dbhost_asked() { [ -n "$1" ] || { bad "Bitte die Adresse der MariaDB eingeben (- wählt SQLite)."; return 1; }; valid_dbhost "$1"; }
 valid_dbport() { valid_db_value DB_PORT "$1" || bad "$DB_ERR"; }
+valid_admin_user() { [ -z "$1" ] || valid_db_value DB_USER "$1" || bad "$DB_ERR"; }
 valid_ident() { valid_db_value DB_NAME "$1" || bad "$DB_ERR"; }
 
 # ---------------------------------------------------------------- docker helpers
@@ -286,7 +302,15 @@ if [ -z "$LEGACY_REF" ]; then
       else warn "neuestes Tag nicht ermittelbar (Registry nicht erreichbar?); Vorschlag: latest"; tag_default="${cur:-latest}"; fi
     fi
   fi
-  ask FLEET_IMAGE_TAG "Image-Tag (${IMAGE_BASE})" "$tag_default" valid_tag "Empfohlen: ein fest gepinntes sha-<commit>- oder Versions-Tag statt 'latest'."
+  # The newest checked tag is no decision: it is taken and named. Only without a proposal (registry not reachable)
+  # or with --reconfigure the question comes.
+  lookup FLEET_IMAGE_TAG ''
+  if [ "$tag_default" != latest ] && [ -n "$tag_default" ] && [ "$RECONFIGURE" = 0 ] && { [ "$SRC" = default ] || [ -n "$TAG_ARG" ] || [ "$REUSE" = 1 ]; }; then
+    FLEET_IMAGE_TAG="$tag_default"; valid_tag "$FLEET_IMAGE_TAG" || die "ungültiger Image-Tag"
+    say "Image: ${IMAGE_BASE}:${FLEET_IMAGE_TAG}"
+  else
+    ask FLEET_IMAGE_TAG "Image-Tag (${IMAGE_BASE})" "$tag_default" valid_tag "Empfohlen: ein fest gepinntes sha-<commit>- oder Versions-Tag statt 'latest'."
+  fi
   [ -z "$TAG_ARG" ] || FLEET_IMAGE_TAG="$TAG_ARG"
   [ "$FLEET_IMAGE_TAG" != latest ] || warn "'latest' folgt jedem Push auf main; für Produktion ein festes Tag wählen."
 fi
@@ -316,10 +340,22 @@ valid_fingerprint "$FLEET_CERT_FINGERPRINT" || die "ungültiger FLEET_CERT_FINGE
 if [ -n "$FLEET_PUBLIC_URL" ] && [ -z "$FLEET_CERT_FINGERPRINT" ]; then
   warn "Ohne Fingerabdruck des Zertifikats gibt es keine Registrierungsdateien für Basisstationen. Nachtragen: deploy/swarm/settings.sh (Adresse und Proxy)."
 fi
-ask FLEET_UI_TRUSTED_PROXIES "Adresse(n) des Proxys aus Sicht von Fleet, IP/CIDR (leer = später)" "" valid_proxies \
-  "Über den veröffentlichten Port ist das das ingress-Subnetz: docker network inspect ingress."
-ask PUBLISHED_PORT "Port auf jedem Swarm-Knoten" 28000 valid_port "Pflicht: per Firewall nur für den Reverse Proxy erreichbar (docs/SWARM.md)."
-PUBLISHED_PORT="${PUBLISHED_PORT:-28000}"
+# From Fleet's side every request over the published port comes from the ingress network: that subnet is the proxy
+# address. It is read from Docker, nobody has to look it up.
+lookup FLEET_UI_TRUSTED_PROXIES ''; FLEET_UI_TRUSTED_PROXIES="$LV"
+if [ -z "$FLEET_UI_TRUSTED_PROXIES" ] && [ "$SRC" = default ] && [ "$DRY" = 0 ]; then
+  FLEET_UI_TRUSTED_PROXIES="$(ingress_subnet)"
+  if [ -n "$FLEET_UI_TRUSTED_PROXIES" ]; then
+    say "Proxy-Adresse: das ingress-Subnetz $FLEET_UI_TRUSTED_PROXIES von Docker (so sieht Fleet Anfragen über den Port)."
+  else
+    warn "Das ingress-Subnetz war nicht lesbar. Nachtragen: deploy/swarm/settings.sh (Adresse und Proxy)."
+  fi
+fi
+valid_proxies "$FLEET_UI_TRUSTED_PROXIES" || die "ungültige Proxy-Adresse in FLEET_UI_TRUSTED_PROXIES"
+# The port is no decision either: 28000 unless an answer or the existing file says otherwise.
+lookup PUBLISHED_PORT 28000; PUBLISHED_PORT="${LV:-28000}"
+valid_port "$PUBLISHED_PORT" || die "ungültiger PUBLISHED_PORT"
+say "Port $PUBLISHED_PORT auf jedem Swarm-Knoten. Dieser Port gehört nur dem Reverse Proxy: Firewall und Proxy beschreibt docs/PROXY.md, am Ende prüft die Liste, was noch fehlt."
 
 # Alarm mail and passkeys. The mail server's login is a secret and stays out of the env file (settings.sh).
 step "Alarme und Passkeys"
@@ -357,7 +393,7 @@ step "Externe MariaDB"
 lookup DB_HOST ''
 db_validator=valid_dbhost
 # A file without any DB_HOST line is no answer either, unless the data volume proves an installation on SQLite.
-if [ "$SRC" = default ] && { [ "$HAVE_ENV" = 0 ] || { ! grep -Eq '^DB_HOST=' "$ENV_FILE" && ! docker_ok volume inspect "${FLEET_STACK}_data"; }; }; then
+if { [ "$SRC" = default ] || { [ "${#INCOMPLETE[@]}" != 0 ] && [ -z "$LV" ]; }; } && { [ "$HAVE_ENV" = 0 ] || [ "${#INCOMPLETE[@]}" != 0 ] || { ! grep -Eq '^DB_HOST=' "$ENV_FILE" && ! docker_ok volume inspect "${FLEET_STACK}_data"; }; }; then
   if [ "$NONINTERACTIVE" = 1 ]; then
     [ "$HAVE_ENV" = 0 ] || die "In der Konfiguration fehlt DB_HOST: die Adresse der MariaDB.
 Ort: $ENV_FILE
@@ -367,25 +403,43 @@ Nächster Schritt: DB_HOST in die Antwortdatei oder als SETUP_DB_HOST angeben un
   db_validator=valid_dbhost_asked
 fi
 ask DB_HOST "MariaDB-Server (Hostname oder IP; - = SQLite im Volume)" "" "$db_validator" \
-  "Adresse, wie der Container den Server erreicht (nicht localhost). Datenbank und Benutzer müssen schon existieren."
+  "Adresse, wie der Container den Server erreicht (nicht localhost)."
 [ "$DB_HOST" != - ] || DB_HOST=""
-DB_PORT=3306; DB_NAME=fleet; DB_USER=fleet; DB_PASSWORD_SECRET=""
+DB_PORT=3306; DB_NAME=fleet; DB_USER=fleet; DB_PASSWORD_SECRET=""; DB_ADMIN_USER=""
 if [ -n "$DB_HOST" ]; then
-  ask DB_PORT "Port" 3306 valid_dbport
-  ask DB_NAME "Datenbankname" fleet valid_ident
-  ask DB_USER "Datenbankbenutzer" fleet valid_ident
-  ask DB_PASSWORD_SECRET "Name des Swarm-Secrets für das DB-Passwort" "$(db_secret_default "$FLEET_STACK")" valid_ident
+  # Port, database name, user and secret name are no decisions: the defaults (or the existing file, the answers file,
+  # SETUP_<KEY>) apply without a question and are named in the summary.
+  take DB_PORT 3306 valid_dbport
+  take DB_NAME fleet valid_ident
+  take DB_USER fleet valid_ident
+  take DB_PASSWORD_SECRET "$(db_secret_default "$FLEET_STACK")" valid_ident
+  # Database and user are created here when the MariaDB administrator is named; without one they must exist.
+  if [ "$DRY" = 0 ] && ! secret_exists "$DB_PASSWORD_SECRET" && [ -z "$(provided_secret DB_PASSWORD)" ]; then
+    ask DB_ADMIN_USER "MariaDB-Administrator, der Datenbank und Benutzer anlegt (leer = beides gibt es schon)" "" valid_admin_user \
+      "Das Passwort des Administrators wird nur dafür benutzt und nirgends gespeichert. Das Passwort des neuen Benutzers würfelt das Skript selbst und legt es als Swarm-Secret ab."
+  fi
 fi
 
 # ---------------------------------------------------------------- Step 5: secrets
-step "Secrets"
+CHECK_NETWORK="$(get CHECK_NETWORK '')"
 lookup FLEET_TOTP_SECRET ''; FLEET_TOTP_SECRET="${LV:-${FLEET_STACK}_totp_v1}"
 lookup FLEET_ALERTS_SECRET ''; FLEET_ALERTS_SECRET="${LV:-${FLEET_STACK}_alerts_v1}"
 dbpass=""; create_db_secret=0
 if [ -n "$DB_HOST" ] && [ "$DRY" = 0 ]; then
+  step "Datenbank-Zugang"
   if secret_exists "$DB_PASSWORD_SECRET"; then
     say "Secret '$DB_PASSWORD_SECRET' (Datenbank-Passwort) existiert bereits und bleibt unverändert."
     dbpass="$(provided_secret DB_PASSWORD)"
+  elif [ -n "$DB_ADMIN_USER" ]; then
+    prompt_secret DB_ADMIN_PASSWORD "Passwort von MariaDB-Administrator '$DB_ADMIN_USER'"
+    [ -n "$SECRET_VALUE" ] || die "kein Wert für DB_ADMIN_PASSWORD angegeben (DB_ADMIN_PASSWORD oder DB_ADMIN_PASSWORD_FILE in der Antwortdatei)"
+    admin_pass="$SECRET_VALUE"; SECRET_VALUE=""
+    dbpass="$(openssl rand -hex 24)"
+    say "Lege Datenbank '$DB_NAME' und Benutzer '$DB_USER' auf $DB_HOST an ..."
+    database_provision "$admin_pass" "$dbpass" ||
+      die "Datenbank oder Benutzer konnten nicht angelegt werden (Adresse, Administrator-Passwort und seine Rechte prüfen; mit CHECK_NETWORK in der Antwortdatei ein Docker-Netz wählen, das den Server erreicht)."
+    admin_pass=""; create_db_secret=1
+    say "Datenbank und Benutzer sind angelegt; das Passwort des Benutzers kennt nur das Swarm-Secret '$DB_PASSWORD_SECRET'."
   else
     prompt_secret DB_PASSWORD "Datenbank-Passwort für Secret '$DB_PASSWORD_SECRET'"
     [ -n "$SECRET_VALUE" ] || die "kein Wert für DB_PASSWORD angegeben (DB_PASSWORD oder DB_PASSWORD_FILE in der Antwortdatei)"
@@ -394,14 +448,14 @@ if [ -n "$DB_HOST" ] && [ "$DRY" = 0 ]; then
 fi
 
 # ---------------------------------------------------------------- Step 6: connectivity check
-step "Verbindungsprüfung"
-CHECK_NETWORK="$(get CHECK_NETWORK '')"
-if [ -z "$DB_HOST" ]; then say "SQLite: nichts zu prüfen."
+if [ -z "$DB_HOST" ]; then :
 elif [ "$SKIP_CHECKS" = 1 ] || [ "$DRY" = 1 ]; then
+  step "Verbindungsprüfung"
   say "übersprungen ($([ "$DRY" = 1 ] && echo Trockenlauf || echo --skip-checks))."
 elif [ -z "$dbpass" ]; then
   say "Datenbank: Passwort liegt nur im vorhandenen Secret vor, Anmeldetest übersprungen."
 else
+  step "Verbindungsprüfung"
   say "Datenbank: mariadb:12.3 Wegwerf-Container, 'select 1' gegen ${DB_HOST}:${DB_PORT}/${DB_NAME} ..."
   if database_check "$dbpass"; then say "Datenbank erreichbar, Anmeldung erfolgreich."
   else
@@ -466,6 +520,7 @@ fi
 mv -- "$tmp" "$TARGET"
 chmod 600 "$TARGET"
 say "Konfiguration geschrieben: $TARGET"
+[ "$HAVE_ENV" = 0 ] || say "Die alte Datei liegt als $TARGET.bak."
 
 if [ "$DRY" = 1 ]; then
   echo "Trockenlauf, es würde ausgeführt:"
@@ -518,10 +573,11 @@ say "$service: gesund mit $(service_image)."
 
 # ---------------------------------------------------------------- Step 11: verify
 step "Prüfung: Health"
-checked=0
+checked=0; public_ok=0
 for base in ${FLEET_PUBLIC_URL:+"${FLEET_PUBLIC_URL%/}"} "http://127.0.0.1:${PUBLISHED_PORT}"; do
   if [ "$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "$base/healthz" 2>/dev/null || true)" = 200 ]; then
     say "GET $base/healthz -> 200"; checked=1
+    [ -z "$FLEET_PUBLIC_URL" ] || [ "$base" != "${FLEET_PUBLIC_URL%/}" ] || public_ok=1
     [ "$base" != "http://127.0.0.1:${PUBLISHED_PORT}" ] || [ -z "$FLEET_PUBLIC_URL" ] ||
       warn "über die öffentliche Adresse nicht erreichbar: DNS, TLS und Reverse Proxy prüfen."
     break
@@ -530,7 +586,52 @@ for base in ${FLEET_PUBLIC_URL:+"${FLEET_PUBLIC_URL%/}"} "http://127.0.0.1:${PUB
 done
 [ "$checked" = 1 ] || warn "Von außen selbst prüfen; der Container ist gesund."
 
-# ---------------------------------------------------------------- Step 12: first account
+# ---------------------------------------------------------------- Step 12: firewall
+step "Firewall: Port $PUBLISHED_PORT nur für den Reverse Proxy"
+firewall="$SCRIPT_DIR/firewall.sh"
+firewall_command="deploy/swarm/firewall.sh apply --proxy <Adresse-des-Proxys> --port $PUBLISHED_PORT"
+firewall_proxy="$("$firewall" proxy)" # a rule from an earlier run is kept without asking again
+firewall_set=0; outside_ok=0
+server_address="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }' || true)"
+server_address="${server_address:-<Adresse-dieses-Servers>}"
+outside_command="curl -m 5 http://$server_address:$PUBLISHED_PORT/healthz"
+if lookup FIREWALL_PROXY "" && [ "$SRC" = default ] && [ -n "$firewall_proxy" ]; then
+  FIREWALL_PROXY="$firewall_proxy"; firewall_confirmed=1
+else
+  firewall_confirmed=0
+  ask FIREWALL_PROXY "IP-Adresse des Reverse Proxy (lokal = läuft auf diesem Rechner, leer = später)" "" \
+    valid_firewall_proxy "Der Port spricht unverschlüsselt. Die Firewall lässt dann nur den Proxy und diesen Rechner durch; SSH und alle anderen Ports bleiben, wie sie sind."
+fi
+if [ -z "$FIREWALL_PROXY" ]; then
+  warn "Port $PUBLISHED_PORT bleibt für alle offen. Nachholen: $firewall_command"
+elif [ "$firewall_confirmed" = 0 ] && ! confirm "Firewall-Regel jetzt setzen (Port $PUBLISHED_PORT nur für $FIREWALL_PROXY)?" y; then
+  warn "Keine Regel gesetzt. Nachholen: $firewall_command"
+elif ! "$firewall" apply --proxy "$FIREWALL_PROXY" --port "$PUBLISHED_PORT"; then
+  warn "Die Firewall-Regel ließ sich nicht setzen (Meldung darüber). Nachholen: $firewall_command"
+elif [ "$public_ok" = 1 ] &&
+    [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "${FLEET_PUBLIC_URL%/}/healthz" 2>/dev/null || true)" != 200 ]; then
+  # it answered before the rule and no longer does: the address is not the proxy's
+  "$firewall" remove || true
+  public_ok=1
+  warn "Mit der Regel war ${FLEET_PUBLIC_URL%/} nicht mehr erreichbar: $FIREWALL_PROXY ist nicht die Adresse, mit der der Proxy hier ankommt. Regel wieder entfernt."
+else
+  firewall_set=1
+  if interactive; then
+    before="$("$firewall" dropped || echo 0)"
+    printf '\nJetzt von außen prüfen: auf einem anderen Rechner im Netz (nicht dem Proxy) ausführen:\n  %s\nEs muss mit einer Zeitüberschreitung scheitern. Danach hier Enter drücken (s = später): ' "$outside_command"
+    IFS= read -r answer || answer=s
+    if [ "$answer" != s ]; then
+      after="$("$firewall" dropped || echo 0)"
+      if [ "$after" -gt "$before" ]; then
+        outside_ok=1; say "Die Firewall hat den Versuch abgewiesen ($((after - before)) Pakete)."
+      else
+        warn "Es kam kein Versuch an, den die Regel abgewiesen hat. Kam '{\"status\":\"ok\"}' zurück, ist der Port noch offen (Adresse der Regel prüfen)."
+      fi
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------- Step 13: first account
 step "Erster Zugang"
 create_command="deploy/swarm/admin.sh exec python -m fleet.admin create-user NAME"
 first_account_pending=0
@@ -543,7 +644,7 @@ else
   say "Es gibt noch kein Konto."
   if interactive; then
     ask FIRST_ADMIN "Benutzername des ersten Administrators (leer = später)" "" valid_username \
-      "Passwort und Authenticator-Schlüssel legt das Skript gleich mit dir fest; das Passwort tippst du selbst ein."
+      "Passwort und Authenticator-Schlüssel legt das Skript gleich mit Ihnen fest; das Passwort tippen Sie selbst ein."
     if [ -n "$FIRST_ADMIN" ]; then
       FLEET_SWARM_ENV="$ENV_FILE" "$SCRIPT_DIR/admin.sh" exec python -m fleet.admin create-user "$FIRST_ADMIN" ||
         warn "Das Konto wurde nicht angelegt. Nachholen: $create_command"
@@ -552,16 +653,39 @@ else
 fi
 
 echo
-echo "Nächste Schritte"
-next_step=0
-todo() { next_step=$((next_step + 1)); echo "  $next_step. $*"; }
-todo "Reverse Proxy/TLS auf Port $PUBLISHED_PORT der Swarm-Knoten zeigen lassen, Port per Firewall schützen."
-[ "$first_account_pending" = 0 ] || todo "Ersten Benutzer anlegen: $create_command (docs/SWARM.md)."
-if [ -n "$DB_HOST" ]; then
-  todo "Sicherung einrichten: die Datenbank mit mariadb-dump --single-transaction sichern, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+echo "Was jetzt noch fehlt"
+item() { # x|space text
+  printf '  [%s] %s\n' "$1" "$2"
+}
+item x "Fleet läuft ($service, gesund)."
+if [ -n "$FLEET_PUBLIC_URL" ] && [ "$public_ok" = 1 ]; then
+  item x "Über ${FLEET_PUBLIC_URL%/} erreichbar (healthz ok)."
+elif [ -n "$FLEET_PUBLIC_URL" ]; then
+  item ' ' "Über ${FLEET_PUBLIC_URL%/} erreichbar: noch nicht. Reverse Proxy einrichten (Zoraxy, nginx, Caddy: docs/PROXY.md), dann deploy/swarm/healthcheck.sh."
 else
-  todo "Sicherung einrichten: ./deploy/swarm/admin.sh backup <Zieldatei>, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+  item ' ' "Öffentliche HTTPS-Adresse festlegen und den Reverse Proxy darauf einrichten (docs/PROXY.md); Adresse eintragen mit deploy/swarm/settings.sh."
 fi
-todo "Einstellungen: deploy/swarm/settings.sh   Updates: deploy/swarm/update.sh"
+if [ "$firewall_set" = 1 ]; then
+  item x "Port $PUBLISHED_PORT: die Firewall lässt nur den Reverse Proxy ($FIREWALL_PROXY) durch."
+  if [ "$outside_ok" = 1 ]; then item x "Von außen geprüft: ein Zugriff von einem anderen Rechner wurde abgewiesen."
+  else item ' ' "Von außen noch nicht geprüft. Auf einem anderen Rechner im Netz: $outside_command - das muss scheitern; danach zeigt deploy/swarm/firewall.sh status die abgewiesenen Pakete."; fi
+else
+  item ' ' "Port $PUBLISHED_PORT ist noch für alle offen: $firewall_command"
+fi
+[ "$(docker node ls -q 2>/dev/null | wc -l)" -le 1 ] ||
+  item ' ' "Weitere Swarm-Knoten: dort ebenfalls $firewall_command (Port und Regel gelten je Rechner)."
+if [ -n "$FLEET_CERT_FINGERPRINT" ] && [ -n "$FLEET_PUBLIC_URL" ]; then item x "Zertifikat-Fingerabdruck für die Basisstationen ist hinterlegt."
+else item ' ' "Zertifikat-Fingerabdruck eintragen, sobald der Proxy mit seinem Zertifikat antwortet (deploy/swarm/settings.sh); ohne ihn gibt es keine Registrierungsdateien."; fi
+if [ "$first_account_pending" = 0 ]; then item x "Es gibt ein Konto zum Anmelden."
+else item ' ' "Ersten Benutzer anlegen: $create_command"; fi
+if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then item x "Alarm-Mail geht an $FLEET_ALERT_SMTP_TO (Mailserver-Anmeldung, falls nötig: deploy/swarm/settings.sh)."
+else item ' ' "Alarm-Mail einrichten: deploy/swarm/settings.sh (Alarme). Bis dahin geht kein Alarm hinaus."; fi
+if [ -n "$DB_HOST" ]; then
+  item ' ' "Sicherung einrichten: die Datenbank mit mariadb-dump --single-transaction sichern, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+else
+  item ' ' "Sicherung einrichten: ./deploy/swarm/admin.sh backup <Zieldatei>, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."
+fi
+item ' ' "Erste Wohnung anbinden: in der Oberfläche Einrichtung > Liegenschaft, Wohnung, Gerät, dann \"Vorbereiten\" (Schritt für Schritt: docs/EINRICHTUNG.md)."
+echo "  Einstellungen später ändern: deploy/swarm/settings.sh   Updates: deploy/swarm/update.sh"
 [ "$SWARM_CREATED" = 0 ] || echo "  Hinweis: Dieses Skript hat den Swarm initialisiert ('docker swarm leave --force' macht das rückgängig)."
 say "Fertig nach $(elapsed)."

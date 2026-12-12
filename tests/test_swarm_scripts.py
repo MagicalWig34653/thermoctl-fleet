@@ -51,7 +51,10 @@ case "$1" in
       *NodeID*) echo NODE1 ;;
     esac ;;
   node) echo manager-1 ;;
-  network) echo "overlay swarm" ;;
+  network)
+    if [[ "$2" == inspect && "$args" == *ingress* ]]; then
+      echo "${STUB_INGRESS-10.0.7.0/24}"
+    else echo "overlay swarm"; fi ;;
   pull) echo "Digest: sha256:$(printf '%064d' 1)" ;;
   volume) [[ "$2" == inspect && "${STUB_FRESH:-0}" == 1 && ! -f "$STUB/volume" ]] && exit 1
           [[ "$2" == create ]] && : > "$STUB/volume" ;;
@@ -154,6 +157,9 @@ case "$1" in
     esac ;;
   run)
     case "$args" in
+      *"run --rm -i "*"mariadb:12.3"*)
+        cat > "$STUB/provision_sql"; printf '%s' "${MYSQL_PWD-}" > "$STUB/admin_password"
+        [[ "${STUB_PROVISION_FAIL:-0}" == 1 ]] && exit 1 ;;
       *"select 1"*)
         printf '%s' "${MYSQL_PWD-}" > "$STUB/db_password"
         [[ "${STUB_DB_FAIL:-0}" == 1 ]] && exit 1 ;;
@@ -172,7 +178,31 @@ case "$*" in
   *-fsSI*) printf 'docker-content-digest: sha256:aaa\r\n' ;;
   */manifests/*) echo '{"config":{"digest":"sha256:cccc"}}' ;;
   */blobs/*) echo '{"config":{"Labels":{"org.opencontainers.image.revision":"abcdef0123456"}}}' ;;
+  *http_code*healthz*fleet.example.org*|*http_code*fleet.example.org*healthz*)
+    if [[ "${STUB_PUBLIC_DIES_WITH_RULE:-0}" == 1 &&
+          -f "$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall" ]]; then
+      printf 000
+    else printf 200; fi ;;
+  *http_code*healthz*) printf 200 ;;
   *healthz*) echo '{"status":"ok"}' ;;
+esac
+"""
+
+# iptables/ip6tables: jumps into our chain are kept in a file, the drop counter in another one.
+IPTABLES_STUB = r"""#!/usr/bin/env bash
+name=${0##*/}
+echo "$name $*" >> "$STUB/calls.log"
+jumps="$STUB/jumps_$name"; touch "$jumps"
+[[ "$1" == -w ]] && shift
+case "$1" in
+  -S) grep "^-A $2 " "$jumps" || true ;;
+  -nL) [[ "${2:-}" == DOCKER-USER && "${STUB_NO_DOCKER_USER:-0}" == 1 ]] && exit 1; exit 0 ;;
+  -I) shift; echo "-A $*" >> "$jumps" ;;
+  -D) shift; grep -vxF -- "-A $*" "$jumps" > "$jumps.n" || true; cp "$jumps.n" "$jumps" ;;
+  -nvxL)
+    count=$(cat "$STUB/dropped" 2>/dev/null || echo 0)
+    if [[ "${STUB_DROPPED_GROWS:-0}" == 1 ]]; then echo $((count + 1)) > "$STUB/dropped"; fi
+    printf '      pkts      bytes target\n         %s        0 DROP\n' "$count" ;;
 esac
 """
 
@@ -191,7 +221,9 @@ def stub(tmp_path: Path) -> dict[str, str]:
     bin_dir = tmp_path / "bin"
     state.mkdir()
     bin_dir.mkdir()
-    for name, body in (("docker", DOCKER_STUB), ("curl", CURL_STUB), ("sleep", "#!/bin/sh\n")):
+    for name, body in (("docker", DOCKER_STUB), ("curl", CURL_STUB), ("sleep", "#!/bin/sh\n"),
+                       ("iptables", IPTABLES_STUB), ("ip6tables", IPTABLES_STUB),
+                       ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$STUB/calls.log"\n')):
         path = bin_dir / name
         path.write_text(body)
         path.chmod(0o755)
@@ -201,6 +233,10 @@ def stub(tmp_path: Path) -> dict[str, str]:
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "STUB": str(state),
+        "FLEET_FIREWALL_SBIN": str(tmp_path / "sbin"),
+        "FLEET_FIREWALL_UNITS": str(tmp_path / "units"),
+        "FLEET_FIREWALL_SYSTEMD": str(tmp_path),
+        "FLEET_FIREWALL_AS_ROOT": "1",
         "STUB_URL_PASSWORD": URL_PASSWORD,
         "FLEET_SWARM_ENV": str(env_file),
         "FLEET_SWARM_OVERRIDE": str(tmp_path / "override.yaml"),
@@ -287,7 +323,7 @@ def test_update_migrates_before_it_rolls_out(stub: dict[str, str]) -> None:
 
 def test_update_finds_the_newest_sha_tag_on_the_registry(stub: dict[str, str]) -> None:
     out = _ok(_run("update.sh", stub, "--yes"))
-    assert "latest was built from commit abcdef0 -> sha-abcdef0" in out
+    assert "latest wurde aus Commit abcdef0 gebaut -> sha-abcdef0" in out
     assert "FLEET_IMAGE_TAG=sha-abcdef0" in _env_text(stub)
 
 
@@ -354,7 +390,7 @@ def test_update_shows_what_is_new_since_the_running_revision(
     (labels / f"running-image.{REVISION_LABEL}").write_text(running)
     out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
     assert "Was ist neu" in out
-    assert out.index("Was ist neu") < out.index("Confirmation skipped")
+    assert out.index("Was ist neu") < out.index("Bestätigung übersprungen")
 
 
 # --- takeover of installations from before ------------------------------------
@@ -479,7 +515,7 @@ def _setup(stub: dict[str, str], tmp_path: Path, answers: str, *args: str,
            ) -> tuple[subprocess.CompletedProcess[str], Path]:
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     answers_file = tmp_path / "answers"
     answers_file.write_text(answers)
     target = tmp_path / "new.env"
@@ -518,20 +554,20 @@ def test_setup_checks_the_database_creates_secrets_and_deploys(
     assert "0 Fehler" in _ok(_run("settings.sh", stub, "--env", str(target), "--check"))
 
 
-def test_setup_asks_for_the_name_of_the_password_secret(
+def test_setup_takes_the_name_of_the_password_secret_from_the_answers_without_asking(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     answers = tmp_path / "answers"
     answers.write_text(ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\n"
-                       f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\n")
+                       f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\nDB_PASSWORD_SECRET=my_db_secret\n")
     target = tmp_path / "new.env"
-    # Prompts need a terminal; everything but the secret name comes from the answers file.
+    # Prompts need a terminal; port, database, user and secret name are no questions any more.
     master, slave = pty.openpty()
     try:
-        os.write(master, b"\n\n\nmy_db_secret\n")  # stack name, image tag, mail server, secret name
+        os.write(master, b"\n\n")  # stack name, mail server
         result = subprocess.run(  # noqa: S603 -- fixed argument list
             [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
              "--answers-file", str(answers), "--stack", "t", "--tag", "sha-2222222",
@@ -1262,7 +1298,7 @@ def _setup_on(stub: dict[str, str], tmp_path: Path, env_text: str, *args: str,
     """setup.sh --non-interactive on an env file that already exists."""
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     target = tmp_path / "half.env"
     target.write_text(env_text)
     answers_file = tmp_path / "answers"
@@ -1416,7 +1452,7 @@ def _setup_with_terminal(
 ) -> subprocess.CompletedProcess[str]:
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     answers_file = tmp_path / "answers"
     answers_file.write_text(
         ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\nDB_USER=fleet\n"
@@ -1438,8 +1474,8 @@ def _setup_with_terminal(
 def test_setup_creates_the_first_account_when_there_is_none(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    # Typed: stack, image tag, mail server (empty), secret name, user name.
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\nlino\n"))
+    # Typed: stack, mail server (empty), proxy address (empty), user name.
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\nlino\n"))
     assert (Path(stub["STUB"]) / "created_user").read_text().strip() == "lino"
     assert "Es gibt noch kein Konto" in out
 
@@ -1447,7 +1483,7 @@ def test_setup_creates_the_first_account_when_there_is_none(
 def test_setup_leaves_the_first_account_for_later_on_an_empty_answer(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n"))
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "admin.sh exec python -m fleet.admin create-user" in out
 
@@ -1456,7 +1492,7 @@ def test_setup_does_not_ask_again_when_an_account_exists(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
     stub["STUB_USERS"] = "2"
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n"))
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "Es gibt schon 2 Konten" in out
 
@@ -1518,7 +1554,7 @@ def served_certificate(stub: dict[str, str], tmp_path: Path) -> str:
 def test_setup_offers_the_pin_of_the_served_certificate(
     stub: dict[str, str], tmp_path: Path, served_certificate: str
 ) -> None:
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n\n"))
     assert served_certificate in out
     assert f"FLEET_CERT_FINGERPRINT={served_certificate}" in (tmp_path / "new.env").read_text()
 
@@ -1547,3 +1583,175 @@ def test_setup_rejects_a_pin_in_the_wrong_format(stub: dict[str, str], tmp_path:
     assert result.returncode != 0
     assert "Fingerabdruck" in result.stdout + result.stderr
     assert not target.exists()
+
+
+# --- setup.sh does by itself what used to be handwork (card F7C96276, acceptance f-a8295936) ---
+
+
+def test_setup_takes_the_proxy_address_from_the_ingress_network(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_INGRESS"] = "10.0.9.0/24"
+    answers = ANSWERS.replace("FLEET_UI_TRUSTED_PROXIES=10.0.0.0/24\n", "")
+    result, target = _setup(stub, tmp_path, answers + f"DB_PASSWORD={DB_PASSWORD}\n")
+    out = _ok(result)
+    assert "FLEET_UI_TRUSTED_PROXIES=10.0.9.0/24" in target.read_text()
+    assert "10.0.9.0/24" in out and "ingress" in out
+
+
+def test_setup_keeps_a_proxy_address_that_was_given(stub: dict[str, str], tmp_path: Path) -> None:
+    stub["STUB_INGRESS"] = "10.0.9.0/24"
+    result, target = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD={DB_PASSWORD}\n")
+    _ok(result)
+    assert "FLEET_UI_TRUSTED_PROXIES=10.0.0.0/24" in target.read_text()
+
+
+def test_setup_creates_the_database_and_its_user_with_admin_access(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    admin = "DB_ADMIN_USER=root\nDB_ADMIN_PASSWORD=admin-pw\n"
+    result, target = _setup(stub, tmp_path, ANSWERS + admin)
+    out = _ok(result)
+    state = Path(stub["STUB"])
+    sql = (state / "provision_sql").read_text()
+    password = (state / "secret_t_db_password").read_text()
+    assert re.fullmatch(r"[0-9a-f]{48}", password)
+    assert "CREATE DATABASE IF NOT EXISTS `fleet`" in sql
+    assert "CREATE USER IF NOT EXISTS 'fleet'@'%'" in sql and password in sql
+    assert "GRANT ALL PRIVILEGES ON `fleet`.* TO 'fleet'@'%'" in sql
+    assert (state / "admin_password").read_text() == "admin-pw"
+    # The admin password and the new one stay out of the file, the log and the output.
+    for text in (target.read_text(), "\n".join(_calls(stub)), out):
+        assert "admin-pw" not in text and password not in text
+    assert _index(stub, "docker run --rm -i") < _index(stub, "docker run --rm --network dbnet")
+
+
+def test_setup_creates_no_database_without_admin_access(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD={DB_PASSWORD}\n")
+    _ok(result)
+    assert not (Path(stub["STUB"]) / "provision_sql").exists()
+
+
+def test_setup_stops_when_the_database_cannot_be_created(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    stub["STUB_PROVISION_FAIL"] = "1"
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_ADMIN_USER=root\nDB_ADMIN_PASSWORD=admin-pw\n")
+    assert result.returncode != 0
+    assert "Datenbank oder Benutzer konnten nicht angelegt werden" in result.stdout + result.stderr
+    assert not (Path(stub["STUB"]) / "secret_t_db_password").exists()
+
+
+def test_setup_ends_with_a_checklist_of_what_is_still_open(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD={DB_PASSWORD}\n")
+    out = _ok(result)
+    tail = out[out.index("Was jetzt noch fehlt"):]
+    assert "[x] Fleet läuft" in tail
+    assert "[x] Über https://fleet.example.org erreichbar" in tail
+    assert "[ ] Port 28000" in tail and "firewall.sh apply" in tail  # no proxy address was given
+    assert "[ ] Alarm-Mail" in tail
+    assert "docs/PROXY.md" in out and "docs/EINRICHTUNG.md" in tail
+
+
+def test_the_checklist_says_when_the_public_address_does_not_answer(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    (Path(stub["STUB"]) / "x").write_text("")
+    curl = Path(stub["PATH"].split(":")[0]) / "curl"
+    curl.write_text("#!/usr/bin/env bash\n[[ \"$*\" == *fleet.example.org* ]] && exit 7\n"
+                    + curl.read_text().split("\n", 1)[1])
+    result, _ = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD={DB_PASSWORD}\n", "--skip-checks")
+    out = _ok(result)
+    assert "[ ] Über https://fleet.example.org erreichbar" in out
+    assert "docs/PROXY.md" in out
+
+
+def test_setup_with_sqlite_prints_no_empty_steps(stub: dict[str, str], tmp_path: Path) -> None:
+    result, _ = _setup(stub, tmp_path, "DB_HOST=\nFLEET_PUBLIC_URL=\n")
+    out = _ok(result)
+    assert "Verbindungsprüfung" not in out and "nichts zu prüfen" not in out
+    assert "Schritt 5: Secrets" not in out
+
+
+def test_the_deploy_scripts_speak_german(stub: dict[str, str], tmp_path: Path) -> None:
+    result, _ = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD={DB_PASSWORD}\n")
+    out = _ok(result)
+    for english in ("Rollout completed", "Migration complete", "Password:", "Add this account"):
+        assert english not in out
+
+
+@pytest.mark.parametrize(
+    ("doc", "needles"),
+    [
+        ("docs/PROXY.md", ["Zoraxy", "/v1/commands", "Pufferung", "X-Forwarded-For", "Timeout",
+                           "nginx", "Caddy"]),
+        ("docs/EINRICHTUNG.md", ["setup.sh", "Zoraxy", "Basisstation", "Bestätigungscode", "Alarm",
+                                 "Sicherung", "thermoctl-token", "fallback-fleet-address"]),
+    ],
+)
+def test_the_german_guides_cover_what_the_card_asks_for(doc: str, needles: list[str]) -> None:
+    text = (ROOT / doc).read_text()
+    for needle in needles:
+        assert needle in text, (doc, needle)
+
+
+def test_swarm_md_no_longer_sends_the_reader_to_create_user_by_hand_as_a_step() -> None:
+    text = (ROOT / "docs/SWARM.md").read_text()
+    assert "legt den ersten Zugang an" in text
+
+
+def test_a_hand_copied_template_is_asked_again_instead_of_taken_as_the_answers(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # .env.example copied to .env: empty values are no decisions, so the questions come
+    # (found on a real swarm: the file silently chose SQLite and no address, no alarm mail).
+    stub["STUB_FRESH"] = "1"
+    stub["STUB_NO_SERVICE"] = "1"
+    stub.pop("FLEET_SWARM_ENV", None)
+    target = tmp_path / "copy.env"
+    shutil.copy(ROOT / ".env.example", target)
+    no_tls = Path(stub["PATH"].split(":")[0]) / "openssl"  # the address answers nothing here
+    no_tls.write_text(
+        f'#!/usr/bin/env bash\n[[ "$1" == s_client ]] && exit 1\nexec {_REAL_OPENSSL} "$@"\n'
+    )
+    no_tls.chmod(0o755)
+    answers = tmp_path / "answers"
+    answers.write_text(f"CHECK_NETWORK=dbnet\nDB_PASSWORD={DB_PASSWORD}\n")
+    # stack, address, mail, db host, then the four database fields
+    typed = b"\nhttps://fleet.example.org\n\ndb.test\n\n\n\n\n\n"
+    master, slave = pty.openpty()
+    try:
+        os.write(master, typed)
+        try:
+            result = subprocess.run(  # noqa: S603 -- fixed argument list
+                [BASH, str(SWARM / "setup.sh"), "--env-file", str(target),
+                 "--answers-file", str(answers), "--tag", "sha-2222222", "--yes"],
+                env=stub, stdin=slave, capture_output=True, text=True, check=False, timeout=20,
+            )
+        except subprocess.TimeoutExpired as hung:
+            seen = (hung.stdout or b"").decode() + (hung.stderr or b"").decode()
+            pytest.fail("waits for an answer: " + seen)
+    finally:
+        os.close(master)
+        os.close(slave)
+    out = _ok(result)
+    assert "Mailserver für Alarm-Mails" in out and "MariaDB-Server" in out
+    text = target.read_text()
+    assert "FLEET_PUBLIC_URL=https://fleet.example.org" in text
+    assert "DB_HOST=db.test" in text
+
+
+def test_setup_names_every_value_a_half_finished_env_file_no_longer_has(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # Core values present: a deleted database line and an emptied address still have to be named.
+    result, _ = _setup_on(stub, tmp_path, NEW_ENV.replace(
+        "FLEET_PUBLIC_URL=https://fleet.example.org\n", "FLEET_PUBLIC_URL=\n"), "--no-deploy")
+    out = result.stdout + result.stderr
+    assert "Die Konfiguration ist unvollständig" in out
+    assert "DB_HOST (Datenbank)" in out
+    assert "FLEET_PUBLIC_URL (öffentliche Adresse)" in out
