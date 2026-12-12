@@ -48,7 +48,7 @@ router = APIRouter()
 
 _NO_STORE = {"Cache-Control": "no-store"}
 _THROTTLE_PURPOSE_EXTERNAL_PAIR = "external_pair"
-_CONTENT_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+CONTENT_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 def blob_owner(instance_id: int) -> str:
@@ -192,7 +192,7 @@ async def upload_external_backup(
 
     response.headers.update(_NO_STORE)
     normalized_hash = content_hash.lower()
-    if not _CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
+    if not CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
         raise HTTPException(
             status_code=400, detail="content_hash must be 64 hex characters (SHA-256)."
         )

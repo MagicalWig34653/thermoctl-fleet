@@ -123,7 +123,7 @@ from agent.storage_wear import read_storage_report
 from agent.zigbee_report import report_loop as report_zigbee_loop
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
 from protocol.backups import BackupKind, BackupUploadAccepted
-from protocol.commands import CommandType
+from protocol.commands import DEFAULT_FETCH_LOGS_LINES, CommandType
 from protocol.desired_state import (
     DesiredStateEvent,
     DesiredStateOutcomeReport,
@@ -233,12 +233,10 @@ DEFAULT_LOCAL_LOG_MAX_BYTES = 1_000_000
 DEFAULT_THERMOCTL_CONTAINER = "thermoctl"
 DEFAULT_DOCKER_SOCKET = Path("/var/run/docker.sock")
 
-# `fetch_logs` (section 7: "the last n lines ... capped at 500 lines") --
-# used as the request's own upper bound when `Command.lines` is somehow
-# missing (never produced by `fleet.storage.Storage.create_command`, but
-# `protocol.commands.Command.lines` is `Optional` at the model level, see
-# that field's own docstring).
-DEFAULT_FETCH_LOGS_LINES = 200
+# `fetch_logs`: `protocol.commands.DEFAULT_FETCH_LOGS_LINES` is the request's
+# own line count when `Command.lines` is somehow missing (never produced by
+# `fleet.storage.Storage.create_command`, but `Command.lines` is `Optional`
+# at the model level, see that field's own docstring).
 
 # **Cross-review finding, main-session decision:** `protocol.commands
 # .Command.id` carries no charset restriction at the model level

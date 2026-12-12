@@ -22,6 +22,7 @@ from urllib.parse import quote
 from fleet.storage import Storage
 from fleet.ui_format import format_activity_time
 from fleet.ui_house import FAULT_KIND_LABELS, ApartmentTile, PropertyGroup, place_name, status_tone
+from fleet.ui_inventory import apartment_href
 from fleet.ui_rollout import RolloutListEntry
 from protocol.heartbeat import FaultKind
 
@@ -83,7 +84,7 @@ def _window(tile: ApartmentTile) -> WindowView:
     name = place_name(tile)
     floor = f", {tile.floor}" if tile.floor else ""
     return WindowView(
-        href=f"/ui/apartments/{quote(tile.apartment_id, safe='')}",
+        href=apartment_href(tile.apartment_id),
         state=_window_state(tile),
         label=f"{name}{floor}: {tile.status_label}",
     )

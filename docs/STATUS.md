@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-12: Aufräumen, eine Quelle (6C38545E)
+
+Statusrang (`ui_house.status_key`), Log-Grenzen (`protocol/commands.py`), Wohnungslink
+(`ui_inventory.apartment_href`), `MAX_ID` und `CONTENT_HASH_PATTERN` haben je eine Quelle. Keine
+sichtbare Änderung. Tabellentest: `tests/test_status_rang.py`.
+
 ## 2026-12-10: Server-Einstellungen und eigenes Konto (DE463E28)
 
 Das Avatar-Menü führt zu „Mein Konto“, „Benutzer und Rollen“, „Einstellungen“ und „Abmelden“.
