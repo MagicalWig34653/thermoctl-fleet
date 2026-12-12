@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-12: Server-Menü und Oberfläche sagen dasselbe (EAB78E5A)
+
+`settings.sh` (Hinweise, `--info`), `config-extra.tsv`, SWARM/BETRIEB, `.env.example` und `entscheidungen.md`
+nennen jetzt, welche Werte auch die Weboberfläche ändert und dass Datei bzw. Secret Vorrang haben. Kein
+Verhalten und keine Oberfläche geändert.
+
 ## 2026-12-12: Aufräumen, eine Quelle (6C38545E)
 
 Statusrang (`ui_house.status_key`), Log-Grenzen (`protocol/commands.py`), Wohnungslink
