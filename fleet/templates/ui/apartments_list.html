@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 {% import "_cards.html" as cards %}
+{% import "_lucide.html" as lucide %}
+
+{# thermoctl's Input and Button, as their Svelte components render them. #}
+{% set input_class = "dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 rounded-lg border bg-transparent px-2.5 py-1 text-base transition-colors focus-visible:ring-3 md:text-sm w-full min-w-0 outline-none placeholder:text-muted-foreground" %}
+{% set button_class = "focus-visible:border-ring focus-visible:ring-ring/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 active:not-aria-[haspopup]:translate-y-px inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all outline-none select-none bg-primary text-primary-foreground hover:bg-primary/80 h-10 gap-2 px-4" %}
 
 {% block title %}Wohnungen – thermoctl fleet{% endblock %}
 {% block main_class %}{% endblock %}
@@ -19,11 +24,11 @@
     <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
 </div>
 
-<div id="fleet-apartments" data-ui-view="{{ view | ui_view | tojson | forceescape }}">
+<div id="fleet-apartments">
 <form class="toolbar" method="get" action="/ui/apartments" role="search" data-autosubmit>
     <label class="search" for="apartments-q">
-        {{ icons.icon("search") }}
-        <input id="apartments-q" name="q" value="{{ view.query }}" placeholder="Wohnung oder Adresse suchen …" aria-label="Wohnungen durchsuchen" autocomplete="off">
+        {{ lucide.icon("search") }}
+        <input data-slot="input" class="{{ input_class }}" id="apartments-q" name="q" value="{{ view.query }}" placeholder="Wohnung oder Adresse suchen …" aria-label="Wohnungen durchsuchen" autocomplete="off">
     </label>
     <select id="apartments-property" name="property" aria-label="Liegenschaft filtern">
         {% for option in view.property_options %}
@@ -35,11 +40,11 @@
         <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>{{ option.label }}</option>
         {% endfor %}
     </select>
-    <button class="button primary" type="submit">Filtern</button>
+    <button data-slot="button" class="{{ button_class }}" type="submit">Filtern</button>
 </form>
 
 {% set filtered = view.query or (view.property_options | selectattr("selected", "equalto", true) | selectattr("value", "ne", "") | list) or (view.state_options | selectattr("selected", "equalto", true) | selectattr("value", "ne", "") | list) %}
-{{ cards.apartment_table(view.rows, "Keine Wohnung entspricht dieser Suche." if filtered else "Noch keine Wohnungen eingerichtet.") }}
+{{ cards.apartment_table(view.rows, "Keine Wohnung entspricht dieser Suche." if filtered else "Noch keine Wohnungen eingerichtet.", thin_icons=true) }}
 <p class="tiny muted results-count">{{ view.rows | length }} von {{ view.total_count }} {{ "Wohnung" if view.total_count == 1 else "Wohnungen" }}{% if filtered %} · <a href="/ui/apartments">Filter zurücksetzen</a>{% endif %}</p>
 </div>
 {% endblock %}

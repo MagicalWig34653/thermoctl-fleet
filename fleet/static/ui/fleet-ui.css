@@ -79,9 +79,6 @@ h1,h2,h3,p{margin:0}
 /* ======================================================================
  * SECTION 4 -- PAGE: Uebersicht (metrics, "Hier braucht es Sie" issue cards, building cards, feed, rollout panel)
  * ====================================================================== */
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:21px 0;margin-bottom:27px}
-.metric{padding:0 24px;border-right:1px solid var(--line)}
-.metric:last-child{border:0}
 .metric-label{font-size:11px;color:var(--fleet-muted-text);display:flex;justify-content:space-between;align-items:center}
 .metric-label svg{width:16px;color:var(--fleet-muted-text)}
 .metric-number{font-size:32px;font-weight:520;letter-spacing:-1.5px;margin-top:7px;line-height:1.25}
@@ -547,7 +544,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 @media(min-width:1550px){.main{padding-top:43px}
 .building-picture{height:205px}
 .house{transform:scale(1.15);transform-origin:bottom}
-.metrics{padding:27px 0}
 .issue{padding:21px}
 .bottom-grid{margin-top:30px}
 }
@@ -562,7 +558,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 .house.three{width:129px}
 .tree{left:10px}
 .tree.right{right:10px}
-.metric{padding:0 18px}
 .issues{gap:10px}
 .issue{padding:14px}
 .issue h3{font-size:12px}
@@ -583,8 +578,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 .building-heading{padding:20px 17px}
 .building-footer{padding:10px 17px 20px}
 .bottom-grid,.split{grid-template-columns:1fr}
-.metrics{padding:17px 0}
-.metric{padding:0 12px}
 .metric-number{font-size:27px}
 .metric-foot{font-size:9px}
 .metric-label svg{display:none}
@@ -603,9 +596,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 .page-heading{align-items:flex-start;flex-wrap:wrap;gap:12px}
 .page-heading .button{font-size:11px}
 .page-heading .subtitle{font-size:12px}
-.metrics{grid-template-columns:repeat(2,1fr);gap:20px 0}
-.metric{padding:0 19px}
-.metric:nth-child(2){border:0}
 .metric-number{font-size:31px}
 .metric-label{font-size:11px}
 .metric-foot{font-size:10px}
@@ -809,7 +799,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 
 /* Native disclosures and Svelte components. */
-.panel,.building,.issue,.metrics,.table-wrap{border-radius:calc(var(--radius) + 4px)}
+.panel,.building,.issue,.table-wrap{border-radius:calc(var(--radius) + 4px)}
 .update-panel{background:var(--background)}
 .issue p,.issue-bottom,.activity-row,.metric-label,.building-status,.text-button{font-size:14px}
 .metric-foot,.activity-row small,.activity-row time,.footer{font-size:12px}

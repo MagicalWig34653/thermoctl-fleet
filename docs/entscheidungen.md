@@ -1,5 +1,9 @@
 # Entscheidungen
 
+## 2026-12-12: Fleet-Ansichten nur noch einmal, auf dem Server (Lino, Karte 64AEE63E)
+- Entscheidung: „Löschen, Server-Seite bleibt die einzige Ansicht.“ Die Svelte-Fassungen von Navigation, Portfolio-Zahlen und Wohnungsliste und die zwei Lesewege `/ui/api/v1/shell` und `/ui/api/v1/apartments` sind gelöscht. Die Server-Vorlagen übernehmen das Aussehen der Svelte-Fassung (Lucide-Symbole in `_lucide.html`, thermoctl-Klassen für Karten, Suchfeld, Knopf); Svelte bleibt für den Darstellungs-Umschalter und das gemeinsame CSS.
+- Grund: Jede Änderung musste zweimal gebaut werden. Der frühere Plan, die JSON-Wege als Vertrag für ein getrenntes Frontend zu halten (PR #1), ist damit verworfen.
+
 ## 2026-12-12: Eine Quelle für Statusrang, Log-Grenzen, Wohnungslink (Karte 6C38545E, Pflege-Befund 3 und 4)
 - Entscheidung: `ui_house.status_key` und `STATUS_RANK` sind die einzige Rangfolge (Kachel und Wohnungsseite); 1/500/200 der Logabfrage stehen in `protocol/commands.py` (Befehlsliste unverändert); alle Python-Wohnungslinks laufen über `ui_inventory.apartment_href`; `MAX_ID` (ui_users_routes) und `CONTENT_HASH_PATTERN` (external_api) je einmal.
 - Grund: Zwei Kopien hielten dieselbe Reihenfolge nur per Docstring und prüften schon in verschiedener Reihenfolge; Tabellentest `tests/test_status_rang.py` sichert beide Wege. Keine sichtbare Änderung.

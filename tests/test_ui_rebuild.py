@@ -426,10 +426,10 @@ def test_overview_renders_metrics_cards_buildings_feed_and_rollout(
     assert re.search(r'class="button primary" href="/ui/inventory"', html)
     # Four metric cards with real numbers.
     assert re.search(r'Wohnungen .*?<div class="metric-number">2</div>', html, re.S)
-    assert re.search(r'Erreichbar .*?<div class="metric-number">1 <small>/ 2</small>', html, re.S)
+    assert re.search(r'Erreichbar .*?<div class="metric-number">1<small>/ 2</small>', html, re.S)
     assert "50 % verbunden" in html
     assert re.search(
-        r'Letzte Sicherungen .*?<div class="metric-number">1 <small>/ 2</small>', html, re.S
+        r'Letzte Sicherungen .*?<div class="metric-number">1<small>/ 2</small>', html, re.S
     )
     # "Hier braucht es Sie": real inbox items, link to all tasks.
     assert '<a class="text-button" href="/ui/tasks">Alle Aufgaben' in html
@@ -512,7 +512,7 @@ def test_apartments_page_has_the_draft_toolbar_table_and_keeps_filters(
     assert re.search(r'<form class="toolbar" method="get" action="/ui/apartments"', page)
     for field in ('name="q"', 'name="property"', 'name="state"'):
         assert field in page
-    assert '<button class="button primary" type="submit">Filtern</button>' in page
+    assert 'type="submit">Filtern</button>' in page
     assert "<small>EG</small>" in page  # floor under the apartment name
     assert "2 von 2 Wohnungen" in page
 

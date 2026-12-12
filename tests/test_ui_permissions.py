@@ -314,25 +314,19 @@ def test_pilot_checkbox_is_hidden_without_permission(
     assert 'name="pilot_mode"' not in page.text
 
 
-def test_read_only_ui_apis_respect_role_changes(real_client: TestClient, storage: Storage) -> None:
+def test_sidebar_follows_role_changes(real_client: TestClient, storage: Storage) -> None:
     role = storage.create_ui_role("Lesen", {Permission.VIEW})
     login_with_role(real_client, storage, role.id)
-    shell_path = "/ui/api/v1/shell"
-    apartments_path = "/ui/api/v1/apartments"
+    users_link = 'href="/ui/users"'
 
-    shell = real_client.get(shell_path)
-    assert shell.status_code == 200
-    assert all(link["area"] != "nutzer" for link in shell.json()["links"])
-    assert real_client.get(apartments_path).status_code == 200
+    assert users_link not in real_client.get("/ui/").text
+    assert real_client.get("/ui/apartments").status_code == 200
 
     set_role_permissions(storage, role.id, {Permission.VIEW, Permission.USERS_MANAGE})
-    shell = real_client.get(shell_path)
-    assert any(link["area"] == "nutzer" for link in shell.json()["links"])
+    assert users_link in real_client.get("/ui/").text
 
     # A second manager, otherwise taking `users.manage` away again is refused.
     admin = ensure_admin_role(storage)
     storage.create_ui_user("zweiter", "h", "", datetime.now(UTC), role_id=admin)
     set_role_permissions(storage, role.id, {Permission.VIEW})
-    shell = real_client.get(shell_path)
-    assert shell.status_code == 200
-    assert all(link["area"] != "nutzer" for link in shell.json()["links"])
+    assert users_link not in real_client.get("/ui/").text
