@@ -6,6 +6,15 @@ Statusrang (`ui_house.status_key`), Log-Grenzen (`protocol/commands.py`), Wohnun
 (`ui_inventory.apartment_href`), `MAX_ID` und `CONTENT_HASH_PATTERN` haben je eine Quelle. Keine
 sichtbare Änderung. Tabellentest: `tests/test_status_rang.py`.
 
+## 2026-12-12: Tote CSS-Klassen gelöscht (CCF05F29, Pflege-Befund 2)
+
+Aus `legacy.css` und `fleet-ui.css` entfernt: `button--secondary`, `field-hint`, `task-group*`,
+`task-list__stale*`, `apt-icon-gap`, `inventory-form-grid`, `mb-8`, `.site-map .property-group`
+(je Klasse repoweit ohne Nutzer in Vorlagen, Python, JS, Svelte). `tests/test_ui_dead_css.py` hält sie draußen.
+Screenshots der Konto-Seiten hell und dunkel vor/nach: nur Port, Token und Uhrzeit weichen ab.
+Offen, nicht angefasst: in `legacy.css` stehen verwaiste Deklarationen ohne Selektor (nach `.task-list li`),
+die vermutlich die folgende Regel `.inline-form` ungültig machen; schon auf main so.
+
 ## 2026-12-10: Server-Einstellungen und eigenes Konto (DE463E28)
 
 Das Avatar-Menü führt zu „Mein Konto“, „Benutzer und Rollen“, „Einstellungen“ und „Abmelden“.
