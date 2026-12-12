@@ -92,20 +92,6 @@
     max-width: 34rem;
 }
 
-/* Helper text under a field (brief: "helper text under fields") -- a
- * plain, quiet line directly below the input it belongs to. Existing
- * inline parenthetical hints ("(JJJJ-MM-TT)", "(sha256:...)") stay in the
- * label text itself where the hint *is* the expected format of the very
- * next input (so it reads right before typing); `.field-hint` is for the
- * handful of forms that spell the same thing out as its own line. */
-.field-hint {
-    display: block;
-    margin-top: 0.3rem;
-    font-size: 0.85rem;
-    opacity: 0.75;
-    max-width: 34rem;
-}
-
 /* Keep field status beside its label, before the control. */
 .field-required {
     color: var(--signal);
@@ -172,13 +158,6 @@
     filter: brightness(0.92);
 }
 
-.button--secondary,
-button.button--secondary {
-    background: transparent;
-    border-color: var(--line);
-    color: var(--ink);
-}
-
 .button--danger,
 button.button--danger {
     background: var(--signal);
@@ -213,28 +192,6 @@ main.legacy section h2 {
     opacity: 0.8;
 }
 
-/* "Aufgaben" (P3.4) -- three task groups, each a plain list, "Nichts
- * fällig." for an empty one (same "quiet surface" idea as P3.1's tiles,
- * here without any colour coding -- a task list is already ordered by
- * what needs doing, it does not also need a red/green split).
- */
-.task-group {
-    margin: 2rem 0 0;
-}
-
-.task-group:first-of-type {
-    margin-top: 1rem;
-}
-
-.task-group h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.1rem;
-}
-
-.task-group__empty {
-    opacity: 0.7;
-}
-
 ul.task-list {
     list-style: none;
     margin: 0;
@@ -247,25 +204,6 @@ ul.task-list {
     border: 1px solid color-mix(in oklch, var(--foreground) 53%, transparent);
     border-radius: 0.25rem;
     padding: 0.5rem 0.75rem;
-}
-
-/* A stale row (P3.4a, decision 2026-09-26): the apartment's underlying
- * heartbeat/fault value is real but read while it was last reachable, the
- * apartment now has an open "not reporting" alarm. The dashed border is a
- * secondary cue only -- `.task-list__stale-hint`'s literal German text
- * ("... Wohnung meldet sich nicht") is what actually carries the meaning,
- * per this package's own accessibility requirement (text, not colour
- * alone).
- */
-.task-list li.task-list__stale {
-    border-style: dashed;
-}
-
-.task-list__stale-hint {
-    display: inline-block;
-    margin-top: 0.25rem;
-    font-size: 0.9em;
-    opacity: 0.8;
 }
 
     list-style: none;
@@ -288,10 +226,6 @@ ul.task-list {
    either, see this file's own header comment). */
 .inline-form {
     display: inline;
-}
-
-.site-map .property-group:first-of-type {
-    margin-top: 0.5rem;
 }
 
 /* "Technik" digest + copy affordance. */
