@@ -78,9 +78,18 @@ fleet.example.org {
 
 ## Firewall: Port nur für den Proxy
 
-Der Port `28000` muss von außen und aus dem übrigen Netz gesperrt sein; offen ist er nur für die Adresse des
-Proxys. `setup.sh` kann das nicht beweisen (von diesem Rechner aus sieht jede Regel anders aus) und setzt
-keine Regeln: ein Fehler hier sperrt Sie vom Server aus. Es nennt stattdessen die Prüfung:
+Der Port `28000` spricht unverschlüsselt und darf nur für den Proxy offen sein. `setup.sh` fragt nach der
+Adresse des Proxys und setzt die Regel nach Zustimmung. Ohne `setup.sh` oder auf weiteren Swarm-Knoten:
+
+```bash
+deploy/swarm/firewall.sh apply --proxy <IP-des-Proxys>   # lokal = Proxy läuft auf diesem Rechner
+deploy/swarm/firewall.sh status                          # aktiv? wie viele Zugriffe abgewiesen?
+deploy/swarm/firewall.sh remove                          # wieder öffnen
+```
+
+Die Regel betrifft nur diesen Port (nicht SSH), filtert die Docker-Kette `DOCKER-USER` (eine `ufw`-Regel allein
+wirkt bei Docker nicht) und wird über den Dienst `thermoctl-fleet-firewall` nach Neustarts wieder gesetzt.
+Von außen prüfen:
 
 ```bash
 # auf einem anderen Rechner im Netz (nicht dem Proxy):
@@ -89,12 +98,4 @@ curl -m 5 http://<Adresse-des-Servers>:28000/healthz     # muss scheitern
 curl -m 5 http://<Adresse-des-Servers>:28000/healthz     # muss {"status":"ok"} liefern
 ```
 
-Docker veröffentlicht Ports vorbei an `ufw`; eine `ufw`-Regel allein reicht darum nicht. Vorlage für die Kette
-`DOCKER-USER` (auf jedem Swarm-Knoten, `PROXY-IP` ist die Adresse des Proxys im Netz):
-
-```bash
-sudo iptables -I DOCKER-USER -p tcp -m conntrack --ctorigdstport 28000 --ctdir ORIGINAL ! -s PROXY-IP -j DROP
-```
-
-Die Regel überlebt keinen Neustart ohne `iptables-persistent` o. Ä. Bequemer und sicherer ist meist die
-Firewall des Routers oder des Hosters: Port `28000` nur für die Adresse des Proxys erlauben.
+Hat der Anbieter eine eigene Firewall vor dem Server, sperren Sie den Port dort zusätzlich.

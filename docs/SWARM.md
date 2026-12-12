@@ -106,6 +106,9 @@ Dann kann jede Verbindung, die den Port erreicht, `X-Forwarded-For`
 fälschen und die adressbasierten Anmeldegrenzen umgehen. Ist der Port für
 andere erreichbar, das `ingress`-Subnetz nicht eintragen: Dann teilen sich
 alle Clients eine adressbasierte Grenze, der sicherere Fehlerfall.
+`setup.sh` setzt diese Regel nach Rückfrage selbst (`deploy/swarm/firewall.sh`,
+auf jedem weiteren Knoten `firewall.sh apply --proxy <IP>` ausführen).
+
 Am einfachsten sperrt die Firewall des Anbieters vor den Knoten den Port
 für alle außer dem Proxy. Auf dem Knoten selbst greift `ufw` bei
 veröffentlichten Docker-Ports nicht; die Regel gehört in die Kette

@@ -23,7 +23,7 @@ Was `setup.sh` fragt, und was nicht:
 | Öffentliche HTTPS-Adresse | Passkey-Adressen aus der Adresse, Zertifikat-Fingerabdruck vom Proxy |
 | Alarm-Mail: Server, Absender, Empfänger | Datenbank und Datenbank-Benutzer anlegen (wenn Sie den MariaDB-Administrator nennen), Passwort würfeln, als Swarm-Secret ablegen |
 | MariaDB-Adresse, Administrator und dessen Passwort (wird nicht gespeichert) | TOTP-Schlüssel und weitere Secrets anlegen, Datenvolumen, Migration, Rollout, Gesundheitsprüfung |
-| Name und Passwort des ersten Benutzers | Authenticator-Schlüssel erzeugen und einmal anzeigen |
+| IP-Adresse des Proxys (für die Firewall), Name und Passwort des ersten Benutzers | Authenticator-Schlüssel erzeugen und einmal anzeigen |
 
 Eine halb fertige `.env` (abgebrochener Lauf, Datei von Hand kopiert) erkennt `setup.sh`, nennt auf Deutsch, was
 fehlt, und ergänzt es; vorhandene Werte bleiben, die alte Datei liegt danach als `.env.bak`. `setup.sh` ist
@@ -34,9 +34,16 @@ Am Ende steht die Liste **„Was jetzt noch fehlt“**. Arbeiten Sie sie von obe
 ## 2. Proxy und Firewall
 
 Eine HTTPS-Adresse für Fleet anlegen, die auf `<Swarm-Knoten>:28000` zeigt, mit ausgeschalteter Pufferung für
-`/v1/commands`. Vorlagen für Zoraxy, nginx und Caddy und die Firewall-Regel stehen in
-[PROXY.md](PROXY.md). Danach `deploy/swarm/healthcheck.sh`: `https://<Adresse>/healthz` muss antworten.
-Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt mit `deploy/swarm/settings.sh` (Adresse und Proxy) nach.
+`/v1/commands`. Vorlagen für Zoraxy, nginx und Caddy stehen in [PROXY.md](PROXY.md).
+
+Die Firewall setzt `setup.sh` selbst: Es fragt nach der IP-Adresse des Proxys, setzt nach Ihrer Zustimmung die
+Regel (nur dieser Proxy und der Server selbst erreichen Port 28000, SSH bleibt unberührt, die Regel bleibt nach
+einem Neustart) und bittet Sie, von einem anderen Rechner den angezeigten `curl`-Befehl auszuführen. Kam der
+Versuch bei der Regel an, steht in der Liste „Von außen geprüft“. Läuft der Proxy auf demselben Rechner,
+antworten Sie `lokal`. Haben Sie den Proxy noch nicht, lassen Sie die Frage leer und starten `setup.sh` später
+noch einmal. Danach `deploy/swarm/healthcheck.sh`: `https://<Adresse>/healthz` muss antworten.
+Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt mit `deploy/swarm/settings.sh`
+(Adresse und Proxy) nach.
 
 ## 3. Erste Wohnung
 
@@ -59,11 +66,13 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
 
 ## 4. Gesundheitsdaten der Wohnung (Heartbeat)
 
-Damit die Übersicht mehr als „meldet sich“ zeigt, muss die Basisstation thermoctl befragen dürfen: in thermoctl
-ein API-Token mit dem Recht `health.read` ausstellen (nichts weiter; für die Steuerungsprobe zusätzlich
-`control.probe`) und auf der Basisstation in `<Datenverzeichnis>/thermoctl-token` ablegen (Rechte 0600). Ohne
-Token kommt der Heartbeat trotzdem an und sagt „thermoctl erreichbar: Nein“. Einzelheiten: `docs/BETRIEB.md`,
-Abschnitt „Heartbeat“.
+Auf der vorbereiteten Basisstation ist nichts zu tun: Sobald thermoctl dort seine eigene Ersteinrichtung hinter
+sich hat (ein Benutzer ist angelegt), stellt die Basisstation innerhalb von zehn Minuten selbst ein Zugriffsrecht
+nur zum Lesen des Zustands aus. Bis dahin meldet sich die Wohnung schon und sagt „thermoctl erreichbar: Nein“.
+
+Nur bei einem selbst gebauten Gerät ohne unser Image: in thermoctl ein API-Token mit dem Recht `health.read`
+ausstellen (nichts weiter) und als Datei `/var/lib/thermoctl-agent/thermoctl-token` ablegen (Rechte 0600,
+Besitzer: Benutzer 10002).
 
 ## 5. Danach
 
@@ -72,10 +81,12 @@ Abschnitt „Heartbeat“.
 - **Sicherung:** Datenbank mit `mariadb-dump --single-transaction`, dazu die Schlüssel (`admin.sh exec cat
   /run/secrets/fleet_totp_key`, `fleet_alerts`) und das Datenvolumen. `setup.sh` nennt den Befehl für Ihre
   Datenbank. Eine zeitgesteuerte Sicherung (Cron) richten Sie selbst ein.
-- **Zweite Adresse** für den Ausfall der ersten: ein zweiter Eingang mit eigenem Zertifikat und eigener
-  Domain; beide Adressen stehen in `agent-registration.json` (Flash-Werkzeug: `--fallback-fleet-address`
-  und `--fallback-certificate-fingerprint`). Die Basisstation wechselt selbst; die Cloud kann die zweite
-  Adresse nie setzen. Einzelheiten: `docs/BETRIEB.md`, Abschnitt „Two independent addresses“.
-- **Externe Instanzen** (z. B. Home Assistant): in der Oberfläche unter „Externe Instanzen“ koppeln; ihre
-  Sicherungen laden sie verschlüsselt hoch, Fleet kann sie nicht lesen. Einzelheiten: `docs/BETRIEB.md`.
+- **Zweite Adresse** (freiwillig, für den Ausfall der ersten): ein zweiter Eingang mit eigenem Zertifikat und
+  eigener Domain bei einem anderen Anbieter, dahinter dieselbe Fleet. Beide Adressen stehen in
+  `agent-registration.json` (Flash-Werkzeug: `--fallback-fleet-address` und
+  `--fallback-certificate-fingerprint`). Die Basisstation wechselt selbst, sobald die erste dreimal nicht
+  antwortet; die Cloud kann die zweite Adresse nie setzen. Vor jedem Zertifikatswechsel den neuen
+  Fingerabdruck auf die Geräte bringen.
+- **Externe Instanzen** (z. B. Home Assistant, freiwillig): in der Oberfläche unter „Externe Instanzen“
+  koppeln; ihre Sicherungen laden sie verschlüsselt hoch, Fleet kann sie nicht lesen.
 - **Updates:** `deploy/swarm/update.sh`. Mehr in [SWARM.md](SWARM.md).

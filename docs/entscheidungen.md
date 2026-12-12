@@ -1,5 +1,14 @@
 # Entscheidungen
 
+## 2026-12-12: Die Port-Firewall setzt `setup.sh` selbst, mit Rückfrage (Karte F7C96276, Abnahme f-e9e7b23f S3/S12)
+
+Eigenes `deploy/swarm/firewall.sh` (Kette `FLEET-FIREWALL` in `DOCKER-USER` und `INPUT`, nur der veröffentlichte
+Port, systemd-Dienst gegen Neustarts). Durchgelassen: die genannte Proxy-Adresse, lo und die Docker-Brücken.
+Antwortet die öffentliche Adresse nach dem Setzen nicht mehr, nimmt `setup.sh` die Regel zurück. „Von außen
+geprüft“ gilt nur, wenn die Regel nach dem Versuch des Betreibers Pakete abgewiesen hat. Grund: Die Regel
+berührt SSH nicht, ein Aussperren vom Server ist damit ausgeschlossen; ersetzt „setup.sh setzt keine Regeln“.
+Die Todolino-Vorlage (Karte 7F49288E) hat keine `${VAR:?}` ohne Text mehr (`deploy` 14725c9d), dort nichts zu tun.
+
 ## 2026-12-11: In einer unvollständigen `.env` schlägt die Vorgabe den leeren Vorlagenwert (Karte F7C96276)
 
 Fehlen Kernwerte, gilt die Datei als Kopie der Vorlage oder abgebrochener Lauf: setup.sh fragt alles neu, und ein leerer
