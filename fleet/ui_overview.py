@@ -80,6 +80,7 @@ from fleet.ui_house import (
     group_tiles_by_property,
     place_name,
 )
+from fleet.ui_inventory import apartment_href
 from fleet.ui_portfolio import (
     ActivityEntry,
     BuildingCard,
@@ -166,9 +167,8 @@ class OverviewData:
     tiles: list[ApartmentTile]
 
 
-def _apartment_href(apartment_id: str, *, ansicht: str | None = None) -> str:
-    base = f"/ui/apartments/{quote(apartment_id, safe='')}"
-    return f"{base}?ansicht={ansicht}" if ansicht else base
+def _ansicht_href(apartment_id: str, ansicht: str) -> str:
+    return f"{apartment_href(apartment_id)}?ansicht={ansicht}"
 
 
 # One symbol per disorder, the same one the apartment page's notice uses.
@@ -188,7 +188,7 @@ def _tile_item(tile: ApartmentTile) -> InboxItem:
         apartment_id=tile.apartment_id,
         since_text=since_text,
         action_label="Ansehen",
-        action_href=_apartment_href(tile.apartment_id, ansicht="ueberblick"),
+        action_href=_ansicht_href(tile.apartment_id, ansicht="ueberblick"),
         icon=_TILE_ICONS[tile.status],
         warn=tile.status == _KIND_NEVER_REPORTED,
     )
@@ -204,7 +204,7 @@ def _fault_item(task: FaultTask, names: dict[str, str]) -> InboxItem:
         apartment_id=task.apartment_id,
         since_text=task.since_text,
         action_label="Ansehen und quittieren",
-        action_href=_apartment_href(task.apartment_id, ansicht="ueberblick"),
+        action_href=_ansicht_href(task.apartment_id, ansicht="ueberblick"),
         stale_hint=task.stale_hint,
         icon="alert",
     )
@@ -218,7 +218,7 @@ def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
         apartment_id=task.apartment_id,
         since_text=task.last_contact_text,
         action_label="Ansehen",
-        action_href=_apartment_href(task.apartment_id, ansicht="ueberblick"),
+        action_href=_ansicht_href(task.apartment_id, ansicht="ueberblick"),
         stale_hint=task.stale_hint,
         icon="battery",
         warn=True,
@@ -260,7 +260,7 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
         apartment_id=task.apartment_id,
         since_text=None,
         action_label="Ansehen",
-        action_href=_apartment_href(task.apartment_id, ansicht="technik"),
+        action_href=_ansicht_href(task.apartment_id, ansicht="technik"),
         stale_hint=task.stale_hint,
         icon="update",
         warn=True,
@@ -276,7 +276,7 @@ def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxIte
         since_text=None,
         action_label="Ansehen",
         # Straight to the panel, the technical tab is long (acceptance check B10).
-        action_href=_apartment_href(task.apartment_id, ansicht="technik") + "#speicher",
+        action_href=_ansicht_href(task.apartment_id, ansicht="technik") + "#speicher",
         stale_hint=task.stale_hint,
         icon="server",
         warn=not task.red,

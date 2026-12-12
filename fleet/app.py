@@ -47,6 +47,7 @@ from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.data_retention import FAULT_RETENTION_DAYS, HEARTBEAT_RETENTION_DAYS, run_data_retention
 from fleet.ed25519_checks import reject_low_order_public_key, reject_malleable_signature
+from fleet.external_api import CONTENT_HASH_PATTERN
 from fleet.external_api import router as external_router
 from fleet.hardening import (
     HeartbeatBodyLimitMiddleware,
@@ -1143,8 +1144,6 @@ def receive_desired_state_result(
     storage.record_desired_state_outcome(authenticated_apartment, report, now=datetime.now(UTC))
 
 
-_CONTENT_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
-
 # `_stream_backup_body`/`_looks_like_an_age_file`/`_AGE_PLAUSIBILITY_PREFIX_BYTES`
 # used to live here -- moved to `fleet.upload_streaming` (P5.3b, imported
 # above as `stream_upload_body`/`looks_like_an_age_file`/
@@ -1231,7 +1230,7 @@ async def upload_backup(
     """
 
     normalized_hash = content_hash.lower()
-    if not _CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
+    if not CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
         raise HTTPException(
             status_code=400,
             detail="content_hash must be 64 lowercase hex characters (SHA-256).",
@@ -1556,7 +1555,7 @@ async def upload_diagnostic_bundle(
     """
 
     normalized_hash = content_hash.lower()
-    if not _CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
+    if not CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
         raise HTTPException(
             status_code=400,
             detail="content_hash must be 64 lowercase hex characters (SHA-256).",

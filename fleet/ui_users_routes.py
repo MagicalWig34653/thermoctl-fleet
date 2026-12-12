@@ -49,11 +49,11 @@ _CSRF_ERROR = "Invalid or missing CSRF token."
 
 # Ids are bounded so an absurd value answers 422 instead of overflowing the
 # database driver (500).
-_MAX_ID = 2**31 - 1
-_RoleIdPath = Annotated[int, Path(ge=1, le=_MAX_ID)]
-_UserIdPath = Annotated[int, Path(ge=1, le=_MAX_ID)]
-_InvitationIdPath = Annotated[int, Path(ge=1, le=_MAX_ID)]
-_RoleIdForm = Annotated[int, Form(ge=1, le=_MAX_ID)]
+MAX_ID = 2**31 - 1
+_RoleIdPath = Annotated[int, Path(ge=1, le=MAX_ID)]
+_UserIdPath = Annotated[int, Path(ge=1, le=MAX_ID)]
+_InvitationIdPath = Annotated[int, Path(ge=1, le=MAX_ID)]
+_RoleIdForm = Annotated[int, Form(ge=1, le=MAX_ID)]
 
 
 def _error_status(error: str | None) -> int:
