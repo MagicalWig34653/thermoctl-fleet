@@ -1272,11 +1272,8 @@ Apartment maintenance groups hashes and decrypt commands under “Technische Det
 When a heartbeat has aggregate measurements only, the battery panel describes that
 summary without reporting a zero device count.
 
-The Svelte navigation, portfolio metrics and apartment list use versioned read APIs
-under `/ui/api/v1/`. The server renders the same links, metrics and apartment table
-as a fallback. Existing role checks, form submissions and URLs continue to use the
-Fleet backend. The Rust backend can implement the same read contracts as views are
-migrated. See [the frontend build instructions](../frontend/README.md).
+Navigation, portfolio metrics and apartment list are rendered by the server alone
+(since 2026-12-12, see above). See [the frontend build instructions](../frontend/README.md).
 
 
 ## UI roles, review fixes (F11, 2026-10-18)
