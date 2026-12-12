@@ -5,6 +5,8 @@
 @import '../.thermoctl/styles/base.css';
 
 @source './';
+/* Utilities the server templates use (navigation, portfolio numbers). */
+@source inline("flex flex-col gap-1 px-4 text-sm size-4 size-[18px] text-muted-foreground");
 @source '../.thermoctl/lib/components/ui';
 
 @custom-variant dark {

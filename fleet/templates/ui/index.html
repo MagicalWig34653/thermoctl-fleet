@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 {% import "_cards.html" as cards %}
+{% import "_lucide.html" as lucide %}
 
 {% block title %}Übersicht – thermoctl fleet{% endblock %}
 {% block main_class %}{% endblock %}
@@ -29,27 +30,20 @@
 <div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Alarme gehen noch nirgends hin.</b><p>Meldet sich eine Wohnung nicht mehr, sieht man das nur hier. {% if can_manage_settings %}Eine Alarm-Mail richten Sie unter <a href="/ui/settings#settings-3">Einstellungen, Benachrichtigungen</a> ein.{% else %}Eine Alarm-Mail richtet die Administration unter Einstellungen, Benachrichtigungen ein.{% endif %}</p></div></div>
 {% endif %}
 
-<section id="fleet-metrics" class="metrics" aria-label="Portfolio in Zahlen"
-         data-ui-view="{{ m | ui_view | tojson | forceescape }}">
-    <div class="metric">
-        <div class="metric-label">Wohnungen {{ icons.icon("home") }}</div>
-        <div class="metric-number">{{ m.apartment_count }}</div>
-        <div class="metric-foot">{{ m.property_text }}</div>
-    </div>
-    <div class="metric">
-        <div class="metric-label">Erreichbar {{ icons.icon("wifi") }}</div>
-        <div class="metric-number">{{ m.reachable_count }} <small>/ {{ m.apartment_count }}</small></div>
-        <div class="metric-foot {{ 'ok' if m.reachable_ok else 'warn' }}">{{ m.reachable_foot }}</div>
-    </div>
-    <div class="metric">
-        <div class="metric-label">Handlungsbedarf {{ icons.icon("alert") }}</div>
-        <div class="metric-number">{{ m.attention_count }}</div>
-        <div class="metric-foot {{ 'ok' if m.attention_ok else 'warn' }}">{{ m.attention_foot }}</div>
-    </div>
-    <div class="metric">
-        <div class="metric-label">Letzte Sicherungen {{ icons.icon("shield") }}</div>
-        <div class="metric-number">{{ m.backup_count }} <small>/ {{ m.apartment_count }}</small></div>
-        <div class="metric-foot {{ 'ok' if m.backup_ok else 'warn' }}">{{ m.backup_foot }}</div>
+<section id="fleet-metrics" aria-label="Portfolio in Zahlen">
+    <div class="metric-cards">
+        {% for label, glyph, value, total, foot, ok in [
+            ("Wohnungen", "home", m.apartment_count, none, m.property_text, none),
+            ("Erreichbar", "wifi", m.reachable_count, m.apartment_count, m.reachable_foot, m.reachable_ok),
+            ("Handlungsbedarf", "alert", m.attention_count, none, m.attention_foot, m.attention_ok),
+            ("Letzte Sicherungen", "shield", m.backup_count, m.apartment_count, m.backup_foot, m.backup_ok),
+        ] %}
+        <div data-slot="card" class="ring-foreground/10 bg-card text-card-foreground overflow-hidden rounded-xl py-(--card-spacing) text-sm ring-1 [--card-spacing:--spacing(4)] flex flex-col gap-1 px-4">
+            <div class="metric-label text-sm">{{ label }} {{ lucide.icon(glyph, "size-4") }}</div>
+            <div class="metric-number">{{ value }}{% if total is not none %}<small>/ {{ total }}</small>{% endif %}</div>
+            <p class="metric-foot{% if ok is true %} ok{% elif ok is false %} warn{% endif %}">{{ foot }}</p>
+        </div>
+        {% endfor %}
     </div>
 </section>
 

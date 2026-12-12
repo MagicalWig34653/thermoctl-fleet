@@ -27,6 +27,7 @@
 </head>
 <body>
 {% import "_icons.html" as icons %}
+{% import "_lucide.html" as lucide %}
 <a class="skip" href="#main">Zum Inhalt springen</a>
 {#
 Shell of the owner's design draft: sidebar + topbar around one `<main>`.
@@ -76,11 +77,11 @@ one helper from real data, never hard-coded.
     </div>
     <div class="eyebrow nav-caption">Verwaltung</div>
     {% set links = nav_links(ui_session.permissions, nav) %}
-    <nav id="nav" aria-label="Hauptnavigation" data-active-area="{{ active_area or '' }}"
-         data-ui-view="{{ links | ui_view | tojson | forceescape }}">
+    <nav id="nav" aria-label="Hauptnavigation">
         {% for link in links %}
         <a class="nav-link{% if active_area == link.area %} active{% endif %}" href="{{ link.href }}" {% if active_area == link.area %}aria-current="page"{% endif %}>
-            {{ icons.icon(link.icon) }}{{ link.label }}
+            {{ lucide.icon(link.icon, "size-[18px] text-muted-foreground") }}
+            <span>{{ link.label }}</span>
             {% if link.count %}<span class="count">{{ link.count }}<span class="visually-hidden"> offen</span></span>{% endif %}
         </a>
         {% endfor %}
