@@ -1,5 +1,16 @@
 # Status
 
+## Port-Firewall, Durchlauf bis „Wohnung verbunden“ (2026-12-12, Karte F7C96276)
+
+`setup.sh` setzt die Port-Firewall nach Rückfrage selbst (`deploy/swarm/firewall.sh`, `DOCKER-USER` und `INPUT`,
+systemd-Unit) und prüft von außen am Paketzähler der Regel. Halbe `.env`: auch Datenbank und öffentliche Adresse
+werden benannt. Kein „Vorbereiten“-Knopf mehr an einem schon vorbereiteten Gerät. Durchlauf von null bis zur
+verbundenen Wohnung: `docs/einrichtung-mitschrift-2026-12-12.md`.
+
+Offen: die systemd-Unit ist nicht auf einem echten Debian mit Neustart geprüft; der Weg mit echtem Systemabbild
+(flashen, einschalten) ist nicht geprüft. Aufgefallen: Die Erreichbarkeits-Leiste einer neuen Wohnung zeigt die
+Tage vor dem ersten Herzschlag rot.
+
 ## 2026-12-12: Aufräumen, eine Quelle (6C38545E)
 
 Statusrang (`ui_house.status_key`), Log-Grenzen (`protocol/commands.py`), Wohnungslink
