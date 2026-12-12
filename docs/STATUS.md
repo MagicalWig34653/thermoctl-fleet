@@ -1,5 +1,12 @@
 # Status
 
+## Abnahme f-1528f8be nachgebessert (2026-12-12, Karte F7C96276)
+
+`docs/EINRICHTUNG.md` und `docs/PROXY.md` gehören jetzt zum Branch `deploy` (Test: jedes dort genannte Dokument wird
+mitgeliefert). Image- und Watchdog-Version sind beim Registrieren freiwillig („unbekannt“). Nach „Bestätigen und
+zuweisen“ sagt die Seite, was zugeordnet wurde und was als Nächstes passiert. Der Text zum Bestätigungscode
+widerspricht sich nicht mehr.
+
 ## Port-Firewall, Durchlauf bis „Wohnung verbunden“ (2026-12-12, Karte F7C96276)
 
 `setup.sh` setzt die Port-Firewall nach Rückfrage selbst (`deploy/swarm/firewall.sh`, `DOCKER-USER` und `INPUT`,

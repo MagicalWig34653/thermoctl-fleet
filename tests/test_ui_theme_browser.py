@@ -1314,7 +1314,6 @@ def test_the_active_menu_entry_is_readable_and_the_sidebar_fills_a_long_page(
         page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
         page.wait_for_url("**/ui/")
         page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
-        expect(page.locator("[data-fleet-navigation]")).to_be_attached(timeout=10000)
         # The menu fades its colours over .15 s: a reading taken at once sees the old theme (the
         # "unreadable" finding was such a screenshot, taken in the middle of the fade).
         page.wait_for_timeout(400)

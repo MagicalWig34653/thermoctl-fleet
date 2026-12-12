@@ -61,6 +61,8 @@ jobs:
               ".env.example": ".env.example",
               "docs/BETRIEB.md": "docs/BETRIEB.md",
               "docs/SWARM.md": "docs/SWARM.md",
+              "docs/EINRICHTUNG.md": "docs/EINRICHTUNG.md",
+              "docs/PROXY.md": "docs/PROXY.md",
               "deploy/branch/README.md": "README.md",
               "deploy/branch/.gitignore": ".gitignore",
               "deploy/compose/compose.yaml": "deploy/compose/compose.yaml",

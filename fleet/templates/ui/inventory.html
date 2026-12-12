@@ -14,6 +14,10 @@
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
+{% if assigned %}
+<div class="notice success" role="status">{{ icons.icon("check") }}<div><strong>Gerät {{ assigned.device_id }} ist jetzt der Wohnung {{ assigned.apartment_id }} zugeordnet.</strong><p>Als verbunden erscheint die Wohnung, sobald sich die Basisstation zum ersten Mal meldet, meist innerhalb weniger Minuten. <a href="/ui/apartments/{{ assigned.apartment_id | urlencode }}">Zur Wohnung</a></p></div></div>
+{% endif %}
+
 <nav class="inventory-subnav tabs" aria-label="Einrichtung: Bereiche">
     <a href="/ui/inventory?bereich=objekte" {% if bereich == "objekte" %}aria-current="page"{% endif %}>Objekte &amp; Wohnungen</a>
     <a href="/ui/inventory?bereich=basisstationen" {% if bereich == "basisstationen" %}aria-current="page"{% endif %}>Basisstationen</a>
@@ -26,7 +30,7 @@
     {% if view.property_groups %}
     {% for group in view.property_groups %}
     <details class="inventory-property">
-        <summary class="list-row"><span><strong>{{ group.name }}</strong><small>{{ group.address }} · {{ group.apartments | length }} Wohnungen</small></span><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
+        <summary class="list-row"><span><strong>{{ group.name }}</strong><small>{{ group.address }} · {{ group.apartments | length }} {{ "Wohnung" if group.apartments | length == 1 else "Wohnungen" }}</small></span><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
         {% if group.notes %}<p class="apartment-detail__note">{{ group.notes }}</p>{% endif %}
         {% if group.apartments %}
         <ul class="inventory-apartments">
@@ -152,17 +156,19 @@
             <input type="text" id="device_id" name="id" required>
         </label>
         <label for="device_model"><span class="field-label-text">Modell<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="device_model" name="model" required value="{{ view.register_defaults.model }}">
+            <input type="text" id="device_model" name="model" required value="{{ view.register_defaults.model }}" aria-describedby="device_model_help">
         </label>
+        <p class="field-note" id="device_model_help">Was für ein Rechner es ist, z. B. „Raspberry Pi 5“. Dient nur zum Wiedererkennen.</p>
         <label for="device_acquisition_date"><span class="field-label-text">Anschaffungsdatum<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <input type="date" id="device_acquisition_date" name="acquisition_date" required value="{{ view.register_defaults.acquisition_date }}">
         </label>
-        <label for="device_image_version"><span class="field-label-text">Image-Version<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="device_image_version" name="image_version" required value="{{ view.register_defaults.image_version }}">
+        <label for="device_image_version"><span class="field-label-text">Image-Version <span class="meta">(optional)</span></span>
+            <input type="text" id="device_image_version" name="image_version" aria-describedby="device_versions_help" value="{{ view.register_defaults.image_version }}">
         </label>
-        <label for="device_watchdog_version"><span class="field-label-text">Watchdog-Version<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="device_watchdog_version" name="watchdog_version" required value="{{ view.register_defaults.watchdog_version }}">
+        <label for="device_watchdog_version"><span class="field-label-text">Watchdog-Version <span class="meta">(optional)</span></span>
+            <input type="text" id="device_watchdog_version" name="watchdog_version" aria-describedby="device_versions_help" value="{{ view.register_defaults.watchdog_version }}">
         </label>
+        <p class="field-note" id="device_versions_help">Darf leer bleiben: Vor dem Beschreiben der Speicherkarte kennen Sie die Versionen noch nicht. Dann steht dort „unbekannt“.</p>
         <button class="button primary" type="submit">Registrieren</button>
     </form>
 </article>

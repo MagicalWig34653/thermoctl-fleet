@@ -50,15 +50,19 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
 1. Unter `https://<Adresse>/ui/login` anmelden (Benutzername, Passwort, sechsstelliger Code aus der
    Authenticator-App).
 2. **Einrichtung**: Liegenschaft anlegen, dann die Wohnung, dann das Gerät (die Basisstation) mit seiner
-   Gerätenummer.
+   Gerätenummer. Beim Modell reicht, was für ein Rechner es ist (z. B. „Raspberry Pi 5“); Image- und
+   Watchdog-Version dürfen leer bleiben.
 3. **Vorbereiten** am Gerät. Fleet zeigt einmalig den *Registrierungscode* und den fertigen Inhalt der Datei
    `agent-registration.json` (Adresse, Fingerabdruck, Code). Der Code gilt 24 Stunden.
-4. Die Datei kommt auf die Basisstation, am einfachsten beim Beschreiben der Speicherkarte:
+4. Die Datei kommt auf die Basisstation, am einfachsten beim Beschreiben der Speicherkarte. Das geschieht auf
+   Ihrem Arbeitsrechner aus einem Klon des Branches `main` (im Branch `deploy` liegt das Werkzeug nicht):
    `python -m tools.flash_tui` (Terminal-Assistent; er fragt Adresse, Fingerabdruck und Code ab) oder
    `python -m tools.flash_image flash ... --registration-code <Code>` (README, Abschnitt Flash-Tool). Ein
    bereits laufendes Gerät: die Datei als `/boot/firmware/agent-registration.json` ablegen.
-5. Basisstation einschalten und ans Netz hängen. Sie meldet sich bei Fleet und zeigt einen
-   **Bestätigungscode** (die LEDs zeigen ihn nicht; an der Basisstation mit Bildschirm und Tastatur im Konsolenmenü „View logs“, dann „Agent“, oder per SSH `docker logs thermoctl-agent`; auch in der Datei `/var/lib/thermoctl-agent/registration_status`).
+5. Basisstation einschalten und ans Netz hängen. Sie meldet sich bei Fleet und erzeugt dabei einen
+   **Bestätigungscode**. Den lesen Sie an der Basisstation ab, die LEDs zeigen ihn nicht: mit Bildschirm und
+   Tastatur im Konsolenmenü „View logs“, dann „Agent“, oder per SSH mit `docker logs thermoctl-agent`. Er steht
+   auch in der Datei `/var/lib/thermoctl-agent/registration_status`.
 6. In Fleet unter **Einrichtung > Registrierung bestätigen**: den Bestätigungscode vom Gerät eintragen, die
    Wohnung wählen, beim Grund kurz festhalten, was Sie tun (z. B. „Erstinstallation“). Das Gerät ist
    zugeordnet.

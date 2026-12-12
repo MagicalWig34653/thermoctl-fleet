@@ -1,5 +1,10 @@
 # Entscheidungen
 
+## 2026-12-12: Versionen beim Registrieren eines Geräts sind freiwillig (Karte F7C96276, Abnahme f-1528f8be B21)
+
+Das Gerät wird angelegt, bevor die Speicherkarte beschrieben ist; Image- und Watchdog-Version kennt dann niemand.
+Leer gelassen wird „unbekannt“ gespeichert. Keine Migration, das Protokollfeld bleibt Pflicht.
+
 ## 2026-12-12: Die Port-Firewall setzt `setup.sh` selbst, mit Rückfrage (Karte F7C96276, Abnahme f-e9e7b23f S3/S12)
 
 Eigenes `deploy/swarm/firewall.sh` (Kette `FLEET-FIREWALL` in `DOCKER-USER` und `INPUT`, nur der veröffentlichte

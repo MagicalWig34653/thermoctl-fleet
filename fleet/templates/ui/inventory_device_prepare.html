@@ -22,7 +22,7 @@
 
 {% if device.state not in ("registered", "in_storage") %}
 <div class="panel">
-    <p>Für dieses Gerät gibt es schon einen Stand, ein neuer Code ist jetzt nicht möglich.</p>
+    <p>Dieses Gerät steht auf „{{ device.state | device_state_label }}“, deshalb gibt es hier keinen neuen Code.</p>
     <p>Code verloren oder abgelaufen? Unter <a href="/ui/inventory?bereich=basisstationen">Einrichtung &gt; Basisstationen</a> den Zustand auf „Im Lager“ setzen und hier neu vorbereiten.</p>
 </div>
 {% else %}

@@ -412,7 +412,7 @@ def test_confirm_submit_success_redirects_and_assigns(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte"
+    assert response.headers["location"] == "/ui/inventory?bereich=objekte&zugeordnet=sn-1"
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
@@ -707,3 +707,74 @@ def test_the_confirm_page_has_one_name_and_says_what_to_do_while_nothing_waits(
     assert "<h1>Registrierung bestätigen.</h1>" in text
     assert "Registrierungen prüfen" not in text
     assert "Basisstation einschalten" in text
+
+
+# -- Abnahme f-1528f8be: B20, B21, B22, B23 --------------------------------------
+
+
+def test_the_prepared_page_does_not_say_the_station_shows_the_code_and_that_it_does_not(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    csrf = _login_and_get_csrf(client, password, totp_secret)
+    page = client.post("/ui/inventory/devices/sn-1/prepare", data={"csrf_token": csrf}).text
+    assert "zeigt danach einen Bestätigungscode" not in page
+    assert "nicht von selbst an" not in page
+    assert "erzeugt dabei einen Bestätigungscode" in page
+
+
+def test_a_device_can_be_registered_without_knowing_the_versions_yet(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    csrf = _login_and_get_csrf(client, password, totp_secret)
+    response = client.post(
+        "/ui/inventory/devices",
+        data={
+            "csrf_token": csrf,
+            "id": "sn-new",
+            "model": "Raspberry Pi 5",
+            "acquisition_date": "2026-12-12",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    device = storage.get_device("sn-new")
+    assert device is not None
+    assert (device.image_version, device.watchdog_version) == ("unbekannt", "unbekannt")
+    page = client.get("/ui/inventory?bereich=basisstationen").text
+    # A placeholder is not offered as the next device's version.
+    for field in ("image_version", "watchdog_version"):
+        assert re.search(rf'name="{field}"[^>]* value=""', page)
+    assert "Darf leer bleiben" in page
+
+
+def test_after_confirming_the_page_says_that_it_worked_and_what_comes_next(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    _make_apartment(storage)
+    _prepare_and_report(storage)
+    csrf = _login_and_get_csrf(client, password, totp_secret)
+    response = client.post(
+        "/ui/inventory/devices/sn-1/confirm",
+        data={
+            "csrf_token": csrf,
+            "apartment_id": "house7-a03",
+            "verification_code": "verif-abc",
+            "reason": "Erstinstallation",
+        },
+    )
+    assert "Gerät sn-1 ist jetzt der Wohnung house7-a03 zugeordnet." in response.text
+    assert "sobald sich die Basisstation zum ersten Mal meldet" in response.text
+    assert 'href="/ui/apartments/house7-a03"' in response.text
+    assert "1 Wohnung<" in response.text
+
+
+def test_the_success_line_is_not_shown_for_a_device_without_an_apartment(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    _login(client, password, totp_secret)
+    for device in ("sn-1", "<script>"):
+        page = client.get("/ui/inventory", params={"zugeordnet": device}).text
+        assert "zugeordnet." not in page

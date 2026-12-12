@@ -112,6 +112,7 @@ from fleet.ui_inventory import (
     MAX_PROPERTY_NAME_LENGTH,
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
+    UNKNOWN_VERSION,
     apartment_href,
     build_confirm_view,
     build_inventory_view,
@@ -1023,10 +1024,15 @@ def _inventory_response(
             bereich = "basisstationen"
         else:
             bereich = "objekte"
+    # The success line after "Bestätigen und zuweisen" comes from the stored
+    # assignment, never from the query string itself.
+    assigned_id = request.query_params.get("zugeordnet")
+    assigned = storage.get_current_assignment_for_device(assigned_id) if assigned_id else None
     response = templates.TemplateResponse(
         request,
         "inventory.html",
         {
+            "assigned": assigned,
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "view": view,
@@ -1197,8 +1203,8 @@ def register_device_submit(
     id: str = Form(...),
     model: str = Form(...),
     acquisition_date: str = Form(...),
-    image_version: str = Form(...),
-    watchdog_version: str = Form(...),
+    image_version: str = Form(""),
+    watchdog_version: str = Form(""),
     csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
@@ -1212,14 +1218,16 @@ def register_device_submit(
     if not check_csrf(authenticated.session.csrf_token, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
-    required_fields = (id, model, image_version, watchdog_version)
+    required_fields = (id, model)
+    image_version = image_version.strip() or UNKNOWN_VERSION
+    watchdog_version = watchdog_version.strip() or UNKNOWN_VERSION
     if any(not field.strip() for field in required_fields):
         return _inventory_response(
             request,
             storage,
             authenticated,
             device_filter=None,
-            error="Alle Felder außer dem Anschaffungsdatum sind Pflichtfelder.",
+            error="Hardware-ID und Modell sind Pflichtfelder.",
             status_code=400,
         )
 
@@ -1638,7 +1646,10 @@ def device_confirm_submit(
             request, storage, authenticated, error=str(exc), status_code=400
         )
 
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&zugeordnet={quote(device_id, safe='')}",
+        status_code=303,
+    )
 
 
 # -----------------------------------------------------------------------------

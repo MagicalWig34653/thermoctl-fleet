@@ -42,9 +42,9 @@
 <section class="panel" aria-labelledby="next-heading">
     <h2 id="next-heading">So geht es weiter</h2>
     <ol class="steps">
-        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: <code>python -m tools.flash_tui</code> fragt Adresse, Fingerabdruck und Code ab. Eine schon laufende Basisstation bekommt die Datei als <code>/boot/firmware/agent-registration.json</code>.</p></div></li>
-        <li class="step"><div><h3>Basisstation einschalten</h3><p>Mit Strom und Netzwerkkabel (oder dem im Flash-Werkzeug eingetragenen WLAN) verbinden. Sie meldet sich bei Fleet und zeigt danach einen Bestätigungscode.</p></div></li>
-        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code zeigt die Basisstation nicht von selbst an: an der Basisstation (Bildschirm und Tastatur) im Konsolenmenü „View logs“, dann „Agent“ nachsehen.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
+        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: <code>python -m tools.flash_tui</code> (auf Ihrem Arbeitsrechner, aus dem Projekt-Branch <code>main</code>) fragt Adresse, Fingerabdruck und Code ab. Eine schon laufende Basisstation bekommt die Datei als <code>/boot/firmware/agent-registration.json</code>.</p></div></li>
+        <li class="step"><div><h3>Basisstation einschalten</h3><p>Mit Strom und Netzwerkkabel (oder dem im Flash-Werkzeug eingetragenen WLAN) verbinden. Sie meldet sich bei Fleet und erzeugt dabei einen Bestätigungscode.</p></div></li>
+        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code lesen Sie an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“, dann „Agent“ wählen. Die LEDs zeigen ihn nicht.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
     </ol>
 </section>
 
