@@ -12,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_swarm_scripts import ANSWERS, BASH, SWARM, _calls, _ok, _run, _setup, stub  # noqa: F401
+from tests import test_swarm_scripts
+from tests.test_swarm_scripts import ANSWERS, BASH, SWARM, _calls, _ok, _run, _setup
+
+stub = test_swarm_scripts.stub  # the same stand-in host
 
 
 def _script(env: dict[str, str]) -> Path:

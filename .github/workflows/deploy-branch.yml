@@ -69,6 +69,7 @@ jobs:
               "deploy/compose/update.sh": "deploy/compose/update.sh",
               "deploy/swarm/admin.sh": "deploy/swarm/admin.sh",
               "deploy/swarm/entrypoint.sh": "deploy/swarm/entrypoint.sh",
+              "deploy/swarm/firewall.sh": "deploy/swarm/firewall.sh",
               "deploy/swarm/healthcheck.sh": "deploy/swarm/healthcheck.sh",
               "deploy/swarm/lib.sh": "deploy/swarm/lib.sh",
               "deploy/swarm/lock.sh": "deploy/swarm/lock.sh",

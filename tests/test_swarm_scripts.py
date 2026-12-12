@@ -178,7 +178,8 @@ case "$*" in
   */manifests/*) echo '{"config":{"digest":"sha256:cccc"}}' ;;
   */blobs/*) echo '{"config":{"Labels":{"org.opencontainers.image.revision":"abcdef0123456"}}}' ;;
   *http_code*healthz*fleet.example.org*|*http_code*fleet.example.org*healthz*)
-    if [[ "${STUB_PUBLIC_DIES_WITH_RULE:-0}" == 1 && -f "$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall" ]]; then
+    if [[ "${STUB_PUBLIC_DIES_WITH_RULE:-0}" == 1 &&
+          -f "$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall" ]]; then
       printf 000
     else printf 200; fi ;;
   *http_code*healthz*) printf 200 ;;
