@@ -62,6 +62,17 @@ Alte Aufrufe laufen weiter und nennen den neuen:
 `update.sh IMAGE_REF`, `admin.sh migrate IMAGE_REF [SNAPSHOT]` und
 `healthcheck.sh`.
 
+### Menü und Weboberfläche
+
+Öffentliche Adresse, Proxys, Zertifikats-Fingerabdruck, Passkey-Name, SMTP
+(samt Benutzer und Passwort) und Webhooks lassen sich auch in der
+Weboberfläche unter „Einstellungen“ ändern. Ein nicht leerer Wert aus
+`./.env` oder dem Alarm-Secret hat Vorrang und sperrt dort das Feld; soll
+die Oberfläche ihn pflegen, lass ihn hier leer (nach einem Rollout wirksam).
+Adresse und Domain für Passkeys leitet die Oberfläche aus der öffentlichen
+Adresse ab. `settings.sh --info NAME` sagt es je Wert. Alle übrigen Werte des
+Menüs stehen nur in Datei oder Secret.
+
 ### Docker-Secrets
 
 Das TOTP-Secret `thermoctl-fleet_totp_v1` enthält den Schlüssel für

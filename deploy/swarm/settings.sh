@@ -27,7 +27,8 @@
 #   - kein --generate, keine Platzierungs-, APNs-, GitHub- und S3-Prüfungen: diese Funktionen gibt es nicht.
 #   - Typ "readonly" für FLEET_NODE_ID und Altnamen: ein falscher Manager würde auf leere Daten zeigen.
 #   - --secret-file kennt DB_PASSWORD und FLEET_ALERTS (die beiden Secrets, die man selbst befüllt).
-#   - keine Wirkungsarten "live"/"Neustart": Fleets Oberfläche ändert keine dieser Werte; sie stehen in der Datei, Geheimnisse im Docker-Secret.
+#   - keine Wirkungsarten "live"/"Neustart": Werte aus Datei oder Docker-Secret wirken erst nach einem Rollout. Einen Teil davon
+#     ändert auch Fleets Oberfläche (Spalte apply: ui/derived); ein hier gesetzter Wert hat Vorrang und sperrt dort das Feld.
 #   - fehlende Optionswerte melden sich auf Deutsch (lib.sh need_value) statt mit der Meldung der Shell.
 
 set -euo pipefail
@@ -58,7 +59,7 @@ die() { echo "Fehler: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- Tabellen und Vorlage
 declare -a KEYS=()
-declare -A T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_SECRET=() T_SUM=() T_ORIGIN=()
+declare -A T_GROUP=() T_TYPE=() T_DEF=() T_UNIT=() T_MIN=() T_MAX=() T_CHOICES=() T_SECRET=() T_SUM=() T_ORIGIN=() T_APPLY=()
 declare -A TPL_VAL=() T_HELP=()
 
 load_help() { # optionale Datei key<TAB>Text; "\n" im Text = Zeilenumbruch
@@ -72,14 +73,14 @@ load_help() { # optionale Datei key<TAB>Text; "\n" im Text = Zeilenumbruch
 }
 
 load_table() { # Datei Herkunft(registry|extra)
-  local f="$1" origin="$2" k g ty d u mn mx ch se sm
+  local f="$1" origin="$2" k g ty d u mn mx ch ap se sm
   [ -r "$f" ] || die "Tabelle fehlt: $f"
   # Unit Separator als Trenner: Tabulatoren würden leere Felder zusammenziehen.
-  while IFS=$'\x1f' read -r k g ty d u mn mx ch _ se sm; do # _ = Spalte apply der Vorlage
+  while IFS=$'\x1f' read -r k g ty d u mn mx ch ap se sm; do
     [ -n "$k" ] || continue
     if [ -n "${T_GROUP[$k]+x}" ]; then continue; fi
     T_GROUP[$k]="$g"; T_TYPE[$k]="$ty"; T_DEF[$k]="$d"; T_UNIT[$k]="$u"; T_MIN[$k]="$mn"; T_MAX[$k]="$mx"
-    T_CHOICES[$k]="$ch"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_ORIGIN[$k]="$origin"
+    T_CHOICES[$k]="$ch"; T_SECRET[$k]="$se"; T_SUM[$k]="$sm"; T_ORIGIN[$k]="$origin"; T_APPLY[$k]="$ap"
     KEYS+=("$k")
   done < <(awk -F'\t' -v OFS='\037' '!/^#/ && NF >= 11 { $1 = $1; print }' "$f")
   return 0
@@ -658,6 +659,12 @@ item_desc() { # KEY Breite -> "Wert  Zustand" (Wert wird auf die Breite gekürzt
   else printf '%s' "$v"; fi
   return 0
 }
+web_note() { # KEY -> wie sich der Wert zur Weboberfläche (Einstellungen) verhält; leer = dort nicht vorhanden
+  case "${T_APPLY[$1]}" in
+    ui) printf '\nOberfläche: auch in der Weboberfläche unter Einstellungen änderbar, solange hier leer; ein Wert von hier hat Vorrang und sperrt das Feld.' ;;
+    derived) printf '\nOberfläche: die Weboberfläche leitet den Wert aus der öffentlichen Adresse ab; ein Wert von hier hat Vorrang.' ;;
+  esac
+}
 info_text() { # KEY -> Erklärung (lang, falls vorhanden) plus Typ, Default, aktueller Wert
   local k="$1" h="${T_HELP[$1]:-}" ref effect
   [ -n "$h" ] || h="${T_SUM[$k]}"
@@ -668,12 +675,16 @@ info_text() { # KEY -> Erklärung (lang, falls vorhanden) plus Typ, Default, akt
     effect="ein neues Secret wirkt nach dem nächsten Rollout"
     [ "$ref" != FLEET_TOTP_SECRET ] || effect="nicht ersetzen, sonst gilt keine Anmeldung mit Code mehr"
     printf 'Wirkung:  steht im Docker-Secret (Name in %s); %s' "$ref" "$effect"
+    web_note "$k"
     return 0
   fi
   effect="wirkt nach dem nächsten Rollout"
   [ "${T_TYPE[$k]}" != readonly ] || effect="dieses Skript zeigt den Wert nur an"
-  printf 'Default:  %s\nAktuell:  %s (%s)\nWirkung:  steht nur in der Env-Datei; %s' \
-    "$(show_val "$k" "$(default_of "$k")")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$effect"
+  local place="steht nur in der Env-Datei"
+  [ "${T_APPLY[$k]}" = envOnly ] || place="steht hier in der Env-Datei"
+  printf 'Default:  %s\nAktuell:  %s (%s)\nWirkung:  %s; %s' \
+    "$(show_val "$k" "$(default_of "$k")")" "$(show_val "$k" "$(eff_value "$k")")" "$(state_label "$k")" "$place" "$effect"
+  web_note "$k"
 }
 PARENT_CRUMB=""
 reset_key() {
@@ -789,7 +800,8 @@ search_menu() {
 }
 show_notes() {
   ui_msg "$(crumb Hinweise)" "Wirkung der Einstellungen
-- Diese Werte stehen in der Env-Datei. Ändern lassen sie sich hier oder in der Datei, nicht in der Weboberfläche.
+- Diese Werte stehen in der Env-Datei, Geheimnisse im Docker-Secret.
+- Adresse, Proxys, Fingerabdruck, Passkey-Name und Alarme ändert auch die Weboberfläche (Einstellungen). Ein hier gesetzter Wert hat Vorrang und sperrt dort das Feld.
 - Eine Änderung wirkt erst nach einem Rollout (Anwenden).
 
 Speichern und Anwenden

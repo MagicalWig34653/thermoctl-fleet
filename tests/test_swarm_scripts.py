@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from fleet import server_settings
 from tests.changes_support import CHANGES_LABEL, REVISION_LABEL, typical_history
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1037,7 +1038,7 @@ def test_settings_says_where_a_value_is_changed_and_when_it_applies(
     listing = _ok(_run("settings.sh", stub, "--list"))
     info = _ok(_run("settings.sh", stub, "--info", "FLEET_PUBLIC_URL"))
     assert "PWA" not in listing + info
-    assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
+    assert "Weboberfläche" in info and "nach dem nächsten Rollout" in info
 
 
 def _table_keys() -> list[tuple[str, str, bool]]:
@@ -1070,11 +1071,23 @@ def test_info_says_for_every_setting_where_it_really_lives(
     elif kind == "readonly":
         assert "nur in der Env-Datei" in info and "nur an" in info
         assert "Rollout" not in info.split("Wirkung:")[1]
-    else:
+    elif key not in server_settings.FIELDS:
         assert "nur in der Env-Datei" in info and "nach dem nächsten Rollout" in info
+    else:
+        assert "nur in der Env-Datei" not in info and "nach dem nächsten Rollout" in info
+    # server_settings is the one catalogue of what the web UI knows; the menu must agree.
+    field = server_settings.FIELDS.get(key)
+    assert ("Weboberfläche" in info) == (field is not None)
+    if field is None:
+        return
+    assert "hat Vorrang" in info
+    if field.kind == "derived":
+        assert "aus der öffentlichen Adresse" in info and "änderbar" not in info
+    else:
+        assert "änderbar" in info and "sperrt das Feld" in info
 
 
-def test_the_notes_in_the_menu_promise_nothing_in_the_web_ui(
+def test_the_notes_in_the_menu_say_what_the_web_ui_can_change(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
     log = tmp_path / "whiptail.log"
@@ -1100,7 +1113,8 @@ def test_the_notes_in_the_menu_promise_nothing_in_the_web_ui(
     shown = log.read_text()
     assert "Wirkung der Einstellungen" in shown
     assert "PWA" not in shown and "live" not in shown
-    assert "nicht in der Weboberfläche" in shown
+    assert "nicht in der Weboberfläche" not in shown
+    assert "Einstellungen" in shown and "Weboberfläche" in shown and "Vorrang" in shown
     # The script says "Sie" elsewhere; no switching to "du".
     assert not re.search(r"\b([Dd]u|[Dd]ein\w*)\b", shown)
 
