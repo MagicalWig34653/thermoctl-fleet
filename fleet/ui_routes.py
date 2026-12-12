@@ -1550,7 +1550,8 @@ def device_prepare_submit(
                 "ui_session": authenticated,
                 "csrf_token": authenticated.session.csrf_token,
                 "device": device,
-                "error": str(exc),
+                # the storage message names the stored state; the page shows the German label
+                "error": str(exc).replace(f"{device.state!r}", f"„{DEVICE_LIFECYCLE_LABELS.get(device.state, device.state)}“"),
             },
             status_code=400,
         )

@@ -1728,3 +1728,15 @@ def test_a_hand_copied_template_is_asked_again_instead_of_taken_as_the_answers(
     text = target.read_text()
     assert "FLEET_PUBLIC_URL=https://fleet.example.org" in text
     assert "DB_HOST=db.test" in text
+
+
+def test_setup_names_every_value_a_half_finished_env_file_no_longer_has(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    # Core values present: a deleted database line and an emptied address still have to be named.
+    result, _ = _setup_on(stub, tmp_path, NEW_ENV.replace(
+        "FLEET_PUBLIC_URL=https://fleet.example.org\n", "FLEET_PUBLIC_URL=\n"), "--no-deploy")
+    out = result.stdout + result.stderr
+    assert "Die Konfiguration ist unvollständig" in out
+    assert "DB_HOST (Datenbank)" in out
+    assert "FLEET_PUBLIC_URL (öffentliche Adresse)" in out

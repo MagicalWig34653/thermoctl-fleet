@@ -20,6 +20,12 @@
 
 <p>Modell: {{ device.model }}, Zustand: {{ device.state | device_state_label }}</p>
 
+{% if device.state not in ("registered", "in_storage") %}
+<div class="panel">
+    <p>Für dieses Gerät gibt es schon einen Stand, ein neuer Code ist jetzt nicht möglich.</p>
+    <p>Code verloren oder abgelaufen? Unter <a href="/ui/inventory?bereich=basisstationen">Einrichtung &gt; Basisstationen</a> den Zustand auf „Im Lager“ setzen und hier neu vorbereiten.</p>
+</div>
+{% else %}
 <form class="ui-form panel" method="post" action="/ui/inventory/devices/{{ device.id | urlpath }}/prepare">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if device.state == "in_storage" %}
@@ -30,6 +36,7 @@
     {% endif %}
     <button class="button primary" type="submit">Registrierungscode erzeugen</button>
 </form>
+{% endif %}
 
 <p class="back"><a class="text-button" href="/ui/inventory">Zurück zur Einrichtung</a></p>
 {% endblock %}

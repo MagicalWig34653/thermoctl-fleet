@@ -1,19 +1,18 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 
-{% block title %}Geräteregistrierung bestätigen – thermoctl-fleet{% endblock %}
+{% block title %}Registrierung bestätigen – thermoctl-fleet{% endblock %}
 
 {% block main_class %}{% endblock %}
 {% block crumb %}Einrichtung{% endblock %}
 
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">Neue Installation</div><h1>Registrierungen prüfen.</h1><p class="subtitle">Gemeldete Basisstationen einer Wohnung zuordnen.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Neue Installation</div><h1>Registrierung bestätigen.</h1><p class="subtitle">Gemeldete Basisstationen einer Wohnung zuordnen.</p></div></div>
 {# "Bestätigen" (P4.2, section 20.2 step 4, 15.3 step 3, 20.3) -- every
    device currently "reported", with its display fingerprint and report
    time, never its verification code (see
    fleet/ui_inventory.py::build_confirm_view's own docstring). Already
    derived; this template only iterates and prints. #}
-<h2 class="subpage-title">Geräteregistrierung bestätigen</h2>
 
 {% if error %}
 <p class="error" role="alert">{{ error }}</p>
@@ -59,6 +58,7 @@
 {% endfor %}
 {% else %}
 <p>Keine Geräte warten auf Bestätigung.</p>
+<p class="muted">So erscheint eines: Basisstation einschalten und ans Netz hängen. Sie meldet sich innerhalb weniger Minuten hier; dann die Seite neu laden.</p>
 {% endif %}
 
 <p class="back"><a class="text-button" href="/ui/inventory">Zurück zur Einrichtung</a></p>

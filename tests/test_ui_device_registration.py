@@ -659,7 +659,7 @@ def test_the_prepared_page_says_what_to_do_with_the_code_and_what_happens_next(
     # The code stays the first <pre> (a copy button and a dated validity line sit next to it).
     assert "copy-button" in html and 'data-copy="' in html
     assert 'class="meta"' in html and "Gültig bis" in html
-    assert "Zur Registrierung bestätigen" in html
+    assert ">Registrierung bestätigen</a>" in html
 
 
 def test_the_confirm_page_says_where_the_code_comes_from_and_what_the_reason_is_for(
@@ -676,3 +676,34 @@ def test_the_confirm_page_says_where_the_code_comes_from_and_what_the_reason_is_
     assert "Status-LED" not in html
     assert "z. B. Erstinstallation" in html  # what goes into the reason
     assert "Zurück zur Einrichtung" in html and "Zurück zum Inventar" not in html
+
+
+def test_prepare_page_of_a_prepared_device_offers_no_button_that_cannot_work(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    csrf_token = _login_and_get_csrf(
+        client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
+    )
+    data = {"csrf_token": csrf_token}
+    assert client.post("/ui/inventory/devices/sn-1/prepare", data=data).status_code == 200
+
+    form = client.get("/ui/inventory/devices/sn-1/prepare")
+    second = client.post("/ui/inventory/devices/sn-1/prepare", data=data)
+
+    for response in (form, second):
+        assert "Registrierungscode erzeugen</button>" not in response.text
+        assert "'prepared'" not in response.text and "&#39;prepared&#39;" not in response.text
+        assert "Im Lager" in response.text  # the way to a new code
+    assert second.status_code == 400
+    assert "Vorbereitet" in second.text
+
+
+def test_the_confirm_page_has_one_name_and_says_what_to_do_while_nothing_waits(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login(client, password, totp_secret)
+    text = client.get("/ui/inventory/devices/confirm").text
+    assert "<h1>Registrierung bestätigen.</h1>" in text
+    assert "Registrierungen prüfen" not in text
+    assert "Basisstation einschalten" in text

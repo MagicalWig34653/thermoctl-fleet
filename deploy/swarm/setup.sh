@@ -121,10 +121,14 @@ if [ "$HAVE_ENV" = 1 ]; then
     [ "$key" != FLEET_IMAGE_TAG ] || [ -z "${E_FLEET_IMAGE_REF-}" ] || continue
     if [ -z "${!v-}" ] || [[ "${!v}" =~ ^\<.*\>$ ]]; then INCOMPLETE+=("$key"); unset "$v"; fi
   done
-  if [ "${#INCOMPLETE[@]}" != 0 ]; then
-    printf 'Die Konfiguration ist unvollständig.\nOrt: %s\nEs fehlt oder ist noch ein Platzhalter: %s\n' \
-      "$ENV_FILE" "${INCOMPLETE[*]}"
-    printf 'Nächster Schritt: nichts, setup.sh ergänzt das jetzt. Vorhandene Werte bleiben, die alte Datei liegt danach als %s.bak.\n' "$ENV_FILE"
+  # Not core values, but gone without a word otherwise: no database line at all, an emptied address.
+  MISSING=(${INCOMPLETE[@]+"${INCOMPLETE[@]}"})
+  [ -n "${E_DB_HOST+x}" ] || MISSING+=("DB_HOST (Datenbank)")
+  if [ -z "${E_FLEET_PUBLIC_URL-}" ]; then MISSING+=("FLEET_PUBLIC_URL (öffentliche Adresse)"); unset E_FLEET_PUBLIC_URL; fi
+  if [ "${#MISSING[@]}" != 0 ]; then
+    missing="$(printf ', %s' "${MISSING[@]}")"
+    printf 'Die Konfiguration ist unvollständig.\nOrt: %s\nEs fehlt, ist leer oder noch ein Platzhalter: %s\n' "$ENV_FILE" "${missing#, }"
+    printf 'Nächster Schritt: nichts, setup.sh fragt danach oder ergänzt es jetzt; was offen bleibt, steht am Ende in der Liste. Vorhandene Werte bleiben, die alte Datei liegt danach als %s.bak.\n' "$ENV_FILE"
   fi
 fi
 if [ -n "$ANSWERS_FILE" ]; then
