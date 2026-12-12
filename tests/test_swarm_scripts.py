@@ -177,8 +177,30 @@ case "$*" in
   *-fsSI*) printf 'docker-content-digest: sha256:aaa\r\n' ;;
   */manifests/*) echo '{"config":{"digest":"sha256:cccc"}}' ;;
   */blobs/*) echo '{"config":{"Labels":{"org.opencontainers.image.revision":"abcdef0123456"}}}' ;;
+  *http_code*healthz*fleet.example.org*|*http_code*fleet.example.org*healthz*)
+    if [[ "${STUB_PUBLIC_DIES_WITH_RULE:-0}" == 1 && -f "$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall" ]]; then
+      printf 000
+    else printf 200; fi ;;
   *http_code*healthz*) printf 200 ;;
   *healthz*) echo '{"status":"ok"}' ;;
+esac
+"""
+
+# iptables/ip6tables: jumps into our chain are kept in a file, the drop counter in another one.
+IPTABLES_STUB = r"""#!/usr/bin/env bash
+name=${0##*/}
+echo "$name $*" >> "$STUB/calls.log"
+jumps="$STUB/jumps_$name"; touch "$jumps"
+[[ "$1" == -w ]] && shift
+case "$1" in
+  -S) grep "^-A $2 " "$jumps" || true ;;
+  -nL) [[ "${2:-}" == DOCKER-USER && "${STUB_NO_DOCKER_USER:-0}" == 1 ]] && exit 1; exit 0 ;;
+  -I) shift; echo "-A $*" >> "$jumps" ;;
+  -D) shift; grep -vxF -- "-A $*" "$jumps" > "$jumps.n" || true; cp "$jumps.n" "$jumps" ;;
+  -nvxL)
+    count=$(cat "$STUB/dropped" 2>/dev/null || echo 0)
+    if [[ "${STUB_DROPPED_GROWS:-0}" == 1 ]]; then echo $((count + 1)) > "$STUB/dropped"; fi
+    printf '      pkts      bytes target\n         %s        0 DROP\n' "$count" ;;
 esac
 """
 
@@ -197,7 +219,9 @@ def stub(tmp_path: Path) -> dict[str, str]:
     bin_dir = tmp_path / "bin"
     state.mkdir()
     bin_dir.mkdir()
-    for name, body in (("docker", DOCKER_STUB), ("curl", CURL_STUB), ("sleep", "#!/bin/sh\n")):
+    for name, body in (("docker", DOCKER_STUB), ("curl", CURL_STUB), ("sleep", "#!/bin/sh\n"),
+                       ("iptables", IPTABLES_STUB), ("ip6tables", IPTABLES_STUB),
+                       ("systemctl", '#!/bin/sh\necho "systemctl $*" >> "$STUB/calls.log"\n')):
         path = bin_dir / name
         path.write_text(body)
         path.chmod(0o755)
@@ -207,6 +231,10 @@ def stub(tmp_path: Path) -> dict[str, str]:
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "STUB": str(state),
+        "FLEET_FIREWALL_SBIN": str(tmp_path / "sbin"),
+        "FLEET_FIREWALL_UNITS": str(tmp_path / "units"),
+        "FLEET_FIREWALL_SYSTEMD": str(tmp_path),
+        "FLEET_FIREWALL_AS_ROOT": "1",
         "STUB_URL_PASSWORD": URL_PASSWORD,
         "FLEET_SWARM_ENV": str(env_file),
         "FLEET_SWARM_OVERRIDE": str(tmp_path / "override.yaml"),
@@ -485,7 +513,7 @@ def _setup(stub: dict[str, str], tmp_path: Path, answers: str, *args: str,
            ) -> tuple[subprocess.CompletedProcess[str], Path]:
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     answers_file = tmp_path / "answers"
     answers_file.write_text(answers)
     target = tmp_path / "new.env"
@@ -529,7 +557,7 @@ def test_setup_takes_the_name_of_the_password_secret_from_the_answers_without_as
 ) -> None:
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     answers = tmp_path / "answers"
     answers.write_text(ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\n"
                        f"DB_USER=fleet\nDB_PASSWORD={DB_PASSWORD}\nDB_PASSWORD_SECRET=my_db_secret\n")
@@ -1255,7 +1283,7 @@ def _setup_on(stub: dict[str, str], tmp_path: Path, env_text: str, *args: str,
     """setup.sh --non-interactive on an env file that already exists."""
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     target = tmp_path / "half.env"
     target.write_text(env_text)
     answers_file = tmp_path / "answers"
@@ -1409,7 +1437,7 @@ def _setup_with_terminal(
 ) -> subprocess.CompletedProcess[str]:
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     answers_file = tmp_path / "answers"
     answers_file.write_text(
         ANSWERS + "PUBLISHED_PORT=28000\nDB_PORT=3306\nDB_NAME=fleet\nDB_USER=fleet\n"
@@ -1431,8 +1459,8 @@ def _setup_with_terminal(
 def test_setup_creates_the_first_account_when_there_is_none(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    # Typed: stack, mail server (empty), user name.
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\nlino\n"))
+    # Typed: stack, mail server (empty), proxy address (empty), user name.
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\nlino\n"))
     assert (Path(stub["STUB"]) / "created_user").read_text().strip() == "lino"
     assert "Es gibt noch kein Konto" in out
 
@@ -1440,7 +1468,7 @@ def test_setup_creates_the_first_account_when_there_is_none(
 def test_setup_leaves_the_first_account_for_later_on_an_empty_answer(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n\n"))
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "admin.sh exec python -m fleet.admin create-user" in out
 
@@ -1449,7 +1477,7 @@ def test_setup_does_not_ask_again_when_an_account_exists(
     stub: dict[str, str], tmp_path: Path
 ) -> None:
     stub["STUB_USERS"] = "2"
-    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n"))
+    out = _ok(_setup_with_terminal(stub, tmp_path, "", b"\n\n\n"))
     assert not (Path(stub["STUB"]) / "created_user").exists()
     assert "Es gibt schon 2 Konten" in out
 
@@ -1609,7 +1637,7 @@ def test_setup_ends_with_a_checklist_of_what_is_still_open(
     tail = out[out.index("Was jetzt noch fehlt"):]
     assert "[x] Fleet läuft" in tail
     assert "[x] Über https://fleet.example.org erreichbar" in tail
-    assert "[ ] Port 28000" in tail and "curl" in tail  # the firewall cannot be proven from here
+    assert "[ ] Port 28000" in tail and "firewall.sh apply" in tail  # no proxy address was given
     assert "[ ] Alarm-Mail" in tail
     assert "docs/PROXY.md" in out and "docs/EINRICHTUNG.md" in tail
 
@@ -1668,7 +1696,7 @@ def test_a_hand_copied_template_is_asked_again_instead_of_taken_as_the_answers(
     # (found on a real swarm: the file silently chose SQLite and no address, no alarm mail).
     stub["STUB_FRESH"] = "1"
     stub["STUB_NO_SERVICE"] = "1"
-    del stub["FLEET_SWARM_ENV"]
+    stub.pop("FLEET_SWARM_ENV", None)
     target = tmp_path / "copy.env"
     shutil.copy(ROOT / ".env.example", target)
     no_tls = Path(stub["PATH"].split(":")[0]) / "openssl"  # the address answers nothing here
