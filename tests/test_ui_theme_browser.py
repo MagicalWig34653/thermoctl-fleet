@@ -32,7 +32,7 @@ from tests.test_zigbee_topology_e2e import snapshot
 from tools import docs_screenshots as demo
 
 pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import Locator, Route, expect, sync_playwright  # noqa: E402
+from playwright.sync_api import Locator, expect, sync_playwright  # noqa: E402
 
 MAIN_PAGES = (
     *demo._REBUILT_PAGES,
@@ -187,18 +187,6 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
         page.wait_for_url("**/ui/")
 
-        shell = page.request.get(base + "/ui/api/v1/shell")
-        assert shell.status == 200
-        assert shell.headers["cache-control"] == "no-store"
-        assert shell.json()["counts"]["properties"] == 3
-        assert shell.json()["metrics"]["apartment_count"] == 16
-
-        apartments = page.request.get(base + "/ui/api/v1/apartments", params={"state": "fault"})
-        assert apartments.status == 200
-        assert apartments.headers["cache-control"] == "no-store"
-        assert len(apartments.json()["rows"]) == 1
-        assert apartments.json()["rows"][0]["apartment_id"] == "lindenstr12-w06"
-
         for width, theme in (
             (1440, "light"), (1440, "dark"), (390, "light"), (390, "dark"),
         ):
@@ -208,14 +196,14 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 response = page.goto(base + path)
                 assert response is not None and response.ok, (label, response)
                 expect(page.locator("main h1").first).to_be_visible()
-                expect(page.locator("[data-fleet-navigation]"), label).to_be_attached(timeout=10000)
+                expect(page.locator("#nav a.nav-link svg").first, label).to_be_attached()
                 assert page.evaluate("document.documentElement.scrollWidth") == width, label
                 actual_theme = page.evaluate(
                     "getComputedStyle(document.documentElement).colorScheme"
                 )
                 assert actual_theme == theme
                 if path == "/ui/":
-                    expect(page.locator("[data-fleet-metrics]")).to_contain_text("16")
+                    expect(page.locator(".metric-cards")).to_contain_text("16")
                 if label == "funk":
                     # The demo base stations report without a Zigbee map: since round 5
                     # (card 1E9E3185) they are not graded and no table row, only listed
@@ -231,10 +219,10 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     for tone, surface in (("--red", "--redbg"), ("--amber", "--amberbg")):
                         assert contrast(page, tone, surface) >= 4.5, (theme, tone)
                 if label == "wohnungen":
-                    enhance = page.locator("[data-fleet-apartments]")
+                    enhance = page.locator("#fleet-apartments")
                     expect(enhance.locator("tbody tr")).to_have_count(16)
                     assert contrast(
-                        page, "color", "backgroundColor", "[data-fleet-apartments] button",
+                        page, "color", "backgroundColor", "#fleet-apartments button",
                     ) >= 4.5
                     enhance.get_by_label("Zustand filtern").select_option("fault")
                     page.wait_for_url("**/ui/apartments?*state=fault")
@@ -282,7 +270,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 assert login.evaluate(
                     "getComputedStyle(document.documentElement).colorScheme"
                 ) == theme
-                denied = public.request.get(base + "/ui/api/v1/shell", max_redirects=0)
+                denied = public.request.get(base + "/ui/apartments", max_redirects=0)
                 assert denied.status in (302, 303, 401, 403)
 
                 for path, status in (
@@ -294,25 +282,17 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     expect(login.locator("main h1")).to_be_visible()
                     assert login.evaluate("document.documentElement.scrollWidth") == width
 
+        # One view: with JavaScript the page stays what the server sent, without any
+        # further read (card 64AEE63E).
         fetched: list[str] = []
         page.on("request", lambda request: fetched.append(request.url)
-                if "/ui/api/v1/" in request.url else None)
+                if request.resource_type in ("fetch", "xhr") else None)
         page.goto(base + "/ui/apartments")
-        expect(page.locator("[data-fleet-apartments]")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        expect(page.get_by_role("button", name="Darstellung ändern")).to_be_visible()
         assert fetched == []
-
-        # A separate frontend can use the same components with the HTTP view contracts.
-        def without_initial_views(route: Route) -> None:
-            response = route.fetch()
-            html = re.sub(r' data-ui-view="[^"]*"', '', response.text())
-            route.fulfill(response=response, body=html)
-
-        page.route(base + "/ui/apartments", without_initial_views)
-        page.reload()
-        expect(page.locator("[data-fleet-apartments]")).to_be_visible()
-        expect(page.locator("[data-fleet-navigation]")).to_be_attached()
-        assert set(fetched) == {base + "/ui/api/v1/shell", base + "/ui/api/v1/apartments"}
-        page.unroute(base + "/ui/apartments", without_initial_views)
+        with_script = (page.locator("#nav").inner_html(),
+                       page.locator("#fleet-apartments tbody").text_content())
 
         with browser.new_context(
             java_script_enabled=False,
@@ -324,6 +304,8 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
             plain.goto(base + "/ui/apartments")
             expect(plain.get_by_role("heading", level=1)).to_have_text("Wohnungen")
             expect(plain.locator("tbody tr")).to_have_count(16)
+            assert (plain.locator("#nav").inner_html(),
+                    plain.locator("#fleet-apartments tbody").text_content()) == with_script
             plain.get_by_role("link", name="Menü öffnen").click()
             expect(plain.get_by_role("navigation").get_by_role(
                 "link", name="Benutzer und Rollen"
@@ -340,10 +322,10 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
 
 
 def nav_symbol_offsets(page: Any) -> list[tuple[str, bool, float]]:
-    """Per sidebar entry after the Svelte navigation took over: label, whether a
+    """Per sidebar entry of the server navigation: label, whether a
     symbol with a drawn path exists, and the symbol's left edge."""
 
-    expect(page.locator("[data-fleet-navigation]")).to_be_attached(timeout=10000)
+    expect(page.locator("#nav a.nav-link").first).to_be_attached()
     return [
         (entry[0], bool(entry[1]), float(entry[2]))
         for entry in page.locator("#nav a.nav-link").evaluate_all(
@@ -776,7 +758,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                         url = base + path
                         response = page.reload() if page.url == url else page.goto(url)
                         assert response is not None and response.ok
-                        expect(page.locator("[data-fleet-navigation]")).to_be_attached(
+                        expect(page.locator("#nav a.nav-link").first).to_be_attached(
                             timeout=10000
                         )
                         if prepare:
@@ -1091,7 +1073,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                         ) as zoom:
                             centre_page = zoom.new_page()
                             centre_page.goto(base + chart_url)
-                            expect(centre_page.locator("[data-fleet-navigation]")).to_be_attached(
+                            expect(centre_page.locator("#nav a.nav-link").first).to_be_attached(
                                 timeout=10000
                             )
                             theme = "hell" if mode == "light" else "dunkel"

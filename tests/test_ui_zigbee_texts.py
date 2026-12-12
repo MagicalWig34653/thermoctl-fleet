@@ -182,12 +182,12 @@ def test_texts_are_neutral_and_free_of_jargon(
 # -- Punkt 5: Symbol der Seitenleiste -----------------------------------------------
 
 
-def test_every_sidebar_icon_exists_in_the_svelte_navigation() -> None:
-    """The Svelte navigation replaces the server-rendered links; an icon name it
-    does not know renders no symbol and shifts the label out of line."""
+def test_every_sidebar_icon_exists_in_the_lucide_set() -> None:
+    """An icon name the set does not know falls back to the grid glyph, so a
+    missing entry would be invisible except as the wrong symbol."""
 
-    source = (ROOT / "frontend/src/Navigation.svelte").read_text()
-    known = set(re.findall(r"\['([a-z]+)',\s*[A-Z]\w*\]", source))
+    source = (ROOT / "fleet/templates/ui/_lucide.html").read_text()
+    known = set(re.findall(r'^    "([a-z]+)":', source, flags=re.MULTILINE))
     from fleet.permissions import Permission
 
     names = {link.icon for link in nav_links(frozenset(Permission), None)}

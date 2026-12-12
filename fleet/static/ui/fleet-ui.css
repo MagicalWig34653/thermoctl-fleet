@@ -79,9 +79,6 @@ h1,h2,h3,p{margin:0}
 /* ======================================================================
  * SECTION 4 -- PAGE: Uebersicht (metrics, "Hier braucht es Sie" issue cards, building cards, feed, rollout panel)
  * ====================================================================== */
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:21px 0;margin-bottom:27px}
-.metric{padding:0 24px;border-right:1px solid var(--line)}
-.metric:last-child{border:0}
 .metric-label{font-size:11px;color:var(--fleet-muted-text);display:flex;justify-content:space-between;align-items:center}
 .metric-label svg{width:16px;color:var(--fleet-muted-text)}
 .metric-number{font-size:32px;font-weight:520;letter-spacing:-1.5px;margin-top:7px;line-height:1.25}
@@ -359,7 +356,6 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .notice.success{background:var(--mint);border-color:var(--success)}
 .notice.success svg{color:var(--green)}
 .notice b{font-weight:600}
-.apt-icon-gap{gap:8px}
 @media(max-width:900px){
 .stat-row{grid-template-columns:1fr 1fr}
 .section-head{flex-wrap:wrap}
@@ -403,7 +399,6 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .inventory-create-row>.inventory-create[open]{flex-basis:100%;order:1}
 .inventory-apartment-row a{color:var(--foreground)}
 .inventory-apartment-row a:first-child{font-weight:600}
-.inventory-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:20px}
 .inventory-form-card h2,.inventory-device-panel h2{margin-bottom:15px}
 .inventory-device-panel{margin-bottom:20px}
 .inventory-filters{display:flex;gap:15px;flex-wrap:wrap;margin-bottom:12px;font-size:12px;color:var(--fleet-muted-text)}
@@ -428,7 +423,7 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .inventory-replacement ul{list-style:none;padding:0}
 .inventory-replacement li{padding:12px 0;border-bottom:1px solid var(--line)}
 .inventory-replacement li a{color:var(--green)}
-@media(max-width:700px){.inventory-form-grid{grid-template-columns:1fr}.inventory-subnav{overflow-x:auto}.inventory-device-row .list-row{align-items:flex-start}}
+@media(max-width:700px){.inventory-subnav{overflow-x:auto}.inventory-device-row .list-row{align-items:flex-start}}
 
 /* ======================================================================
  * SECTION 8 -- PAGE: Konto
@@ -551,7 +546,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 @media(min-width:1550px){.main{padding-top:43px}
 .building-picture{height:205px}
 .house{transform:scale(1.15);transform-origin:bottom}
-.metrics{padding:27px 0}
 .issue{padding:21px}
 .bottom-grid{margin-top:30px}
 }
@@ -566,7 +560,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 .house.three{width:129px}
 .tree{left:10px}
 .tree.right{right:10px}
-.metric{padding:0 18px}
 .issues{gap:10px}
 .issue{padding:14px}
 .issue h3{font-size:12px}
@@ -587,8 +580,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 .building-heading{padding:20px 17px}
 .building-footer{padding:10px 17px 20px}
 .bottom-grid,.split{grid-template-columns:1fr}
-.metrics{padding:17px 0}
-.metric{padding:0 12px}
 .metric-number{font-size:27px}
 .metric-foot{font-size:9px}
 .metric-label svg{display:none}
@@ -607,9 +598,6 @@ body.menu-open .sidebar{transform:translateX(0)}
 .page-heading{align-items:flex-start;flex-wrap:wrap;gap:12px}
 .page-heading .button{font-size:11px}
 .page-heading .subtitle{font-size:12px}
-.metrics{grid-template-columns:repeat(2,1fr);gap:20px 0}
-.metric{padding:0 19px}
-.metric:nth-child(2){border:0}
 .metric-number{font-size:31px}
 .metric-label{font-size:11px}
 .metric-foot{font-size:10px}
@@ -671,7 +659,6 @@ html:not(.js) .js-only{display:none}
 .mt-16{margin-top:16px}
 .mt-20{margin-top:20px}
 .mt-23{margin-top:23px}
-.mb-8{margin-bottom:8px}
 .mb-10{margin-bottom:10px}
 .mb-12{margin-bottom:12px}
 .panel-aside{align-self:start}
@@ -814,7 +801,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 }
 
 /* Native disclosures and Svelte components. */
-.panel,.building,.issue,.metrics,.table-wrap{border-radius:calc(var(--radius) + 4px)}
+.panel,.building,.issue,.table-wrap{border-radius:calc(var(--radius) + 4px)}
 .update-panel{background:var(--background)}
 .issue p,.issue-bottom,.activity-row,.metric-label,.building-status,.text-button{font-size:14px}
 .metric-foot,.activity-row small,.activity-row time,.footer{font-size:12px}

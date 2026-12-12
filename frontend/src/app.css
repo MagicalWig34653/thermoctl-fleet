@@ -5,6 +5,10 @@
 @import '../.thermoctl/styles/base.css';
 
 @source './';
+/* Utilities the server templates use (navigation, portfolio numbers). The classes of
+   the templates' card and search field come from the scan of the thermoctl components
+   below: keep card.svelte and input.svelte although no Svelte file imports them. */
+@source inline("flex flex-col gap-1 px-4 text-sm size-4 size-[18px] text-muted-foreground");
 @source '../.thermoctl/lib/components/ui';
 
 @custom-variant dark {

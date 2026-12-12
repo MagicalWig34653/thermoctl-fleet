@@ -8,14 +8,29 @@ werden benannt. Kein „Vorbereiten“-Knopf mehr an einem schon vorbereiteten G
 verbundenen Wohnung: `docs/einrichtung-mitschrift-2026-12-12.md`.
 
 Offen: die systemd-Unit ist nicht auf einem echten Debian mit Neustart geprüft; der Weg mit echtem Systemabbild
-(flashen, einschalten) ist nicht geprüft. Aufgefallen: Die Erreichbarkeits-Leiste einer neuen Wohnung zeigt die
-Tage vor dem ersten Herzschlag rot.
+(flashen, einschalten) ist nicht geprüft. Aufgefallen (nicht geändert): Die Erreichbarkeits-Leiste streckt die vorhandenen Minuten auf die volle
+Breite, beschriftet sie aber mit „vor 3 Tagen“.
+
+## 2026-12-12: Server-Menü und Oberfläche sagen dasselbe (EAB78E5A)
+
+`settings.sh` (Hinweise, `--info`), `config-extra.tsv`, SWARM/BETRIEB, `.env.example` und `entscheidungen.md`
+nennen jetzt, welche Werte auch die Weboberfläche ändert und dass Datei bzw. Secret Vorrang haben. Kein
+Verhalten und keine Oberfläche geändert.
 
 ## 2026-12-12: Aufräumen, eine Quelle (6C38545E)
 
 Statusrang (`ui_house.status_key`), Log-Grenzen (`protocol/commands.py`), Wohnungslink
 (`ui_inventory.apartment_href`), `MAX_ID` und `CONTENT_HASH_PATTERN` haben je eine Quelle. Keine
 sichtbare Änderung. Tabellentest: `tests/test_status_rang.py`.
+
+## 2026-12-12: Tote CSS-Klassen gelöscht (CCF05F29, Pflege-Befund 2)
+
+Aus `legacy.css` und `fleet-ui.css` entfernt: `button--secondary`, `field-hint`, `task-group*`,
+`task-list__stale*`, `apt-icon-gap`, `inventory-form-grid`, `mb-8`, `.site-map .property-group`
+(je Klasse repoweit ohne Nutzer in Vorlagen, Python, JS, Svelte). `tests/test_ui_dead_css.py` hält sie draußen.
+Screenshots der Konto-Seiten hell und dunkel vor/nach: nur Port, Token und Uhrzeit weichen ab.
+Offen, nicht angefasst: in `legacy.css` stehen verwaiste Deklarationen ohne Selektor (nach `.task-list li`),
+die vermutlich die folgende Regel `.inline-form` ungültig machen; schon auf main so.
 
 ## 2026-12-10: Server-Einstellungen und eigenes Konto (DE463E28)
 
@@ -31,6 +46,12 @@ Bei einem neuen Authenticator-Schlüssel bleibt der alte bis zum erfolgreich bes
 
 
 Last updated: 2026-12-11.
+
+## 2026-12-12: Svelte-Doppelung und JSON-Lesewege gelöscht (64AEE63E)
+
+Navigation, Portfolio-Zahlen und Wohnungsliste rendert nur noch der Server; `/ui/api/v1/shell` und
+`/ui/api/v1/apartments` sind weg. Aussehen unverändert (Screenshots vor/nach, hell und dunkel, 1440 und
+390 px: es weichen nur die Uhrzeiten ab). `tests/test_ui_one_view.py` hält die Doppelung draußen.
 
 ## Walkthrough, backup hint and empty states (2026-12-11, card F7C96276)
 
@@ -1277,11 +1298,8 @@ Apartment maintenance groups hashes and decrypt commands under “Technische Det
 When a heartbeat has aggregate measurements only, the battery panel describes that
 summary without reporting a zero device count.
 
-The Svelte navigation, portfolio metrics and apartment list use versioned read APIs
-under `/ui/api/v1/`. The server renders the same links, metrics and apartment table
-as a fallback. Existing role checks, form submissions and URLs continue to use the
-Fleet backend. The Rust backend can implement the same read contracts as views are
-migrated. See [the frontend build instructions](../frontend/README.md).
+Navigation, portfolio metrics and apartment list are rendered by the server alone
+(since 2026-12-12, see above). See [the frontend build instructions](../frontend/README.md).
 
 
 ## UI roles, review fixes (F11, 2026-10-18)

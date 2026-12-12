@@ -23,7 +23,10 @@ there is no env file in `deploy/compose/` any more.
    [the env example](../.env.example). Keep secret values in
    the local file and protect its recovery copy. `./deploy/compose/settings.sh`
    opens the file with the executable in `VISUAL` or `EDITOR` and checks Compose
-   syntax. Use `--check` to validate without editing.
+   syntax. Use `--check` to validate without editing. The public
+   address, proxies, fingerprint, passkey name and alert channels can also be
+   changed in the web UI (Einstellungen); a non-empty value in the file takes
+   precedence and locks the field there.
 3. Run `./deploy/compose/update.sh`. The script initializes the data volume
    permissions, applies migrations from the selected image and waits for
    Fleet's `/healthz`.

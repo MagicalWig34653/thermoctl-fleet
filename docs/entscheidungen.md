@@ -15,6 +15,14 @@ Fehlen Kernwerte, gilt die Datei als Kopie der Vorlage oder abgebrochener Lauf: 
 Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im Wegwerf-Swarm (Mitschrift
 `docs/einrichtung-mitschrift-2026-12-11.md`). Grund: sonst blieb die Frage ohne Vorschlag und ohne gültige Eingabe hängen.
 
+## 2026-12-12: Server-Menü und Oberfläche teilen sich 14 Werte, Umgebung hat Vorrang (Lino, Karte EAB78E5A)
+- Entscheidung: „Oberfläche darf sie ändern, Umgebung hat Vorrang; Server-Menü-Text wird angepasst.“ Kein Verhalten geändert. Die 14 Werte bleiben im Menü; `config-extra.tsv` markiert sie in der Spalte `apply` mit `ui` (12) oder `derived` (2: Passkey-Adresse und -Domain, in der Oberfläche nur abgeleitet angezeigt), `settings.sh` sagt das bei Hinweisen und `--info`. Zeitzone und die zwei Grenzwerte gibt es nur in Oberfläche und `.env`, nicht im Menü.
+- Grund: Menü-Text und Eintrag AEB5B1E5 behaupteten, die Oberfläche ändere keinen dieser Werte (Stand vor DE463E28). `tests/test_swarm_scripts.py` gleicht die Markierung mit `fleet/server_settings.py` ab.
+
+## 2026-12-12: Fleet-Ansichten nur noch einmal, auf dem Server (Lino, Karte 64AEE63E)
+- Entscheidung: „Löschen, Server-Seite bleibt die einzige Ansicht.“ Die Svelte-Fassungen von Navigation, Portfolio-Zahlen und Wohnungsliste und die zwei Lesewege `/ui/api/v1/shell` und `/ui/api/v1/apartments` sind gelöscht. Die Server-Vorlagen übernehmen das Aussehen der Svelte-Fassung (Lucide-Symbole in `_lucide.html`, thermoctl-Klassen für Karten, Suchfeld, Knopf); Svelte bleibt für den Darstellungs-Umschalter und das gemeinsame CSS.
+- Grund: Jede Änderung musste zweimal gebaut werden. Der frühere Plan, die JSON-Wege als Vertrag für ein getrenntes Frontend zu halten (PR #1), ist damit verworfen.
+
 ## 2026-12-12: Eine Quelle für Statusrang, Log-Grenzen, Wohnungslink (Karte 6C38545E, Pflege-Befund 3 und 4)
 - Entscheidung: `ui_house.status_key` und `STATUS_RANK` sind die einzige Rangfolge (Kachel und Wohnungsseite); 1/500/200 der Logabfrage stehen in `protocol/commands.py` (Befehlsliste unverändert); alle Python-Wohnungslinks laufen über `ui_inventory.apartment_href`; `MAX_ID` (ui_users_routes) und `CONTENT_HASH_PATTERN` (external_api) je einmal.
 - Grund: Zwei Kopien hielten dieselbe Reihenfolge nur per Docstring und prüften schon in verschiedener Reihenfolge; Tabellentest `tests/test_status_rang.py` sichert beide Wege. Keine sichtbare Änderung.
@@ -25,7 +33,7 @@ Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im We
 
 ## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
 
-- Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Start- und Infrastrukturwerte bleiben beim bestehenden Server-Menü.
+- Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Reine Start- und Infrastrukturwerte (Image, Port, Datenbank, Secrets-Namen) bleiben beim Server-Menü; für die gemeinsamen Werte siehe EAB78E5A oben.
 - Benachrichtigungszugänge werden mit dem vorhandenen Installationsschlüssel verschlüsselt, je Feld gebunden und bei `rotate-totp-key` mit umgestellt. SMTP und Webhooks übernehmen die Einstellung für den nächsten Alarmlauf. Die Zeitzone betrifft die Anzeige. Die einstellbaren Grenzwerte betreffen ausbleibende Meldungen externer Instanzen und veraltete Sicherungen.
 - Die Passwortlos-Freigabe verwendet die Proxy- und Netzkonfiguration des Servers. Mit ausschließlich in der Oberfläche eingetragenen Proxys ist ein Passwort erforderlich. Die Adresse eines Proxys zählt ohne bestätigte Client-Adresse nie als bekanntes Client-Netz. Die Proxy-Einstellungen der Oberfläche gelten für das Anmeldelimit.
 - Für „Mein Konto“ bestätigt Fleet die Identität für fünf Minuten pro Sitzung. Ein Passwortwechsel erfordert immer das alte Passwort und einen zweiten Faktor und meldet alle Sitzungen ab. Ein neuer Authenticator-Schlüssel bleibt bis zur erfolgreichen Prüfung des ersten neuen Codes verschlüsselt in der aktuellen Sitzung.
@@ -46,7 +54,7 @@ MariaDB. Grund: eine abgebrochene Einrichtung darf nicht stumm eine neue SQLite-
 
 ## 2026-12-10: Fehlende Angaben meldet lib.sh, nicht die Shell; keine „live“-Einstellungen (Karte AEB5B1E5)
 - Entscheidung: In `deploy/swarm` gibt es keine `${VAR:?}` mehr. `lib.sh` (`require_setting`, `need_value`, `missing_env_file`) nennt Angabe, Ort und nächsten Schritt und gibt nie einen Wert aus der Datei aus. In `stack.yaml` und `override.example.yaml` stehen die Variablen ohne Pflicht-Syntax; geprüft wird vorher in den Skripten.
-- Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Fleets Oberfläche ändert keine dieser Werte, alle 29 stehen als `envOnly` in `config-extra.tsv`.
+- Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Werte aus der Datei wirken erst nach einem Rollout. (Die Aussage „Fleets Oberfläche ändert keine dieser Werte“ ist durch EAB78E5A ersetzt.)
 - `GET /` leitet auf `/ui/` weiter (relativ, damit der TLS-Proxy Schema und Host behält).
 - Grund: Linos Rundgang vom 9.12. („/“ gab 404, falscher Text, „parameter null or not set“ ohne Hilfe).
 
