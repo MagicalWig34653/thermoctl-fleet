@@ -42,6 +42,7 @@ from fleet.storage import ExternalInstanceRecord, Storage, get_storage
 from fleet.ui_auth import AuthenticatedUiSession, check_csrf, has_permission, require_permission
 from fleet.ui_format import format_local_datetime, naive_utc, relative_duration
 from fleet.ui_routes import router, templates
+from fleet.ui_users_routes import MAX_ID
 from protocol.external import (
     PAIRING_CODE_ALPHABET,
     PAIRING_CODE_LENGTH,
@@ -56,8 +57,7 @@ _NEEDS_BACKUPS = Depends(require_permission(Permission.BACKUPS_MANAGE))
 
 PAIRING_CODE_LIFETIME = timedelta(hours=24)
 MAX_NAME_LENGTH = 100  # mirrors migration 0021
-_MAX_ID = 2**31 - 1
-_InstanceIdPath = Annotated[int, Path(ge=1, le=_MAX_ID)]
+_InstanceIdPath = Annotated[int, Path(ge=1, le=MAX_ID)]
 
 _PLATFORM_LABELS = {
     ExternalPlatform.HOME_ASSISTANT.value: "Home Assistant",

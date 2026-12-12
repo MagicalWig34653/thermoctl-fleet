@@ -5,6 +5,15 @@
 Fehlen Kernwerte, gilt die Datei als Kopie der Vorlage oder abgebrochener Lauf: setup.sh fragt alles neu, und ein leerer
 Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im Wegwerf-Swarm (Mitschrift
 `docs/einrichtung-mitschrift-2026-12-11.md`). Grund: sonst blieb die Frage ohne Vorschlag und ohne gültige Eingabe hängen.
+
+## 2026-12-12: Eine Quelle für Statusrang, Log-Grenzen, Wohnungslink (Karte 6C38545E, Pflege-Befund 3 und 4)
+- Entscheidung: `ui_house.status_key` und `STATUS_RANK` sind die einzige Rangfolge (Kachel und Wohnungsseite); 1/500/200 der Logabfrage stehen in `protocol/commands.py` (Befehlsliste unverändert); alle Python-Wohnungslinks laufen über `ui_inventory.apartment_href`; `MAX_ID` (ui_users_routes) und `CONTENT_HASH_PATTERN` (external_api) je einmal.
+- Grund: Zwei Kopien hielten dieselbe Reihenfolge nur per Docstring und prüften schon in verschiedener Reihenfolge; Tabellentest `tests/test_status_rang.py` sichert beide Wege. Keine sichtbare Änderung.
+
+## 2026-12-11: Grenzwerte in Minuten und Stunden, Kontomenü nennt Person und Rolle (Karte DE463E28, Abnahme)
+- Entscheidung: Die Einstellungsseite zeigt und nimmt „Externe Instanz überfällig“ in Minuten und „Sicherung überfällig“ in Stunden (Dezimalzahlen erlaubt); gespeichert wird weiter in Sekunden, die `.env`-Namen bleiben. Der Alarm-Hinweis der Übersicht verweist auf Einstellungen, Benachrichtigungen statt auf `settings.sh`. Die 403-Seite behält den App-Rahmen. Nicht umgesetzt (Nit): SMTP-Benutzer bleibt ein Geheimnis.
+- Grund: Abnahme f-fee1fb81 (Lino liest keine rohen Sekunden, kein Ausweichen auf ein Server-Skript).
+
 ## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
 
 - Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Start- und Infrastrukturwerte bleiben beim bestehenden Server-Menü.

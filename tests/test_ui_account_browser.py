@@ -146,6 +146,15 @@ def test_account_and_server_settings_in_browser(
         _login(
             page, instance.url, instance.username, instance.password, instance.totp, previous=True
         )
+        notice = page.get_by_text("Alarme gehen noch nirgends hin.")
+        expect(notice).to_be_visible()
+        expect(page.get_by_role("link", name="Einstellungen, Benachrichtigungen")).to_be_visible()
+        assert "settings.sh" not in page.content()
+        decoration = page.get_by_role("link", name="Einstellungen, Benachrichtigungen").evaluate(
+            "node => getComputedStyle(node).textDecorationLine"
+        )
+        assert decoration == "underline"
+        capture("00-uebersicht-alarmhinweis")
         menu_button = page.get_by_role("button", name="Kontomenü öffnen")
         menu_button.focus()
         page.keyboard.press("Enter")
@@ -153,6 +162,7 @@ def test_account_and_server_settings_in_browser(
         expect(menu.get_by_role("link", name="Einstellungen")).to_be_visible()
         expect(menu.get_by_role("link", name="Mein Konto")).to_be_visible()
         expect(menu.get_by_role("button", name="Abmelden")).to_be_visible()
+        expect(menu.locator(".avatar-menu-who")).to_contain_text("Administrator")
         capture("01-kontomenue")
         page.keyboard.press("Escape")
         expect(menu).to_be_hidden()
@@ -169,6 +179,12 @@ def test_account_and_server_settings_in_browser(
         page.get_by_role("button", name="Einladung erstellen").click()
         expect(page.get_by_role("heading", name="Einladung erstellt.")).to_be_visible()
         link = page.locator("#invite-link").input_value()
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=instance.url)
+        page.get_by_role("button", name="Link kopieren").click()
+        expect(page.get_by_role("button", name="Kopiert")).to_be_visible()
+        assert page.evaluate("navigator.clipboard.readText()") == link
+        capture("02a-einladung-link-kopiert")
+        page.get_by_role("button", name="Kopiert").evaluate("node => node.blur()")
         page.get_by_role("link", name="Zurück zu Benutzer und Rollen").click()
         pending_invites = page.get_by_role("heading", name="Offene Einladungen")
         expect(pending_invites).to_be_visible()
@@ -236,6 +252,10 @@ def test_account_and_server_settings_in_browser(
         assert secret not in page.content()
         smtp.scroll_into_view_if_needed()
         capture("07-einstellungen-geheimnis")
+        expect(page.get_by_label("Sicherung überfällig nach (Stunden)")).to_have_value("36")
+        expect(page.get_by_label("Externe Instanz überfällig nach (Minuten)")).to_have_value("20")
+        page.get_by_label("Sicherung überfällig nach (Stunden)").scroll_into_view_if_needed()
+        capture("07b-einstellungen-grenzwerte")
 
         menu_button.click()
         menu.get_by_role("link", name="Mein Konto").click()

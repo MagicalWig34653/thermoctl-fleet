@@ -103,6 +103,7 @@ one helper from real data, never hard-coded.
                     <span class="avatar" aria-hidden="true">{{ initials }}</span>
                 </summary>
                 <nav class="avatar-menu-panel" aria-label="Kontomenü">
+                    <p class="avatar-menu-who"><strong>{{ ui_session.user.display_name or ui_session.user.username }}</strong>{% if ui_session.role_name %}<span>{{ ui_session.role_name }}</span>{% endif %}</p>
                     <a href="/ui/account"{% if active_area == "konto" %} aria-current="page"{% endif %}>{{ icons.icon("user") }}Mein Konto</a>
                     {% for link in account_links(ui_session.permissions) %}
                     <a href="{{ link.href }}"{% if active_area == link.area %} aria-current="page"{% endif %}>{{ icons.icon(link.icon) }}{{ link.label }}</a>

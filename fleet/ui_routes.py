@@ -114,6 +114,7 @@ from fleet.ui_inventory import (
     MAX_PROPERTY_NAME_LENGTH,
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
+    apartment_href,
     build_confirm_view,
     build_inventory_view,
     build_replace_device_view,
@@ -298,8 +299,9 @@ def login_form(
     notice = _INVITE_DONE_NOTICE if invited == "1" else None
     if changed == "password":
         notice = (
-            "Passwort geändert. Melden Sie sich mit dem neuen Passwort "
-            "und einem neuen Bestätigungscode oder Passkey an."
+            "Passwort geändert. Sie sind auf allen Geräten abgemeldet. Melden Sie sich "
+            "mit dem neuen Passwort an. Den Code liefert weiterhin Ihre Authenticator-App "
+            "(warten Sie auf den nächsten), oder nutzen Sie Ihren Passkey."
         )
     response = templates.TemplateResponse(
         request,
@@ -906,6 +908,7 @@ def index(
             "overview": overview,
             "list_view": list_view,
             "alerts_nowhere": not _alert_channel_configured(storage),
+            "can_manage_settings": Permission.SETTINGS_MANAGE in authenticated.permissions,
         },
     )
     response.headers["Cache-Control"] = "no-store"
@@ -2088,8 +2091,8 @@ def command_confirm_submit(
     # when rendered, so nothing arbitrary is ever echoed.
     return RedirectResponse(
         url=(
-            f"/ui/apartments/{quote(apartment_id, safe='')}"
-            f"?ansicht=wartung&befehl_gesendet={quote(command_type.value, safe='')}"
+            apartment_href(apartment_id)
+            + f"?ansicht=wartung&befehl_gesendet={quote(command_type.value, safe='')}"
         ),
         status_code=303,
     )
@@ -2503,7 +2506,7 @@ def desired_state_confirm_submit(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
+        url=apartment_href(apartment_id), status_code=303
     )
 
 
@@ -2947,7 +2950,7 @@ def apartment_restore_create(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
+        url=apartment_href(apartment_id), status_code=303
     )
 
 
@@ -3185,7 +3188,7 @@ def tenant_change_confirm_submit(
             )
             bundle_cleanup_failed = True
 
-    redirect_url = f"/ui/apartments/{quote(apartment_id, safe='')}"
+    redirect_url = apartment_href(apartment_id)
     if bundle_cleanup_failed:
         redirect_url += "?bundle_cleanup_failed=1"
     return RedirectResponse(url=redirect_url, status_code=303)
@@ -3271,7 +3274,7 @@ def fault_acknowledge_submit(
     )
 
     return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
+        url=apartment_href(apartment_id), status_code=303
     )
 
 
