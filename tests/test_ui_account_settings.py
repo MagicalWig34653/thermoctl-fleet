@@ -544,3 +544,76 @@ def test_settings_validation_preserves_other_input_without_echoing_secrets(
     assert 'value="UTC"' in result.text
     assert secret not in result.text
     assert database.fleet_settings({"FLEET_DISPLAY_TIMEZONE", "FLEET_ALERT_SMTP_PASSWORD"}) == {}
+
+
+def test_menu_names_the_signed_in_person_and_role(client: TestClient, database: Storage) -> None:
+    login_with_role(client, database, ensure_admin_role(database))
+    menu = re.search(r'<details class="avatar-menu".*?</details>', client.get("/ui/").text, re.S)
+    assert menu is not None
+    who = re.search(r'<p class="avatar-menu-who">(.*?)</p>', menu[0], re.S)
+    assert who is not None
+    assert "<strong>" in who[1] and "<span>" in who[1]
+
+
+def test_missing_permission_page_keeps_the_app_frame(client: TestClient, database: Storage) -> None:
+    reader = database.create_ui_role("Lesen", {Permission.VIEW})
+    login_with_role(client, database, reader.id)
+    page = client.get("/ui/settings", headers={"accept": "text/html"})
+    assert page.status_code == 403
+    assert "Dafür fehlt Ihnen die Berechtigung." in page.text
+    assert 'aria-label="Kontomenü"' in page.text and 'class="sidebar' in page.text
+
+
+def test_thresholds_are_shown_and_saved_in_minutes_and_hours(
+    client: TestClient, database: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("FLEET_EXTERNAL_STALE_AFTER_S", "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S"):
+        monkeypatch.delenv(name, raising=False)
+    login_with_role(client, database, ensure_admin_role(database))
+    page = client.get("/ui/settings")
+    assert "überfällig nach (Minuten)" in page.text and "überfällig nach (Stunden)" in page.text
+    assert 'name="FLEET_EXTERNAL_STALE_AFTER_S"\n                    type="number"' in page.text
+    assert 'value="20"' in page.text and 'value="36"' in page.text
+    saved = client.post(
+        "/ui/settings",
+        data={
+            "csrf_token": csrf(page.text),
+            "revision": settings_revision(page.text),
+            "FLEET_EXTERNAL_STALE_AFTER_S": "30",
+            "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S": "1.5",
+        },
+    )
+    assert saved.status_code == 200
+    stored = database.fleet_settings(
+        {"FLEET_EXTERNAL_STALE_AFTER_S", "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S"}
+    )
+    assert stored == {
+        "FLEET_EXTERNAL_STALE_AFTER_S": "1800",
+        "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S": "5400",
+    }
+    assert 'value="1.5"' in saved.text
+    bad = client.post(
+        "/ui/settings",
+        data={
+            "csrf_token": csrf(saved.text),
+            "revision": settings_revision(saved.text),
+            "FLEET_EXTERNAL_STALE_AFTER_S": "NaN",
+        },
+    )
+    assert bad.status_code == 400
+
+
+def test_invite_link_page_offers_copying(client: TestClient, database: Storage) -> None:
+    login_with_role(client, database, ensure_admin_role(database))
+    users = client.get("/ui/users")
+    created = client.post(
+        "/ui/users/invite",
+        data={
+            "csrf_token": csrf(users.text),
+            "username": "kollegin",
+            "role_id": str(ensure_admin_role(database)),
+        },
+    )
+    assert created.status_code == 200, created.text[:300]
+    assert 'class="button primary copy-button" data-copy="https://' in created.text
+    assert "/ui/static/copy.js" in created.text

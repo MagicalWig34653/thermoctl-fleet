@@ -298,8 +298,9 @@ def login_form(
     notice = _INVITE_DONE_NOTICE if invited == "1" else None
     if changed == "password":
         notice = (
-            "Passwort geändert. Melden Sie sich mit dem neuen Passwort "
-            "und einem neuen Bestätigungscode oder Passkey an."
+            "Passwort geändert. Sie sind auf allen Geräten abgemeldet. Melden Sie sich "
+            "mit dem neuen Passwort an. Den Code liefert weiterhin Ihre Authenticator-App "
+            "(warten Sie auf den nächsten), oder nutzen Sie Ihren Passkey."
         )
     response = templates.TemplateResponse(
         request,
@@ -906,6 +907,7 @@ def index(
             "overview": overview,
             "list_view": list_view,
             "alerts_nowhere": not _alert_channel_configured(storage),
+            "can_manage_settings": Permission.SETTINGS_MANAGE in authenticated.permissions,
         },
     )
     response.headers["Cache-Control"] = "no-store"

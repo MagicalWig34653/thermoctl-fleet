@@ -28,7 +28,7 @@
                 <input id="{{ f.name }}" name="{{ f.name }}"
                     type="{{ f.kind if f.kind in ('password', 'url', 'number', 'email') else 'text' }}"
                     {% if not f.secret %}value="{{ row.value }}"{% endif %}
-                    {% if f.kind == "number" %}min="1" step="1"{% endif %}
+                    {% if f.kind == "number" and f.unit != 1 %}min="0" step="any" inputmode="decimal"{% elif f.kind == "number" %}min="1" step="1"{% endif %}
                     {% if f.secret %}autocomplete="new-password"{% endif %}
                     maxlength="{{ f.length }}" aria-describedby="{{ f.name }}-info"
                     {% if disabled %}disabled{% endif %}>

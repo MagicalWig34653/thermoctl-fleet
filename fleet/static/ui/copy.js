@@ -24,12 +24,14 @@
                     button.textContent = original;
                 }, 1500);
             }
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(value).then(
-                    function () { flash("Kopiert"); },
-                    function () { flash("Fehlgeschlagen"); }
-                );
+            if (!(navigator.clipboard && navigator.clipboard.writeText)) {
+                flash("Nicht möglich");
+                return;
             }
+            navigator.clipboard.writeText(value).then(
+                function () { flash("Kopiert"); },
+                function () { flash("Fehlgeschlagen"); }
+            );
         });
     });
 })();

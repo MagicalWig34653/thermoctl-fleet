@@ -1,5 +1,9 @@
 # Entscheidungen
 
+## 2026-12-11: Grenzwerte in Minuten und Stunden, Kontomenü nennt Person und Rolle (Karte DE463E28, Abnahme)
+- Entscheidung: Die Einstellungsseite zeigt und nimmt „Externe Instanz überfällig“ in Minuten und „Sicherung überfällig“ in Stunden (Dezimalzahlen erlaubt); gespeichert wird weiter in Sekunden, die `.env`-Namen bleiben. Der Alarm-Hinweis der Übersicht verweist auf Einstellungen, Benachrichtigungen statt auf `settings.sh`. Die 403-Seite behält den App-Rahmen. Nicht umgesetzt (Nit): SMTP-Benutzer bleibt ein Geheimnis.
+- Grund: Abnahme f-fee1fb81 (Lino liest keine rohen Sekunden, kein Ausweichen auf ein Server-Skript).
+
 ## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
 
 - Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Start- und Infrastrukturwerte bleiben beim bestehenden Server-Menü.

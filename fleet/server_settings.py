@@ -6,6 +6,7 @@ import ipaddress
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -49,6 +50,8 @@ class Field:
     default: str = ""
     help: str = ""
     length: int = 400
+    # Stored in seconds, shown and typed in `unit` seconds (60 = minutes).
+    unit: int = 1
 
     @property
     def secret(self) -> bool:
@@ -122,15 +125,19 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
             ),
             Field(
                 EXTERNAL_STALE,
-                "Externe Instanz überfällig nach (Sekunden)",
+                "Externe Instanz überfällig nach (Minuten)",
                 "number",
                 str(DEFAULT_EXTERNAL_STALE),
+                help="Meldet sich eine externe Instanz so lange nicht, gilt sie als ausgefallen.",
+                unit=60,
             ),
             Field(
                 BACKUP_STALE,
-                "Sicherung überfällig nach (Sekunden)",
+                "Sicherung überfällig nach (Stunden)",
                 "number",
                 str(DEFAULT_BACKUP_STALE),
+                help="Ist die letzte Sicherung älter als dieser Wert, gilt sie als veraltet.",
+                unit=3600,
             ),
         ),
     ),
@@ -138,6 +145,27 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
 FIELDS = {field.name: field for _, fields in SECTIONS for field in fields}
 SECRET_FIELDS = frozenset(name for name, field in FIELDS.items() if field.secret)
 NOTIFIER_FIELDS = tuple(field.name for field in SECTIONS[2][1])
+
+
+def to_display(field: Field, stored: str) -> str:
+    """Stored seconds as the number the form shows (36 hours, not 129600)."""
+
+    if field.unit == 1 or not stored.isascii() or not stored.isdigit():
+        return stored
+    return f"{int(stored) / field.unit:.2f}".rstrip("0").rstrip(".")
+
+
+def from_display(field: Field, typed: str) -> str:
+    """The typed number back to stored seconds; a value that is no number stays
+    as typed so the usual validation rejects it."""
+
+    if field.unit == 1 or not typed:
+        return typed
+    try:
+        number = Decimal(typed) if typed.isascii() else Decimal("NaN")
+        return str(int((number * field.unit).to_integral_value()))
+    except (InvalidOperation, ValueError, OverflowError):
+        return typed
 
 
 def env_value(name: str) -> str | None:
