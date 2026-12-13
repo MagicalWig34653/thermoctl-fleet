@@ -187,7 +187,9 @@ control probe of thermoctl-fleet-mcp should work on this gateway (thermoctl with
 -- and nothing else, put it into
 `<data-dir>/thermoctl-token` (mode 0600), or set `--thermoctl-token-file`; the address is
 `--thermoctl-url` / `THERMOCTL_URL`. Without it the heartbeat still arrives and says
-"thermoctl erreichbar: Nein". The container recipe does not provide this yet (STATUS.md).
+"thermoctl erreichbar: Nein". The prepared base station image issues and renews this
+token itself (`thermoctl-agent-token.timer`, after thermoctl's own first setup); the
+manual step is only needed for self-built devices.
 
 ## TLS reverse proxy
 
