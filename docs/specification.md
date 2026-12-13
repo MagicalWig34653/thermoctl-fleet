@@ -1145,8 +1145,10 @@ apartment first.
   The gateway image configures `eth0` with `172.16.0.1/16`, answers DNS on it locally and only
   accepts the panel MQTT listener and the kiosk port from the dongle. This is an exception to
   "the Ethernet port accepts nothing inbound" (owner, 2026-12-01) that follows from the owner's
-  choice of 2026-12-05; the image does not do it yet, and the firewall change gets its own
-  security read-back. It moves Docker's
+  choice of 2026-12-05. The firewall rule is in the image (`nftables.conf`, one rule: TCP 8883 and
+  8443 at `172.16.0.1` from `172.16.0.2` and `172.20.0.0/28`; security read-back in
+  `docs/konzept-wohnungs-gateway.md` section 14, card 5EEFBAB1); the address of `eth0`, the
+  local DNS answer (with its own firewall rule) and Docker's address pool are not in the image yet. It moves Docker's
   address pool (`default-address-pools`, `bip`) out of `172.16.0.0/12`, because Docker's
   default pool `172.17.0.0`-`172.31.0.0` would collide with the dongle networks; the agent
   reports an overlap of the tenant network with either range at setup. Whether the dongle's AP
