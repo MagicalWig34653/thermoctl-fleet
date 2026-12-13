@@ -670,8 +670,13 @@ def test_confirmation_pages_are_rebuilt_cards_with_csrf_and_a_cancel_link(
 
 
 def test_login_is_one_form_with_both_steps_and_the_unchanged_field_names(
-    client: TestClient, storage: Storage
+    client: TestClient, storage: Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Without passkeys configured the page has the one password form; the
+    # separate nameless passkey form only exists when they are (it has its
+    # own tests in test_ui_webauthn_routes.py).
+    for name in ("FLEET_PUBLIC_URL", "FLEET_WEBAUTHN_ORIGIN", "FLEET_WEBAUTHN_RP_ID"):
+        monkeypatch.delenv(name, raising=False)
     # An installation with at least one account (without one the page says where to start).
     ensure_admin_role(storage)
     create_ui_user_with_totp(storage, "vorhanden", "x", "JBSWY3DPEHPK3PXP", datetime.now(UTC))

@@ -1518,7 +1518,10 @@ def test_a_passkey_left_behind_by_an_old_deletion_does_not_log_in_the_next_accou
     authenticator = _passkey_for(storage, other, b"old-caretaker-key")
     with storage.session() as session:  # the old deletion: account only
         session.execute(delete(UiUserRecord).where(UiUserRecord.id == other))
-    assert _second_user(storage) == other  # the id is reused
+    if _second_user(storage) != other:
+        # MariaDB and PostgreSQL never hand out a freed id again; the danger
+        # (and so this check) exists where the id is reused, as on SQLite.
+        pytest.skip("this database does not reuse account ids")
     assert storage.get_webauthn_credential(b"old-caretaker-key") is None
     response = _passkey_login(client, authenticator, b"old-caretaker-key", _handle(other))
     assert response.status_code == 401
