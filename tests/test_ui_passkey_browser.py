@@ -30,7 +30,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from fleet.storage import AdminOutcome, Storage, create_storage
-from fleet.ui_auth import hash_password
+from fleet.ui_auth import SESSION_COOKIE_NAME, get_valid_session, hash_password
+from fleet.ui_format import format_local_datetime
 from tests.conftest import create_ui_user_with_totp
 from tools import docs_screenshots as demo
 
@@ -146,7 +147,13 @@ def _register_passkey(page: Page, instance: Instance) -> None:
 OLD_PASSKEY_ID = b"old-passkey-without-resident-key"
 
 
-def _old_passkey_on_this_device(instance: Instance, cdp: CDPSession, authenticator_id: str) -> None:
+def _old_passkey_on_this_device(
+    instance: Instance,
+    cdp: CDPSession,
+    authenticator_id: str,
+    label: str = "Alter Passkey",
+    added: datetime | None = None,
+) -> None:
     """A passkey from before the nameless login: registered without a resident
     key, so the browser cannot offer it for "Mit Passkey anmelden" -- known to
     the server and held by the very device that is signing in."""
@@ -157,7 +164,7 @@ def _old_passkey_on_this_device(instance: Instance, cdp: CDPSession, authenticat
         {1: 2, 3: -7, -1: 1, -2: numbers.x.to_bytes(32, "big"), -3: numbers.y.to_bytes(32, "big")}
     )
     instance.storage.create_webauthn_credential(
-        OLD_PASSKEY_ID, instance.user_id, cose, 0, None, "Alter Passkey", datetime.now(UTC)
+        OLD_PASSKEY_ID, instance.user_id, cose, 0, None, label, added or datetime.now(UTC)
     )
     cdp.send(
         "WebAuthn.addCredential",
@@ -412,4 +419,99 @@ def test_adding_a_passkey_names_the_reason_when_the_device_or_the_server_says_no
         expect(error).to_contain_text("Der Server hat den Passkey nicht angenommen")
         expect(error).to_contain_text("Identität")
         assert instance.storage.list_webauthn_credentials(instance.user_id) == []
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "handy"])
+@pytest.mark.parametrize("scheme", ["light", "dark"], ids=["hell", "dunkel"])
+def test_the_old_and_the_new_passkey_with_the_default_label_can_be_told_apart(
+    instance: Instance, width: int, scheme: str
+) -> None:
+    """Card 9F48F785, acceptance round 2: with the pre-filled label both
+    passkeys are called "Passkey". The list says when each one was added and
+    whether it was ever used, so "remove the old one" can be carried out."""
+
+    output = os.environ.get("FLEET_PASSKEY_SCREENSHOTS")
+    now = datetime.now(UTC)
+    added = now - timedelta(days=40)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme)
+        page = context.new_page()
+        page.set_default_timeout(20000)
+        cdp, authenticator_id = _virtual_authenticator(context, page)
+        _old_passkey_on_this_device(instance, cdp, authenticator_id, "Passkey", added)
+        instance.storage.update_webauthn_sign_count(OLD_PASSKEY_ID, 3, now - timedelta(days=2))
+        _sign_in_and_confirm(page, instance)
+
+        passkeys = page.get_by_role("region", name="Passkeys")
+        passkeys.get_by_role("button", name="Passkey hinzufügen").click()  # label stays "Passkey"
+        rows = passkeys.get_by_role("listitem")
+        expect(rows).to_have_count(2)
+        expect(rows.nth(0)).to_contain_text("Hinzugefügt " + format_local_datetime(added))
+        expect(rows.nth(0)).to_contain_text("Zuletzt benutzt")
+        expect(rows.nth(0)).not_to_contain_text("noch nie")
+        expect(rows.nth(1)).to_contain_text("Hinzugefügt " + format_local_datetime(now)[:10])
+        expect(rows.nth(1)).to_contain_text("Zuletzt benutzt noch nie")
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        if output:
+            target = Path(output) / f"{width}-{scheme}-7-gleiche-namen.png"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            passkeys.screenshot(path=target)
+
+        # The first row is the old one: removing it leaves the new one working.
+        rows.nth(0).get_by_role("button", name="Entfernen").click()
+        expect(passkeys.get_by_role("listitem")).to_have_count(1)
+        context.clear_cookies()
+        page.goto(instance.url + "/ui/login")
+        page.get_by_role("button", name="Mit Passkey anmelden").click()
+        expect(page).to_have_url(re.compile(r"/ui/$"))
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "handy"])
+@pytest.mark.parametrize("scheme", ["light", "dark"], ids=["hell", "dunkel"])
+def test_adding_a_passkey_after_the_confirmation_ran_out_says_so_and_leads_back(
+    instance: Instance, width: int, scheme: str
+) -> None:
+    """Card 9F48F785, acceptance round 2: after 5 minutes the server refuses
+    the start of the registration. The message names that reason and offers
+    the step that helps: confirming the identity again."""
+
+    output = os.environ.get("FLEET_PASSKEY_SCREENSHOTS")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme)
+        page = context.new_page()
+        page.set_default_timeout(20000)
+        cdp, authenticator_id = _virtual_authenticator(context, page)
+        _old_passkey_on_this_device(
+            instance, cdp, authenticator_id, "Passkey", datetime.now(UTC) - timedelta(days=40)
+        )
+        _sign_in_and_confirm(page, instance)
+
+        cookie = next(c for c in context.cookies() if c["name"] == SESSION_COOKIE_NAME)
+        now = datetime.now(UTC)
+        valid = get_valid_session(instance.storage, cookie["value"], now)
+        assert valid is not None
+        instance.storage.mark_ui_reauthenticated(
+            instance.user_id, valid.session.id, now - timedelta(minutes=6), valid.user.totp_secret
+        )
+
+        passkeys = page.get_by_role("region", name="Passkeys")
+        passkeys.get_by_role("button", name="Passkey hinzufügen").click()
+        error = passkeys.locator("#webauthn-register-error")
+        expect(error).to_contain_text("Die Bestätigung Ihrer Identität ist abgelaufen")
+        expect(error).to_contain_text("5 Minuten")
+        expect(error).not_to_contain_text("anderes Gerät")
+        assert len(instance.storage.list_webauthn_credentials(instance.user_id)) == 1
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        if output:
+            target = Path(output) / f"{width}-{scheme}-8-bestaetigung-abgelaufen.png"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            passkeys.screenshot(path=target)
+
+        # The way on: the link in the message opens the confirmation dialog.
+        error.get_by_role("link", name="Identität noch einmal bestätigen").click()
+        expect(page.get_by_role("dialog")).to_be_visible()
         browser.close()

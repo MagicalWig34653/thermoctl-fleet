@@ -110,7 +110,8 @@
     {% if credentials %}
     <ul class="account-devices">
         {% for credential in credentials %}
-        <li class="list-row"><span>{{ icons.icon("key") }} {{ credential.label }}</span>
+        {% set times = passkey_times[credential.id] %}
+        <li class="list-row" data-passkey><span>{{ icons.icon("key") }} {{ credential.label }}<small class="field-help">Hinzugefügt {{ times.added }} · Zuletzt benutzt {{ times.used }}</small></span>
             {% if fresh %}
             <form method="post" action="/ui/account/webauthn/delete">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

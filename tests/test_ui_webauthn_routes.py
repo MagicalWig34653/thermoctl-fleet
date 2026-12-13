@@ -1400,6 +1400,29 @@ def test_account_page_tells_how_to_renew_an_old_passkey(
     assert "Passkey hinzufügen" in page.text
 
 
+def test_two_passkeys_with_the_same_label_can_be_told_apart_in_the_list(
+    client: TestClient, password: str, totp_secret: str, user_id: int, storage: Storage
+) -> None:
+    older = datetime(2026, 12, 1, 8, 15, tzinfo=UTC)
+    newer = datetime(2026, 12, 13, 20, 30, tzinfo=UTC)
+    for credential_id, moment in ((b"older-passkey", older), (b"newer-passkey", newer)):
+        storage.create_webauthn_credential(
+            credential_id, user_id, b"key", 0, None, "Passkey", moment
+        )
+    used = datetime(2026, 12, 12, 7, 5, tzinfo=UTC)
+    assert storage.update_webauthn_sign_count(b"older-passkey", 5, used)
+    _login_with_totp(client, password, totp_secret)
+    html = client.get("/ui/account/webauthn").text
+    rows = re.findall(r'<li class="list-row" data-passkey>(.*?)</li>', html, flags=re.S)
+    passkey_rows = rows
+    assert len(passkey_rows) == 2
+    # Oldest first, each row says when it was added and whether it was ever used.
+    assert "Hinzugefügt 01.12.2026, 09:15 Uhr" in passkey_rows[0]
+    assert "Zuletzt benutzt 12.12.2026, 08:05 Uhr" in passkey_rows[0]
+    assert "Hinzugefügt 13.12.2026, 21:30 Uhr" in passkey_rows[1]
+    assert "Zuletzt benutzt noch nie" in passkey_rows[1]
+
+
 def test_the_known_networks_variable_is_gone_from_the_code() -> None:
     root = Path(__file__).resolve().parent.parent
     hits = [

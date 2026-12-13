@@ -197,7 +197,11 @@
       })
         .then(function (response) {
           if (!response.ok) {
-            throw new Error("begin failed");
+            // 403 here means the 5-minute identity confirmation ran out (or the
+            // page is stale): the way on is to confirm the identity again.
+            const failure = new Error("begin failed");
+            failure.name = response.status === 403 ? "ConfirmationExpired" : "BeginFailed";
+            throw failure;
           }
           return response.json();
         })
@@ -223,9 +227,22 @@
           window.location.assign("/ui/account?saved=passkey_added#passkeys");
         })
         .catch(function (failure) {
-          if (errorBox) {
-            errorBox.textContent = registerFailureMessage(failure);
+          if (!errorBox) return;
+          if (failure && failure.name === "ConfirmationExpired") {
+            // One element, so the notice box (a flex container) keeps it as one line of text.
+            const message = document.createElement("span");
+            message.appendChild(document.createTextNode(registerFailureMessage(failure) + " "));
+            const link = document.createElement("a");
+            link.href = "/ui/account?confirm=1#passkeys";
+            link.textContent = "Identität noch einmal bestätigen";
+            message.appendChild(link);
+            message.appendChild(
+              document.createTextNode(", danach noch einmal auf „Passkey hinzufügen“ tippen.")
+            );
+            errorBox.replaceChildren(message);
+            return;
           }
+          errorBox.textContent = registerFailureMessage(failure);
         });
     });
   }
@@ -233,6 +250,10 @@
   // What went wrong and what to do next, in plain words (card 9F48F785).
   function registerFailureMessage(failure) {
     const name = failure && failure.name;
+    if (name === "ConfirmationExpired") {
+      return "Die Bestätigung Ihrer Identität ist abgelaufen (sie gilt 5 Minuten). " +
+        "Bitte";
+    }
     if (name === "InvalidStateError") {
       return "Auf diesem Gerät gibt es schon einen Passkey für dieses Konto. " +
         "Entfernen Sie ihn in der Liste oben mit „Entfernen“ und fügen Sie danach den neuen hinzu.";

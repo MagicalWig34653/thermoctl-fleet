@@ -11,6 +11,8 @@ Sperr-Benachrichtigung und Klon-Erkennung gelten auch hier; jeder Fehler endet a
 Passwort mit Code (oder Passkey als zweitem Faktor) bleibt als zweiter Weg.
 Abnahme Runde 1 (13.12.): Beim Hinzufügen schickt der Server keine `excludeCredentials` mehr, damit ein älterer Passkey auf demselben Gerät
 erneuert werden kann; scheitert das Hinzufügen, nennt die Meldung Grund und nächsten Schritt.
+Runde 2 (13.12.): Die Passkey-Liste nennt je Eintrag „Hinzugefügt …“ und „Zuletzt benutzt …“, damit zwei gleich benannte Passkeys
+unterscheidbar sind; ist die 5-Minuten-Bestätigung abgelaufen (403 beim Start), nennt die Meldung den Grund und verlinkt „Identität noch einmal bestätigen“.
 
 `FLEET_UI_PASSWORDLESS_NETWORKS` und der ganze Code dazu sind gelöscht (Spezifikation, Website-Doku, `.env.example`,
 README, `docs/entscheidungen.md` nachgezogen); ein noch gesetzter Wert wird ignoriert. Beim Bau gefunden und behoben:
