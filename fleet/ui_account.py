@@ -125,6 +125,19 @@ def _render(
         for row in sessions
     ]
     credentials = database.list_webauthn_credentials(account.user.id)
+    # Two passkeys can carry the same label (the field is pre-filled), so the
+    # list also says when each one was added and when it was last used.
+    passkey_times = {
+        credential.id: {
+            "added": format_local_datetime(credential.created_at),
+            "used": (
+                format_local_datetime(credential.last_used_at)
+                if credential.last_used_at
+                else "noch nie"
+            ),
+        }
+        for credential in credentials
+    }
     notice_text, notice_section = _NOTICE.get(notice, ("", ""))
     return templates.TemplateResponse(
         request,
@@ -136,6 +149,7 @@ def _render(
             "fresh": fresh,
             "pending": fresh and account.session.pending_totp_secret,
             "credentials": credentials,
+            "passkey_times": passkey_times,
             "webauthn_enabled": webauthn_enabled,
             "can_passkey_confirm": webauthn_enabled and bool(credentials),
             "notice": notice_text,

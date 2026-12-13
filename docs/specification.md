@@ -479,13 +479,20 @@ protocol code.
   Encrypted backups stay, under their own retention.
 - **UI login:** passkeys (WebAuthn) are added as a second factor next to TOTP; TOTP secrets
   are stored encrypted with a key from the environment, never in the database.
-- **Passwordless from known networks (2026-10-03):** from the landlord's own external
-  addresses -- a list of IPs/networks set only in the server environment
-  (`FLEET_UI_PASSWORDLESS_NETWORKS`), never editable in the UI -- a user-verifying passkey
-  alone is enough to log in, without password and without TOTP. Everywhere else the rules
-  above stay; entries broader than /16 (IPv4) or /32 (IPv6) are refused. A typed password is always checked; a TOTP code alone is never enough;
-  lockout and throttling apply unchanged. Only globally routable networks are accepted, so
-  a reverse proxy's private address can never switch the feature on for everyone.
+- **Passkey login without username and password (2026-12-13, replaces "Passwordless from
+  known networks" of 2026-10-03):** the login page's button "Mit Passkey anmelden" needs no
+  input and works from any address. The browser offers its discoverable passkeys (empty
+  `allowCredentials`); the server finds the account from the passkey (credential id, and the
+  authenticator's `userHandle` must name the same owner) and requires user verification
+  (fingerprint, face or PIN) on the assertion. New passkeys are registered as resident keys;
+  older ones may not be usable without a name and are renewed in the account page. Password
+  plus TOTP (or plus passkey as second factor) stays as the second way in. Lockout, manual
+  lock, per-IP throttling (the same budget as the password form), the lock notification and
+  clone detection apply unchanged; every failure -- unknown or foreign passkey, locked
+  account, missing user verification, replayed challenge -- ends in the same generic page,
+  so nothing reveals whether an account exists. **`FLEET_UI_PASSWORDLESS_NETWORKS` no longer
+  exists:** the code ignores it, the deployment files do not pass it on, a leftover value is
+  harmless. Removing an account removes its passkeys.
 - **Faults can be acknowledged** in the UI; an acknowledgement applies to the current
   occurrence only -- if the same fault recurs, it shows again.
 - **Retention reading (2026-10-02):** "faults 365 days" refers to the stored event

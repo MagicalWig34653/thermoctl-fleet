@@ -1,5 +1,24 @@
 # Status
 
+## 2026-12-13: Mit Passkey anmelden, ohne Benutzername und Passwort (Karte 9F48F785)
+
+Der Knopf „Mit Passkey anmelden“ auf der Anmeldeseite fragt nach nichts und gilt von überall
+(`POST /ui/login/passkey/begin`, `POST /ui/login/passkey`). Der Server schickt leere `allowCredentials`, findet
+das Konto aus dem Passkey (Credential-ID, `userHandle` muss denselben Besitzer nennen) und verlangt
+`userVerification`. Neue Passkeys sind `resident_key=REQUIRED`; Konto-Seite und Fehlseite sagen bei älteren
+„Passkey hinzufügen“ (neu hinzufügen, alten entfernen). Sperren (manuell und temporär), Drosselung (gleiches Budget je IP wie das Passwortformular),
+Sperr-Benachrichtigung und Klon-Erkennung gelten auch hier; jeder Fehler endet auf derselben Seite.
+Passwort mit Code (oder Passkey als zweitem Faktor) bleibt als zweiter Weg.
+Abnahme Runde 1 (13.12.): Beim Hinzufügen schickt der Server keine `excludeCredentials` mehr, damit ein älterer Passkey auf demselben Gerät
+erneuert werden kann; scheitert das Hinzufügen, nennt die Meldung Grund und nächsten Schritt.
+Runde 2 (13.12.): Die Passkey-Liste nennt je Eintrag „Hinzugefügt …“ und „Zuletzt benutzt …“, damit zwei gleich benannte Passkeys
+unterscheidbar sind; ist die 5-Minuten-Bestätigung abgelaufen (403 beim Start), nennt die Meldung den Grund und verlinkt „Identität noch einmal bestätigen“.
+
+`FLEET_UI_PASSWORDLESS_NETWORKS` und der ganze Code dazu sind gelöscht (Spezifikation, Website-Doku, `.env.example`,
+README, `docs/entscheidungen.md` nachgezogen); ein noch gesetzter Wert wird ignoriert. Beim Bau gefunden und behoben:
+`remove_ui_user` löscht jetzt die Passkeys des Kontos mit (Tabelle ohne Fremdschlüssel; sonst hätte ein liegengebliebener
+Passkey die nächste Person mit derselben Konto-Nummer angemeldet). Server-Deploy macht Lino.
+
 ## 2026-12-13: Netzwerkbuchse für den Dongle, Firewall-Regel im Image (Karte 5EEFBAB1)
 
 `nftables.conf` (geladen von `thermoctl-firewall.service`) nimmt auf `eth0` genau eine Verbindungsart an:
