@@ -30,8 +30,10 @@ from typing import Any
 
 RULESET = "/etc/thermoctl/nftables.conf"
 SELF = "/probe/firewall_probe.py"
-PORTS_UDP = (5353, 5540, 8000)
-PORTS_TCP = (5540, 22)
+# 8883 and 8443 are the panel MQTT listener and the kiosk port (specification
+# 19.3): the only doors on the dongle link of `eth0`.
+PORTS_UDP = (5353, 5540, 8000, 8883, 8443)
+PORTS_TCP = (5540, 22, 8883, 8443)
 MDNS4 = "224.0.0.251"
 MDNS6 = "ff02::fb"
 
@@ -43,6 +45,22 @@ LINKS: dict[str, dict[str, str]] = {
     "wlan0": {"n": "1"},
     "eth0": {"n": "2"},
     "wwan0": {"n": "3"},
+}
+
+# The dongle link on `eth0` (specification 19.3): the gateway is 172.16.0.1/16,
+# the dongle 172.16.0.2. `panel` is a wall panel the dongle routes (M4), from
+# the planned panel network 172.20.0.0/28; `neighbor` is anything else on the
+# cable, e.g. a laptop that someone plugs into the Ethernet socket.
+DONGLE_LINK = {
+    "gw": "172.16.0.1",
+    "dongle": "172.16.0.2",
+    "panel": "172.20.0.5",
+    "neighbor": "172.16.0.77",
+    # Edges of the panel network 172.20.0.0/28: .15 is the last address in it,
+    # .16 the first outside, 172.20.1.5 a "widened /24" source.
+    "panel_edge": "172.20.0.15",
+    "panel_out": "172.20.0.16",
+    "panel_wide": "172.20.1.5",
 }
 
 
@@ -122,6 +140,16 @@ def setup() -> None:
         for net in (f"10.{spec['n']}.0.0/16", f"169.254.{spec['n']}.0/24",
                     f"198.51.100.{spec['n']}/32"):
             _ns("gw", "ip", "route", "add", net, "dev", link)
+        if link == "eth0":
+            _ns("gw", "ip", "addr", "add", f"{DONGLE_LINK['gw']}/16", "dev", link)
+            _ns(peer, "ip", "addr", "add", f"{DONGLE_LINK['dongle']}/16", "dev", "p0")
+            for key in ("panel", "neighbor", "panel_edge", "panel_out", "panel_wide"):
+                _ns(peer, "ip", "addr", "add", f"{DONGLE_LINK[key]}/32", "dev", "p0")
+            _ns("gw", "ip", "route", "add", "172.20.0.0/28", "dev", link)
+            # So a reply to the out-of-range sources has a way back too: no
+            # missing route may stand in for the firewall.
+            for net in ("172.20.0.16/32", "172.20.1.0/24"):
+                _ns("gw", "ip", "route", "add", net, "dev", link)
         for net in (f"fd00:{spec['n']}::/64", f"2001:db8:{spec['n']}::/64"):
             _ns("gw", "ip", "-6", "route", "replace", net, "dev", link)
 
@@ -181,6 +209,22 @@ def probes() -> dict[str, dict[str, Any]]:
         result[f"{link}/mld/ll6/query/0"] = {
             "link": link, "proto": "mld", "family": 6, "src": a["ll6"],
             "dst": "ff02::1", "port": 0}
+    # The dongle link: who may reach which port at 172.16.0.1, and what the
+    # same sources get at the gateway's other address on the cable.
+    a = _addresses(LINKS["eth0"]["n"])
+    for kind in ("dongle", "panel", "neighbor", "panel_edge", "panel_out", "panel_wide"):
+        for port in PORTS_TCP:
+            result[f"eth0/tcp4/{kind}/unicast/{port}"] = {
+                "link": "eth0", "proto": "tcp", "family": 4, "src": DONGLE_LINK[kind],
+                "dst": DONGLE_LINK["gw"], "port": port}
+        for port in PORTS_UDP:
+            result[f"eth0/udp4/{kind}/unicast/{port}"] = {
+                "link": "eth0", "proto": "udp", "family": 4, "src": DONGLE_LINK[kind],
+                "dst": DONGLE_LINK["gw"], "port": port}
+    for port in PORTS_TCP:
+        result[f"eth0/tcp4/dongle/other-dst/{port}"] = {
+            "link": "eth0", "proto": "tcp", "family": 4, "src": DONGLE_LINK["dongle"],
+            "dst": a["gw4"], "port": port}
     return result
 
 

@@ -1,5 +1,16 @@
 # Status
 
+## 2026-12-13: Netzwerkbuchse für den Dongle, Firewall-Regel im Image (Karte 5EEFBAB1)
+
+`nftables.conf` (geladen von `thermoctl-firewall.service`) nimmt auf `eth0` genau eine Verbindungsart an:
+TCP 8883 (MQTT-Listener der Panels) und 8443 (Kiosk) an `172.16.0.1`, nur von `172.16.0.2` (Dongle) und
+`172.20.0.0/28` (Panel-Netz). Alles andere auf dem Kabel bleibt zu, die forward-Kette unverändert.
+E2E mit echten Paketen (382 Proben, Kontrolle ohne Regelwerk) und Formtest; Sicherheitsprüfung im
+Gateway-Konzept, Abschnitt 14.
+
+Offen, nicht im Image: Adresse `172.16.0.1/16` auf `eth0`, lokaler DNS mit eigener Regel, Dockers Adresspool
+außerhalb `172.16.0.0/12`; die beiden Listener in thermoctl gibt es noch nicht (die Regel öffnet bis dahin nichts).
+
 ## 2026-12-13: Verwaiste CSS-Deklarationen gelöscht (BDA89D2F)
 
 Die Zeilen ohne Selektor in `legacy.css` verschluckten die Regel `.inline-form` (in Chromium nicht im
