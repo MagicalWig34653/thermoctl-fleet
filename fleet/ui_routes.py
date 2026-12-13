@@ -54,7 +54,7 @@ from fleet.server_settings import (
     notification_channels,
     read_settings,
 )
-from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, get_storage
+from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, UiUserRecord, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
@@ -74,6 +74,7 @@ from fleet.ui_auth import (
     SESSION_COOKIE_NAME,
     AuthenticatedUiSession,
     authenticate,
+    authenticate_with_passkey,
     check_csrf,
     create_session,
     delete_session,
@@ -82,9 +83,7 @@ from fleet.ui_auth import (
     ip_throttle_duration_s,
     ip_throttle_threshold,
     ip_throttle_window_s,
-    is_passwordless_network,
     normalize_username,
-    passwordless_client_ip,
     require_permission,
     require_ui_user,
     resolve_client_ip,
@@ -269,11 +268,6 @@ def get_ui_notifiers(
         return []
 
 
-def _passwordless_available(request: Request, effective_proxies: str) -> bool:
-    address = passwordless_client_ip(request, effective_proxies)
-    return address is not None and is_passwordless_network(address)
-
-
 @router.get("/login", response_class=HTMLResponse)
 def login_form(
     request: Request,
@@ -305,18 +299,18 @@ def login_form(
             "notice": notice,
             "first_start": storage.count_ui_users() == 0,
             "webauthn_enabled": webauthn_enabled,
-            "passwordless_available": webauthn_enabled
-            and _passwordless_available(
-                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
-            ),
         },
     )
     _set_pre_csrf_cookie(response, pre_csrf)
     return response
 
 
-def _generic_login_failure_response(request: Request, storage: Storage) -> Response:
+def _generic_login_failure_response(
+    request: Request, storage: Storage, *, passkey_failed: bool = False
+) -> Response:
     # Same generic response for every failure reason (P3.0 requirement) --
+    # (the passkey form only adds a hint on how to renew an old passkey; it
+    # is the same text whatever the reason, so it reveals nothing) --
     # a fresh pre-session CSRF pair, same as the GET form, so the form the
     # user is looking at keeps working for a retry. Shared between the
     # "IP blocked" short-circuit and an ordinary `authenticate` failure
@@ -330,16 +324,40 @@ def _generic_login_failure_response(request: Request, storage: Storage) -> Respo
         {
             "pre_csrf": new_pre_csrf,
             "error": _GENERIC_LOGIN_ERROR,
+            "passkey_failed": passkey_failed,
             "webauthn_enabled": webauthn_enabled,
-            "passwordless_available": webauthn_enabled
-            and _passwordless_available(
-                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
-            ),
         },
         status_code=401,
     )
     _set_pre_csrf_cookie(response, new_pre_csrf)
     return response
+
+
+def _reserve_webauthn_begin(
+    request: Request, storage: Storage, pre_csrf: str, pre_csrf_cookie: str | None
+) -> datetime:
+    """What both `begin` endpoints check before they create a challenge row:
+    the pre-session CSRF pair, passkeys configured, and the separate per-IP
+    budget described on `login_webauthn_begin`. Returns the time used."""
+
+    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
+        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+    if not webauthn_auth.is_configured(storage):
+        raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
+
+    now = datetime.now(UTC)
+    client_ip = resolve_client_ip(
+        request, trusted_proxies=read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    )
+    if not storage.reserve_ip_login_attempt(
+        webauthn_begin_throttle_key(client_ip),
+        now,
+        webauthn_begin_throttle_threshold(),
+        ip_throttle_window_s(),
+        ip_throttle_duration_s(),
+    ):
+        raise HTTPException(status_code=429, detail="Too many requests.")
+    return now
 
 
 @router.post("/login/webauthn/begin")
@@ -396,27 +414,89 @@ def login_webauthn_begin(
     `login_submit`'s budget, and `login_submit` never spends this one.
     """
 
-    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured(storage):
-        raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
-
-    now = datetime.now(UTC)
-    client_ip = resolve_client_ip(
-        request, trusted_proxies=read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
-    )
-    if not storage.reserve_ip_login_attempt(
-        webauthn_begin_throttle_key(client_ip),
-        now,
-        webauthn_begin_throttle_threshold(),
-        ip_throttle_window_s(),
-        ip_throttle_duration_s(),
-    ):
-        raise HTTPException(status_code=429, detail="Too many requests.")
-
+    now = _reserve_webauthn_begin(request, storage, pre_csrf, pre_csrf_cookie)
     user = storage.get_ui_user_by_username(normalize_username(username))
     options_json = webauthn_auth.begin_login_authentication(storage, user, pre_csrf, now)
     return JSONResponse(content=json.loads(options_json))
+
+
+@router.post("/login/passkey/begin")
+def login_passkey_begin(
+    request: Request,
+    pre_csrf: str = Form(...),
+    pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> Response:
+    """Starts "Mit Passkey anmelden" (card 9F48F785): no username, an empty
+    `allowCredentials` list, user verification required. Because nothing is
+    asked and nothing about an account is looked up, the answer is the same
+    for everybody -- there is nothing here that could tell whether an account
+    exists. Same pre-session CSRF binding and the same separate per-IP budget
+    as `login_webauthn_begin` (every call writes a challenge row)."""
+
+    now = _reserve_webauthn_begin(request, storage, pre_csrf, pre_csrf_cookie)
+    options_json = webauthn_auth.begin_passkey_login(storage, pre_csrf, now)
+    return JSONResponse(content=json.loads(options_json))
+
+
+@router.post("/login/passkey")
+def login_passkey_submit(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    pre_csrf: str = Form(...),
+    webauthn_assertion: str = Form(default=""),
+    webauthn_challenge_id: str = Form(default=""),
+    pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
+    storage: Storage = Depends(get_storage),  # noqa: B008
+    notifiers: list[Notifier] = Depends(get_ui_notifiers),  # noqa: B008
+) -> Response:
+    """Completes "Mit Passkey anmelden": the passkey alone logs in (a
+    user-verifying passkey is possession plus PIN/biometrics), from any
+    address. It spends the *same* per-IP budget as the password form
+    (`reserve_ip_login_attempt` under the plain client address, released on
+    success), runs before any passkey work, and ends in the same generic
+    failure page -- plus one fixed hint on renewing an old passkey, shown for
+    every failure reason alike."""
+
+    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
+        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+
+    now = datetime.now(UTC)
+    proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    client_ip = resolve_client_ip(request, trusted_proxies=proxies)
+    if not storage.reserve_ip_login_attempt(
+        client_ip,
+        now,
+        ip_throttle_threshold(),
+        ip_throttle_window_s(),
+        ip_throttle_duration_s(),
+    ):
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+
+    # A challenge id is a small database row number: anything else (or a
+    # number too large for the database) is just another failed attempt.
+    if not webauthn_assertion or not (
+        webauthn_challenge_id.isascii()
+        and webauthn_challenge_id.isdecimal()
+        and len(webauthn_challenge_id) <= 18
+    ):
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+    if not webauthn_auth.is_configured(storage):
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+    user = authenticate_with_passkey(
+        storage,
+        webauthn_assertion,
+        int(webauthn_challenge_id),
+        pre_csrf,
+        now,
+        notifiers,
+        background_tasks,
+    )
+    if user is None:
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+
+    storage.release_ip_login_attempt(client_ip, now)
+    return _start_session_response(request, storage, user, now)
 
 
 @router.post("/login")
@@ -487,12 +567,6 @@ def login_submit(
             webauthn_assertion=webauthn_assertion,
             webauthn_challenge_id=parsed_challenge_id,
             webauthn_pre_csrf=pre_csrf,
-            # Owner decision 2026-10-03: from a configured external network,
-            # a passkey alone suffices -- but only when no password was
-            # typed at all; a typed password is always verified as usual.
-            passwordless=password == "" and _passwordless_available(
-                request, read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
-            ),
         )
     else:
         user = authenticate(
@@ -506,6 +580,16 @@ def login_submit(
     # login must not spend down the IP's failure budget (P3.0 round 4:
     # "a legitimate user is not penalised for their successful attempt").
     storage.release_ip_login_attempt(client_ip, now)
+
+    return _start_session_response(request, storage, user, now)
+
+
+def _start_session_response(
+    request: Request, storage: Storage, user: UiUserRecord, now: datetime
+) -> Response:
+    """The tail every successful login shares (password + code, password +
+    passkey, passkey alone): mint the session, set its cookie, drop the
+    pre-session pair."""
 
     new_session = create_session(
         storage, user.id, now, user_agent=request.headers.get("user-agent"),

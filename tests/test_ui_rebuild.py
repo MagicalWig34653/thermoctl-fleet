@@ -689,7 +689,7 @@ def test_login_is_one_form_with_both_steps_and_the_unchanged_field_names(
     assert 'autocomplete="one-time-code"' in html
     assert 'inputmode="numeric"' in html
     assert 'autocomplete="current-password"' in html
-    # Required password outside a passwordless network; one plain submit without JS.
+    # The password is always required; one plain submit without JS.
     assert re.search(r'name="password"[^>]*required', html)
     assert re.search(r'<button class="button primary has-arrow no-js-only" type="submit"', html)
     # Six decorative boxes mirror one real input.
@@ -721,36 +721,25 @@ def test_login_script_does_not_talk_to_the_server_before_step_two() -> None:
     assert "requestSubmit" in js  # auto-submit of the one real form
 
 
-def test_passwordless_login_keeps_the_hint_and_makes_the_password_optional(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ui_routes, "is_passwordless_network", lambda ip: True)
-    monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: True)
-
-    html = client.get("/ui/login").text
-
-    assert 'id="passwordless-hint"' in html
-    assert "Sie sind in einem bekannten Netz" in html
-    assert not re.search(r'name="password"[^>]*required', html)
-    assert "nur ohne Passkey nötig" in html
-    # Passkey button keeps the id webauthn.js addresses, and the script is loaded.
-    assert 'id="webauthn-login-button"' in html
-    assert 'id="webauthn-error"' in html
-    assert '<script src="/ui/static/webauthn.js"></script>' in html
-    assert "Mit Passkey anmelden" in html and "Mit Passkey bestätigen" in html
-
-
-def test_login_with_passkeys_requires_password_outside_a_known_network(
+def test_login_with_passkeys_has_the_nameless_passkey_button_and_a_required_password(
     client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(ui_routes, "is_passwordless_network", lambda ip: False)
     monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: True)
 
     html = client.get("/ui/login").text
 
-    assert "oder ohne Passwort" not in html
-    assert "Mit Passkey bestätigen" in html
+    # "Mit Passkey anmelden": its own small form, nothing to fill in, from anywhere.
+    assert 'action="/ui/login/passkey"' in html
+    assert 'id="passkey-login-button"' in html
+    assert "Mit Passkey anmelden" in html
+    assert "passwordless-hint" not in html and "bekannten Netz" not in html
+    assert "oder mit Passwort anmelden" in html
+    # The password form stays whole: password required, passkey only as step-2 confirmation.
     assert re.search(r'name="password"[^>]*required', html)
+    assert 'id="webauthn-login-button"' in html
+    assert 'id="webauthn-error"' in html
+    assert "Mit Passkey bestätigen" in html
+    assert '<script src="/ui/static/webauthn.js"></script>' in html
 
 
 def test_login_without_passkey_support_has_no_passkey_button(

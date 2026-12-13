@@ -7402,8 +7402,11 @@ class Storage:
 
     @_busy_outcome
     def remove_ui_user(self, user_id: int, now: datetime) -> AdminOutcome:
-        """Deletes an account and its sessions, unless it is the last usable
-        `users.manage` holder."""
+        """Deletes an account, its sessions and its passkeys, unless it is the
+        last usable `users.manage` holder. The passkeys must go with it: the
+        credential table has no foreign key, and since the passkey login
+        (card 9F48F785) finds the account *from* the passkey, a leftover
+        passkey would log in whoever later receives the same account id."""
 
         moment = naive_utc(now)
         with self.session() as session:
@@ -7412,6 +7415,9 @@ class Storage:
                 return AdminOutcome.USER_NOT_FOUND
             before = self._usable_manager_count(session, moment)
             session.execute(delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id))
+            session.execute(
+                delete(WebauthnCredentialRecord).where(WebauthnCredentialRecord.user_id == user_id)
+            )
             session.execute(delete(UiUserRecord).where(UiUserRecord.id == user_id))
             session.flush()
             if before > 0 and self._usable_manager_count(session, moment) == 0:

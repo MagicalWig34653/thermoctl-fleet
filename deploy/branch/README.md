@@ -125,8 +125,7 @@ Erhalte den ursprünglichen `Host`, setze `X-Forwarded-Proto: https` und
 ersetze am äußeren Proxy eingehendes `X-Forwarded-For` durch die tatsächliche
 Clientadresse. Setze `FLEET_UI_TRUSTED_PROXIES` auf die unmittelbaren
 Proxy-Adressen aus Sicht von Fleet als CIDRs. Das kann das Docker-Bridge-Gateway
-sein. Lasse `FLEET_UI_PASSWORDLESS_NETWORKS` für die Anmeldung mit Passwort
-und zweitem Faktor ungesetzt.
+sein.
 
 Schalte die Proxy-Pufferung für den SSE-Stream `/v1/commands` aus. Der
 Lese-Timeout muss länger als das Ping-Intervall

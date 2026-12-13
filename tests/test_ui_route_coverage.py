@@ -18,6 +18,8 @@ OWN_ACCOUNT_AND_PUBLIC = {
     "login_form",
     "login_submit",
     "login_webauthn_begin",
+    "login_passkey_begin",
+    "login_passkey_submit",
     "invite_form",
     "invite_submit",
     "logout",

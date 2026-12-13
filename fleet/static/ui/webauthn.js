@@ -2,7 +2,7 @@
 // Same-origin, served under /ui/static -- CSP `script-src 'self'` allows it
 // with no inline script and no CDN (see fleet/ui_routes.py's
 // `install_security_headers`). This file only ever talks to this app's own
-// /ui/login/webauthn/* and /ui/account/webauthn/* endpoints, and only ever
+// /ui/login/webauthn/*, /ui/login/passkey/* and /ui/account/webauthn/* endpoints, and only ever
 // calls the browser's own `navigator.credentials` API -- it never
 // implements a cryptographic primitive itself (all verification happens
 // server-side in fleet.webauthn_auth, via the real `webauthn` library).
@@ -129,6 +129,55 @@
     });
   }
 
+  // "Mit Passkey anmelden": no username, no password. The browser offers the
+  // passkeys it holds for this site (the server sends an empty allowCredentials
+  // list); the signed answer goes to POST /ui/login/passkey as a plain form
+  // post, so the server's own redirect (or its one generic failure page) is
+  // what the person sees.
+  function initPasskeyLoginButton() {
+    const button = document.getElementById("passkey-login-button");
+    const form = document.getElementById("passkey-form");
+    if (!button || !form) {
+      return;
+    }
+    const errorBox = document.getElementById("passkey-error");
+    const renewHint = document.getElementById("passkey-renew-hint");
+    button.addEventListener("click", function () {
+      if (errorBox) {
+        errorBox.textContent = "";
+      }
+      button.disabled = true;
+      const preCsrf = form.querySelector('input[name="pre_csrf"]').value;
+      postForm("/ui/login/passkey/begin", { pre_csrf: preCsrf })
+        .then(function (response) {
+          if (!response.ok) {
+            throw new Error("begin failed");
+          }
+          return response.json();
+        })
+        .then(function (options) {
+          const challengeId = options.fleetChallengeId;
+          return navigator.credentials
+            .get({ publicKey: optionsToPublicKey(options, false) })
+            .then(function (credential) {
+              document.getElementById("passkey-assertion").value =
+                assertionCredentialToJson(credential);
+              document.getElementById("passkey-challenge-id").value = String(challengeId);
+              form.submit();
+            });
+        })
+        .catch(function () {
+          button.disabled = false;
+          if (errorBox) {
+            errorBox.textContent = "Anmeldung mit Passkey nicht möglich.";
+          }
+          if (renewHint) {
+            renewHint.hidden = false;
+          }
+        });
+    });
+  }
+
   function initRegisterForm() {
     const form = document.getElementById("webauthn-register-reauth-form");
     if (!form) {
@@ -209,6 +258,7 @@
 
   function init() {
     initLoginButton();
+    initPasskeyLoginButton();
     initRegisterForm();
     initAccountPasskeys();
   }

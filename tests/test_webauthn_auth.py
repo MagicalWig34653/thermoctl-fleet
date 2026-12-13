@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from webauthn.helpers import bytes_to_base64url
@@ -18,10 +18,12 @@ from webauthn.helpers import bytes_to_base64url
 from fleet.storage import Storage, create_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.webauthn_auth import (
+    CHALLENGE_LIFETIME_S,
     ORIGIN_ENV,
     RP_ID_ENV,
     WebauthnConfigError,
     begin_login_authentication,
+    begin_passkey_login,
     begin_registration,
     challenge_id_from_client_payload,
     complete_registration,
@@ -29,6 +31,7 @@ from fleet.webauthn_auth import (
     origin,
     rp_id,
     verify_login_assertion,
+    verify_passkey_login_assertion,
 )
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 from tests.webauthn_fixtures import SoftAuthenticator
@@ -648,3 +651,211 @@ def test_update_webauthn_sign_count_zero_is_exempt_from_the_cas_guard(
     final_credential = storage.get_webauthn_credential(credential_id)
     assert final_credential is not None
     assert final_credential.sign_count == 0
+
+
+# -- passkey login without a username (card 9F48F785, owner decision 2026-12-13) ----
+
+
+def _passkey_login_setup(
+    storage: Storage, user_id: int, now: datetime
+) -> tuple[bytes, SoftAuthenticator, dict[str, object], bytes]:
+    credential_id, authenticator = _register_credential(storage, user_id, "session-a", now)
+    options = json.loads(begin_passkey_login(storage, "pre-csrf-1", now))
+    return credential_id, authenticator, options, str(user_id).encode("ascii")
+
+
+def _passkey_assertion(
+    authenticator: SoftAuthenticator,
+    options: dict[str, object],
+    credential_id: bytes,
+    **kwargs: object,
+) -> str:
+    return authenticator.get_assertion(
+        rp_id(), base64url_to_bytes(str(options["challenge"])), ORIGIN, credential_id, **kwargs
+    )
+
+
+def test_registration_asks_for_a_resident_key_and_user_verification(
+    storage: Storage, user_id: int
+) -> None:
+    user = storage.get_ui_user_by_id(user_id)
+    assert user is not None
+    options = json.loads(begin_registration(storage, user, "session-a", datetime.now(UTC)))
+    selection = options["authenticatorSelection"]
+    assert selection["residentKey"] == "required"
+    assert selection["requireResidentKey"] is True
+    assert selection["userVerification"] == "required"
+    # The user handle the authenticator will report back is the account id.
+    assert base64url_to_bytes(options["user"]["id"]) == str(user_id).encode("ascii")
+
+
+def test_begin_passkey_login_names_no_credential_and_requires_user_verification(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    _register_credential(storage, user_id, "session-a", now)
+    options = json.loads(begin_passkey_login(storage, "pre-csrf-1", now))
+    assert options["allowCredentials"] == []
+    assert options["userVerification"] == "required"
+    assert isinstance(options["fleetChallengeId"], int)
+
+
+def test_verify_passkey_login_assertion_finds_the_account_from_the_passkey(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    assertion = _passkey_assertion(
+        authenticator, options, credential_id, user_handle=handle
+    )
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), assertion, now
+    )
+    assert outcome.ok is True
+    assert outcome.credential is not None
+    assert outcome.credential.user_id == user_id
+    assert outcome.new_sign_count == 1
+
+
+@pytest.mark.parametrize("handle", [None, b"999999", b"", b"not-a-number"], ids=str)
+def test_verify_passkey_login_assertion_needs_the_matching_user_handle(
+    storage: Storage, user_id: int, handle: bytes | None
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, _own = _passkey_login_setup(storage, user_id, now)
+    assertion = _passkey_assertion(authenticator, options, credential_id, user_handle=handle)
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), assertion, now
+    )
+    assert outcome.ok is False
+    assert outcome.credential is None or outcome.new_sign_count is None
+
+
+def test_verify_passkey_login_assertion_rejects_an_unknown_passkey(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    _credential_id, _authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    stranger = SoftAuthenticator()
+    stranger.create_credential(rp_id(), b"x" * 32, ORIGIN, b"stranger-credential")
+    assertion = _passkey_assertion(
+        stranger, options, b"stranger-credential", user_handle=handle
+    )
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), assertion, now
+    )
+    assert outcome.ok is False
+    assert outcome.credential is None
+
+
+def test_verify_passkey_login_assertion_rejects_a_replayed_challenge(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    challenge_id = int(options["fleetChallengeId"])
+    first = _passkey_assertion(authenticator, options, credential_id, user_handle=handle)
+    second = _passkey_assertion(authenticator, options, credential_id, user_handle=handle)
+    assert verify_passkey_login_assertion(storage, "pre-csrf-1", challenge_id, first, now).ok
+    assert not verify_passkey_login_assertion(storage, "pre-csrf-1", challenge_id, second, now).ok
+
+
+def test_verify_passkey_login_assertion_rejects_user_not_verified(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    assertion = _passkey_assertion(
+        authenticator, options, credential_id, user_handle=handle, user_verified=False
+    )
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), assertion, now
+    )
+    assert outcome.ok is False
+
+
+def test_verify_passkey_login_assertion_rejects_wrong_binding_and_expired_challenge(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    challenge_id = int(options["fleetChallengeId"])
+    assertion = _passkey_assertion(authenticator, options, credential_id, user_handle=handle)
+    assert not verify_passkey_login_assertion(
+        storage, "other-browser", challenge_id, assertion, now
+    ).ok
+    # The wrong binding consumed nothing, so only the clock can refuse it now.
+    late = now + timedelta(seconds=CHALLENGE_LIFETIME_S + 1)
+    assert not verify_passkey_login_assertion(
+        storage, "pre-csrf-1", challenge_id, assertion, late
+    ).ok
+
+
+def test_a_username_login_challenge_cannot_be_used_for_the_passkey_login_and_back(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator = _register_credential(storage, user_id, "session-a", now)
+    user = storage.get_ui_user_by_id(user_id)
+    with_name = json.loads(begin_login_authentication(storage, user, "pre-csrf-1", now))
+    without_name = json.loads(begin_passkey_login(storage, "pre-csrf-1", now))
+    handle = str(user_id).encode("ascii")
+
+    assertion = _passkey_assertion(authenticator, with_name, credential_id, user_handle=handle)
+    assert not verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(with_name["fleetChallengeId"]), assertion, now
+    ).ok
+    assertion = _passkey_assertion(authenticator, without_name, credential_id, user_handle=handle)
+    assert not verify_login_assertion(
+        storage, user_id, "pre-csrf-1", int(without_name["fleetChallengeId"]), assertion, now
+    ).ok
+
+
+def test_verify_passkey_login_assertion_detects_sign_count_regression(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    first = _passkey_assertion(authenticator, options, credential_id, user_handle=handle)
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), first, now
+    )
+    assert outcome.ok and outcome.new_sign_count is not None
+    storage.update_webauthn_sign_count(credential_id, outcome.new_sign_count, now)
+
+    again = json.loads(begin_passkey_login(storage, "pre-csrf-1", now))
+    stale = _passkey_assertion(
+        authenticator, again, credential_id, user_handle=handle, sign_count_override=1
+    )
+    result = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(again["fleetChallengeId"]), stale, now
+    )
+    assert result.ok is False
+    assert result.clone_suspected is True
+
+
+@pytest.mark.parametrize("payload", ["not json", "[]", "{}", '{"rawId": 5}', '{"rawId": "!!"}'])
+def test_verify_passkey_login_assertion_rejects_malformed_json(
+    storage: Storage, user_id: int, payload: str
+) -> None:
+    now = datetime.now(UTC)
+    options = json.loads(begin_passkey_login(storage, "pre-csrf-1", now))
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), payload, now
+    )
+    assert outcome.ok is False
+
+
+def test_verify_passkey_login_assertion_rejects_malformed_authenticator_data(
+    storage: Storage, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    credential_id, authenticator, options, handle = _passkey_login_setup(storage, user_id, now)
+    payload = json.loads(
+        _passkey_assertion(authenticator, options, credential_id, user_handle=handle)
+    )
+    payload["response"]["authenticatorData"] = bytes_to_base64url(b"short")
+    outcome = verify_passkey_login_assertion(
+        storage, "pre-csrf-1", int(options["fleetChallengeId"]), json.dumps(payload), now
+    )
+    assert outcome.ok is False

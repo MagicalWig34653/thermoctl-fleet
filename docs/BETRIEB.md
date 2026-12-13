@@ -198,8 +198,7 @@ Forward HTTPS traffic from a host-side reverse proxy to
 `X-Forwarded-Proto: https`. Set `X-Forwarded-For` from the actual client
 address at the outer proxy, replacing client-supplied values. Set
 `FLEET_UI_TRUSTED_PROXIES` to the immediate proxy peer addresses as seen inside
-Fleet (which may be the Docker bridge gateway). Keep passwordless networks
-unset unless that mode is deliberately configured. Disable proxy buffering
+Fleet (which may be the Docker bridge gateway). Disable proxy buffering
 for `/v1/commands` and give its SSE connection a read timeout longer than the
 configured ping interval. Keep the public certificate fingerprint current for
 new registration files if the certificate changes.
