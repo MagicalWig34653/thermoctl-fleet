@@ -24,6 +24,9 @@ def orphans(css: str) -> list[int]:
         token, prelude = match[0], css[start : match.start()].strip()
         holds_rules = not blocks or blocks[-1]
         if token == "{":
+            # A leftover without `;` merges into the next selector: `y: 2 .b {`.
+            if holds_rules and re.search(r"(?m)^\s*[-\w]+:\s", prelude):
+                found.append(css.count("\n", 0, match.start()) + 1)
             blocks.append(bool(re.match(r"@(media|supports|layer|container|keyframes)\b", prelude)))
         elif holds_rules and not (token == ";" and prelude.startswith("@")):
             if token == ";" or prelude or not blocks:
@@ -31,6 +34,8 @@ def orphans(css: str) -> list[int]:
         if token == "}" and blocks:
             blocks.pop()
         start = match.end()
+    if blocks or css[start:].strip():  # unclosed block, or text after the last rule
+        found.append(css.count("\n") + 1)
     return found
 
 
@@ -38,6 +43,10 @@ def test_the_finder_reports_leftovers_and_accepts_nested_rules() -> None:
     assert orphans(".a{x:1}\n    y: 2;\n}\n.b{}") == [2, 3]
     assert orphans("@media (x){.a{y:1}\n}\n@import 'a';\n.b::after{content:'};'}") == []
     assert orphans("@media (x){\n  y: 2;\n}") == [2]
+    assert orphans(".a{}\n  y: 2\n.b{}") == [3]
+    assert orphans(".a{}\n  y: 2") == [2]
+    assert orphans(".a{x:1\n.b{}") == [2]
+    assert orphans(".a:hover,\n.b::after {}\n") == []
 
 
 def test_no_stylesheet_has_declarations_without_a_selector() -> None:
