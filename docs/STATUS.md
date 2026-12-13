@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-13: Verwaiste CSS-Deklarationen gelöscht (BDA89D2F)
+
+Die Zeilen ohne Selektor in `legacy.css` verschluckten die Regel `.inline-form` (in Chromium nicht im
+Stylesheet). Beides ist gelöscht, auch die unbenutzte Kopie in `fleet-ui.css`; das Aussehen ist gleich
+(96 Seitenvergleiche pixelgleich). `tests/test_ui_css_orphans.py` findet neue Reste.
+
 ## 2026-12-12: Server-Menü und Oberfläche sagen dasselbe (EAB78E5A)
 
 `settings.sh` (Hinweise, `--info`), `config-extra.tsv`, SWARM/BETRIEB, `.env.example` und `entscheidungen.md`
@@ -18,9 +24,6 @@ Aus `legacy.css` und `fleet-ui.css` entfernt: `button--secondary`, `field-hint`,
 `task-list__stale*`, `apt-icon-gap`, `inventory-form-grid`, `mb-8`, `.site-map .property-group`
 (je Klasse repoweit ohne Nutzer in Vorlagen, Python, JS, Svelte). `tests/test_ui_dead_css.py` hält sie draußen.
 Screenshots der Konto-Seiten hell und dunkel vor/nach: nur Port, Token und Uhrzeit weichen ab.
-Offen, nicht angefasst: in `legacy.css` stehen verwaiste Deklarationen ohne Selektor (nach `.task-list li`),
-die vermutlich die folgende Regel `.inline-form` ungültig machen; schon auf main so.
-
 ## 2026-12-10: Server-Einstellungen und eigenes Konto (DE463E28)
 
 Das Avatar-Menü führt zu „Mein Konto“, „Benutzer und Rollen“, „Einstellungen“ und „Abmelden“.

@@ -1,5 +1,9 @@
 # Entscheidungen
 
+## 2026-12-13: Verwaiste CSS-Zeilen und `.inline-form` gelöscht statt repariert (Karte BDA89D2F)
+- Entscheidung: Die Deklarationen ohne Selektor in `legacy.css` und die Klasse `.inline-form` (in beiden Stylesheets) sind weg; keine Regel wurde wiederhergestellt. `tests/test_ui_css_orphans.py` meldet neue Reste.
+- Grund: Die Reste verschluckten `.inline-form` in `legacy.css`; dieselbe Regel stand zusätzlich in `fleet-ui.css`, und keine Vorlage und kein Skript benutzt die Klasse. 96 Seitenvergleiche in Chromium (24 Seiten, 390/1280, hell/dunkel) sind pixelgleich.
+
 ## 2026-12-12: Server-Menü und Oberfläche teilen sich 14 Werte, Umgebung hat Vorrang (Lino, Karte EAB78E5A)
 - Entscheidung: „Oberfläche darf sie ändern, Umgebung hat Vorrang; Server-Menü-Text wird angepasst.“ Kein Verhalten geändert. Die 14 Werte bleiben im Menü; `config-extra.tsv` markiert sie in der Spalte `apply` mit `ui` (12) oder `derived` (2: Passkey-Adresse und -Domain, in der Oberfläche nur abgeleitet angezeigt), `settings.sh` sagt das bei Hinweisen und `--info`. Zeitzone und die zwei Grenzwerte gibt es nur in Oberfläche und `.env`, nicht im Menü.
 - Grund: Menü-Text und Eintrag AEB5B1E5 behaupteten, die Oberfläche ändere keinen dieser Werte (Stand vor DE463E28). `tests/test_swarm_scripts.py` gleicht die Markierung mit `fleet/server_settings.py` ab.
