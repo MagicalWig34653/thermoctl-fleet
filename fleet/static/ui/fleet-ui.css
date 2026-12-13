@@ -667,7 +667,6 @@ html:not(.js) .js-only{display:none}
 .row-actions-tight{display:flex;gap:15px;align-items:center}
 .max-760{max-width:760px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-.inline-form{display:inline}
 .text-button{font:inherit;font-size:12px;cursor:pointer}
 a.text-button{color:var(--foreground)}
 

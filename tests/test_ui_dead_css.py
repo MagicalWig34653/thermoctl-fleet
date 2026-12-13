@@ -18,6 +18,7 @@ DEAD = (
     "mb-8",
     "site-map",
     "property-group",
+    "inline-form",
 )
 
 

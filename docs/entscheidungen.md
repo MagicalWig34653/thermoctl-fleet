@@ -1,5 +1,9 @@
 # Entscheidungen
 
+## 2026-12-13: Verwaiste CSS-Zeilen und `.inline-form` gelöscht statt repariert (Karte BDA89D2F)
+- Entscheidung: Die Deklarationen ohne Selektor in `legacy.css` und die Klasse `.inline-form` (in beiden Stylesheets) sind weg; keine Regel wurde wiederhergestellt. `tests/test_ui_css_orphans.py` meldet neue Reste.
+- Grund: Die Reste verschluckten `.inline-form` in `legacy.css`; dieselbe Regel stand zusätzlich in `fleet-ui.css`, und keine Vorlage und kein Skript benutzt die Klasse. 96 Seitenvergleiche in Chromium (24 Seiten, 390/1280, hell/dunkel) sind pixelgleich.
+
 ## 2026-12-12: Versionen beim Registrieren eines Geräts sind freiwillig (Karte F7C96276, Abnahme f-1528f8be B21)
 
 Das Gerät wird angelegt, bevor die Speicherkarte beschrieben ist; Image- und Watchdog-Version kennt dann niemand.
