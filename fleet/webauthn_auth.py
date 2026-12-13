@@ -75,7 +75,6 @@ from webauthn import (
 )
 from webauthn.helpers import base64url_to_bytes, parse_authenticator_data
 from webauthn.helpers.exceptions import (
-    InvalidAuthenticationResponse,
     InvalidRegistrationResponse,
     WebAuthnException,
 )
@@ -468,7 +467,10 @@ def _verify_assertion(
             credential_current_sign_count=credential.sign_count,
             require_user_verification=True,
         )
-    except InvalidAuthenticationResponse:
+    except WebAuthnException:
+        # Not only `InvalidAuthenticationResponse`: a response the library
+        # cannot even parse (`InvalidJSONStructure`, ...) is the same refusal,
+        # not a 500 that tells a caller the credential id exists.
         # `credential` stays set: the passkey is known, so a caller that
         # starts from the passkey (`authenticate_with_passkey`) can count
         # this failure against the account it belongs to.

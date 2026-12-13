@@ -7257,8 +7257,19 @@ class Storage:
             )
             session.add(record)
             session.flush()
+            self._drop_stale_passkeys(session, record.id)
             session.expunge(record)
             return record
+
+    @staticmethod
+    def _drop_stale_passkeys(session: Session, user_id: int) -> None:
+        """A new account never inherits passkeys: rows left behind by an
+        account deleted before `remove_ui_user` cleaned up after itself would
+        otherwise log in the next holder of the (reused) account id."""
+
+        session.execute(
+            delete(WebauthnCredentialRecord).where(WebauthnCredentialRecord.user_id == user_id)
+        )
 
     # -- ui roles and permissions (F11) --------------------------------------
 
@@ -7649,6 +7660,7 @@ class Storage:
                 session.flush()
                 record.totp_secret = encrypt_totp_secret(totp_secret, record.id, key)
                 session.flush()
+                self._drop_stale_passkeys(session, record.id)
                 session.expunge(record)
                 return record
         except IntegrityError:

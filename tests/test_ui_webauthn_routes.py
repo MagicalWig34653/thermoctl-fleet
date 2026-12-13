@@ -1471,3 +1471,55 @@ def test_a_passkey_whose_account_is_gone_logs_nobody_in(
     response = _passkey_login(client, authenticator, CREDENTIAL, _handle(user_id))
     assert response.status_code == 401
     assert client.cookies.get("fleet_ui_session") is None
+
+
+@pytest.mark.parametrize("which", ["no_client_data", "non_string_fields", "type_is_a_number"])
+def test_passkey_login_with_a_structurally_broken_assertion_is_the_generic_failure(
+    client: TestClient, user_id: int, storage: Storage, which: str
+) -> None:
+    """Review finding: with a known passkey and the right user handle, a
+    response the library cannot even parse used to escape as a 500 (an
+    oracle for "this credential id exists") and was not counted."""
+
+    authenticator = _passkey_for(storage, user_id)
+    pre_csrf, options = _passkey_begin(client)
+    assertion = json.loads(
+        authenticator.get_assertion(
+            rp_id(),
+            base64url_to_bytes(str(options["challenge"])),
+            ORIGIN,
+            CREDENTIAL,
+            user_handle=_handle(user_id),
+        )
+    )
+    if which == "no_client_data":
+        del assertion["response"]["clientDataJSON"]
+        del assertion["response"]["signature"]
+    elif which == "non_string_fields":
+        assertion["response"]["clientDataJSON"] = 7
+        assertion["response"]["signature"] = ["x"]
+    else:
+        assertion["type"] = 5
+    response = _passkey_submit(client, pre_csrf, options, json.dumps(assertion))
+    assert response.status_code == 401
+    assert client.cookies.get("fleet_ui_session") is None
+    user = storage.get_ui_user_by_id(user_id)
+    assert user is not None and user.failed_attempts == 1
+
+
+def test_a_passkey_left_behind_by_an_old_deletion_does_not_log_in_the_next_account(
+    client: TestClient, user_id: int, storage: Storage
+) -> None:
+    """Review finding: passkeys of accounts deleted *before* the cleanup in
+    `remove_ui_user` existed stay in the table, and SQLite hands the freed
+    account id to the next account. A new account must start without them."""
+
+    other = _second_user(storage)
+    authenticator = _passkey_for(storage, other, b"old-caretaker-key")
+    with storage.session() as session:  # the old deletion: account only
+        session.execute(delete(UiUserRecord).where(UiUserRecord.id == other))
+    assert _second_user(storage) == other  # the id is reused
+    assert storage.get_webauthn_credential(b"old-caretaker-key") is None
+    response = _passkey_login(client, authenticator, b"old-caretaker-key", _handle(other))
+    assert response.status_code == 401
+    assert client.cookies.get("fleet_ui_session") is None
