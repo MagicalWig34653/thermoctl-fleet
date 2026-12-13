@@ -1191,8 +1191,8 @@ apartment first.
   over Wi-Fi) is a precondition only for the first Matter Wi-Fi device, M10 (technician access
   to the dongle networks) only for enabling that access. thermoctl `docs/konzept-wandtablet.md`
   lists the measurements that concern the panels; a
-  full measurement plan (setup, duration, place) is not on a `main` branch yet (thermoctl card
-  71B7A377).
+  full measurement plan M1 to M10 (setup, duration, place) is in thermoctl
+  `docs/konzept-dongle-max.md` (card 71B7A377, on `main` since 2026-12-13).
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without

@@ -6,7 +6,8 @@
 TCP 8883 (MQTT-Listener der Panels) und 8443 (Kiosk) an `172.16.0.1`, nur von `172.16.0.2` (Dongle) und
 `172.20.0.0/28` (Panel-Netz). Alles andere auf dem Kabel bleibt zu, die forward-Kette unverändert.
 E2E mit echten Paketen (382 Proben, Kontrolle ohne Regelwerk) und Formtest; Sicherheitsprüfung im
-Gateway-Konzept, Abschnitt 14.
+Gateway-Konzept, Abschnitt 14. Der Messplan M1 bis M10 steht in thermoctl `docs/konzept-dongle-max.md`;
+Spezifikation 19.3 verweist dorthin.
 
 Offen, nicht im Image: Adresse `172.16.0.1/16` auf `eth0`, lokaler DNS mit eigener Regel, Dockers Adresspool
 außerhalb `172.16.0.0/12`; die beiden Listener in thermoctl gibt es noch nicht (die Regel öffnet bis dahin nichts).
