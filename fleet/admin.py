@@ -70,7 +70,7 @@ def _require_totp_key(env_var: str) -> bytes:
 def _require_database_url() -> str:
     url = os.environ.get(_DATABASE_URL_ENV)
     if not url:
-        print(f"{_DATABASE_URL_ENV} is not set.", file=sys.stderr)
+        print(f"{_DATABASE_URL_ENV} ist nicht gesetzt.", file=sys.stderr)
         raise SystemExit(2)
     return url
 
@@ -89,13 +89,13 @@ def _read_new_password() -> str:
     for a floor to guard there instead.
     """
 
-    first = getpass.getpass("Password: ")
-    second = getpass.getpass("Confirm password: ")
+    first = getpass.getpass("Passwort: ")
+    second = getpass.getpass("Passwort wiederholen: ")
     if first != second:
-        print("Passwords did not match.", file=sys.stderr)
+        print("Die beiden Passwörter sind nicht gleich.", file=sys.stderr)
         raise SystemExit(1)
     if len(first) < MIN_PASSWORD_LENGTH:
-        print(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.", file=sys.stderr)
+        print(f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen.", file=sys.stderr)
         raise SystemExit(1)
     return first
 
@@ -118,7 +118,7 @@ def create_user(username: str, role_name: str | None = None) -> int:
     normalized_username = normalize_username(username)
     storage = create_storage(_require_database_url())
     if storage.get_ui_user_by_username(normalized_username) is not None:
-        print(f"User {username!r} already exists.", file=sys.stderr)
+        print(f"Das Konto {username!r} gibt es schon.", file=sys.stderr)
         return 1
 
     # F11: the role is resolved before anything is prompted. Default (and
@@ -158,16 +158,16 @@ def create_user(username: str, role_name: str | None = None) -> int:
             role_id=role.id,
         )
     except IntegrityError:
-        print(f"User {username!r} already exists.", file=sys.stderr)
+        print(f"Das Konto {username!r} gibt es schon.", file=sys.stderr)
         return 1
     storage.set_ui_user_totp_secret(record.id, encrypt_totp_secret(totp_secret, record.id, key))
     # Printed exactly once, here, and never stored anywhere else -- the
     # operator scans this into an authenticator app now or it is gone; only
     # the encrypted form is ever persisted (P6.2).
-    print(f"User {username!r} created.")
-    print("Add this account to an authenticator app (shown once):")
+    print(f"Konto {username!r} angelegt.")
+    print("In die Authenticator-App eintragen (wird nur jetzt angezeigt):")
     print(totp_provisioning_uri(normalized_username, totp_secret))
-    print(f"Key to type in by hand: {totp_secret}")
+    print(f"Schlüssel zum Abtippen: {totp_secret}")
     return 0
 
 
@@ -190,7 +190,7 @@ def reset_totp(username: str) -> int:
     totp_secret = generate_totp_secret()
     storage.set_ui_user_totp_secret(user.id, encrypt_totp_secret(totp_secret, user.id, key))
     print(f"TOTP secret for {username!r} reset.")
-    print("Add this account to an authenticator app (shown once):")
+    print("In die Authenticator-App eintragen (wird nur jetzt angezeigt):")
     print(totp_provisioning_uri(user.username, totp_secret))
     return 0
 

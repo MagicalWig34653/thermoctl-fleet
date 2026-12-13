@@ -412,7 +412,7 @@ def test_confirm_submit_success_redirects_and_assigns(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte"
+    assert response.headers["location"] == "/ui/inventory?bereich=objekte&zugeordnet=sn-1"
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
@@ -631,3 +631,150 @@ def test_confirm_submit_over_length_reason_rerenders_with_error(
     assert "Grund" in response.text
     assert "höchstens 500 Zeichen" in response.text
     assert storage.get_device("sn-1").state == "reported"  # type: ignore[union-attr]
+
+
+# --- the way from "Vorbereitet" to a connected base station is guided (acceptance f-a8295936) ---
+
+
+def test_the_prepared_page_says_what_to_do_with_the_code_and_what_happens_next(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    csrf_token = _login_and_get_csrf(
+        client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
+    )
+    html = client.post(
+        "/ui/inventory/devices/sn-1/prepare", data={"csrf_token": csrf_token}
+    ).text
+
+    assert "So geht es weiter" in html
+    for step in (
+        "/boot/firmware/agent-registration.json",
+        "tools.flash_tui",
+        "Basisstation einschalten",
+        "Bestätigungscode",
+        "Registrierung bestätigen",
+    ):
+        assert step in html, step
+    # The code stays the first <pre> (a copy button and a dated validity line sit next to it).
+    assert "copy-button" in html and 'data-copy="' in html
+    assert 'class="meta"' in html and "Gültig bis" in html
+    assert ">Registrierung bestätigen</a>" in html
+
+
+def test_the_confirm_page_says_where_the_code_comes_from_and_what_the_reason_is_for(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    _register_device(storage)
+    _prepare_and_report(storage, verification_code="verif-secret-abc")
+    _login(client, password, totp_secret)
+
+    html = client.get("/ui/inventory/devices/confirm").text
+
+    assert "View logs" in html  # where the code is found on the device
+    assert "Status-LED" not in html
+    assert "z. B. Erstinstallation" in html  # what goes into the reason
+    assert "Zurück zur Einrichtung" in html and "Zurück zum Inventar" not in html
+
+
+def test_prepare_page_of_a_prepared_device_offers_no_button_that_cannot_work(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    csrf_token = _login_and_get_csrf(
+        client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
+    )
+    data = {"csrf_token": csrf_token}
+    assert client.post("/ui/inventory/devices/sn-1/prepare", data=data).status_code == 200
+
+    form = client.get("/ui/inventory/devices/sn-1/prepare")
+    second = client.post("/ui/inventory/devices/sn-1/prepare", data=data)
+
+    for response in (form, second):
+        assert "Registrierungscode erzeugen</button>" not in response.text
+        assert "'prepared'" not in response.text and "&#39;prepared&#39;" not in response.text
+        assert "Im Lager" in response.text  # the way to a new code
+    assert second.status_code == 400
+    assert "Vorbereitet" in second.text
+
+
+def test_the_confirm_page_has_one_name_and_says_what_to_do_while_nothing_waits(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login(client, password, totp_secret)
+    text = client.get("/ui/inventory/devices/confirm").text
+    assert "<h1>Registrierung bestätigen.</h1>" in text
+    assert "Registrierungen prüfen" not in text
+    assert "Basisstation einschalten" in text
+
+
+# -- Abnahme f-1528f8be: B20, B21, B22, B23 --------------------------------------
+
+
+def test_the_prepared_page_does_not_say_the_station_shows_the_code_and_that_it_does_not(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    csrf = _login_and_get_csrf(client, password, totp_secret)
+    page = client.post("/ui/inventory/devices/sn-1/prepare", data={"csrf_token": csrf}).text
+    assert "zeigt danach einen Bestätigungscode" not in page
+    assert "nicht von selbst an" not in page
+    assert "erzeugt dabei einen Bestätigungscode" in page
+
+
+def test_a_device_can_be_registered_without_knowing_the_versions_yet(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    csrf = _login_and_get_csrf(client, password, totp_secret)
+    response = client.post(
+        "/ui/inventory/devices",
+        data={
+            "csrf_token": csrf,
+            "id": "sn-new",
+            "model": "Raspberry Pi 5",
+            "acquisition_date": "2026-12-12",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    device = storage.get_device("sn-new")
+    assert device is not None
+    assert (device.image_version, device.watchdog_version) == ("unbekannt", "unbekannt")
+    page = client.get("/ui/inventory?bereich=basisstationen").text
+    # A placeholder is not offered as the next device's version.
+    for field in ("image_version", "watchdog_version"):
+        assert re.search(rf'name="{field}"[^>]* value=""', page)
+    assert "Darf leer bleiben" in page
+
+
+def test_after_confirming_the_page_says_that_it_worked_and_what_comes_next(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    _make_apartment(storage)
+    _prepare_and_report(storage)
+    csrf = _login_and_get_csrf(client, password, totp_secret)
+    response = client.post(
+        "/ui/inventory/devices/sn-1/confirm",
+        data={
+            "csrf_token": csrf,
+            "apartment_id": "house7-a03",
+            "verification_code": "verif-abc",
+            "reason": "Erstinstallation",
+        },
+    )
+    assert "Gerät sn-1 ist jetzt der Wohnung house7-a03 zugeordnet." in response.text
+    assert "sobald sich die Basisstation zum ersten Mal meldet" in response.text
+    assert 'href="/ui/apartments/house7-a03"' in response.text
+    assert "1 Wohnung<" in response.text
+
+
+def test_the_success_line_is_not_shown_for_a_device_without_an_apartment(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _register_device(storage)
+    _login(client, password, totp_secret)
+    for device in ("sn-1", "<script>"):
+        page = client.get("/ui/inventory", params={"zugeordnet": device}).text
+        assert "zugeordnet." not in page

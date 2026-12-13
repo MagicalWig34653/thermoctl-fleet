@@ -14,26 +14,41 @@
    fleet/storage.py::Storage.prepare_device). #}
 <h2 class="subpage-title">Gerät {{ device_id }} vorbereitet</h2>
 
-<p>
-    Dieser Registrierungscode wird nur jetzt angezeigt und nirgends im
-    Klartext gespeichert. Auf die Boot-Partition des Geräts schreiben
-    (<code>agent-registration.json</code>) oder sicher notieren.
-</p>
-<pre class="inventory-code">{{ registration_code }}</pre>
-<p>Gültig bis: {{ expires_at }} (24 Stunden ab jetzt, oder bis zur ersten Verwendung).</p>
+<section class="panel" aria-labelledby="code-heading">
+    <h2 id="code-heading">Registrierungscode</h2>
+    <p class="subtitle">Wird nur jetzt angezeigt und nirgends im Klartext gespeichert. Gilt 24 Stunden oder bis zur ersten Verwendung.</p>
+    <pre class="inventory-code">{{ registration_code }}</pre>
+    <p class="meta">Gültig bis: {{ expires_at }}</p>
+    <button type="button" class="button small copy-button" data-copy="{{ registration_code }}" aria-label="Registrierungscode kopieren">Kopieren</button>
+</section>
 
-<h2>Inhalt für agent-registration.json</h2>
-{% if registration_file_json %}
-<pre class="inventory-code">{{ registration_file_json }}</pre>
-{% else %}
-<p class="error" role="alert">
-    FLEET_PUBLIC_URL und/oder FLEET_CERT_FINGERPRINT sind nicht gesetzt – der
-    vollständige Inhalt für <code>agent-registration.json</code> kann hier
-    nicht angezeigt werden. Bitte diese Umgebungsvariablen konfigurieren und
-    Adresse/Fingerabdruck sowie den obigen Registrierungscode von Hand
-    eintragen.
-</p>
-{% endif %}
+<section class="panel" aria-labelledby="file-heading">
+    <h2 id="file-heading">Inhalt für agent-registration.json</h2>
+    {% if registration_file_json %}
+    <pre class="inventory-code">{{ registration_file_json }}</pre>
+    <button type="button" class="button small copy-button" data-copy="{{ registration_file_json }}" aria-label="Inhalt der Datei kopieren">Kopieren</button>
+    {% else %}
+    <p class="error" role="alert">
+        FLEET_PUBLIC_URL und/oder FLEET_CERT_FINGERPRINT sind nicht gesetzt – der
+        vollständige Inhalt für <code>agent-registration.json</code> kann hier
+        nicht angezeigt werden. Bitte diese Einstellungen mit
+        <code>deploy/swarm/settings.sh</code> eintragen und danach das Gerät erneut
+        vorbereiten; oder Adresse, Fingerabdruck und den Registrierungscode von Hand
+        in die Datei schreiben.
+    </p>
+    {% endif %}
+</section>
 
-<p class="back"><a class="text-button" href="/ui/inventory">Zurück zum Inventar</a></p>
+<section class="panel" aria-labelledby="next-heading">
+    <h2 id="next-heading">So geht es weiter</h2>
+    <ol class="steps">
+        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: <code>python -m tools.flash_tui</code> (auf Ihrem Arbeitsrechner, aus dem Projekt-Branch <code>main</code>) fragt Adresse, Fingerabdruck und Code ab. Eine schon laufende Basisstation bekommt die Datei als <code>/boot/firmware/agent-registration.json</code>.</p></div></li>
+        <li class="step"><div><h3>Basisstation einschalten</h3><p>Mit Strom und Netzwerkkabel (oder dem im Flash-Werkzeug eingetragenen WLAN) verbinden. Sie meldet sich bei Fleet und erzeugt dabei einen Bestätigungscode.</p></div></li>
+        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code lesen Sie an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“, dann „Agent“ wählen. Die LEDs zeigen ihn nicht.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
+    </ol>
+</section>
+
+<p class="back"><a class="text-button" href="/ui/inventory">Zurück zur Einrichtung</a></p>
 {% endblock %}
+
+{% block scripts %}<script src="/ui/static/copy.js"></script>{% endblock %}

@@ -1,5 +1,6 @@
 """Deployment checks that run without a registry, server or Docker daemon."""
 
+import ast
 import base64
 import os
 import re
@@ -38,12 +39,23 @@ def export_python():
     return step.split("python3 - <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
 
 
+def export_mapping():
+    tree = ast.parse(export_python())
+    return next(
+        ast.literal_eval(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "files"
+    )
+
+
 def operation_files():
     return {
         "LICENSE",
         str(TEMPLATE),
         "docs/BETRIEB.md",
         "docs/SWARM.md",
+        "docs/EINRICHTUNG.md",
+        "docs/PROXY.md",
         "scripts/swarm-deploy.sh",
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
@@ -595,3 +607,18 @@ def test_update_failure_inside_compose_function_reports_error_trap(local_deploym
         )
     assert failure.value.stderr.count("Fleet update failed. Check docker compose ps") == 1
     assert log.read_text().splitlines()[-1] == failing_step
+
+
+def test_every_document_the_deploy_branch_points_to_is_shipped():
+    """The operator clones `deploy`: a `docs/X.md` named by a shipped file must be there."""
+    exported = {target: source for source, target in export_mapping().items()}
+    missing = []
+    for target, source in exported.items():
+        if source.startswith("scripts/check-deploy"):
+            continue
+        text = (ROOT / source).read_text()
+        named = set(re.findall(r"docs/[A-Za-z0-9_-]+\.md", text))
+        if target.startswith("docs/"):
+            named |= {f"docs/{name}" for name in re.findall(r"\]\(([A-Za-z0-9_-]+\.md)", text)}
+        missing += [f"{target} -> {name}" for name in sorted(named - exported.keys())]
+    assert missing == []

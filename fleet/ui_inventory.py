@@ -281,6 +281,14 @@ class ConfirmView:
     apartments: list[ApartmentRecord]
 
 
+#: Stored when a version was left empty at registration (the card is not written yet then).
+UNKNOWN_VERSION = "unbekannt"
+
+
+def _known_version(version: str) -> str:
+    return "" if version == UNKNOWN_VERSION else version
+
+
 @dataclass(frozen=True)
 class RegisterDefaults:
     """What the "Gerät registrieren" form starts with: today's date and the
@@ -488,8 +496,8 @@ def build_inventory_view(storage: Storage, device_filter: str | None) -> Invento
     register_defaults = RegisterDefaults(
         acquisition_date=date.today().isoformat(),
         model=newest.model if newest else "",
-        image_version=newest.image_version if newest else "",
-        watchdog_version=newest.watchdog_version if newest else "",
+        image_version=_known_version(newest.image_version) if newest else "",
+        watchdog_version=_known_version(newest.watchdog_version) if newest else "",
     )
 
     return InventoryView(

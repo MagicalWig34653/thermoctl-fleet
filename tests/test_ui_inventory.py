@@ -2088,8 +2088,8 @@ def test_register_form_starts_with_the_values_of_the_newest_device(
     _login_and_get_csrf(client, password, totp_secret)
     page = _register_form(client)
     assert 'name="model" required value="Pi 5"' in page
-    assert 'name="image_version" required value="2026.3"' in page
-    assert 'name="watchdog_version" required value="0.2.0"' in page
+    assert re.search(r'name="image_version"[^>]* value="2026\.3"', page)
+    assert re.search(r'name="watchdog_version"[^>]* value="0\.2\.0"', page)
 
 
 def test_empty_setup_page_says_where_to_start(

@@ -16,6 +16,8 @@ BASE_FILES = {
     "LICENSE",
     "docs/BETRIEB.md",
     "docs/SWARM.md",
+    "docs/EINRICHTUNG.md",
+    "docs/PROXY.md",
     str(TEMPLATE),
     "deploy/compose/compose.yaml",
     "deploy/compose/setup.sh",
