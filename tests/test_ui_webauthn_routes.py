@@ -1379,7 +1379,7 @@ def test_a_failed_passkey_login_explains_what_to_do_with_an_old_passkey(
     )
     assert response.status_code == 401
     assert 'id="passkey-renew-hint">' in response.text  # shown, not hidden
-    assert "Passkey neu anlegen" in response.text
+    assert "Passkey hinzufügen" in response.text
     # The password form's own failure page keeps the hint hidden.
     other_pre_csrf = _extract_hidden_field(response.text, "pre_csrf")
     password_failure = client.post(
@@ -1397,7 +1397,7 @@ def test_account_page_tells_how_to_renew_an_old_passkey(
     _login_with_totp(client, password, totp_secret)
     page = client.get("/ui/account/webauthn")
     assert page.status_code == 200
-    assert "Passkey neu anlegen" in page.text
+    assert "Passkey hinzufügen" in page.text
 
 
 def test_the_known_networks_variable_is_gone_from_the_code() -> None:

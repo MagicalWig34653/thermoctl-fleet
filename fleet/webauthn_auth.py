@@ -172,12 +172,17 @@ def begin_registration(
     already-re-verified user (the caller, `fleet.ui_routes`, is responsible
     for the "CSRF, re-auth with current second factor" requirement *before*
     calling this). Returns the JSON options string for the page's own
-    `navigator.credentials.create()` call. Excludes the user's existing
-    credentials (`exclude_credentials`) so a browser/authenticator that
-    already holds one of them refuses to create a duplicate."""
+    `navigator.credentials.create()` call.
+
+    The user's existing passkeys are deliberately **not** sent as
+    `excludeCredentials` (card 9F48F785): an old passkey that the nameless
+    login cannot find sits on the very device that has to add its
+    replacement, and a browser told to refuse a second passkey there makes
+    "add the new one, then remove the old one" impossible. A duplicate on one
+    device is harmless (the person removes one in the list); a blocked
+    renewal is not."""
 
     config = _required_configuration(storage)
-    existing = storage.list_webauthn_credentials(user.id)
     options = generate_registration_options(
         rp_id=config.rp_id,
         rp_name=config.name,
@@ -188,9 +193,6 @@ def begin_registration(
             resident_key=ResidentKeyRequirement.REQUIRED,
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
-        exclude_credentials=[
-            PublicKeyCredentialDescriptor(id=credential.id) for credential in existing
-        ],
     )
     challenge_id = storage.create_webauthn_challenge(
         purpose=REGISTRATION_PURPOSE,

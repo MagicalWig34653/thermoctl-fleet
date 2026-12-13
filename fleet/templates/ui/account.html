@@ -125,14 +125,14 @@
     <p class="field-help">Noch kein Passkey registriert.</p>
     {% endif %}
     {% if webauthn_enabled %}
-    <p class="field-help" id="passkey-renew-help">„Mit Passkey anmelden“ braucht weder Benutzername noch Passwort. Neue Passkeys werden dafür angelegt. Klappt es mit einem älteren nicht: Passkey neu anlegen, also einen neuen hinzufügen und den alten entfernen.</p>
+    <p class="field-help" id="passkey-renew-help">„Mit Passkey anmelden“ braucht weder Benutzername noch Passwort. Klappt es mit einem älteren Passkey nicht: Fügen Sie auf demselben Gerät mit „Passkey hinzufügen“ einen neuen hinzu und entfernen Sie danach den alten.</p>
     {% endif %}
     {% if webauthn_enabled and fresh %}
     <form id="webauthn-register-reauth-form" class="ui-form account-form">
         <label for="passkey_label">Bezeichnung</label>
         <input id="passkey_label" type="text" value="Passkey" maxlength="255" required>
         <input type="hidden" id="csrf_token" value="{{ csrf_token }}">
-        <p id="webauthn-register-error" class="error" role="alert"></p>
+        <p id="webauthn-register-error" class="notice error" role="alert"></p>
         <button type="submit" class="button primary">Passkey hinzufügen</button>
     </form>
     {% elif webauthn_enabled %}

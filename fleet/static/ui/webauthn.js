@@ -216,16 +216,37 @@
         })
         .then(function (response) {
           if (!response || !response.ok) {
-            throw new Error("register failed");
+            const failure = new Error("register failed");
+            failure.name = "ServerRefused";
+            throw failure;
           }
           window.location.assign("/ui/account?saved=passkey_added#passkeys");
         })
-        .catch(function () {
+        .catch(function (failure) {
           if (errorBox) {
-            errorBox.textContent = "Registrierung des Passkeys fehlgeschlagen.";
+            errorBox.textContent = registerFailureMessage(failure);
           }
         });
     });
+  }
+
+  // What went wrong and what to do next, in plain words (card 9F48F785).
+  function registerFailureMessage(failure) {
+    const name = failure && failure.name;
+    if (name === "InvalidStateError") {
+      return "Auf diesem Gerät gibt es schon einen Passkey für dieses Konto. " +
+        "Entfernen Sie ihn in der Liste oben mit „Entfernen“ und fügen Sie danach den neuen hinzu.";
+    }
+    if (name === "NotAllowedError") {
+      return "Der Passkey wurde am Gerät nicht bestätigt oder die Zeit ist abgelaufen. " +
+        "Tippen Sie noch einmal auf „Passkey hinzufügen“ und bestätigen Sie mit Fingerabdruck, Gesicht oder PIN.";
+    }
+    if (name === "ServerRefused") {
+      return "Der Server hat den Passkey nicht angenommen. " +
+        "Bestätigen Sie Ihre Identität noch einmal (Seite neu laden) und versuchen Sie es dann erneut.";
+    }
+    return "Der Passkey konnte nicht hinzugefügt werden. " +
+      "Versuchen Sie es noch einmal oder nehmen Sie ein anderes Gerät.";
   }
 
   function initAccountPasskeys() {

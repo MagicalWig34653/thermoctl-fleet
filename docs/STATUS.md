@@ -6,9 +6,11 @@ Der Knopf „Mit Passkey anmelden“ auf der Anmeldeseite fragt nach nichts und 
 (`POST /ui/login/passkey/begin`, `POST /ui/login/passkey`). Der Server schickt leere `allowCredentials`, findet
 das Konto aus dem Passkey (Credential-ID, `userHandle` muss denselben Besitzer nennen) und verlangt
 `userVerification`. Neue Passkeys sind `resident_key=REQUIRED`; Konto-Seite und Fehlseite sagen bei älteren
-„Passkey neu anlegen“. Sperren (manuell und temporär), Drosselung (gleiches Budget je IP wie das Passwortformular),
+„Passkey hinzufügen“ (neu hinzufügen, alten entfernen). Sperren (manuell und temporär), Drosselung (gleiches Budget je IP wie das Passwortformular),
 Sperr-Benachrichtigung und Klon-Erkennung gelten auch hier; jeder Fehler endet auf derselben Seite.
 Passwort mit Code (oder Passkey als zweitem Faktor) bleibt als zweiter Weg.
+Abnahme Runde 1 (13.12.): Beim Hinzufügen schickt der Server keine `excludeCredentials` mehr, damit ein älterer Passkey auf demselben Gerät
+erneuert werden kann; scheitert das Hinzufügen, nennt die Meldung Grund und nächsten Schritt.
 
 `FLEET_UI_PASSWORDLESS_NETWORKS` und der ganze Code dazu sind gelöscht (Spezifikation, Website-Doku, `.env.example`,
 README, `docs/entscheidungen.md` nachgezogen); ein noch gesetzter Wert wird ignoriert. Beim Bau gefunden und behoben:

@@ -859,3 +859,27 @@ def test_verify_passkey_login_assertion_rejects_malformed_authenticator_data(
         storage, "pre-csrf-1", int(options["fleetChallengeId"]), json.dumps(payload), now
     )
     assert outcome.ok is False
+
+
+def test_registration_options_do_not_exclude_the_existing_passkeys(
+    storage: Storage, user_id: int
+) -> None:
+    """Card 9F48F785, acceptance round 1: an old passkey that cannot be found
+    without a name sits on the very device that must add its replacement. A
+    browser told to refuse a second passkey there ("excludeCredentials") makes
+    "add the new one, then remove the old one" impossible."""
+
+    user = storage.get_ui_user_by_id(user_id)
+    assert user is not None
+    authenticator = SoftAuthenticator()
+    now = datetime.now(UTC)
+    options = json.loads(begin_registration(storage, user, "session-1", now))
+    credential_json = authenticator.create_credential(
+        rp_id(), base64url_to_bytes(options["challenge"]), ORIGIN, b"first-passkey"
+    )
+    assert complete_registration(
+        storage, user, "session-1", options["fleetChallengeId"], credential_json, "Erster", now
+    ).ok
+
+    second = json.loads(begin_registration(storage, user, "session-1", now))
+    assert not second.get("excludeCredentials")

@@ -90,7 +90,7 @@
                     </button>
                     <p class="passkey-hint">Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Ohne Benutzername, ohne Passwort.</p>
                     <p id="passkey-error" class="error" role="alert">{% if passkey_failed %}Anmeldung fehlgeschlagen. Dieser Passkey wurde nicht erkannt.{% endif %}</p>
-                    <p class="field-note" id="passkey-renew-hint"{% if not passkey_failed %} hidden{% endif %}>Passkey nicht gefunden? Ältere Passkeys gehen ohne Benutzernamen manchmal nicht. Melden Sie sich mit Passwort an und wählen Sie unter Konto, Passkeys, „Passkey neu anlegen“.</p>
+                    <p class="field-note" id="passkey-renew-hint"{% if not passkey_failed %} hidden{% endif %}>Passkey nicht gefunden? Ältere Passkeys gehen ohne Benutzernamen manchmal nicht. Melden Sie sich mit Passwort an, öffnen Sie Konto, Passkeys, bestätigen Sie Ihre Identität und wählen Sie „Passkey hinzufügen“. Danach entfernen Sie den alten.</p>
                     <div class="separator"><span>oder mit Passwort anmelden</span></div>
                 </form>
                 {% endif %}
