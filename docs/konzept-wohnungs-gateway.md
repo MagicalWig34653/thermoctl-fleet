@@ -1,6 +1,6 @@
 # Konzept: Wohnungs-Gateway (Hardware)
 
-Stand 4.12.2026 (Fassung 4.2: Antworten zu Netzteil, Kühler und Thread eingearbeitet), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
+Stand 13.12.2026 (Fassung 4.3: Abschnitt 14, Netzwerkbuchse für den Dongle, Karte 5EEFBAB1; Fassung 4.2 vom 4.12.: Antworten zu Netzteil, Kühler und Thread eingearbeitet), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
 keinen Bau, keine Bestellung, keine Messung. Die Zahlen zu Strom, Datenvolumen und Speicher sind Planwerte, bis die
 Pilotkarten sie am Muster messen.
 
