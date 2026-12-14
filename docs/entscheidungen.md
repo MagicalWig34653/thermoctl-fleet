@@ -1,5 +1,11 @@
 # Entscheidungen
 
+## 2026-12-14: CI-Artefakte höchstens 3 Tage, ungeladene Uploads entfallen (Brain 9.12., Pflege-Runde f-67e74584)
+
+- Entscheidung: `retention-days: 3` in `image.yml`; die Uploads in `go.yml` sind gelöscht statt mit
+  `continue-on-error` behalten.
+- Grund: GitHub-Actions-Speicher war voll. Niemand lädt die Binaries aus `go.yml`; das Abbild baut seine eigenen.
+
 ## 2026-12-13: „Mit Passkey anmelden“ ohne Name und Passwort, von überall; die Netz-Einschränkung entfällt (Karte 9F48F785)
 - Entscheidung: Lino (13.12., „ja“) ersetzt seine Entscheidung vom 3.10. („Passkey allein nur aus bekannten Netzen“). Eigener Knopf auf der Anmeldeseite, `POST /ui/login/passkey/begin` und `/ui/login/passkey`: leere `allowCredentials`, das Konto kommt aus dem Passkey (Credential-ID, `userHandle` muss denselben Besitzer nennen), `userVerification` zwingend und am Server geprüft. Neue Passkeys werden als `resident_key=REQUIRED` angelegt; die Konto-Seite und die Fehlseite sagen bei älteren „Passkey hinzufügen“ (neuen hinzufügen, alten entfernen). Passwort mit Code (oder Passkey als zweitem Faktor) bleibt. `FLEET_UI_PASSWORDLESS_NETWORKS` ist samt Code (`passwordless_networks`, `is_passwordless_network`, `passwordless_client_ip`, Parameter `passwordless`), Vorlage-Hinweis und Doku gelöscht, nicht wirkungslos behalten; ein noch gesetzter Wert wird ignoriert (Wächtertest in `tests/test_ui_webauthn_routes.py`).
 - Grund: Linos Frage „Warum muss man für Passkey einen Benutzernamen eingeben?“. Ein Passkey mit Bestätigung der Person (Fingerabdruck, Gesicht, PIN) ist Besitz plus Wissen/Merkmal; eine Netzgrenze brächte nur die Gefahr, über einen Proxy-Fehler offen zu sein (siehe der alte Sonderfall mit `FLEET_UI_TRUSTED_PROXIES`). Sperre, Drosselung (dasselbe Konto je IP wie das Passwortformular), Sperr-Benachrichtigung und Klon-Erkennung gelten unverändert; jeder Fehler endet auf derselben Seite, so verrät nichts, ob ein Konto existiert.
@@ -15,8 +21,8 @@ Offen, eigener Auftrag: `/ui/login/webauthn/begin` nennt zu einem Benutzernamen 
   Digest aus dem Tag-Lauf 48976256299). Ein neues Abbild heißt ein neuer Tag; Anleitung, Tag, Prüfsumme und Digest ändern sich
   zusammen mit `tests/test_aufbau_anleitung.py`. Kein Handstart von `image.yml` mehr als Quelle für die Anleitung.
   Ersetzt „Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590“ (2026-12-08). Der Eintrag zum Lauf bleibt als Verlauf stehen.
-- Alle `upload-artifact`-Schritte: `retention-days: 1`; `go.yml` lädt nur bei rotem Lauf (`if: failure()`); die Abbilder in
-  `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. Wächter: `tests/test_workflows.py`,
+- Alle `upload-artifact`-Schritte: `retention-days` 1–3 (`image.yml`: 3); `go.yml` lädt nichts mehr hoch (f-67e74584 hat die ungeladenen
+  Binär-Uploads entfernt); die Abbilder in `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. Wächter: `tests/test_workflows.py`,
   `regelwerk_pruefen.py --artefakte`.
 - Grund: Actions-Speicher bei 100 % (Pflege-Runde 13.12.). Ein Lauf-Artefakt mit 1–3 Tagen Aufbewahrung ist für eine Anleitung,
   die Wochen gültig bleibt, keine Quelle; ein Release-Anhang ist es (die Tag-Läufe v0.4.1 und v0.5.0 haben Abbilder angehängt).

@@ -1,12 +1,13 @@
 # Status
 
-## 2026-12-14: Actions-Artefakte nur kurz aufheben (Karte 33FBA42E, Pflege-Befund 5)
+## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab, Anleitung lädt aus dem Release (Pflege-Runden f-67e74584, Karte 33FBA42E)
 
-Jeder `upload-artifact` hat `retention-days: 1` (vorher die 90 Tage Vorgabe; Speicher bei 100 %). In `go.yml` laden die drei
-Binär-Uploads nur noch bei rotem Lauf (`if: failure()`); grün braucht sie niemand, `image.yml` baut seine Binärdateien selbst.
-Die Abbild-Artefakte in `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. `tests/test_workflows.py`
-prüft beides für jeden Upload. Die Aufbau-Anleitung lädt das Abbild jetzt aus dem Release v0.5.0
-(`gh release download`), nicht mehr aus einem Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
+`image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
+sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` prüft für jeden Upload Frist 1–3 Tage
+und „nur bei rotem Lauf oder von einem späteren Job geladen“. Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen
+heruntergeladen werden; dauerhaft liegt es nur am Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+Die Aufbau-Anleitung lädt das Abbild deshalb aus dem Release v0.5.0 (`gh release download`), nicht mehr aus einem
+Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
 
 ## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
 

@@ -145,9 +145,10 @@ def _steps_using(action: str) -> list[tuple[str, str, dict[str, Any]]]:
 
 
 def test_the_uploads_are_found_at_all() -> None:
-    # Guards the two artifact tests below against passing on an empty list.
+    # Guards the two artifact tests below against passing on an empty list. `go.yml` uploads
+    # nothing: no job downloads those binaries (image.yml builds its own).
     uploads = _steps_using("actions/upload-artifact")
-    assert {name for name, _, _ in uploads} == {"go.yml", "image.yml"}
+    assert {name for name, _, _ in uploads} == {"image.yml"}
 
 
 @pytest.mark.parametrize(
