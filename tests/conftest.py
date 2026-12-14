@@ -62,7 +62,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     server_database.drop_all()
 
 
-# Runs in every page of a browser test: a mailto:/tel:/sms: link would open a real app on the machine running it.
+# Runs in every page of a browser test: a mailto:/tel:/sms: link would open a real app on the
+# machine running it.
 _SYSTEM_LINK_GUARD = """
 addEventListener('click', event => {
   const link = event.target.closest && event.target.closest('a[href]');
@@ -81,7 +82,7 @@ def system_links(monkeypatch: pytest.MonkeyPatch) -> Any:
     opened: list[str] = []
     try:
         from playwright.sync_api import Browser
-    except ImportError:  # pragma: no cover -- installs without the browser extra have no browser tests
+    except ImportError:  # pragma: no cover -- no browser extra, so no browser tests either
         yield opened
         return
 
@@ -90,14 +91,16 @@ def system_links(monkeypatch: pytest.MonkeyPatch) -> Any:
         context.on("console", lambda message: opened.append(message.text)
                    if message.text.startswith("SYSTEM-LINK ") else None)
 
-    for name in ("new_context", "new_page"):
-        def guarded(self: Any, *args: Any, _original: Any = getattr(Browser, name),
-                    _name: str = name, **kwargs: Any) -> Any:
-            result = _original(self, *args, **kwargs)
-            guard(result if _name == "new_context" else result.context)
+    def guarded(name: str, original: Any) -> Any:
+        def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+            result = original(self, *args, **kwargs)
+            guard(result if name == "new_context" else result.context)
             return result
 
-        monkeypatch.setattr(Browser, name, guarded)
+        return call
+
+    for name in ("new_context", "new_page"):
+        monkeypatch.setattr(Browser, name, guarded(name, getattr(Browser, name)))
     yield opened
     assert not opened, f"a browser test clicked a system link: {opened}"
 

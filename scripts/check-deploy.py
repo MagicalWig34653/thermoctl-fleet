@@ -50,7 +50,9 @@ SECRET_ASSIGNMENT = re.compile(
     r"""["']?[ \t]*[=:][ \t]*([^\r\n]+)"""
 )
 # A stack's secret entry names an existing Swarm secret by a variable, it holds no value.
-SECRET_REFERENCE = re.compile(r'''\{ external: true, name: "\$\{[A-Z_]+(:-[a-z_]+)?\}" \}( # mariadb)?''')
+SECRET_REFERENCE = re.compile(
+    r'''\{ external: true, name: "\$\{[A-Z_]+(:-[a-z_]+)?\}" \}( # mariadb)?'''
+)
 SECRET_PATTERNS = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
     r"|\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b"
@@ -140,7 +142,8 @@ def secret_line(contents: str) -> int | None:
         return contents.count("\n", 0, match.start()) + 1
     for match in SECRET_ASSIGNMENT.finditer(contents):
         value = match[1].strip().strip("\"'")
-        if value and not re.fullmatch(r"<[A-Z_]+>", value) and not SECRET_REFERENCE.fullmatch(value):
+        placeholder = re.fullmatch(r"<[A-Z_]+>", value) or SECRET_REFERENCE.fullmatch(value)
+        if value and not placeholder:
             return contents.count("\n", 0, match.start(1)) + 1
     return None
 

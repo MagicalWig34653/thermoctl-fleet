@@ -4,6 +4,7 @@ The real scripts run against the `docker` stub of `test_swarm_scripts`; where a 
 matters they get a pseudo terminal. The real Swarm path is `tools/swarm-e2e.sh`.
 """
 
+# ruff: noqa: F811 -- `stub` is an imported pytest fixture
 from __future__ import annotations
 
 import os
@@ -214,7 +215,8 @@ def test_stack_secrets_are_only_passwords_and_keys() -> None:
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
     root = tmp_path / "checkout"
-    for name in (".env.example", "deploy/compose", "deploy/swarm/secrets.sh", "scripts/db-common.sh"):
+    names = (".env.example", "deploy/compose", "deploy/swarm/secrets.sh", "scripts/db-common.sh")
+    for name in names:
         source = ROOT / name
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir():

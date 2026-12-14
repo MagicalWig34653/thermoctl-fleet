@@ -32,7 +32,8 @@ OPTIONS = {
         "--env-file", "--tag", "--stack", "--dry-run", "--force", "--yes",
     ],
     "deploy/swarm/settings.sh": [
-        "--env", "--list", "--get", "--set", "--unset", "--info", "--generate", "--secret", "--secret-file", "--check",
+        "--env", "--list", "--get", "--set", "--unset", "--info", "--generate", "--secret",
+        "--secret-file", "--check",
     ],
 }
 # Template name -> ours (stack and image tag carry the project name).
