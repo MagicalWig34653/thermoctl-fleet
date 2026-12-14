@@ -503,7 +503,17 @@ def test_retention_periods_are_set_in_the_browser(
 
         page.get_by_label("Herzschläge aufbewahren (Tage)").fill("5000")
         page.get_by_role("button", name="Einstellungen speichern").click()
-        expect(page.get_by_role("alert")).to_be_visible()
-        capture("12-aufbewahrung-ungueltig", whole_page=True)
+        expect(page.get_by_role("alert")).to_contain_text("ganze Zahl von 1 bis 3650")
+        invalid = page.get_by_label("Herzschläge aufbewahren (Tage)")
+        expect(invalid).to_have_attribute("aria-invalid", "true")
+        expect(invalid).to_be_focused()
+        expect(page.get_by_label("Logs aufbewahren (Tage)")).not_to_have_attribute(
+            "aria-invalid", "true"
+        )
+        page.get_by_role("heading", name="Aufbewahrung").scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, -80)")
+        capture("12-aufbewahrung-ungueltig")
+        page.evaluate("window.scrollTo(0, 0)")
+        capture("13-meldung-oben")
         assert retention_days(instance.storage) == (60, 365, 7, 14)
         browser.close()

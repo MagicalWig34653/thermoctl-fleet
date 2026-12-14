@@ -17,8 +17,10 @@ from fleet.alarms import SMTP_HOST_ENV, SMTP_PASSWORD_ENV, SMTP_USER_ENV
 from fleet.permissions import Permission
 from fleet.server_settings import (
     FIELDS,
+    MAX_RETENTION_DAYS,
     NOTIFIER_FIELDS,
     PUBLIC_URL,
+    RETENTION_FIELDS,
     SECTIONS,
     WEBAUTHN_ORIGIN,
     WEBAUTHN_RP_ID,
@@ -45,7 +47,13 @@ _Db = Annotated[Storage, Depends(get_storage)]
 
 
 class InputError(ValueError):
-    """Validation message safe to display. Never includes submitted values."""
+    """Validation message safe to display. Never includes submitted values.
+
+    `field` names the form field the message is about; the page marks it."""
+
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
 
 
 class SettingsChanged(InputError):
@@ -66,6 +74,7 @@ def _render(
     saved: bool = False,
     status: int = 200,
     draft: Mapping[str, str] | None = None,
+    invalid_field: str | None = None,
 ) -> HTMLResponse:
     try:
         stored = database.fleet_settings(FIELDS.keys())
@@ -93,6 +102,7 @@ def _render(
                         ),
                         "locked": env_value(field.name) is not None,
                         "configured": field.name in stored or env_value(field.name) is not None,
+                        "invalid": field.name == invalid_field,
                     }
                     for field in fields
                 ],
@@ -156,15 +166,22 @@ def _changes(form: FormData) -> dict[str, str | None]:
         if field.kind == "derived" or env_value(name) is not None:
             raise InputError(f"„{field.label}“ ist vorgegeben und kann hier nicht geändert werden.")
         if not isinstance(value, str):
-            raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.")
+            raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.", name)
         value = value if name == SMTP_PASSWORD_ENV else value.strip()
         value = from_display(field, value)
         if not valid_field(field, value):
             if name == PUBLIC_URL:
                 raise InputError(
-                    "Geben Sie unter „Öffentliche Adresse“ eine HTTPS-Adresse ohne Pfad ein."
+                    "Geben Sie unter „Öffentliche Adresse“ eine HTTPS-Adresse ohne Pfad ein.",
+                    name,
                 )
-            raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.")
+            if name in RETENTION_FIELDS:
+                raise InputError(
+                    f"„{field.label}“: Geben Sie eine ganze Zahl "
+                    f"von 1 bis {MAX_RETENTION_DAYS} ein.",
+                    name,
+                )
+            raise InputError(f"Prüfen Sie die Eingabe für „{field.label}“.", name)
         if clear and not field.secret:
             raise InputError(f"Leeren Sie das Feld „{field.label}“ direkt im Formular.")
         if field.secret:
@@ -242,7 +259,13 @@ def settings_submit(
         return _render(request, admin, database, error=str(exc), status=409)
     except InputError as exc:
         return _render(
-            request, admin, database, error=str(exc), status=400, draft=_safe_draft(form)
+            request,
+            admin,
+            database,
+            error=str(exc),
+            status=400,
+            draft=_safe_draft(form),
+            invalid_field=exc.field,
         )
     except TotpKeyError:
         return _render(
