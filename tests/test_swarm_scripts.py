@@ -67,6 +67,7 @@ case "$1" in
   secret)
     case "$2" in
       create) cat > "$STUB/secret_$3" ;;
+      rm) rm -f "$STUB/secret_$3" ;;
       inspect)
         shift 2
         for name in "$@"; do
@@ -136,6 +137,7 @@ case "$1" in
   ps) [[ "${STUB_TASK:-}" == none ]] || echo task1 ;;
   inspect)
     case "$args" in
+      *ContainerSpec.Secrets*) echo "${STUB_TASK_SECRETS:-}" ;;
       *Status.State*) echo "${STUB_MIGRATE:-complete}" ;;
       *Health.Status*) echo healthy ;;
       *org.thermoctl-fleet.rollout*)
@@ -739,7 +741,7 @@ def test_stack_has_the_database_in_the_base_file_and_a_migrate_job() -> None:
         env = service["environment"]
         assert env["DB_HOST"] == "${DB_HOST:-}"
         assert env["DB_PASSWORD_FILE"] == "/run/secrets/db_password"
-    name = stack["secrets"]["database"]["name"]
+    name = stack["secrets"]["db_password"]["name"]
     assert name == "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}"
     assert not (SWARM / "stack.mariadb.yaml").exists()
 

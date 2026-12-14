@@ -225,18 +225,14 @@ provided_secret() {
   v="A_$key"; if [ -n "${!v-}" ]; then printf '%s' "${!v}"; return; fi
   v="SETUP_$key"; if [ -n "${!v-}" ]; then printf '%s' "${!v}"; return; fi
 }
-# prompt_secret KEY label -> value in SECRET_VALUE (hidden input; empty = none)
+# prompt_secret KEY label -> value in SECRET_VALUE (answers first, else hidden input; empty = none)
 prompt_secret() {
-  local label="$2" a b
   SECRET_VALUE="$(provided_secret "$1")"
   [ -z "$SECRET_VALUE" ] || return 0
   [ "$NONINTERACTIVE" = 0 ] || return 0
-  while :; do
-    printf '%s (Eingabe wird nicht angezeigt): ' "$label"; IFS= read -rs a || die "Eingabe abgebrochen"; echo
-    [ -n "$a" ] || { echo "  darf nicht leer sein" >&2; continue; }
-    printf '%s (Wiederholung): ' "$label"; IFS= read -rs b || die "Eingabe abgebrochen"; echo
-    [ "$a" = "$b" ] && { SECRET_VALUE="$a"; return 0; }
-    echo "  Eingaben stimmen nicht überein" >&2
+  while [ -z "$SECRET_VALUE" ]; do
+    sec_read_hidden "$2" || die "Eingabe abgebrochen"
+    [ -n "$SECRET_VALUE" ] || echo "  darf nicht leer sein" >&2
   done
 }
 
@@ -372,7 +368,7 @@ if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then
   ask FLEET_ALERT_SMTP_PORT "Port des Mailservers" "$default_smtp_port" valid_port
   ask FLEET_ALERT_SMTP_FROM "Absender der Alarm-Mails" "" valid_mailbox
   ask FLEET_ALERT_SMTP_TO "Empfänger der Alarm-Mails (mehrere mit Komma)" "" valid_mail_list
-  say "Alarme gehen per Mail an $FLEET_ALERT_SMTP_TO. Braucht der Mailserver eine Anmeldung: deploy/swarm/settings.sh (Geheimnisse)."
+  say "Alarme gehen per Mail an $FLEET_ALERT_SMTP_TO. Anmeldung am Mailserver ändern: deploy/swarm/settings.sh --secret FLEET_ALERTS."
 else
   warn "Alarme gehen noch nirgends hin. Später einrichten: deploy/swarm/settings.sh (Alarme)."
 fi
@@ -447,6 +443,22 @@ if [ -n "$DB_HOST" ] && [ "$DRY" = 0 ]; then
   fi
 fi
 
+# The mail login and the webhook addresses go into the alert secret, never into the env file. Only a secret that does
+# not exist yet is filled here; later changes: settings.sh --secret FLEET_ALERTS.
+ALERTS_BODY=""
+if [ "$DRY" = 0 ] && ! secret_exists "$FLEET_ALERTS_SECRET"; then
+  smtp_user="$(provided_secret FLEET_ALERT_SMTP_USER)"
+  smtp_pw="$(provided_secret FLEET_ALERT_SMTP_PASSWORD)"
+  webhooks="$(provided_secret FLEET_ALERT_WEBHOOK_URLS)"
+  if [ -z "$smtp_user$smtp_pw$webhooks" ] && [ -n "$FLEET_ALERT_SMTP_HOST" ] && interactive; then
+    step "Zugang zum Mailserver"
+    alerts_ask || die "Eingabe abgebrochen"
+  else
+    alerts_body "$smtp_user" "$smtp_pw" "$webhooks"
+  fi
+  smtp_pw=""; webhooks=""
+fi
+
 # ---------------------------------------------------------------- Step 6: connectivity check
 if [ -z "$DB_HOST" ]; then :
 elif [ "$SKIP_CHECKS" = 1 ] || [ "$DRY" = 1 ]; then
@@ -494,14 +506,21 @@ if [ "$DRY" = 1 ]; then TARGET="$(mktemp -d)/env"; fi
 tmp="$(umask 077; mktemp "$TARGET.XXXXXX")"
 trap 'rm -f -- "$tmp"' EXIT
 written=" "
+# What this script itself sets. The template keeps those that nobody has to fix before the first start as comments;
+# with a value they become a line.
+MANAGED=" FLEET_STACK FLEET_IMAGE_TAG FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET PUBLISHED_PORT FLEET_PUBLIC_URL FLEET_CERT_FINGERPRINT FLEET_UI_TRUSTED_PROXIES FLEET_WEBAUTHN_ORIGIN FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET "
 while IFS= read -r line; do
+  case "$line" in
+    '# '[A-Z]*=*)
+      key="${line#\# }"; key="${key%%=*}"
+      case "$MANAGED" in *" $key "*) [ -z "${!key}" ] || line="${line#\# }" ;; esac ;;
+  esac
   case "$line" in
     ''|'#'*) printf '%s\n' "$line" ;;
     *=*)
       key="${line%%=*}"; written="$written$key "
-      case "$key" in
-        FLEET_STACK|FLEET_IMAGE_TAG|FLEET_NODE_ID|FLEET_TOTP_SECRET|FLEET_ALERTS_SECRET|PUBLISHED_PORT|FLEET_PUBLIC_URL|FLEET_CERT_FINGERPRINT|FLEET_UI_TRUSTED_PROXIES|FLEET_WEBAUTHN_ORIGIN|FLEET_WEBAUTHN_RP_ID|FLEET_WEBAUTHN_RP_NAME|FLEET_ALERT_SMTP_HOST|FLEET_ALERT_SMTP_PORT|FLEET_ALERT_SMTP_FROM|FLEET_ALERT_SMTP_TO|FLEET_ALERT_SMTP_TLS_MODE|DB_HOST|DB_PORT|DB_NAME|DB_USER|DB_PASSWORD_SECRET)
-          printf '%s=%s\n' "$key" "${!key}" ;;
+      case "$MANAGED" in
+        *" $key "*) printf '%s=%s\n' "$key" "${!key}" ;;
         *) printf '%s=%s\n' "$key" "$(get "$key" "${line#*=}")" ;;
       esac ;;
     *) printf '%s\n' "$line" ;;
@@ -540,12 +559,12 @@ if [ "$create_db_secret" = 1 ]; then
 fi
 dbpass=""
 if ! secret_exists "$FLEET_TOTP_SECRET"; then
-  openssl rand -base64 32 | LC_ALL=C tr '/+' '_-' | docker secret create "$FLEET_TOTP_SECRET" - >/dev/null
+  sec_random_key | docker secret create "$FLEET_TOTP_SECRET" - >/dev/null
   say "Secret '$FLEET_TOTP_SECRET' (TOTP-Schlüssel) angelegt."
 fi
 if ! secret_exists "$FLEET_ALERTS_SECRET"; then
-  printf '# Fleet-Benachrichtigungen\n' | docker secret create "$FLEET_ALERTS_SECRET" - >/dev/null
-  say "Secret '$FLEET_ALERTS_SECRET' (Benachrichtigungen, leer) angelegt."
+  printf '%s' "$ALERTS_BODY" | docker secret create "$FLEET_ALERTS_SECRET" - >/dev/null
+  say "Secret '$FLEET_ALERTS_SECRET' (Benachrichtigungen) angelegt."
 fi
 PINNED="$(resolve_image "${LEGACY_REF:-$FLEET_IMAGE_TAG}")" || die "Image nicht verfügbar."
 docker volume create "${FLEET_STACK}_data" >/dev/null
@@ -704,7 +723,7 @@ if [ -n "$FLEET_CERT_FINGERPRINT" ] && [ -n "$FLEET_PUBLIC_URL" ]; then item x "
 else item ' ' "Zertifikat-Fingerabdruck eintragen, sobald der Proxy mit seinem Zertifikat antwortet (deploy/swarm/settings.sh); ohne ihn gibt es keine Registrierungsdateien."; fi
 if [ "$first_account_pending" = 0 ]; then item x "Es gibt ein Konto zum Anmelden."
 else item ' ' "Ersten Benutzer anlegen: $create_command"; fi
-if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then item x "Alarm-Mail geht an $FLEET_ALERT_SMTP_TO (Mailserver-Anmeldung, falls nötig: deploy/swarm/settings.sh)."
+if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then item x "Alarm-Mail geht an $FLEET_ALERT_SMTP_TO (Mailserver-Anmeldung ändern: deploy/swarm/settings.sh --secret FLEET_ALERTS)."
 else item ' ' "Alarm-Mail einrichten: deploy/swarm/settings.sh (Alarme). Bis dahin geht kein Alarm hinaus."; fi
 if [ -n "$DB_HOST" ]; then
   item ' ' "Sicherung einrichten: die Datenbank mit mariadb-dump --single-transaction sichern, dazu die Schlüssel (admin.sh exec cat /run/secrets/fleet_totp_key und fleet_alerts) und das Datenvolumen (docs/SWARM.md, Abschnitt Update und Rollback)."

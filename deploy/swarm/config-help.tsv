@@ -17,7 +17,7 @@ FLEET_ALERT_SMTP_FROM	Absenderadresse der Alarm-Mails.
 FLEET_ALERT_SMTP_TO	Wer die Alarm-Mails bekommt, mehrere Adressen mit Komma trennen.
 FLEET_ALERT_SMTP_TLS_MODE	Wie die Verbindung zum Mailserver verschlüsselt wird: starttls (Standard) oder implicit.
 FLEET_TOTP_SECRET	Name des Docker-Secrets mit dem TOTP-Schlüssel für die Anmeldung. Legt setup.sh an.
-FLEET_ALERTS_SECRET	Name des Docker-Secrets mit SMTP-Zugang und Webhook-Adressen. Ein Secret lässt sich nicht ändern, darum entsteht bei Änderungen ein neues.
+FLEET_ALERTS_SECRET	Name des Docker-Secrets mit SMTP-Zugang und Webhook-Adressen. Neu eingeben: settings.sh --secret FLEET_ALERTS; dabei entsteht ein neues Secret mit versioniertem Namen.
 DB_HOST	Externe MariaDB: Adresse, unter der der Container den Server erreicht (nicht localhost), ohne TLS. Leer = SQLite im Datenvolume; ein Wechsel nimmt keine Daten mit.
 DB_PORT	Port der MariaDB, Standard 3306.
 DB_NAME	Datenbank, die Fleet allein gehört. Sie muss vorher angelegt sein.

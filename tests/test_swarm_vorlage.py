@@ -32,11 +32,9 @@ OPTIONS = {
         "--env-file", "--tag", "--stack", "--dry-run", "--force", "--yes",
     ],
     "deploy/swarm/settings.sh": [
-        "--env", "--list", "--get", "--set", "--unset", "--info", "--secret-file", "--check",
+        "--env", "--list", "--get", "--set", "--unset", "--info", "--generate", "--secret", "--secret-file", "--check",
     ],
 }
-# Template options left out, each only with its reason in the file header.
-LEFT_OUT = {"deploy/swarm/settings.sh": {"--generate": "kein --generate"}}
 # Template name -> ours (stack and image tag carry the project name).
 ENV_KEYS = {
     "TODO_STACK": "FLEET_STACK",
@@ -87,17 +85,11 @@ def test_the_script_has_the_options_of_the_template(path: str) -> None:
         assert re.search(rf"^\s*[^#\n]*{option}[|)=]", text, re.MULTILINE), f"{path}: {option}"
 
 
-@pytest.mark.parametrize("path", LEFT_OUT)
-def test_a_left_out_option_has_its_reason_in_the_file(path: str) -> None:
-    text = (ROOT / path).read_text()
-    for reason in LEFT_OUT[path].values():
-        assert reason in text
-
-
 def test_the_env_file_has_the_template_keys() -> None:
     swarm = (ROOT / ".env.example").read_text().split("# --- swarm ---", 1)[1].split("# --- ", 1)[0]
     for key in ENV_KEYS.values():
-        assert re.search(rf"^{key}=", swarm, re.MULTILINE), key
+        # Commented: setup.sh writes it, nobody has to fix it before the first start.
+        assert re.search(rf"^(# )?{key}=", swarm, re.MULTILINE), key
     assert not re.search(r"^(FLEET_)?DATABASE_URL=|^FLEET_DATABASE_SECRET=", swarm, re.MULTILINE)
 
 
@@ -126,8 +118,7 @@ def test_the_list_above_matches_the_real_template() -> None:
     for path, options in OPTIONS.items():
         usage = show(path).split("set -", 1)[0]
         offered = set(re.findall(r"^#\s+(--[a-z-]+)", usage, re.MULTILINE))
-        left_out = set(LEFT_OUT.get(path, {}))
-        assert offered - set(options) - left_out <= {"--help"}, f"{path}: template has more"
+        assert offered - set(options) <= {"--help"}, f"{path}: template has more"
     used = show("deploy/swarm/setup.sh") + show("deploy/swarm/stack.yaml")
     for key in ENV_KEYS:
         assert re.search(rf"\b{key}\b", used), key

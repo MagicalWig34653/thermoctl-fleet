@@ -80,6 +80,7 @@ jobs:
               "deploy/swarm/config-extra.tsv": "deploy/swarm/config-extra.tsv",
               "deploy/swarm/config-help.tsv": "deploy/swarm/config-help.tsv",
               "deploy/swarm/override.example.yaml": "deploy/swarm/override.example.yaml",
+              "deploy/swarm/secrets.sh": "deploy/swarm/secrets.sh",
               "deploy/swarm/settings.sh": "deploy/swarm/settings.sh",
               "deploy/swarm/setup.sh": "deploy/swarm/setup.sh",
               "deploy/swarm/stack.yaml": "deploy/swarm/stack.yaml",
