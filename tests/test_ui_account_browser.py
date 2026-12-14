@@ -445,3 +445,65 @@ def test_account_and_server_settings_in_browser(
 
         assert errors == []
         browser.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "handy"])
+@pytest.mark.parametrize("scheme", ["light", "dark"], ids=["hell", "dunkel"])
+def test_retention_periods_are_set_in_the_browser(
+    instance: Instance, monkeypatch: pytest.MonkeyPatch, width: int, scheme: str
+) -> None:
+    """Karte AC4045E5: the four periods sit in their own section, save, and survive a reload."""
+
+    from fleet.server_settings import retention_days
+
+    for name in (
+        "FLEET_RETENTION_HEARTBEAT_DAYS",
+        "FLEET_RETENTION_FAULT_DAYS",
+        "FLEET_LOG_RETENTION_DAYS",
+        "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    output = os.environ.get("FLEET_ACCOUNT_SCREENSHOTS")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme)
+        page = context.new_page()
+        page.set_default_timeout(20000)
+
+        def capture(name: str, *, whole_page: bool = False) -> None:
+            assert page.evaluate("document.documentElement.scrollWidth") == width
+            if output:
+                target = Path(output) / f"{width}-{scheme}-{name}.png"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                page.evaluate("document.fonts.ready")
+                page.screenshot(path=target, animations="disabled", full_page=whole_page)
+
+        _login(
+            page, instance.url, instance.username, instance.password, instance.totp, previous=True
+        )
+        page.goto(instance.url + "/ui/settings")
+        heading = page.get_by_role("heading", name="Aufbewahrung")
+        expect(heading).to_be_visible()
+        heartbeats = page.get_by_label("Herzschläge aufbewahren (Tage)")
+        expect(heartbeats).to_have_value("90")
+        expect(page.get_by_label("Störungen aufbewahren (Tage)")).to_have_value("365")
+        expect(page.get_by_label("Logs aufbewahren (Tage)")).to_have_value("14")
+        expect(page.get_by_label("Diagnosepakete aufbewahren (Tage)")).to_have_value("14")
+        heading.scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, -80)")
+        capture("10-aufbewahrung")
+
+        heartbeats.fill("60")
+        page.get_by_label("Logs aufbewahren (Tage)").fill("7")
+        page.get_by_role("button", name="Einstellungen speichern").click()
+        expect(page.get_by_text("Einstellungen gespeichert.")).to_be_visible()
+        expect(page.get_by_label("Herzschläge aufbewahren (Tage)")).to_have_value("60")
+        assert retention_days(instance.storage) == (60, 365, 7, 14)
+        capture("11-aufbewahrung-gespeichert", whole_page=True)
+
+        page.get_by_label("Herzschläge aufbewahren (Tage)").fill("5000")
+        page.get_by_role("button", name="Einstellungen speichern").click()
+        expect(page.get_by_role("alert")).to_be_visible()
+        capture("12-aufbewahrung-ungueltig", whole_page=True)
+        assert retention_days(instance.storage) == (60, 365, 7, 14)
+        browser.close()
