@@ -328,6 +328,7 @@ service="${STACK}_fleet"
 # A rolled back deploy keeps the .bak copy (the old tag) in force.
 wait_for_rollout "$service" "$WAIT_SECONDS" "$(cat "$REV_FILE")"
 DEPLOYED=1
+firewall_narrow
 say "$service: gesund mit $(service_image)."
 docker service ps "$service" --filter desired-state=running --format 'table {{.Name}}\t{{.Node}}\t{{.Image}}\t{{.CurrentState}}'
 if [ -n "${FLEET_PUBLIC_URL:-}" ]; then

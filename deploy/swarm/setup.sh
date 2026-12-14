@@ -591,7 +591,7 @@ step "Firewall: Port $PUBLISHED_PORT nur für den Reverse Proxy"
 firewall="$SCRIPT_DIR/firewall.sh"
 firewall_command="deploy/swarm/firewall.sh apply --proxy <Adresse-des-Proxys> --port $PUBLISHED_PORT"
 firewall_proxy="$("$firewall" proxy)" # a rule from an earlier run is kept without asking again
-firewall_set=0; outside_ok=0
+firewall_set=0; outside_ok=0; firewall_unsure=0
 server_address="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }' || true)"
 server_address="${server_address:-<Adresse-dieses-Servers>}"
 outside_command="curl -m 5 http://$server_address:$PUBLISHED_PORT/healthz"
@@ -602,18 +602,43 @@ else
   ask FIREWALL_PROXY "IP-Adresse des Reverse Proxy (lokal = läuft auf diesem Rechner, leer = später)" "" \
     valid_firewall_proxy "Der Port spricht unverschlüsselt. Die Firewall lässt dann nur den Proxy und diesen Rechner durch; SSH und alle anderen Ports bleiben, wie sie sind."
 fi
+# No new rule was set: one from an earlier run stays in force, and the list at the end has to say so.
+no_new_rule() { # what happened, what is true without an earlier rule
+  if [ -z "$firewall_proxy" ]; then
+    warn "$2 Nachholen: $firewall_command"
+  elif "$firewall" status >/dev/null 2>&1; then
+    FIREWALL_PROXY="$firewall_proxy"; firewall_set=1
+    warn "$1 Die bisherige Regel ($firewall_proxy) bleibt in Kraft."
+  else
+    firewall_unsure=1
+    warn "$1 Die frühere Regel ließ sich nicht als aktiv bestätigen. Prüfen: deploy/swarm/firewall.sh status"
+  fi
+}
 if [ -z "$FIREWALL_PROXY" ]; then
-  warn "Port $PUBLISHED_PORT bleibt für alle offen. Nachholen: $firewall_command"
+  no_new_rule "Keine neue Proxy-Adresse angegeben." "Port $PUBLISHED_PORT bleibt für alle offen."
 elif [ "$firewall_confirmed" = 0 ] && ! confirm "Firewall-Regel jetzt setzen (Port $PUBLISHED_PORT nur für $FIREWALL_PROXY)?" y; then
-  warn "Keine Regel gesetzt. Nachholen: $firewall_command"
+  no_new_rule "Die neue Regel wurde nicht gesetzt." "Keine Regel gesetzt."
 elif ! "$firewall" apply --proxy "$FIREWALL_PROXY" --port "$PUBLISHED_PORT"; then
-  warn "Die Firewall-Regel ließ sich nicht setzen (Meldung darüber). Nachholen: $firewall_command"
+  no_new_rule "Die neue Regel ließ sich nicht setzen (Meldung darüber)." "Die Firewall-Regel ließ sich nicht setzen (Meldung darüber)."
 elif [ "$public_ok" = 1 ] &&
     [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "${FLEET_PUBLIC_URL%/}/healthz" 2>/dev/null || true)" != 200 ]; then
   # it answered before the rule and no longer does: the address is not the proxy's
-  "$firewall" remove || true
   public_ok=1
-  warn "Mit der Regel war ${FLEET_PUBLIC_URL%/} nicht mehr erreichbar: $FIREWALL_PROXY ist nicht die Adresse, mit der der Proxy hier ankommt. Regel wieder entfernt."
+  shut_out="Mit der Regel war ${FLEET_PUBLIC_URL%/} nicht mehr erreichbar: $FIREWALL_PROXY ist nicht die Adresse, mit der der Proxy hier ankommt."
+  if [ -z "$firewall_proxy" ]; then
+    "$firewall" remove || true
+    warn "$shut_out Regel wieder entfernt."
+  # A rule from an earlier run is never removed: that would open the port.
+  elif [ "$firewall_proxy" = "$FIREWALL_PROXY" ]; then
+    firewall_set=1
+    warn "${FLEET_PUBLIC_URL%/} antwortet gerade nicht. Die bisherige Regel ($firewall_proxy) bleibt; später prüfen."
+  elif "$firewall" apply --proxy "$firewall_proxy" --port "$PUBLISHED_PORT"; then
+    FIREWALL_PROXY="$firewall_proxy"; firewall_set=1
+    warn "$shut_out Die bisherige Regel ($firewall_proxy) gilt wieder."
+  else
+    firewall_set=1
+    warn "$shut_out Die bisherige Regel ließ sich nicht wiederherstellen: deploy/swarm/firewall.sh apply --proxy $firewall_proxy --port $PUBLISHED_PORT"
+  fi
 else
   firewall_set=1
   if interactive; then
@@ -670,7 +695,8 @@ if [ "$firewall_set" = 1 ]; then
   if [ "$outside_ok" = 1 ]; then item x "Von außen geprüft: ein Zugriff von einem anderen Rechner wurde abgewiesen."
   else item ' ' "Von außen noch nicht geprüft. Auf einem anderen Rechner im Netz: $outside_command - das muss scheitern; danach zeigt deploy/swarm/firewall.sh status die abgewiesenen Pakete."; fi
 else
-  item ' ' "Port $PUBLISHED_PORT ist noch für alle offen: $firewall_command"
+  if [ "$firewall_unsure" = 1 ]; then item ' ' "Port $PUBLISHED_PORT: frühere Regel nicht als aktiv bestätigt. Prüfen: deploy/swarm/firewall.sh status; neu setzen: $firewall_command"
+  else item ' ' "Port $PUBLISHED_PORT ist noch für alle offen: $firewall_command"; fi
 fi
 [ "$(docker node ls -q 2>/dev/null | wc -l)" -le 1 ] ||
   item ' ' "Weitere Swarm-Knoten: dort ebenfalls $firewall_command (Port und Regel gelten je Rechner)."
