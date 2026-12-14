@@ -8,6 +8,8 @@ name: Deploy branch
       - scripts/**
       - docs/BETRIEB.md
       - docs/SWARM.md
+      - docs/EINRICHTUNG.md
+      - docs/PROXY.md
       - LICENSE
       - .env.example
       - .github/workflows/deploy-branch.yml

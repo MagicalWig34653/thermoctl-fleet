@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-14: deploy-Branch deckt jede Exportdatei ab, Compose-Rauchtest in der CI (Karte 1394B529)
+
+`deploy-branch.yml` `paths:` nennt jetzt auch `docs/EINRICHTUNG.md` und `docs/PROXY.md`; `scripts/check-deploy.py`
+lehnt eine Exportquelle außerhalb von `paths` ab. `docker.yml` hat den Job `compose` (amd64 und arm64):
+`tools/compose-check.sh` startet den Stack aus den exportierten Dateien mit `setup.sh` und `update.sh` ohne
+Handänderung und fragt `/healthz` ab; das Publizieren wartet darauf. Kein Server-Deploy.
+
 ## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab (Pflege-Runde f-67e74584)
 
 `image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
