@@ -136,6 +136,7 @@ jobs:
           go build -trimpath -o ../image-bin/thermoctl-restore-mover ./cmd/thermoctl-restore-mover
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v4.6.2
         with:
+          retention-days: 3
           name: watchdog-binaries-${{ matrix.arch }}
           path: image-bin/
 
@@ -255,6 +256,7 @@ jobs:
           sha256sum ./*.img.xz > SHA256SUMS
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v4.6.2
         with:
+          retention-days: 3
           name: thermoctl-base-station-pi
           path: |
             pi-gen/deploy/*.img.xz
@@ -400,6 +402,7 @@ jobs:
           cd dist && sha256sum ./*.img.xz > SHA256SUMS
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v4.6.2
         with:
+          retention-days: 3
           name: thermoctl-base-station-x86
           path: |
             thermoctl-fleet/dist/*.img.xz
