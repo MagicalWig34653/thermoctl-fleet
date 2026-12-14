@@ -1,5 +1,10 @@
 # Entscheidungen
 
+## 2026-12-14: Drei Doppelwege entfernt statt behalten (Karte 42AEB2BF, Pflege-Befund 3)
+
+- Entscheidung: Ein Upload-Leser im Agent (`_read_upload_chunks`); `build_row` nimmt Grenzwerte als Parameter mit den Konstanten aus `server_settings` als Vorgabe und liest die Umgebung nicht; `foreign_crossings` lebt im Test.
+- Grund: Die zwei Leser waren gleich und „nicht koppeln“ war nur Vorsorge; die Umgebung neben den Einstellungen (`_status_limits`) war eine zweite Quelle, die nur Tests nutzten; `foreign_crossings` hatte keinen Produktaufrufer. `tests/test_doppelwege.py` wacht darüber.
+
 ## 2026-12-14: CI-Artefakte höchstens 3 Tage, ungeladene Uploads entfallen (Brain 9.12., Pflege-Runde f-67e74584)
 
 - Entscheidung: `retention-days: 3` in `image.yml`; die Uploads in `go.yml` sind gelöscht statt mit

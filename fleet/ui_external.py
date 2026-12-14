@@ -19,7 +19,6 @@ only displays: no route here sends anything to an instance.
 
 from __future__ import annotations
 
-import os
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -120,21 +119,14 @@ def _rooms_text(count: int | None) -> str:
 
 def build_row(
     record: ExternalInstanceRecord, now: datetime, latest_backup_at: datetime | None = None,
-    *, stale_after: timedelta | None = None, backup_stale_after: timedelta | None = None,
+    *, stale_after: timedelta = timedelta(seconds=DEFAULT_EXTERNAL_STALE),
+    backup_stale_after: timedelta = timedelta(seconds=DEFAULT_BACKUP_STALE),
 ) -> ExternalRow:
     """`latest_backup_at` is aware UTC (as `Storage.latest_external_backup_at_by_instance`
     returns it)."""
 
     naive_now = naive_utc(now)
     latest = naive_utc(latest_backup_at) if latest_backup_at else None
-    if stale_after is None:
-        stale_after = timedelta(
-            seconds=float(os.environ.get(EXTERNAL_STALE, DEFAULT_EXTERNAL_STALE))
-        )
-    if backup_stale_after is None:
-        backup_stale_after = timedelta(
-            seconds=float(os.environ.get(BACKUP_STALE, DEFAULT_BACKUP_STALE))
-        )
     backup, backup_badge = _backup_cell(record, latest, naive_now, backup_stale_after)
     detail = ""
     if record.ended_at is not None:

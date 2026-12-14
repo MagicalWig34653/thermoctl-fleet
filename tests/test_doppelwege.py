@@ -1,0 +1,42 @@
+"""Drei Doppelwege sind weg und bleiben weg (Pflege-Befund 3, Karte 42AEB2BF):
+ein Upload-Leser im Agent, eine Quelle fuer die Grenzwerte von `build_row`, kein
+Produktcode nur fuer einen Test in `fleet.ui_zigbee`."""
+
+from __future__ import annotations
+
+import inspect
+import re
+from datetime import timedelta
+from pathlib import Path
+
+import agent.loop
+import fleet.ui_external
+import fleet.ui_zigbee
+from fleet.server_settings import DEFAULT_BACKUP_STALE, DEFAULT_EXTERNAL_STALE
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_agent_hat_genau_einen_upload_leser() -> None:
+    source = (ROOT / "agent" / "loop.py").read_text()
+    readers = re.findall(r"^def (_read_\w*chunks)\b", source, flags=re.MULTILINE)
+    assert readers == ["_read_upload_chunks"], readers
+    # Beide Uploads rufen ihn auf.
+    assert source.count("content=_read_upload_chunks(artifact.path)") == 2
+
+
+def test_upload_leser_liefert_die_datei_in_stuecken(tmp_path: Path) -> None:
+    path = tmp_path / "artifact.bin"
+    path.write_bytes(b"abcdefgh")
+    assert list(agent.loop._read_upload_chunks(path, chunk_size=3)) == [b"abc", b"def", b"gh"]
+
+
+def test_build_row_liest_keine_umgebung() -> None:
+    assert "os.environ" not in inspect.getsource(fleet.ui_external)
+    defaults = inspect.signature(fleet.ui_external.build_row).parameters
+    assert defaults["stale_after"].default == timedelta(seconds=DEFAULT_EXTERNAL_STALE)
+    assert defaults["backup_stale_after"].default == timedelta(seconds=DEFAULT_BACKUP_STALE)
+
+
+def test_foreign_crossings_ist_kein_produktcode() -> None:
+    assert not hasattr(fleet.ui_zigbee, "foreign_crossings")

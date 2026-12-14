@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-14: Drei Doppelwege entfernt (Karte 42AEB2BF, Pflege-Befund 3)
+
+`agent/loop.py`: ein Upload-Leser (`_read_upload_chunks`) für Sicherung und Diagnosepaket statt zwei gleicher.
+`fleet/ui_external.py`: `build_row` hat die Vorgabewerte als Parameter-Vorgabe (`DEFAULT_EXTERNAL_STALE`,
+`DEFAULT_BACKUP_STALE`), liest die Umgebung nicht mehr; die Aufrufer geben die Grenzwerte aus den Einstellungen mit.
+`fleet/ui_zigbee.py`: `foreign_crossings` steht nur noch im Test (`tests/test_ui_zigbee_layout.py`). Kein sichtbarer
+Unterschied; `tests/test_doppelwege.py` hält die drei Punkte fest.
+
 ## 2026-12-14: deploy-Branch deckt jede Exportdatei ab, Compose-Rauchtest in der CI (Karte 1394B529)
 
 `deploy-branch.yml` `paths:` nennt jetzt auch `docs/EINRICHTUNG.md` und `docs/PROXY.md`; `scripts/check-deploy.py`
