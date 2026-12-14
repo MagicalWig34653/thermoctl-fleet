@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-14: Test-Zweitweg `create_assignment` gelöscht (Karte 0DE1BB96, Pflege-Befund 1)
+
+`Storage.create_assignment` war ein öffentlicher Weg zu einer Zuordnung ohne Gerätezustand, Registrierung und
+Prüfcode; keine Route rief ihn, nur Tests. Methode gelöscht. Die Tests ordnen jetzt über `assign_device` in
+`tests/conftest.py` zu (vorbereiten, Meldung des Geräts, `confirm_device`): das Gerät ist danach `in_service`, das
+Audit-Protokoll hat zwei Gerätezeilen mehr als früher (`prepared`, `reported` -> `in_service`). Die Index-Tests in
+`tests/test_storage.py` legen den offenen Datensatz direkt an und erwarten `IntegrityError`. Kein Deploy.
+
 ## 2026-12-14: Drei Doppelwege entfernt (Karte 42AEB2BF, Pflege-Befund 3)
 
 `agent/loop.py`: ein Upload-Leser (`_read_upload_chunks`) für Sicherung und Diagnosepaket statt zwei gleicher.
@@ -15,12 +23,14 @@ lehnt eine Exportquelle außerhalb von `paths` ab. `docker.yml` hat den Job `com
 `tools/compose-check.sh` startet den Stack aus den exportierten Dateien mit `setup.sh` und `update.sh` ohne
 Handänderung und fragt `/healthz` ab; das Publizieren wartet darauf. Kein Server-Deploy.
 
-## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab (Pflege-Runde f-67e74584)
+## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab, Anleitung lädt aus dem Release (Pflege-Runden f-67e74584, Karte 33FBA42E)
 
 `image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
-sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` hält die Frist fest.
-Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen heruntergeladen werden; dauerhaft liegt es nur am
-Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` prüft für jeden Upload Frist 1–3 Tage
+und „nur bei rotem Lauf oder von einem späteren Job geladen“. Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen
+heruntergeladen werden; dauerhaft liegt es nur am Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+Die Aufbau-Anleitung lädt das Abbild deshalb aus dem Release v0.5.0 (`gh release download`), nicht mehr aus einem
+Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
 
 ## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
 
@@ -11397,10 +11407,10 @@ therefore structurally impossible to violate, not merely validated
 away)/`get_device`/`list_devices`; `get_current_assignment`/
 `get_current_device_for_apartment` (two queries, not a join, mirroring
 `get_house_overview`'s existing "acceptable for a handful of apartments"
-reasoning); `create_assignment` (not used by any P4.1 route -- P4.2's
-"confirm device registration" flow will call it -- provided here so the
-two partial unique indexes have a tested entry point, including under
-concurrency, see above); `list_audit_log_for_entity`.
+reasoning); `list_audit_log_for_entity`. (`create_assignment`, which
+P4.1 provided as a test entry point for the two partial unique indexes,
+is gone since card 0DE1BB96: an assignment arises only through
+`confirm_device`.)
 
 **UI (`fleet/ui_inventory.py`, `fleet/ui_routes.py`, `fleet/templates/ui/
 {inventory,inventory_apartment_edit}.html`, `fleet/static/ui/
@@ -11600,8 +11610,8 @@ Python 3.13.14, SQLAlchemy 2.1.1, mypy 2.3.1) -- both clean.
 **Open points, left for later packages, not invented here:**
 
 - **P4.2/P4.2b/P4.3** (prepare/confirm/replace/state, device-side Ed25519
-  registration) are not built -- `Storage.create_assignment` exists and is
-  tested, but no `/ui` route calls it yet.
+  registration) are not built -- at the time. (Built since; the old
+  `Storage.create_assignment` is gone, card 0DE1BB96.)
 - **No bulk "assign an existing (legacy) apartment to a property" tool.**
   A legacy apartment's `property_id` stays `NULL` until someone edits it
   through a future package -- P4.1's own "edit apartment" form does not

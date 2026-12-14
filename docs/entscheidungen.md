@@ -1,5 +1,13 @@
 # Entscheidungen
 
+## 2026-12-14: Eine Zuordnung entsteht nur durch die Bestätigung der Geräte-Anmeldung (Karte 0DE1BB96)
+
+- Entscheidung: `Storage.create_assignment` ist gelöscht, nicht als Testhilfe behalten. Tests ordnen über
+  `assign_device` (`tests/conftest.py`) zu: vorbereiten, Meldung, `confirm_device`. Nur die Index-Tests und der
+  Grenzfall „Gerät hat schon eine offene Zuordnung anderswo“ legen Zeilen direkt an.
+- Grund: Der Zweitweg hatte weder Gerätezustand noch Prüfcode noch Token-Behandlung; ein Test, der darüber
+  zuordnet, prüft nicht das, was im Betrieb läuft. Kein toter Pfad im Produktivcode.
+
 ## 2026-12-14: Drei Doppelwege entfernt statt behalten (Karte 42AEB2BF, Pflege-Befund 3)
 
 - Entscheidung: Ein Upload-Leser im Agent (`_read_upload_chunks`); `build_row` nimmt Grenzwerte als Parameter mit den Konstanten aus `server_settings` als Vorgabe und liest die Umgebung nicht; `foreign_crossings` lebt im Test.
@@ -18,6 +26,19 @@
 - Security-Review (unabhängig, 13.12.): zwei Befunde behoben. (1) Eine für die Bibliothek unlesbare Assertion (`InvalidJSONStructure`) mit bekannter Credential-ID und passendem Handle war ein 500 statt der einheitlichen Fehlseite und zählte nicht als Fehlversuch; jetzt fängt `_verify_assertion` jede `WebAuthnException`. (2) Passkeys von Konten, die vor dem Aufräumen gelöscht wurden, blieben in der Tabelle; neue Konten (Anlegen und Einladung) löschen vorhandene Passkeys ihrer Konto-Nummer. Abnahme Runde 1 (13.12.): Der Weg „neuen Passkey hinzufügen, alten entfernen“ scheiterte auf dem Gerät mit dem alten Passkey, weil der Server alle vorhandenen als `excludeCredentials` schickte. Das entfällt jetzt (`begin_registration`): ein doppelter Passkey auf einem Gerät ist harmlos und in der Liste entfernbar, ein blockiertes Erneuern nicht. Die Fehlermeldungen beim Hinzufügen nennen Grund und nächsten Schritt. Abnahme Runde 2 (13.12.): Die Bezeichnung ist mit „Passkey“ vorbelegt, alter und neuer Passkey heißen dann gleich. Statt die Bezeichnung zu erzwingen (neue Pflichtfelder, Migration), zeigt jede Zeile in der Liste „Hinzugefügt <Datum, Uhrzeit>“ und „Zuletzt benutzt <Datum, Uhrzeit | noch nie>“ aus den ohnehin gespeicherten Spalten `created_at` und `last_used_at`. Ein 403 beim Start des Hinzufügens bedeutet abgelaufene Identitätsbestätigung; die Meldung sagt das und verlinkt auf den Bestätigungsdialog.
 
 Offen, eigener Auftrag: `/ui/login/webauthn/begin` nennt zu einem Benutzernamen die echten Credential-IDs (Konto-Orakel, besteht seit P6.2).
+
+## 2026-12-14: Abbilder kommen an die Aufbau-Anleitung über das Release, nicht über ein Lauf-Artefakt (Karte 33FBA42E)
+
+- Entscheidung: Die Anleitung lädt das Pi-Abbild mit `gh release download <Tag>` (Datei `*lite.img.xz` und `SHA256SUMS`) und
+  checkt das Flash-Programm am selben Tag aus. Jetzt v0.5.0 (Prüfsumme `40c358db…`, Agent-Digest `sha256:3d24d907`, Stand der
+  Digest aus dem Tag-Lauf 48976256299). Ein neues Abbild heißt ein neuer Tag; Anleitung, Tag, Prüfsumme und Digest ändern sich
+  zusammen mit `tests/test_aufbau_anleitung.py`. Kein Handstart von `image.yml` mehr als Quelle für die Anleitung.
+  Ersetzt „Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590“ (2026-12-08). Der Eintrag zum Lauf bleibt als Verlauf stehen.
+- Alle `upload-artifact`-Schritte: `retention-days` 1–3 (`image.yml`: 3); `go.yml` lädt nichts mehr hoch (f-67e74584 hat die ungeladenen
+  Binär-Uploads entfernt); die Abbilder in `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. Wächter: `tests/test_workflows.py`,
+  `regelwerk_pruefen.py --artefakte`.
+- Grund: Actions-Speicher bei 100 % (Pflege-Runde 13.12.). Ein Lauf-Artefakt mit 1–3 Tagen Aufbewahrung ist für eine Anleitung,
+  die Wochen gültig bleibt, keine Quelle; ein Release-Anhang ist es (die Tag-Läufe v0.4.1 und v0.5.0 haben Abbilder angehängt).
 
 ## 2026-12-14: Die Port-Firewall ist nie weniger zu als vorher (Karte 1F47DB01)
 
