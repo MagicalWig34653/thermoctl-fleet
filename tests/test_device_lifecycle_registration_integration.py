@@ -39,6 +39,7 @@ from fleet.storage import (
     create_storage,
     upgrade,
 )
+from tests.conftest import assign_device
 
 USERNAME = "landlord"
 
@@ -418,9 +419,7 @@ def _setup_replace_previous_vs_remove(storage: Storage) -> int:
 
     _make_apartment(storage)
     _register_device(storage, "sn-old")
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
 
@@ -534,7 +533,13 @@ def _assert_confirm_remove_race_invariants(
     # chosen by whichever operation actually performed the change (never
     # overwritten by the other's own choice, never claimed twice).
     old_device_log = storage.list_audit_log_for_entity("device", "sn-old")
-    old_state_rows = [row for row in old_device_log if row.action == "state_changed"]
+    # (The setup's own confirmation wrote one earlier `reported` -> `in_service`
+    # row; only changes away from `in_service` count here.)
+    old_state_rows = [
+        row
+        for row in old_device_log
+        if row.action == "state_changed" and row.before_json == '{"state": "in_service"}'
+    ]
     assert len(old_state_rows) == 1
     old_device = storage.get_device("sn-old")
     assert old_device is not None
