@@ -456,7 +456,7 @@ class UiUserRecord(Base):
     # Account-level lockout, round 3 (project owner decision, 2026-09-25):
     # when the current failure-counting window began. `failed_attempts`
     # counts failures *within* this window; once `now` is more than
-    # `FLEET_UI_LOCKOUT_WINDOW_S` past this timestamp, the next failure
+    # `fleet.ui_auth.LOCKOUT_WINDOW_S` past this timestamp, the next failure
     # starts a **fresh** window (failed_attempts reset to 1) rather than
     # accumulating forever -- see `Storage.record_ui_login_failure`'s
     # docstring for the full reasoning and `docs/STATUS.md`.
@@ -1343,8 +1343,8 @@ class PendingRestoreRecord(Base):
     -- belt and braces, the same reasoning applied throughout this
     codebase's registration/assignment code).
 
-    **Expiry, not permanence** (`expires_at`, 15 minutes by default,
-    `fleet.ui_routes.RESTORE_KEY_BLOCK_TTL_S_ENV`) and **single-fetch**
+    **Expiry, not permanence** (`expires_at`, 15 minutes,
+    `fleet.ui_routes.RESTORE_KEY_BLOCK_TTL_S`) and **single-fetch**
     (`fetch_and_delete_pending_restore` deletes the row in the same
     transaction it reads it in, so a second fetch -- retry, replay, a
     second device racing the first -- always finds nothing) are this
@@ -5317,63 +5317,6 @@ class Storage:
         if assignment is None:
             return None
         return self.get_device(assignment.device_id)
-
-    def create_assignment(
-        self,
-        device_id: str,
-        apartment_id: str,
-        started_at: datetime,
-        reason: str,
-        ui_username: str,
-    ) -> AssignmentRecord:
-        """Opens a new assignment (section 20.1/20.2) -- **not otherwise
-        used by any P4.1 route** (assigning a device is P4.2's "confirm
-        device registration" flow, "no release without a confirmed
-        verification code", section 20.3); provided here so the partial
-        unique indexes from `0006_inventory.py` (at most one open
-        assignment per apartment, at most one per device) have a Storage
-        entry point to be tested against directly, including under
-        concurrent/overlapping calls (see `tests/test_storage.py`).
-
-        A violation of either partial unique index (the apartment or the
-        device already has an open assignment) raises `ValueError`, not an
-        uncaught `IntegrityError` -- the caller (a future P4.2 route) can
-        turn that into its own "already assigned" response.
-        """
-
-        if not reason.strip():
-            raise ValueError("A reason is required to open an assignment.")
-
-        with self.session() as session:
-            record = AssignmentRecord(
-                device_id=device_id,
-                apartment_id=apartment_id,
-                started_at=naive_utc(started_at),
-                ended_at=None,
-                reason=reason,
-            )
-            session.add(record)
-            try:
-                session.flush()
-            except IntegrityError as error:
-                session.rollback()
-                raise ValueError(
-                    f"Apartment {apartment_id!r} or device {device_id!r} already has an "
-                    "open assignment."
-                ) from error
-            self._write_inventory_audit_log(
-                session,
-                ui_username=ui_username,
-                entity_type="assignment",
-                entity_id=f"{apartment_id}:{device_id}",
-                action="assigned",
-                reason=reason,
-                before=None,
-                after={"device_id": device_id, "apartment_id": apartment_id},
-            )
-            session.refresh(record)
-            session.expunge(record)
-            return record
 
     def list_audit_log_for_entity(
         self, entity_type: str, entity_id: str

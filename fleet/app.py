@@ -45,7 +45,7 @@ from fleet.auth import (
 from fleet.backup_retention import run_backup_retention, run_external_backup_retention
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
-from fleet.data_retention import FAULT_RETENTION_DAYS, HEARTBEAT_RETENTION_DAYS, run_data_retention
+from fleet.data_retention import run_data_retention
 from fleet.ed25519_checks import reject_low_order_public_key, reject_malleable_signature
 from fleet.external_api import CONTENT_HASH_PATTERN
 from fleet.external_api import router as external_router
@@ -57,7 +57,7 @@ from fleet.hardening import (
 from fleet.maintenance_mcp import pending_maintenance
 from fleet.maintenance_mcp import router as maintenance_router
 from fleet.rollout import advance_all_rollouts
-from fleet.server_settings import notification_channels
+from fleet.server_settings import notification_channels, retention_days
 from fleet.storage import (
     RecordCommandResultOutcome,
     Storage,
@@ -114,16 +114,14 @@ _DEFAULT_ALARM_CHECK_INTERVAL_S = 60.0
 
 # P5.1, sections 3, 7: the SSE command stream (`commands_stream`) polls
 # `Storage.pending_commands` in a loop rather than pushing on write --
-# simplest thing that works, no pub/sub layer of its own. Configurable, not
-# hard-coded (CLAUDE.md); a short default keeps section 3's own "under a
-# second with an open connection" true in practice.
-_COMMANDS_POLL_INTERVAL_ENV = "FLEET_COMMANDS_POLL_INTERVAL_S"
-_DEFAULT_COMMANDS_POLL_INTERVAL_S = 1.0
+# simplest thing that works, no pub/sub layer of its own. A constant, not an
+# environment variable (card AC4045E5: Compose read it, Swarm did not); one
+# second keeps section 3's own "under a second with an open connection" true.
+COMMANDS_POLL_INTERVAL_S = 1.0
 # The SSE `retry:` hint sent with every event (section 3: "reconnection ...
 # already fixed in the format") -- how long a client should wait before
 # reconnecting if the stream drops. Milliseconds, per the SSE spec.
-_COMMANDS_SSE_RETRY_MS_ENV = "FLEET_COMMANDS_SSE_RETRY_MS"
-_DEFAULT_COMMANDS_SSE_RETRY_MS = 5_000
+COMMANDS_SSE_RETRY_MS = 5_000
 # `sse_starlette.EventSourceResponse`'s own keep-alive: a `: ping` comment
 # line sent on this cadence so an idle connection (no command pending) does
 # not look dead to an intermediary proxy.
@@ -164,19 +162,17 @@ _DEFAULT_BACKUP_RETENTION_INTERVAL_S = 3600.0
 # alarms retention -- same "once an hour is plenty" reasoning as the backup
 # retention interval just above (the retention windows themselves are
 # measured in *days*, section 12's own 90/365).
+# The periods in days (heartbeats, faults, logs, diagnostic bundles) are server
+# settings (`fleet.server_settings.retention_days`), read on every run.
 _DATA_RETENTION_INTERVAL_ENV = "FLEET_RETENTION_INTERVAL_S"
 _DEFAULT_DATA_RETENTION_INTERVAL_S = 3600.0
-_DATA_RETENTION_HEARTBEAT_DAYS_ENV = "FLEET_RETENTION_HEARTBEAT_DAYS"
-_DATA_RETENTION_FAULT_DAYS_ENV = "FLEET_RETENTION_FAULT_DAYS"
 
 # P5.3a, project owner condition 4: "a retention period for fetched logs in
 # the cloud (main-session default: 14 days, env-configurable, enforced by a
 # periodic cleanup like the alarm loop)" -- otherwise `fetch_logs` uploads
 # would slowly turn this service into exactly the data store section 6
-# excludes. Both the retention window itself and how often the cleanup runs
-# are configurable, not hard-coded (CLAUDE.md).
-_LOG_RETENTION_DAYS_ENV = "FLEET_LOG_RETENTION_DAYS"
-_DEFAULT_LOG_RETENTION_DAYS = 14
+# excludes. The window is a server setting, how often the cleanup runs an
+# environment variable the simulation sets.
 _LOG_RETENTION_CHECK_INTERVAL_ENV = "FLEET_LOG_RETENTION_CHECK_INTERVAL_S"
 # Once an hour by default -- this cleanup has none of the absence alarm's
 # urgency (a `fetch_logs` upload a few hours past its retention window is
@@ -192,11 +188,8 @@ _DEFAULT_LOG_RETENTION_CHECK_INTERVAL_S = 3600.0
 # instead of a snapshot" section 21.5's own "Decided afterward" paragraph
 # forbids for the *cloud's* copy (the encryption keeps a single bundle's
 # content opaque, it does not by itself bound how many the fleet keeps).
-# Same default (14 days) as `fetch_logs`'s own retention -- an independent
-# constant, not reused, so a future change to one does not silently also
-# move the other.
-_DIAGNOSTIC_BUNDLE_RETENTION_DAYS_ENV = "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS"
-_DEFAULT_DIAGNOSTIC_BUNDLE_RETENTION_DAYS = 14
+# Its own setting, not shared with `fetch_logs`'s, so a change to one does not
+# silently also move the other.
 _DIAGNOSTIC_BUNDLE_RETENTION_CHECK_INTERVAL_ENV = (
     "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_CHECK_INTERVAL_S"
 )
@@ -247,9 +240,7 @@ async def _backup_retention_loop(interval_s: float) -> None:  # pragma: no cover
         await asyncio.sleep(interval_s)
 
 
-async def _data_retention_loop(
-    interval_s: float, heartbeat_retention_days: int, fault_retention_days: int
-) -> None:  # pragma: no cover
+async def _data_retention_loop(interval_s: float) -> None:  # pragma: no cover
     """Periodically deletes heartbeats/events/alarms older than their own
     configured retention (P6.1, section 12's "Decided afterward" 2026-10-01)
     -- the same thin scheduling wrapper as `_backup_retention_loop` above,
@@ -263,12 +254,16 @@ async def _data_retention_loop(
 
     while True:
         try:
+            # Read on every run: a period saved in the settings applies to the next one.
+            heartbeat_days, fault_days, _, _ = await asyncio.to_thread(
+                retention_days, get_storage()
+            )
             result = await asyncio.to_thread(
                 run_data_retention,
                 get_storage(),
                 datetime.now(UTC),
-                heartbeat_retention_days=heartbeat_retention_days,
-                fault_retention_days=fault_retention_days,
+                heartbeat_retention_days=heartbeat_days,
+                fault_retention_days=fault_days,
             )
             if result.total_deleted:
                 logger.info(
@@ -282,9 +277,9 @@ async def _data_retention_loop(
         await asyncio.sleep(interval_s)
 
 
-async def _log_retention_loop(interval_s: float, retention_days: int) -> None:  # pragma: no cover
+async def _log_retention_loop(interval_s: float) -> None:  # pragma: no cover
     """Periodically deletes stored `fetch_logs` excerpts older than
-    `retention_days` (P5.3a, project owner condition 4) -- the same thin
+    the configured number of days (P5.3a, project owner condition 4) -- the same thin
     scheduling wrapper as `_alarm_check_loop` above, deliberately untested
     here for the identical reason (an infinite loop around a real
     `asyncio.sleep`); the logic it calls,
@@ -292,11 +287,13 @@ async def _log_retention_loop(interval_s: float, retention_days: int) -> None:  
     injected clock in `tests/test_storage.py`.
     """
 
-    retention = timedelta(days=retention_days)
     while True:
         try:
+            _, _, log_days, _ = await asyncio.to_thread(retention_days, get_storage())
             deleted = await asyncio.to_thread(
-                get_storage().delete_expired_log_excerpts, datetime.now(UTC), retention
+                get_storage().delete_expired_log_excerpts,
+                datetime.now(UTC),
+                timedelta(days=log_days),
             )
             if deleted:
                 logger.info("Deleted %d expired log excerpt(s).", deleted)
@@ -305,8 +302,7 @@ async def _log_retention_loop(interval_s: float, retention_days: int) -> None:  
         await asyncio.sleep(interval_s)
 
 
-_RESTORE_PURGE_INTERVAL_ENV = "FLEET_RESTORE_PURGE_INTERVAL_S"  # noqa: S105
-_DEFAULT_RESTORE_PURGE_INTERVAL_S = 60.0
+RESTORE_PURGE_INTERVAL_S = 60.0
 
 
 async def _restore_purge_loop(interval_s: float) -> None:  # pragma: no cover
@@ -334,11 +330,9 @@ async def _restore_purge_loop(interval_s: float) -> None:  # pragma: no cover
         await asyncio.sleep(interval_s)
 
 
-async def _diagnostic_bundle_retention_loop(
-    interval_s: float, retention_days: int
-) -> None:  # pragma: no cover
+async def _diagnostic_bundle_retention_loop(interval_s: float) -> None:  # pragma: no cover
     """Periodically deletes stored `diagnostic_bundle` blobs (and their
-    metadata rows) older than `retention_days` (P5.3b) -- the same thin
+    metadata rows) older than the configured number of days (P5.3b) -- the same thin
     scheduling wrapper as `_log_retention_loop`/`_backup_retention_loop`
     above, deliberately untested here for the identical reason (an infinite
     loop around a real `asyncio.sleep`); the logic it calls,
@@ -357,11 +351,13 @@ async def _diagnostic_bundle_retention_loop(
     a blob deleted first and a crash before the row delete follows would
     leave a dangling row pointing at nothing)."""
 
-    retention = timedelta(days=retention_days)
     while True:
         try:
+            _, _, _, bundle_days = await asyncio.to_thread(retention_days, get_storage())
             paths = await asyncio.to_thread(
-                get_storage().delete_expired_diagnostic_bundles, datetime.now(UTC), retention
+                get_storage().delete_expired_diagnostic_bundles,
+                datetime.now(UTC),
+                timedelta(days=bundle_days),
             )
             bundle_storage = get_bundle_storage()
             for path in paths:
@@ -504,34 +500,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     data_retention_interval_s = float(
         os.environ.get(_DATA_RETENTION_INTERVAL_ENV, _DEFAULT_DATA_RETENTION_INTERVAL_S)
     )
-    data_retention_heartbeat_days = int(
-        os.environ.get(_DATA_RETENTION_HEARTBEAT_DAYS_ENV, HEARTBEAT_RETENTION_DAYS)
-    )
-    data_retention_fault_days = int(
-        os.environ.get(_DATA_RETENTION_FAULT_DAYS_ENV, FAULT_RETENTION_DAYS)
-    )
-    data_retention_task = asyncio.create_task(
-        _data_retention_loop(
-            data_retention_interval_s, data_retention_heartbeat_days, data_retention_fault_days
-        )
-    )
+    data_retention_task = asyncio.create_task(_data_retention_loop(data_retention_interval_s))
 
     log_retention_interval_s = float(
         os.environ.get(
             _LOG_RETENTION_CHECK_INTERVAL_ENV, _DEFAULT_LOG_RETENTION_CHECK_INTERVAL_S
         )
     )
-    log_retention_days = int(
-        os.environ.get(_LOG_RETENTION_DAYS_ENV, _DEFAULT_LOG_RETENTION_DAYS)
-    )
-    log_retention_task = asyncio.create_task(
-        _log_retention_loop(log_retention_interval_s, log_retention_days)
-    )
+    log_retention_task = asyncio.create_task(_log_retention_loop(log_retention_interval_s))
 
-    restore_purge_interval_s = float(
-        os.environ.get(_RESTORE_PURGE_INTERVAL_ENV, _DEFAULT_RESTORE_PURGE_INTERVAL_S)
-    )
-    restore_purge_task = asyncio.create_task(_restore_purge_loop(restore_purge_interval_s))
+    restore_purge_task = asyncio.create_task(_restore_purge_loop(RESTORE_PURGE_INTERVAL_S))
 
     diagnostic_bundle_retention_interval_s = float(
         os.environ.get(
@@ -539,15 +517,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             _DEFAULT_DIAGNOSTIC_BUNDLE_RETENTION_CHECK_INTERVAL_S,
         )
     )
-    diagnostic_bundle_retention_days = int(
-        os.environ.get(
-            _DIAGNOSTIC_BUNDLE_RETENTION_DAYS_ENV, _DEFAULT_DIAGNOSTIC_BUNDLE_RETENTION_DAYS
-        )
-    )
     diagnostic_bundle_retention_task = asyncio.create_task(
-        _diagnostic_bundle_retention_loop(
-            diagnostic_bundle_retention_interval_s, diagnostic_bundle_retention_days
-        )
+        _diagnostic_bundle_retention_loop(diagnostic_bundle_retention_interval_s)
     )
 
     rollout_worker_interval_s = float(
@@ -986,7 +957,7 @@ async def commands_stream(
     format"). **Expired commands are never delivered** (section 7) --
     filtered inside `Storage.pending_commands` itself, not here. The stream
     **polls storage at a small, configurable interval**
-    (`_COMMANDS_POLL_INTERVAL_ENV`) rather than busy-looping, and ends
+    (`COMMANDS_POLL_INTERVAL_S`) rather than busy-looping, and ends
     cleanly on client disconnect (`request.is_disconnected()`, checked
     before every poll -- `sse_starlette.EventSourceResponse` itself also
     stops iterating the moment the underlying connection closes, this check
@@ -997,12 +968,8 @@ async def commands_stream(
 
     epoch = await asyncio.to_thread(storage.get_epoch)
     after_sequence = _last_event_id(request, epoch)
-    poll_interval_s = float(
-        os.environ.get(_COMMANDS_POLL_INTERVAL_ENV, _DEFAULT_COMMANDS_POLL_INTERVAL_S)
-    )
-    retry_ms = int(
-        os.environ.get(_COMMANDS_SSE_RETRY_MS_ENV, _DEFAULT_COMMANDS_SSE_RETRY_MS)
-    )
+    poll_interval_s = COMMANDS_POLL_INTERVAL_S
+    retry_ms = COMMANDS_SSE_RETRY_MS
 
     if wait == 0:
         pending = await asyncio.to_thread(
@@ -1808,35 +1775,19 @@ _DEFAULT_CHALLENGE_THROTTLE_WINDOW_S = 15 * 60.0
 _CHALLENGE_THROTTLE_DURATION_S_ENV = "FLEET_REGISTRATION_CHALLENGE_THROTTLE_DURATION_S"
 _DEFAULT_CHALLENGE_THROTTLE_DURATION_S = 15 * 60.0
 
-# `.../token`: an actual signature/nonce guess -- same tight default as
-# registration.
-# noqa: S105 below -- these are environment *variable names*, not secrets;
-# ruff's bandit-style heuristic flags them only because "TOKEN" appears in
-# the Python identifier.
-_TOKEN_THROTTLE_THRESHOLD_ENV = "FLEET_REGISTRATION_TOKEN_THROTTLE_THRESHOLD"  # noqa: S105
-_DEFAULT_TOKEN_THROTTLE_THRESHOLD = 10
-_TOKEN_THROTTLE_WINDOW_S_ENV = "FLEET_REGISTRATION_TOKEN_THROTTLE_WINDOW_S"  # noqa: S105
-_DEFAULT_TOKEN_THROTTLE_WINDOW_S = 15 * 60.0
-_TOKEN_THROTTLE_DURATION_S_ENV = "FLEET_REGISTRATION_TOKEN_THROTTLE_DURATION_S"  # noqa: S105
-_DEFAULT_TOKEN_THROTTLE_DURATION_S = 15 * 60.0
-
-# P6.1's token-rotation challenge/token pair -- its own, independently
-# configured budget (not shared with `_THROTTLE_PURPOSE_TOKEN` above, same
-# "each purpose needs its own budget" reasoning `0008_device_registration
-# _tokens.py` already states), same tight defaults as ordinary token
-# issuance.
-_TOKEN_ROTATION_THROTTLE_THRESHOLD_ENV = "FLEET_TOKEN_ROTATION_THROTTLE_THRESHOLD"  # noqa: S105
-_DEFAULT_TOKEN_ROTATION_THROTTLE_THRESHOLD = 10
-_TOKEN_ROTATION_THROTTLE_WINDOW_S_ENV = "FLEET_TOKEN_ROTATION_THROTTLE_WINDOW_S"  # noqa: S105
-_DEFAULT_TOKEN_ROTATION_THROTTLE_WINDOW_S = 15 * 60.0
-_TOKEN_ROTATION_THROTTLE_DURATION_S_ENV = "FLEET_TOKEN_ROTATION_THROTTLE_DURATION_S"  # noqa: S105
-_DEFAULT_TOKEN_ROTATION_THROTTLE_DURATION_S = 15 * 60.0
+# `.../token`: an actual signature/nonce guess -- same tight limit as registration.
+# P6.1's token-rotation challenge/token pair has its own, independent budget (not shared
+# with `_THROTTLE_PURPOSE_TOKEN`, same "each purpose needs its own budget" reasoning
+# `0008_device_registration_tokens.py` already states), same tight limit as ordinary token
+# issuance. Both are constants, not environment variables (card AC4045E5): no test and no
+# simulation shortens them, and Swarm never passed them through.
+_TOKEN_THROTTLE = (10, 15 * 60.0, 15 * 60.0)
 
 
 def _registration_throttle_config(purpose: str) -> tuple[int, float, float]:
-    """`(threshold, window_s, duration_s)` for one throttle `purpose`,
-    each independently configurable via its own environment variable
-    (CLAUDE.md: "nothing hard-coded except the security principles")."""
+    """`(threshold, window_s, duration_s)` for one throttle `purpose`. Registration and
+    challenge keep their environment variables (tests shorten them); token issuance and
+    token rotation are constants."""
 
     if purpose == _THROTTLE_PURPOSE_CHALLENGE:
         return (
@@ -1856,35 +1807,8 @@ def _registration_throttle_config(purpose: str) -> tuple[int, float, float]:
                 )
             ),
         )
-    if purpose == _THROTTLE_PURPOSE_TOKEN:
-        return (
-            int(os.environ.get(_TOKEN_THROTTLE_THRESHOLD_ENV, _DEFAULT_TOKEN_THROTTLE_THRESHOLD)),
-            float(os.environ.get(_TOKEN_THROTTLE_WINDOW_S_ENV, _DEFAULT_TOKEN_THROTTLE_WINDOW_S)),
-            float(
-                os.environ.get(_TOKEN_THROTTLE_DURATION_S_ENV, _DEFAULT_TOKEN_THROTTLE_DURATION_S)
-            ),
-        )
-    if purpose == _THROTTLE_PURPOSE_TOKEN_ROTATION:
-        return (
-            int(
-                os.environ.get(
-                    _TOKEN_ROTATION_THROTTLE_THRESHOLD_ENV,
-                    _DEFAULT_TOKEN_ROTATION_THROTTLE_THRESHOLD,
-                )
-            ),
-            float(
-                os.environ.get(
-                    _TOKEN_ROTATION_THROTTLE_WINDOW_S_ENV,
-                    _DEFAULT_TOKEN_ROTATION_THROTTLE_WINDOW_S,
-                )
-            ),
-            float(
-                os.environ.get(
-                    _TOKEN_ROTATION_THROTTLE_DURATION_S_ENV,
-                    _DEFAULT_TOKEN_ROTATION_THROTTLE_DURATION_S,
-                )
-            ),
-        )
+    if purpose in (_THROTTLE_PURPOSE_TOKEN, _THROTTLE_PURPOSE_TOKEN_ROTATION):
+        return _TOKEN_THROTTLE
     return (
         int(
             os.environ.get(

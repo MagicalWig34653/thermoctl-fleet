@@ -959,6 +959,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .settings-field{display:grid;align-content:start;gap:5px;min-width:0}
 .settings-field input,.settings-field select{width:100%}
 .settings-field input:disabled{opacity:1;color:var(--fleet-muted-text);background:var(--muted)}
+.settings-field--invalid input{border-color:var(--danger);outline:2px solid var(--danger);outline-offset:0}
+.settings-field--invalid .field-help{color:var(--danger)}
 .field-help{font-size:.875rem;color:var(--fleet-muted-text);overflow-wrap:anywhere}
 .settings-field .settings-clear{display:flex;align-items:center;gap:8px;font-size:.875rem}
 .settings-field .settings-clear input{width:auto}

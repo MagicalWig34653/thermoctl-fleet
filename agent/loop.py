@@ -4467,12 +4467,12 @@ def create_backup(
         db_snapshot_path.unlink(missing_ok=True)
 
 
-def _read_backup_upload_chunks(path: Path, *, chunk_size: int = 1 << 20) -> Iterator[bytes]:
-    """Streams `path` in fixed-size chunks -- `upload_backup`'s own request
-    body, so the encrypted (or plain JSON) artifact is never fully
-    materialized as one `bytes` object in memory before being sent, for the
-    same "a few megabytes should not mean a few megabytes of RAM" reasoning
-    `_sha256_of_file` already applies to hashing."""
+def _read_upload_chunks(path: Path, *, chunk_size: int = 1 << 20) -> Iterator[bytes]:
+    """Streams `path` in fixed-size chunks -- the request body of
+    `upload_backup` and `upload_diagnostic_bundle`, so the encrypted (or plain
+    JSON) artifact is never fully materialized as one `bytes` object in memory
+    before being sent, for the same "a few megabytes should not mean a few
+    megabytes of RAM" reasoning `_sha256_of_file` already applies to hashing."""
 
     with path.open("rb") as handle:
         while True:
@@ -4484,7 +4484,7 @@ def _read_backup_upload_chunks(path: Path, *, chunk_size: int = 1 << 20) -> Iter
 
 def upload_backup(client: httpx.Client, artifact: BackupArtifact) -> BackupUploadAccepted:
     """`POST /v1/backups` (P5.5a) -- streams `artifact.path` as the raw
-    request body (`_read_backup_upload_chunks`), `kind`/`content_hash` as
+    request body (`_read_upload_chunks`), `kind`/`content_hash` as
     query parameters (mirrors `fleet.app.upload_backup`'s own documented
     reasoning for why the metadata is not wrapped around the bytes as
     JSON). Raises `httpx.HTTPError` (via `raise_for_status`) on anything
@@ -4495,7 +4495,7 @@ def upload_backup(client: httpx.Client, artifact: BackupArtifact) -> BackupUploa
     response = client.post(
         "/v1/backups",
         params={"kind": str(artifact.kind), "content_hash": artifact.content_hash},
-        content=_read_backup_upload_chunks(artifact.path),
+        content=_read_upload_chunks(artifact.path),
         headers={"Content-Type": "application/octet-stream"},
     )
     response.raise_for_status()
@@ -4876,22 +4876,6 @@ def create_diagnostic_bundle(
         tar_path.unlink(missing_ok=True)
 
 
-def _read_diagnostic_bundle_upload_chunks(
-    path: Path, *, chunk_size: int = 1 << 20
-) -> Iterator[bytes]:
-    """Streams `path` in fixed-size chunks -- identical shape to
-    `_read_backup_upload_chunks`, kept as its own small function rather
-    than reusing that one directly so a future change to either upload's
-    own chunking need not accidentally couple the two."""
-
-    with path.open("rb") as handle:
-        while True:
-            chunk = handle.read(chunk_size)
-            if not chunk:
-                return
-            yield chunk
-
-
 def upload_diagnostic_bundle(
     client: httpx.Client, command_id: str, artifact: DiagnosticBundleArtifact
 ) -> DiagnosticBundleUploadAccepted:
@@ -4907,7 +4891,7 @@ def upload_diagnostic_bundle(
     response = client.post(
         f"/v1/commands/{command_id}/bundle",
         params={"content_hash": artifact.content_hash},
-        content=_read_diagnostic_bundle_upload_chunks(artifact.path),
+        content=_read_upload_chunks(artifact.path),
         headers={"Content-Type": "application/octet-stream"},
     )
     response.raise_for_status()

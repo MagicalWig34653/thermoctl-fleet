@@ -32,7 +32,7 @@ from fleet.ui_inventory import (
     build_inventory_view,
 )
 from protocol.inventory import ApartmentState, DeviceLifecycle
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import assign_device, ensure_admin_role, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 
@@ -140,9 +140,7 @@ def test_build_inventory_view_shows_the_current_device_for_an_apartment(
         image_version="2026.1",
         watchdog_version="0.1.0",
     )
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-1", "house7-a03")
 
     view = build_inventory_view(storage, None)
 
@@ -1349,11 +1347,8 @@ def _make_apartment_with_device(
 ) -> None:
     """Mirrors `tests/test_storage.py::_make_apartment_with_device` --
     a fully commissioned apartment with an `in_service` device and an open
-    assignment (P4.2/P4.2b are not built yet, so this package's own tests
-    reach into `DeviceRecord.state` directly for a state P4.1 has no route
-    to set, the same way this file's own filter tests already do)."""
-
-    from fleet.storage import DeviceRecord
+    assignment, reached over the real path (`assign_device`: prepare,
+    report, confirm)."""
 
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(
@@ -1365,13 +1360,7 @@ def _make_apartment_with_device(
         device_id, model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    with storage.session() as session:
-        record = session.get(DeviceRecord, device_id)
-        assert record is not None
-        record.state = "in_service"
-    storage.create_assignment(
-        device_id, apartment_id, datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, device_id, apartment_id)
 
 
 def test_replace_device_form_unauthenticated_redirects_to_login(client: TestClient) -> None:
@@ -1592,15 +1581,7 @@ def test_replace_device_submit_old_token_gets_403_on_a_real_heartbeat(
         "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    from fleet.storage import DeviceRecord
-
-    with storage.session() as session:
-        record = session.get(DeviceRecord, "sn-1")
-        assert record is not None
-        record.state = "in_service"
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-1", "house7-a03")
     assert storage.get_apartment_token_hash("house7-a03") == hash_token(old_token)
 
     csrf_token = _login_and_get_csrf(
@@ -1775,6 +1756,7 @@ def test_replace_device_submit_missing_expected_assignment_id_rerenders_with_a_m
     docstring)."""
 
     _make_apartment_with_device(storage)
+    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/apartments/house7-a03/replace-device"
     )
@@ -1790,7 +1772,9 @@ def test_replace_device_submit_missing_expected_assignment_id_rerenders_with_a_m
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+        e.id for e in device_log_before
+    ]
 
 
 def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with_a_message(
@@ -1800,6 +1784,7 @@ def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with
     integer -- e.g. a tampered hidden field."""
 
     _make_apartment_with_device(storage)
+    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/apartments/house7-a03/replace-device"
     )
@@ -1820,7 +1805,9 @@ def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+        e.id for e in device_log_before
+    ]
 
 
 def test_device_state_submit_wrong_csrf_is_403(

@@ -2,10 +2,12 @@
 # Closes Fleet's published port for everyone but the reverse proxy (the port speaks plain HTTP).
 # Not part of Todolino's deploy template: Fleet-specific. It touches only that port, never SSH.
 #
-#   deploy/swarm/firewall.sh apply --proxy IP[,IP/Netz]|lokal [--port N]   set the rule (kept after a reboot)
+#   deploy/swarm/firewall.sh apply --proxy IP[,IP/Netz]|lokal [--port N[,N]]   set the rule (kept after a reboot)
+#                              if that fails, the rule from before stays in force
 #   deploy/swarm/firewall.sh status     is it set, and how many packets were turned away
 #   deploy/swarm/firewall.sh remove     open the port again
 #   deploy/swarm/firewall.sh proxy      the address the rule lets through
+#   deploy/swarm/firewall.sh port       the port(s) the rule closes (two while PUBLISHED_PORT changes)
 #   deploy/swarm/firewall.sh dropped    number of packets turned away
 #
 # Each swarm node needs it: run `apply` on every node. `lokal` = the proxy runs on this machine.
@@ -39,17 +41,20 @@ installed() { # key -> value from the header of the installed script
 }
 
 case "$command" in
-  proxy) installed proxy; exit 0 ;;
+  proxy|port) installed "$command"; exit 0 ;;
   -h|--help|help) usage; exit 0 ;;
   apply|status|remove|dropped) ;;
   *) usage >&2; exit 64 ;;
 esac
 
 if [ "$command" = apply ]; then
-  { [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ]; } || die "Port 1-65535, nicht '$PORT'"
+  [[ "$PORT" =~ ^[0-9]{1,5}(,[0-9]{1,5})*$ ]] || die "Port 1-65535, nicht '$PORT'"
+  for port in ${PORT//,/ }; do
+    { [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || die "Port 1-65535, nicht '$port'"
+  done
   [[ "$PROXY" == lokal || "$PROXY" == local || "$PROXY" =~ ^[0-9a-fA-F.:/,]+$ ]] ||
     die "Proxy als IP-Adresse oder Netz (mehrere mit Komma) oder 'lokal' angeben: --proxy 192.168.1.5"
-  [[ ",$PROXY," != */0,* ]] || die "Ein Netz mit /0 lässt alle durch; die Adresse des Proxys angeben."
+  [[ ! "$PROXY" =~ /(0+|0\.0\.0\.0|::)(,|$) ]] || die "Ein Netz mit /0 lässt alle durch; die Adresse des Proxys angeben."
   [ "$PROXY" != local ] || PROXY=lokal
 fi
 
@@ -68,12 +73,12 @@ families() { # the tools that work here
     if command -v "$ipt" >/dev/null 2>&1 && "$ipt" -w -nL >/dev/null 2>&1; then echo "$ipt"; fi
   done
 }
-unhook() { # ipt: remove every jump into our chain (any port from earlier runs)
+unhook() { # ipt target: remove every jump into that chain (any port from earlier runs)
   local ipt="$1" chain rule
   for chain in DOCKER-USER INPUT; do
     while IFS= read -r rule; do
       case "$rule" in
-        *"-j $CHAIN"*) read -ra parts <<< "${rule#-A }"; "$ipt" -w -D "${parts[@]}" ;;
+        *"-j $2") read -ra parts <<< "${rule#-A }"; "$ipt" -w -D "${parts[@]}" ;;
       esac
     done < <("$ipt" -w -S "$chain" 2>/dev/null || true)
   done
@@ -85,6 +90,25 @@ dropped() {
     total=$((total + n))
   done
   echo "$total"
+}
+swap() { # ipt: the finished chain $CHAIN-NEW takes the place of $CHAIN
+  unhook "$1" "$CHAIN"
+  "$1" -w -F "$CHAIN" 2>/dev/null || true
+  "$1" -w -X "$CHAIN" 2>/dev/null || true
+  "$1" -w -E "$CHAIN-NEW" "$CHAIN"
+}
+adopt() { # ipt: $CHAIN-NEW gets every jump $CHAIN still has, so removing $CHAIN then opens nothing
+  local chain rule
+  for chain in DOCKER-USER INPUT; do
+    while IFS= read -r rule; do
+      case "$rule" in
+        *"-j $CHAIN") read -ra parts <<< "${rule#-A }"; parts[${#parts[@]}-1]="$CHAIN-NEW"; "$1" -w -I "${parts[@]}" ;;
+      esac
+    done < <("$1" -w -S "$chain" 2>/dev/null || true)
+  done
+}
+interrupted() { # ipt: a run stopped between hooking the new chain (only ever a complete one) and renaming it
+  { "$1" -w -S DOCKER-USER; "$1" -w -S INPUT; } 2>/dev/null | grep -q -- "-j $CHAIN-NEW\$"
 }
 hooked() { iptables -w -S DOCKER-USER 2>/dev/null | grep -q -- "-j $CHAIN"; }
 
@@ -99,9 +123,11 @@ case "$command" in
     fi ;;
   remove)
     for ipt in $(families); do
-      unhook "$ipt"
-      "$ipt" -w -F "$CHAIN" 2>/dev/null || true
-      "$ipt" -w -X "$CHAIN" 2>/dev/null || true
+      for chain in "$CHAIN" "$CHAIN-NEW"; do
+        unhook "$ipt" "$chain"
+        "$ipt" -w -F "$chain" 2>/dev/null || true
+        "$ipt" -w -X "$chain" 2>/dev/null || true
+      done
     done
     if [ -d "$SYSTEMD" ] && [ -f "$UNIT" ]; then systemctl disable "$NAME.service" >/dev/null 2>&1 || true; fi
     rm -f -- "$SCRIPT" "$UNIT"
@@ -115,29 +141,42 @@ case "$command" in
       printf '#!/usr/bin/env bash\n# Written by deploy/swarm/firewall.sh; change it there.\n'
       printf '# port=%s\n# proxy=%s\n' "$PORT" "$PROXY"
       printf 'set -eu\nexport PATH="$PATH:/usr/sbin:/sbin"\nCHAIN=%s\n' "$CHAIN"
-      declare -f families unhook
+      declare -f families unhook swap adopt interrupted
+      # A new chain is built next to the one in force; only when it is complete for IPv4 and IPv6 does it take
+      # over. So a rule that cannot be set (`set -e`) leaves the port as closed as it was.
       echo 'for ipt in $(families); do'
-      echo '  "$ipt" -w -N "$CHAIN" 2>/dev/null || "$ipt" -w -F "$CHAIN"'
+      echo '  ! interrupted "$ipt" || { adopt "$ipt"; swap "$ipt"; }'
+      echo '  "$ipt" -w -N "$CHAIN-NEW" 2>/dev/null || "$ipt" -w -F "$CHAIN-NEW"'
       # this machine and its containers (the health check, a proxy running here)
-      echo '  for i in lo docker0 docker_gwbridge br-+; do "$ipt" -w -A "$CHAIN" -i "$i" -j RETURN; done'
+      echo '  for i in lo docker0 docker_gwbridge br-+; do "$ipt" -w -A "$CHAIN-NEW" -i "$i" -j RETURN; done'
       if [ "$PROXY" != lokal ]; then
         IFS=, read -ra addresses <<< "$PROXY"
         for address in "${addresses[@]}"; do
           [ -n "$address" ] || continue
           case "$address" in *:*) family=ip6tables ;; *) family=iptables ;; esac
-          printf '  [ "$ipt" != %s ] || "$ipt" -w -A "$CHAIN" -s %s -j RETURN\n' "$family" "$address"
+          printf '  [ "$ipt" != %s ] || "$ipt" -w -A "$CHAIN-NEW" -s %s -j RETURN\n' "$family" "$address"
         done
       fi
-      echo '  "$ipt" -w -A "$CHAIN" -j DROP'
-      echo '  unhook "$ipt"'
+      echo '  "$ipt" -w -A "$CHAIN-NEW" -j DROP'
+      echo 'done'
+      echo 'for ipt in $(families); do'
       # published by Docker (DNAT, hence the original port) or listening on the host itself
-      printf '  ! "$ipt" -w -nL DOCKER-USER >/dev/null 2>&1 ||\n'
-      printf '    "$ipt" -w -I DOCKER-USER -p tcp -m conntrack --ctorigdstport %s --ctdir ORIGINAL -j "$CHAIN"\n' "$PORT"
-      printf '  "$ipt" -w -I INPUT -p tcp --dport %s -j "$CHAIN"\n' "$PORT"
+      for port in ${PORT//,/ }; do
+        printf '  ! "$ipt" -w -nL DOCKER-USER >/dev/null 2>&1 ||\n'
+        printf '    "$ipt" -w -I DOCKER-USER -p tcp -m conntrack --ctorigdstport %s --ctdir ORIGINAL -j "$CHAIN-NEW"\n' "$port"
+        printf '  "$ipt" -w -I INPUT -p tcp --dport %s -j "$CHAIN-NEW"\n' "$port"
+      done
+      echo '  swap "$ipt"'
       echo 'done'
     } > "$SCRIPT.new"
-    chmod 755 "$SCRIPT.new"; mv -- "$SCRIPT.new" "$SCRIPT"
-    "$SCRIPT" || die "Die Regel ließ sich nicht setzen. Zurücknehmen: deploy/swarm/firewall.sh remove"
+    chmod 755 "$SCRIPT.new"
+    # Installed (and so run after a reboot) only once it has worked.
+    if ! "$SCRIPT.new"; then
+      rm -f -- "$SCRIPT.new"
+      [ ! -f "$SCRIPT" ] || die "Die Regel ließ sich nicht setzen (Meldung darüber); die bisherige Regel bleibt in Kraft."
+      die "Die Regel ließ sich nicht setzen (Meldung darüber); es ist keine Regel gesetzt."
+    fi
+    mv -- "$SCRIPT.new" "$SCRIPT"
     if [ -d "$SYSTEMD" ]; then
       mkdir -p "$UNITS"
       cat > "$UNIT" <<EOF

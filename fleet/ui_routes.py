@@ -2904,17 +2904,9 @@ def rollout_cancel_submit(
     )
 
 
-# P5.5b, owner decision 2026-09-28: "expiry (15 min, configurable)". Env
-# var, not hard-coded, per CLAUDE.md's own "nothing hard-coded" rule
-# applied throughout this codebase to every timing/threshold constant.
-_RESTORE_KEY_BLOCK_TTL_S_ENV = "FLEET_RESTORE_KEY_BLOCK_TTL_S"  # noqa: S105
-_DEFAULT_RESTORE_KEY_BLOCK_TTL_S = 15 * 60.0
-
-
-def _restore_key_block_ttl_s() -> float:
-    return float(
-        os.environ.get(_RESTORE_KEY_BLOCK_TTL_S_ENV, _DEFAULT_RESTORE_KEY_BLOCK_TTL_S)
-    )
+# P5.5b, owner decision 2026-09-28: expiry 15 min. A constant (card AC4045E5): the
+# project rule "nothing hard-coded" means identifiers, addresses and credentials.
+RESTORE_KEY_BLOCK_TTL_S = 15 * 60.0
 
 
 @router.post("/apartments/{apartment_id:path}/restore")
@@ -2983,7 +2975,7 @@ def apartment_restore_create(
             key_block,
             ui_username=authenticated.user.username,
             now=datetime.now(UTC),
-            ttl_s=_restore_key_block_ttl_s(),
+            ttl_s=RESTORE_KEY_BLOCK_TTL_S,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error

@@ -6,6 +6,75 @@
 leerer `allowCredentials`-Liste. Folge für alte Passkeys ohne „resident key“: siehe `docs/entscheidungen.md`.
 Im CI-Job mit Chromium läuft jetzt auch `tests/test_ui_passkey_browser.py`.
 
+## 2026-12-14: Nachbesserung zur Abnahme von AC4045E5
+
+Sechs Befunde der Abnahme. (1) `FLEET_UI_LOCKOUT_WINDOW_S`, `FLEET_UI_IP_THROTTLE_WINDOW_S` und
+`FLEET_UI_IP_THROTTLE_DURATION_S` waren Umgebungsvariablen, obwohl nichts sie setzt (Tests übergeben das Fenster als
+Argument): jetzt Konstanten in `fleet/ui_auth.py` (24 h, 15 min, 15 min). Der Block `# --- test ---` der Vorlage nennt
+nur noch Variablen, die ein Test, `tools/sim` oder Smoke setzt; ein Test prüft das je Name. (2) `deploy/swarm/stack.yaml`
+reicht die vier Aufbewahrungsfristen jetzt durch: ein Wert in `.env` wirkt mit Compose (`env_file`) und mit Swarm
+(`read_env` plus Stack) gleich; ein Test spielt beide Wege durch und prüft, dass der Stack jede Server-Einstellung
+außer den Geheimnissen nennt. (3) Eine ungültige Frist nennt Feld und Bereich („ganze Zahl von 1 bis 3650“), das Feld
+ist markiert (`aria-invalid`, roter Rand, „Ungültig.“ in der Hilfe, Fokus). (4) Die Hilfe aller vier Fristen sagt, dass
+Fleet ältere Daten beim nächsten stündlichen Lauf endgültig löscht, und nennt den Bereich. (5) Die öffentliche Doku
+(`site/assets/js/docs.js`) bietet keine Test-Variablen mehr an; ein Test prüft das. (8) Der Untertitel der Seite nennt
+die Aufbewahrung.
+
+## 2026-12-14: Interne Stellschrauben als Konstanten, Aufbewahrungsfristen in den Einstellungen (Karte AC4045E5, Pflege-Befund 2)
+
+Zehn Umgebungsvariablen sind Konstanten: Poll-Takt (`COMMANDS_POLL_INTERVAL_S`, 1 s) und Wiederverbindungshinweis
+(`COMMANDS_SSE_RETRY_MS`, 5000 ms) des Befehlskanals, Aufräumtakt (60 s) und Lebensdauer (15 min) der Wiederherstellung,
+Drosselung von Token-Ausgabe und Token-Rotation (je 10 Versuche, 15 min Fenster, 15 min Sperre). Compose las sie aus
+`.env`, Swarm reichte sie nie durch. Bleiben, weil Tests, `tools/sim` oder Smoke sie setzen: Takte von Alarm, Aufräumen
+und Rollout, Drosselung von Registrierung, Challenge und Anmeldung, Sitzungsdauer, Größengrenzen der Herzschläge,
+Wartezeiten des Wartungs-MCP, SSE-Ping. Sie stehen nicht mehr in den Betriebsblöcken von `.env.example`, sondern im
+Block `# --- test ---`, den Setup und Server-Menü überspringen. Die vier Aufbewahrungsfristen (Herzschläge 90, Störungen
+365, Logs 14, Diagnosepakete 14 Tage) sind Felder in `fleet/server_settings.py` und stehen in der Oberfläche unter
+Einstellungen, Aufbewahrung (1 bis 3650 Tage). Die Aufräumschleifen lesen sie bei jedem Lauf
+(`server_settings.retention_days`), eine Änderung gilt also ohne Neustart; ein Wert in `.env` hat Vorrang und sperrt das
+Feld. Kein Deploy.
+
+## 2026-12-14: Test-Zweitweg `create_assignment` gelöscht (Karte 0DE1BB96, Pflege-Befund 1)
+
+`Storage.create_assignment` war ein öffentlicher Weg zu einer Zuordnung ohne Gerätezustand, Registrierung und
+Prüfcode; keine Route rief ihn, nur Tests. Methode gelöscht. Die Tests ordnen jetzt über `assign_device` in
+`tests/conftest.py` zu (vorbereiten, Meldung des Geräts, `confirm_device`): das Gerät ist danach `in_service`, das
+Audit-Protokoll hat zwei Gerätezeilen mehr als früher (`prepared`, `reported` -> `in_service`). Die Index-Tests in
+`tests/test_storage.py` legen den offenen Datensatz direkt an und erwarten `IntegrityError`. Kein Deploy.
+
+## 2026-12-14: Drei Doppelwege entfernt (Karte 42AEB2BF, Pflege-Befund 3)
+
+`agent/loop.py`: ein Upload-Leser (`_read_upload_chunks`) für Sicherung und Diagnosepaket statt zwei gleicher.
+`fleet/ui_external.py`: `build_row` hat die Vorgabewerte als Parameter-Vorgabe (`DEFAULT_EXTERNAL_STALE`,
+`DEFAULT_BACKUP_STALE`), liest die Umgebung nicht mehr; die Aufrufer geben die Grenzwerte aus den Einstellungen mit.
+`fleet/ui_zigbee.py`: `foreign_crossings` steht nur noch im Test (`tests/test_ui_zigbee_layout.py`). Kein sichtbarer
+Unterschied; `tests/test_doppelwege.py` hält die drei Punkte fest.
+
+## 2026-12-14: deploy-Branch deckt jede Exportdatei ab, Compose-Rauchtest in der CI (Karte 1394B529)
+
+`deploy-branch.yml` `paths:` nennt jetzt auch `docs/EINRICHTUNG.md` und `docs/PROXY.md`; `scripts/check-deploy.py`
+lehnt eine Exportquelle außerhalb von `paths` ab. `docker.yml` hat den Job `compose` (amd64 und arm64):
+`tools/compose-check.sh` startet den Stack aus den exportierten Dateien mit `setup.sh` und `update.sh` ohne
+Handänderung und fragt `/healthz` ab; das Publizieren wartet darauf. Kein Server-Deploy.
+
+## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab, Anleitung lädt aus dem Release (Pflege-Runden f-67e74584, Karte 33FBA42E)
+
+`image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
+sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` prüft für jeden Upload Frist 1–3 Tage
+und „nur bei rotem Lauf oder von einem späteren Job geladen“. Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen
+heruntergeladen werden; dauerhaft liegt es nur am Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+Die Aufbau-Anleitung lädt das Abbild deshalb aus dem Release v0.5.0 (`gh release download`), nicht mehr aus einem
+Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
+
+## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
+
+`deploy/swarm/firewall.sh apply` tauscht die Kette erst, wenn die neue vollständig ist; scheitert es (z. B. Adresse
+`1.2.3.400`), bleibt die alte Sperre samt DROP, auch nach einem Neustart. Ändert sich `PUBLISHED_PORT`, sperrt der
+Rollout vorher alten und neuen Port und danach nur den neuen. `setup.sh` setzt bei falscher neuer Proxy-Adresse die
+vorige Regel wieder statt sie zu entfernen. Kommt keine neue Regel zustande (Tippfehler, leer, abgelehnt), sagt
+die Schlussliste, dass die bisherige gilt, nicht „für alle offen“ (Abnahme f-8a5c9602 B2). Weitere Swarm-Knoten: Regel dort selbst nachziehen (Hinweis im Lauf).
+Kein Server-Deploy.
+
 ## 2026-12-13: Mit Passkey anmelden, ohne Benutzername und Passwort (Karte 9F48F785)
 
 Der Knopf „Mit Passkey anmelden“ auf der Anmeldeseite fragt nach nichts und gilt von überall
@@ -11372,10 +11441,10 @@ therefore structurally impossible to violate, not merely validated
 away)/`get_device`/`list_devices`; `get_current_assignment`/
 `get_current_device_for_apartment` (two queries, not a join, mirroring
 `get_house_overview`'s existing "acceptable for a handful of apartments"
-reasoning); `create_assignment` (not used by any P4.1 route -- P4.2's
-"confirm device registration" flow will call it -- provided here so the
-two partial unique indexes have a tested entry point, including under
-concurrency, see above); `list_audit_log_for_entity`.
+reasoning); `list_audit_log_for_entity`. (`create_assignment`, which
+P4.1 provided as a test entry point for the two partial unique indexes,
+is gone since card 0DE1BB96: an assignment arises only through
+`confirm_device`.)
 
 **UI (`fleet/ui_inventory.py`, `fleet/ui_routes.py`, `fleet/templates/ui/
 {inventory,inventory_apartment_edit}.html`, `fleet/static/ui/
@@ -11575,8 +11644,8 @@ Python 3.13.14, SQLAlchemy 2.1.1, mypy 2.3.1) -- both clean.
 **Open points, left for later packages, not invented here:**
 
 - **P4.2/P4.2b/P4.3** (prepare/confirm/replace/state, device-side Ed25519
-  registration) are not built -- `Storage.create_assignment` exists and is
-  tested, but no `/ui` route calls it yet.
+  registration) are not built -- at the time. (Built since; the old
+  `Storage.create_assignment` is gone, card 0DE1BB96.)
 - **No bulk "assign an existing (legacy) apartment to a property" tool.**
   A legacy apartment's `property_id` stays `NULL` until someone edits it
   through a future package -- P4.1's own "edit apartment" form does not

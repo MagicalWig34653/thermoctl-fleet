@@ -43,9 +43,9 @@ def on_server(command: str, check: bool = True) -> subprocess.CompletedProcess[s
     return docker("exec", SERVER, "sh", "-c", command, check=check)
 
 
-def reaches(client: str) -> bool:
+def reaches(client: str, port: str = PORT) -> bool:
     return docker("exec", client, "wget", "-q", "-T", "4", "-O", "-",
-                  f"http://{SERVER}:{PORT}/healthz", check=False).returncode == 0
+                  f"http://{SERVER}:{port}/healthz", check=False).returncode == 0
 
 
 def address(container: str) -> str:
@@ -71,7 +71,8 @@ def swarm() -> Iterator[None]:
         on_server("mkdir -p /srv && echo ok > /srv/healthz")
         on_server("docker service create --name web --publish 28000:80 "
                   "--mount type=bind,source=/srv,target=/www busybox:stable httpd -f -p 80 -h /www")
-        docker("cp", str(ROOT / "deploy/swarm/firewall.sh"), f"{SERVER}:/firewall.sh")
+        for script in ("firewall.sh", "lib.sh"):
+            docker("cp", str(ROOT / "deploy/swarm" / script), f"{SERVER}:/{script}")
         for _ in range(60):
             if reaches(OTHER):
                 break
@@ -111,3 +112,54 @@ def test_only_the_proxy_reaches_the_port_until_the_rule_is_removed(swarm: None) 
 
     firewall("remove")
     assert reaches(PROXY) and reaches(OTHER)
+
+
+def follow(function: str, port: str) -> None:
+    """What the rollout calls (`scripts/swarm-deploy.sh`, `update.sh`) when the port changed."""
+    on_server(f"bash -euc 'die() {{ echo \"$*\" >&2; exit 1; }}; SCRIPT_DIR=/; . /lib.sh; "
+              f"PUBLISHED_PORT={port}; {function}'")
+
+
+def test_a_failed_apply_keeps_the_block(swarm: None) -> None:
+    firewall(f"apply --proxy {address(PROXY)} --port {PORT}")
+    broken = on_server(f"bash /firewall.sh apply --proxy 1.2.3.400 --port {PORT}", check=False)
+    assert broken.returncode != 0
+    assert reaches(PROXY)
+    assert not reaches(OTHER)
+    # and after a restart of Docker or a reboot
+    on_server("/usr/local/sbin/thermoctl-fleet-firewall")
+    assert reaches(PROXY) and not reaches(OTHER)
+    firewall("remove")
+
+
+def test_the_rule_follows_a_changed_port(swarm: None) -> None:
+    firewall(f"apply --proxy {address(PROXY)} --port {PORT}")
+    try:
+        follow("firewall_widen", "29000")
+        on_server("docker service update --publish-rm 28000 --publish-add 29000:80 web >/dev/null")
+        for _ in range(60):
+            if reaches(PROXY, "29000"):
+                break
+            time.sleep(1)
+        assert reaches(PROXY, "29000")
+        assert not reaches(OTHER, "29000")
+        follow("firewall_narrow", "29000")
+        assert reaches(PROXY, "29000") and not reaches(OTHER, "29000")
+        assert firewall("port").strip() == "29000"
+    finally:
+        firewall("remove")
+        on_server("docker service update --publish-rm 29000 --publish-add 28000:80 web >/dev/null")
+
+
+def test_a_run_interrupted_between_the_hooks_is_finished_without_opening(swarm: None) -> None:
+    firewall(f"apply --proxy {address(PROXY)} --port {PORT}")
+    # the state a killed run leaves: the new chain is complete but hooked into DOCKER-USER only
+    new = "FLEET-FIREWALL-NEW"
+    on_server(f"iptables -N {new} && iptables -A {new} -s {address(PROXY)} -j RETURN && "
+              f"iptables -A {new} -j DROP && iptables -I DOCKER-USER -p tcp -m conntrack "
+              f"--ctorigdstport {PORT} --ctdir ORIGINAL -j {new}")
+    on_server("/usr/local/sbin/thermoctl-fleet-firewall")
+    rules = on_server("iptables -S").stdout
+    assert new not in rules and rules.count("-j FLEET-FIREWALL\n") == 2
+    assert reaches(PROXY) and not reaches(OTHER)
+    firewall("remove")

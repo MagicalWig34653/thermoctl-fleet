@@ -6,6 +6,41 @@
 
 # Entscheidungen
 
+## 2026-12-14: Interne Takte und Drosselungen sind Konstanten, Aufbewahrungsfristen Server-Einstellungen (Karte AC4045E5)
+
+- Entscheidung: Eine Umgebungsvariable bleibt nur, wenn ein Test, `tools/sim` oder Smoke sie setzt oder ein Betreiber sie
+  braucht (Adresse, Zugangsdaten, Ablage, Alarmkanal). Zehn Variablen wurden Konstanten (Befehlskanal-Takt und -Retry,
+  Restore-Frist und -Aufräumtakt, Token- und Rotations-Drosselung). Die vier Aufbewahrungsfristen sind Felder in
+  `fleet/server_settings.py` (Oberfläche, Umgebung hat Vorrang wie bei EAB78E5A) und werden bei jedem Lauf gelesen. Die
+  Variablen für Tests und Simulation stehen im Block `# --- test ---` am Ende von `.env.example`.
+- Grund: Compose las die Werte aus `.env`, Swarm reichte sie nie durch: zwei Wege, zwei Verhalten. „Nichts fest
+  einprogrammiert“ in der Projekt-CLAUDE.md meint Kennungen, Adressen und Zugangsdaten, nicht Takte. Die Fristen ändern
+  sich im Betrieb (Speicherplatz, Datenschutz) und gehören deshalb in die Oberfläche, nicht in eine Datei, die ein
+  Rollout braucht. Ändert jemand eine Frist nach unten, löscht der nächste Lauf ältere Daten; die Hilfe am Feld sagt das.
+- Nachtrag nach der Abnahme: Auch die drei Fenster der Anmeldedrosselung (`LOCKOUT_WINDOW_S`, `IP_THROTTLE_WINDOW_S`,
+  `IP_THROTTLE_DURATION_S`) sind Konstanten, weil nichts sie setzt. `stack.yaml` reicht die vier Fristen durch, damit
+  ein Wert in `.env` mit Compose und Swarm gleich wirkt. Die Hilfe aller vier Felder nennt das endgültige Löschen und
+  den Bereich 1 bis 3650 jetzt wirklich (vorher nur bei Herzschlägen).
+
+## 2026-12-14: Eine Zuordnung entsteht nur durch die Bestätigung der Geräte-Anmeldung (Karte 0DE1BB96)
+
+- Entscheidung: `Storage.create_assignment` ist gelöscht, nicht als Testhilfe behalten. Tests ordnen über
+  `assign_device` (`tests/conftest.py`) zu: vorbereiten, Meldung, `confirm_device`. Nur die Index-Tests und der
+  Grenzfall „Gerät hat schon eine offene Zuordnung anderswo“ legen Zeilen direkt an.
+- Grund: Der Zweitweg hatte weder Gerätezustand noch Prüfcode noch Token-Behandlung; ein Test, der darüber
+  zuordnet, prüft nicht das, was im Betrieb läuft. Kein toter Pfad im Produktivcode.
+
+## 2026-12-14: Drei Doppelwege entfernt statt behalten (Karte 42AEB2BF, Pflege-Befund 3)
+
+- Entscheidung: Ein Upload-Leser im Agent (`_read_upload_chunks`); `build_row` nimmt Grenzwerte als Parameter mit den Konstanten aus `server_settings` als Vorgabe und liest die Umgebung nicht; `foreign_crossings` lebt im Test.
+- Grund: Die zwei Leser waren gleich und „nicht koppeln“ war nur Vorsorge; die Umgebung neben den Einstellungen (`_status_limits`) war eine zweite Quelle, die nur Tests nutzten; `foreign_crossings` hatte keinen Produktaufrufer. `tests/test_doppelwege.py` wacht darüber.
+
+## 2026-12-14: CI-Artefakte höchstens 3 Tage, ungeladene Uploads entfallen (Brain 9.12., Pflege-Runde f-67e74584)
+
+- Entscheidung: `retention-days: 3` in `image.yml`; die Uploads in `go.yml` sind gelöscht statt mit
+  `continue-on-error` behalten.
+- Grund: GitHub-Actions-Speicher war voll. Niemand lädt die Binaries aus `go.yml`; das Abbild baut seine eigenen.
+
 ## 2026-12-13: „Mit Passkey anmelden“ ohne Name und Passwort, von überall; die Netz-Einschränkung entfällt (Karte 9F48F785)
 - Entscheidung: Lino (13.12., „ja“) ersetzt seine Entscheidung vom 3.10. („Passkey allein nur aus bekannten Netzen“). Eigener Knopf auf der Anmeldeseite, `POST /ui/login/passkey/begin` und `/ui/login/passkey`: leere `allowCredentials`, das Konto kommt aus dem Passkey (Credential-ID, `userHandle` muss denselben Besitzer nennen), `userVerification` zwingend und am Server geprüft. Neue Passkeys werden als `resident_key=REQUIRED` angelegt; die Konto-Seite und die Fehlseite sagen bei älteren „Passkey hinzufügen“ (neuen hinzufügen, alten entfernen). Passwort mit Code (oder Passkey als zweitem Faktor) bleibt. `FLEET_UI_PASSWORDLESS_NETWORKS` ist samt Code (`passwordless_networks`, `is_passwordless_network`, `passwordless_client_ip`, Parameter `passwordless`), Vorlage-Hinweis und Doku gelöscht, nicht wirkungslos behalten; ein noch gesetzter Wert wird ignoriert (Wächtertest in `tests/test_ui_webauthn_routes.py`).
 - Grund: Linos Frage „Warum muss man für Passkey einen Benutzernamen eingeben?“. Ein Passkey mit Bestätigung der Person (Fingerabdruck, Gesicht, PIN) ist Besitz plus Wissen/Merkmal; eine Netzgrenze brächte nur die Gefahr, über einen Proxy-Fehler offen zu sein (siehe der alte Sonderfall mit `FLEET_UI_TRUSTED_PROXIES`). Sperre, Drosselung (dasselbe Konto je IP wie das Passwortformular), Sperr-Benachrichtigung und Klon-Erkennung gelten unverändert; jeder Fehler endet auf derselben Seite, so verrät nichts, ob ein Konto existiert.
@@ -13,6 +48,29 @@
 - Security-Review (unabhängig, 13.12.): zwei Befunde behoben. (1) Eine für die Bibliothek unlesbare Assertion (`InvalidJSONStructure`) mit bekannter Credential-ID und passendem Handle war ein 500 statt der einheitlichen Fehlseite und zählte nicht als Fehlversuch; jetzt fängt `_verify_assertion` jede `WebAuthnException`. (2) Passkeys von Konten, die vor dem Aufräumen gelöscht wurden, blieben in der Tabelle; neue Konten (Anlegen und Einladung) löschen vorhandene Passkeys ihrer Konto-Nummer. Abnahme Runde 1 (13.12.): Der Weg „neuen Passkey hinzufügen, alten entfernen“ scheiterte auf dem Gerät mit dem alten Passkey, weil der Server alle vorhandenen als `excludeCredentials` schickte. Das entfällt jetzt (`begin_registration`): ein doppelter Passkey auf einem Gerät ist harmlos und in der Liste entfernbar, ein blockiertes Erneuern nicht. Die Fehlermeldungen beim Hinzufügen nennen Grund und nächsten Schritt. Abnahme Runde 2 (13.12.): Die Bezeichnung ist mit „Passkey“ vorbelegt, alter und neuer Passkey heißen dann gleich. Statt die Bezeichnung zu erzwingen (neue Pflichtfelder, Migration), zeigt jede Zeile in der Liste „Hinzugefügt <Datum, Uhrzeit>“ und „Zuletzt benutzt <Datum, Uhrzeit | noch nie>“ aus den ohnehin gespeicherten Spalten `created_at` und `last_used_at`. Ein 403 beim Start des Hinzufügens bedeutet abgelaufene Identitätsbestätigung; die Meldung sagt das und verlinkt auf den Bestätigungsdialog.
 
 Erledigt mit Karte 272FEDB8 (14.12., oben): `/ui/login/webauthn/begin` nannte zu einem Benutzernamen die echten Credential-IDs.
+
+## 2026-12-14: Abbilder kommen an die Aufbau-Anleitung über das Release, nicht über ein Lauf-Artefakt (Karte 33FBA42E)
+
+- Entscheidung: Die Anleitung lädt das Pi-Abbild mit `gh release download <Tag>` (Datei `*lite.img.xz` und `SHA256SUMS`) und
+  checkt das Flash-Programm am selben Tag aus. Jetzt v0.5.0 (Prüfsumme `40c358db…`, Agent-Digest `sha256:3d24d907`, Stand der
+  Digest aus dem Tag-Lauf 48976256299). Ein neues Abbild heißt ein neuer Tag; Anleitung, Tag, Prüfsumme und Digest ändern sich
+  zusammen mit `tests/test_aufbau_anleitung.py`. Kein Handstart von `image.yml` mehr als Quelle für die Anleitung.
+  Ersetzt „Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590“ (2026-12-08). Der Eintrag zum Lauf bleibt als Verlauf stehen.
+- Alle `upload-artifact`-Schritte: `retention-days` 1–3 (`image.yml`: 3); `go.yml` lädt nichts mehr hoch (f-67e74584 hat die ungeladenen
+  Binär-Uploads entfernt); die Abbilder in `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. Wächter: `tests/test_workflows.py`,
+  `regelwerk_pruefen.py --artefakte`.
+- Grund: Actions-Speicher bei 100 % (Pflege-Runde 13.12.). Ein Lauf-Artefakt mit 1–3 Tagen Aufbewahrung ist für eine Anleitung,
+  die Wochen gültig bleibt, keine Quelle; ein Release-Anhang ist es (die Tag-Läufe v0.4.1 und v0.5.0 haben Abbilder angehängt).
+
+## 2026-12-14: Die Port-Firewall ist nie weniger zu als vorher (Karte 1F47DB01)
+
+- Entscheidung: `firewall.sh apply` baut eine zweite Kette und tauscht erst, wenn sie für IPv4 und IPv6 vollständig
+  ist; das installierte Skript wird erst nach Erfolg ersetzt. Bei geändertem `PUBLISHED_PORT` sperrt
+  `scripts/swarm-deploy.sh` vor dem Rollout alten und neuen Port, `update.sh` nimmt den alten erst nach gutem Rollout
+  heraus. `setup.sh` entfernt eine Regel
+  aus einem früheren Lauf nie; lehnt die öffentliche Adresse den neuen Proxy-Wert ab, gilt die vorige wieder.
+- Grund: Ein Tippfehler leerte die Kette ohne neues DROP, ein Portwechsel ließ den neuen Port offen (Klartext-HTTP,
+  `X-Forwarded-For` fälschbar). Keine zweite Adressprüfung in Bash: was `iptables` ablehnt, ändert nichts.
 
 ## 2026-12-13: Die Netzwerkbuchse ist die Strecke zum Dongle, mit genau einer Firewall-Regel (Karte 5EEFBAB1)
 - Entscheidung: `nftables.conf` erlaubt auf `eth0` (nicht `eth*`) nur TCP 8883 und 8443 an `172.16.0.1`, nur von `172.16.0.2` und `172.20.0.0/28`. Keine DNS-Regel, kein IPv6, keine MAC-Bindung; ein Formtest und eine E2E-Prüfung halten die Regel eng.
@@ -581,3 +639,7 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 - Entscheidung: Healthcheck, Überwachung, Rollback, Neustartregel und Netz `internal` in `deploy/swarm/stack.yaml` wie bei Todolino (einzige Abweichung `order: stop-first`). Leere `FLEET_PUBLIC_URL`/`FLEET_UI_TRUSTED_PROXIES` meldet `settings.sh --check` als Warnung, nicht als Fehler.
 - Grund: Abweichungen nur mit Grund; `setup.sh` erlaubt „später", ein Fehler hätte jedes „Anwenden" gesperrt.
 - Folge: Ein Rollout dauert gut 1 Minute statt 40 Sekunden; der Swarm-Smoke in `docker.yml` darf 40 statt 25 Minuten laufen.
+
+## 2026-12-14: Compose-Rauchtest geht den Betreiberweg, `paths` deckt den Export (Karte 1394B529)
+- Entscheidung: `tools/compose-check.sh` (Job `compose` in `docker.yml`, amd64 und arm64) kopiert genau die Dateien des deploy-Branches, ruft `setup.sh` und dann `update.sh` ohne Handänderung auf und fragt `/healthz` ab. Ersetzt werden nur Registry-Pull und Registry-Digest (`docker`-Shim), weil das Image lokal gebaut ist. `check-deploy.py` verlangt jede Exportquelle in `paths` von `deploy-branch.yml` (wörtlich oder `verzeichnis/**`).
+- Grund: Ein nacktes `docker compose up` ist kein Betreiberweg: ein neues Volume gehört root, erst `update.sh` (`prepare_volume`) macht es beschreibbar. `docs/EINRICHTUNG.md` und `docs/PROXY.md` fehlten in `paths`, Änderungen daran erreichten `deploy` nicht.

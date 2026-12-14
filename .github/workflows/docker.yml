@@ -34,11 +34,30 @@ jobs:
           docker swarm init --advertise-addr "$interface" >/dev/null
       - run: tools/swarm-check.sh ${{ matrix.arch }}
 
+  # The compose stack exactly as the deploy branch ships it: setup.sh, no hand
+  # edit, then /healthz (card 1394B529).
+  compose:
+    if: github.event.pull_request.draft != true
+    name: Fleet Compose (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/compose-check.sh ${{ matrix.arch }}
+
   # Two images from one repository (README.md, "One repository, two
   # images") -- a matrix instead of two nearly identical jobs.
   build:
     if: github.event.pull_request.draft != true
-    needs: swarm
+    needs: [swarm, compose]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -80,7 +99,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             # latest on every push to main, like sha-<short> (Regelwerk F1,
             # Lino 4.12., C724B1F9), never from a pull request. This job only
-            # runs after the Swarm smoke of both architectures (needs: swarm).
+            # runs after the Swarm and Compose smoke of both architectures (needs).
             # The fallback point is the recorded sha-/digest, not latest:
             # deploy/swarm/update.sh resolves latest to its verified sha- tag.
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}

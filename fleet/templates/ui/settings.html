@@ -3,7 +3,7 @@
 {% block main_class %}{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Einstellungen</h1>
-    <p class="subtitle">Adresse, Anmeldung und Benachrichtigungen für diesen Fleet-Server.</p></div></div>
+    <p class="subtitle">Adresse, Anmeldung, Benachrichtigungen und Aufbewahrung für diesen Fleet-Server.</p></div></div>
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 {% if saved %}<p class="notice notice--success" role="status">Einstellungen gespeichert.</p>{% endif %}
 {% if available %}
@@ -17,7 +17,7 @@
             {% for row in rows %}
             {% set f = row.field %}
             {% set disabled = row.locked or f.kind == "derived" %}
-            <div class="settings-field">
+            <div class="settings-field{% if row.invalid %} settings-field--invalid{% endif %}">
                 <label for="{{ f.name }}">{{ f.label }}</label>
                 {% if f.kind == "tls" and not row.locked %}
                 <select id="{{ f.name }}" name="{{ f.name }}" aria-describedby="{{ f.name }}-info">
@@ -31,6 +31,7 @@
                     {% if f.kind == "number" and f.unit != 1 %}min="0" step="any" inputmode="decimal"{% elif f.kind == "number" %}min="1" step="1"{% endif %}
                     {% if f.secret %}autocomplete="new-password"{% endif %}
                     maxlength="{{ f.length }}" aria-describedby="{{ f.name }}-info"
+                    {% if row.invalid %}aria-invalid="true" autofocus{% endif %}
                     {% if disabled %}disabled{% endif %}>
                 {% endif %}
                 <small class="field-help" id="{{ f.name }}-info">
@@ -38,6 +39,7 @@
                     {% elif f.kind == "derived" %}Aus der öffentlichen Adresse abgeleitet.
                     {% elif f.secret and row.configured %}Gespeichert. Eingabe ersetzt den bisherigen Wert.
                     {% elif f.secret %}Kein Wert gespeichert. {{ f.help }}
+                    {% elif row.invalid %}<strong>Ungültig.</strong> {{ f.help }}
                     {% else %}{{ f.help }}{% endif %}
                 </small>
                 {% if f.secret and row.configured and not row.locked %}
