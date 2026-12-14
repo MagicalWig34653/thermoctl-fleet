@@ -7,12 +7,14 @@ lehnt eine Exportquelle außerhalb von `paths` ab. `docker.yml` hat den Job `com
 `tools/compose-check.sh` startet den Stack aus den exportierten Dateien mit `setup.sh` und `update.sh` ohne
 Handänderung und fragt `/healthz` ab; das Publizieren wartet darauf. Kein Server-Deploy.
 
-## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab (Pflege-Runde f-67e74584)
+## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab, Anleitung lädt aus dem Release (Pflege-Runden f-67e74584, Karte 33FBA42E)
 
 `image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
-sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` hält die Frist fest.
-Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen heruntergeladen werden; dauerhaft liegt es nur am
-Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` prüft für jeden Upload Frist 1–3 Tage
+und „nur bei rotem Lauf oder von einem späteren Job geladen“. Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen
+heruntergeladen werden; dauerhaft liegt es nur am Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+Die Aufbau-Anleitung lädt das Abbild deshalb aus dem Release v0.5.0 (`gh release download`), nicht mehr aus einem
+Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
 
 ## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
 
