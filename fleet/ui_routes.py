@@ -83,7 +83,6 @@ from fleet.ui_auth import (
     ip_throttle_duration_s,
     ip_throttle_threshold,
     ip_throttle_window_s,
-    normalize_username,
     require_permission,
     require_ui_user,
     resolve_client_ip,
@@ -363,29 +362,22 @@ def _reserve_webauthn_begin(
 @router.post("/login/webauthn/begin")
 def login_webauthn_begin(
     request: Request,
-    username: str = Form(...),
     pre_csrf: str = Form(...),
     pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
-    """Starts a passkey authentication ceremony for the login form's
-    "sign in with a passkey" button (P6.2) -- called by `fleet/static/ui
-    /webauthn.js` before `navigator.credentials.get()`, so the browser can
-    be offered exactly this username's own registered credentials (an
-    authenticator/browser filters its UI by `allowCredentials`).
+    """Starts the passkey ceremony for the password form's "Mit Passkey
+    bestätigen" button (the second factor), called by `fleet/static/ui
+    /webauthn.js` before `navigator.credentials.get()`.
 
-    **Deliberately does not check the password or touch the account
-    lock** -- unlike `login_submit`, which performs the actual, throttled,
-    lockout-relevant authentication decision. A WebAuthn credential id is
-    not a secret (it identifies a public key; standard practice, mirrored
-    by every major WebAuthn relying party, is to resolve `allowCredentials`
-    from the username alone). What *is* kept generic here is exactly what
-    the task and P3.0 both already require of a login-adjacent endpoint: an
-    unknown username and a known username with zero registered passkeys
-    produce the identical response shape (`allowCredentials: []`), so this
-    endpoint cannot be used to test "does this username exist" any more
-    precisely than it could already be tested by how a submitted TOTP code
-    behaves.
+    **Names no passkey and takes no username** (card 272FEDB8): this runs
+    before anything is proven, so an `allowCredentials` list for a typed name
+    would hand out real credential ids and tell that the account exists. The
+    list is always empty; the browser offers the discoverable passkeys it
+    holds, and `verify_login_assertion` still refuses one that belongs to a
+    different account than the password. A passkey registered without a
+    resident key (possible only before 2026-12-13) cannot be offered this
+    way -- the code from the authenticator app remains.
 
     **Throttled under its own, separate budget** (2026-10-03 fix, main-
     session review of an earlier version of this fix): each call creates a
@@ -415,8 +407,7 @@ def login_webauthn_begin(
     """
 
     now = _reserve_webauthn_begin(request, storage, pre_csrf, pre_csrf_cookie)
-    user = storage.get_ui_user_by_username(normalize_username(username))
-    options_json = webauthn_auth.begin_login_authentication(storage, user, pre_csrf, now)
+    options_json = webauthn_auth.begin_login_authentication(storage, None, pre_csrf, now)
     return JSONResponse(content=json.loads(options_json))
 
 

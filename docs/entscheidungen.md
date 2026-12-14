@@ -1,3 +1,8 @@
+## 2026-12-14: `/ui/login/webauthn/begin` nennt keine Passkey-Kennungen mehr (Karte 272FEDB8)
+- Entscheidung: Der Weg Passwort plus Passkey bekommt immer leere `allowCredentials`; der Endpunkt nimmt keinen Benutzernamen mehr an. Die Identitätsbestätigung angemeldeter Personen (Konto-Seite) nennt die eigenen Kennungen weiter.
+- Grund: Vor der Anmeldung war die Liste ein Konto-Orakel. Erfundene Kennungen oder eine Passwortprüfung in `begin` wären eine zweite Lösung neben der namenlosen Anmeldung (9F48F785).
+- Folge: Ein vor dem 13.12. ohne „resident key“ angelegter Passkey (praktisch nur Sicherheitsschlüssel) taugt nicht mehr als zweiter Faktor beim Anmelden. Dann Code aus der Authenticator-App, danach Passkey neu hinzufügen; die Meldung sagt das.
+
 # Entscheidungen
 
 ## 2026-12-13: „Mit Passkey anmelden“ ohne Name und Passwort, von überall; die Netz-Einschränkung entfällt (Karte 9F48F785)
@@ -6,7 +11,7 @@
 - Gefunden beim Bau: `remove_ui_user` ließ die Passkeys des Kontos stehen (die Tabelle hat keinen Fremdschlüssel). Bisher harmlos, weil man den Benutzernamen brauchte; mit der Anmeldung aus dem Passkey hätte ein liegengebliebener Passkey den nächsten Inhaber derselben Konto-Nummer angemeldet. Löschen des Kontos löscht jetzt seine Passkeys; ein verwaister Passkey meldet niemanden an.
 - Security-Review (unabhängig, 13.12.): zwei Befunde behoben. (1) Eine für die Bibliothek unlesbare Assertion (`InvalidJSONStructure`) mit bekannter Credential-ID und passendem Handle war ein 500 statt der einheitlichen Fehlseite und zählte nicht als Fehlversuch; jetzt fängt `_verify_assertion` jede `WebAuthnException`. (2) Passkeys von Konten, die vor dem Aufräumen gelöscht wurden, blieben in der Tabelle; neue Konten (Anlegen und Einladung) löschen vorhandene Passkeys ihrer Konto-Nummer. Abnahme Runde 1 (13.12.): Der Weg „neuen Passkey hinzufügen, alten entfernen“ scheiterte auf dem Gerät mit dem alten Passkey, weil der Server alle vorhandenen als `excludeCredentials` schickte. Das entfällt jetzt (`begin_registration`): ein doppelter Passkey auf einem Gerät ist harmlos und in der Liste entfernbar, ein blockiertes Erneuern nicht. Die Fehlermeldungen beim Hinzufügen nennen Grund und nächsten Schritt. Abnahme Runde 2 (13.12.): Die Bezeichnung ist mit „Passkey“ vorbelegt, alter und neuer Passkey heißen dann gleich. Statt die Bezeichnung zu erzwingen (neue Pflichtfelder, Migration), zeigt jede Zeile in der Liste „Hinzugefügt <Datum, Uhrzeit>“ und „Zuletzt benutzt <Datum, Uhrzeit | noch nie>“ aus den ohnehin gespeicherten Spalten `created_at` und `last_used_at`. Ein 403 beim Start des Hinzufügens bedeutet abgelaufene Identitätsbestätigung; die Meldung sagt das und verlinkt auf den Bestätigungsdialog.
 
-Offen, eigener Auftrag: `/ui/login/webauthn/begin` nennt zu einem Benutzernamen die echten Credential-IDs (Konto-Orakel, besteht seit P6.2).
+Erledigt mit Karte 272FEDB8 (14.12., oben): `/ui/login/webauthn/begin` nannte zu einem Benutzernamen die echten Credential-IDs.
 
 ## 2026-12-13: Die Netzwerkbuchse ist die Strecke zum Dongle, mit genau einer Firewall-Regel (Karte 5EEFBAB1)
 - Entscheidung: `nftables.conf` erlaubt auf `eth0` (nicht `eth*`) nur TCP 8883 und 8443 an `172.16.0.1`, nur von `172.16.0.2` und `172.20.0.0/28`. Keine DNS-Regel, kein IPv6, keine MAC-Bindung; ein Formtest und eine E2E-Prüfung halten die Regel eng.

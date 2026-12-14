@@ -264,17 +264,13 @@ def begin_login_authentication(
     storage: Storage, user: UiUserRecord | None, pre_csrf: str, now: datetime,
     *, purpose: str = AUTHENTICATION_PURPOSE,
 ) -> str:
-    """Starts an authentication ceremony for the login second-factor step.
+    """Starts an authentication ceremony.
 
-    **`user=None` (unknown username, or a password that did not verify) is
-    handled identically in shape to a real user with no registered
-    passkeys** -- `allow_credentials=[]` either way -- so this endpoint's
-    response does not itself reveal whether the submitted username/password
-    pair was correct (the generic-failure requirement from P3.0 extends to
-    this new endpoint: see `fleet/ui_routes.py::login_webauthn_begin`). The
-    challenge is still persisted and bound to `pre_csrf` regardless, so the
-    response shape (and the work this function does) is the same in both
-    cases.
+    `user=None` sends `allow_credentials=[]` and looks nothing up: the only
+    form allowed before login (card 272FEDB8). A `user` is passed only for
+    the identity confirmation of somebody already logged in
+    (`fleet.ui_account`), whose own passkeys are then listed, including old
+    ones the browser could not find by itself.
     """
 
     allow_credentials = (

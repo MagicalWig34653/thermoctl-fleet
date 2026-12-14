@@ -101,9 +101,8 @@
       const usernameInput = document.getElementById("username");
       const passwordInput = document.getElementById("password");
       if (!usernameInput.reportValidity() || !passwordInput.reportValidity()) return;
-      const username = usernameInput.value;
       const preCsrf = form.querySelector('input[name="pre_csrf"]').value;
-      postForm("/ui/login/webauthn/begin", { username: username, pre_csrf: preCsrf })
+      postForm("/ui/login/webauthn/begin", { pre_csrf: preCsrf })
         .then(function (response) {
           if (!response.ok) {
             throw new Error("begin failed");
@@ -123,7 +122,11 @@
         })
         .catch(function () {
           if (errorBox) {
-            errorBox.textContent = "Anmeldung mit Passkey nicht möglich.";
+            // Same text for every reason: the browser does not say why.
+            errorBox.textContent =
+              "Anmeldung mit Passkey nicht möglich. Geben Sie den Code aus der " +
+              "Authenticator-App ein. Wird Ihr Passkey nie angeboten, fügen Sie ihn " +
+              "danach unter „Konto“ neu hinzu.";
           }
         });
     });
