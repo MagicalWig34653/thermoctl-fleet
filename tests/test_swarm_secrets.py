@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import pty
 import re
-import select
+import selectors
 import shutil
 import subprocess
 import time
@@ -47,8 +47,11 @@ def _terminal(command: list[str], env: dict[str, str], dialog: list[tuple[str, s
         os.execve(command[0], command, env)  # noqa: S606 -- fixed argument list
     shown, seen, pending = b"", 0, list(dialog)
     deadline = time.monotonic() + 60
+    # not select.select: in the full CI run the descriptor is above its limit of 1024
+    watch = selectors.DefaultSelector()
+    watch.register(fd, selectors.EVENT_READ)
     while time.monotonic() < deadline:
-        if select.select([fd], [], [], 0.2)[0]:
+        if watch.select(0.2):
             try:
                 chunk = os.read(fd, 4096)
             except OSError:
@@ -62,6 +65,8 @@ def _terminal(command: list[str], env: dict[str, str], dialog: list[tuple[str, s
                 time.sleep(0.2)  # `read -s` switches the echo off after the prompt
                 os.write(fd, (pending.pop(0)[1] + "\n").encode())
                 seen = found + 1
+    watch.close()
+    os.close(fd)
     _, status = os.waitpid(pid, 0)
     text = shown.decode(errors="replace")
     assert os.waitstatus_to_exitcode(status) == 0, text
