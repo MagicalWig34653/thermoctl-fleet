@@ -604,3 +604,7 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 - Entscheidung: Healthcheck, Überwachung, Rollback, Neustartregel und Netz `internal` in `deploy/swarm/stack.yaml` wie bei Todolino (einzige Abweichung `order: stop-first`). Leere `FLEET_PUBLIC_URL`/`FLEET_UI_TRUSTED_PROXIES` meldet `settings.sh --check` als Warnung, nicht als Fehler.
 - Grund: Abweichungen nur mit Grund; `setup.sh` erlaubt „später", ein Fehler hätte jedes „Anwenden" gesperrt.
 - Folge: Ein Rollout dauert gut 1 Minute statt 40 Sekunden; der Swarm-Smoke in `docker.yml` darf 40 statt 25 Minuten laufen.
+
+## 2026-12-14: Compose-Rauchtest geht den Betreiberweg, `paths` deckt den Export (Karte 1394B529)
+- Entscheidung: `tools/compose-check.sh` (Job `compose` in `docker.yml`, amd64 und arm64) kopiert genau die Dateien des deploy-Branches, ruft `setup.sh` und dann `update.sh` ohne Handänderung auf und fragt `/healthz` ab. Ersetzt werden nur Registry-Pull und Registry-Digest (`docker`-Shim), weil das Image lokal gebaut ist. `check-deploy.py` verlangt jede Exportquelle in `paths` von `deploy-branch.yml` (wörtlich oder `verzeichnis/**`).
+- Grund: Ein nacktes `docker compose up` ist kein Betreiberweg: ein neues Volume gehört root, erst `update.sh` (`prepare_volume`) macht es beschreibbar. `docs/EINRICHTUNG.md` und `docs/PROXY.md` fehlten in `paths`, Änderungen daran erreichten `deploy` nicht.

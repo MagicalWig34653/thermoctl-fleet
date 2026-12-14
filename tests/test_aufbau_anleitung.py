@@ -86,7 +86,7 @@ def test_guide_names_the_paths_and_address_the_image_really_uses() -> None:
 
 
 def test_guide_downloads_and_verifies_the_current_image() -> None:
-    """The image of release v0.5.0, not a run artifact: those are kept one day (card 33FBA42E).
+    """The image of release v0.5.0, not a run artifact: those are kept three days (card 33FBA42E).
 
     A new image means a new tag; guide, tag, checksum and agent digest change together here."""
     text = GUIDE.read_text("utf-8")

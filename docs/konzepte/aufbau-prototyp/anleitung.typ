@@ -148,7 +148,7 @@ Ist `gh` noch nicht angemeldet: `gh auth login`.
 
 === 3b Abbild herunterladen
 
-Das Abbild für heute hängt am Release *v0.5.0* auf GitHub (Raspberry-Pi-Abbild und Prüfsummen). Ein Lauf-Artefakt wäre nach einem Tag weg. Der Befehl `git … checkout v0.5.0` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
+Das Abbild für heute hängt am Release *v0.5.0* auf GitHub (Raspberry-Pi-Abbild und Prüfsummen). Ein Lauf-Artefakt wäre nach 3 Tagen weg. Der Befehl `git … checkout v0.5.0` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
 
 ```sh
 gh release download v0.5.0 \
