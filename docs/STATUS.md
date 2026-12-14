@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-14: Passkey-Start nennt keine Kennungen mehr (Karte 272FEDB8)
+
+`/ui/login/webauthn/begin` (Passwort plus Passkey) nimmt keinen Benutzernamen mehr an und antwortet immer mit
+leerer `allowCredentials`-Liste. Folge für alte Passkeys ohne „resident key“: siehe `docs/entscheidungen.md`.
+Im CI-Job mit Chromium läuft jetzt auch `tests/test_ui_passkey_browser.py`.
+
 ## 2026-12-14: Nachbesserung zur Abnahme von AC4045E5
 
 Sechs Befunde der Abnahme. (1) `FLEET_UI_LOCKOUT_WINDOW_S`, `FLEET_UI_IP_THROTTLE_WINDOW_S` und

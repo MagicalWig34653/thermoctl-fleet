@@ -41,6 +41,7 @@ from playwright.sync_api import (
     CDPSession,
     Locator,
     Page,
+    Route,
     expect,
     sync_playwright,
 )  # noqa: E402
@@ -203,6 +204,71 @@ def _announce_old_passkey_to_the_browser(page: Page) -> None:
         route.fulfill(response=response, json=body)
 
     page.route("**/ui/account/webauthn/register/begin", handler)
+
+
+def _to_the_second_step(page: Page, instance: Instance) -> None:
+    page.goto(instance.url + "/ui/login")
+    page.locator("#username").fill(instance.username)
+    page.locator("#password").fill(instance.password)
+    page.locator("#step-next").click()
+
+
+@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "handy"])
+@pytest.mark.parametrize("scheme", ["light", "dark"], ids=["hell", "dunkel"])
+def test_passkey_as_second_factor_without_the_server_naming_it_in_browser(
+    instance: Instance, width: int, scheme: str
+) -> None:
+    """Card 272FEDB8: password plus passkey still logs in although the server
+    no longer says which passkeys the typed name has. A passkey the browser
+    cannot find by itself (registered before 2026-12-13 without a resident key)
+    ends in a message that names the way in."""
+
+    output = os.environ.get("FLEET_PASSKEY_SCREENSHOTS")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme)
+        page = context.new_page()
+        page.set_default_timeout(20000)
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        cdp, authenticator_id = _virtual_authenticator(context, page)
+        _register_passkey(page, instance)
+
+        context.clear_cookies()
+        _to_the_second_step(page, instance)
+        # Read the answer before the page gets it: after the login navigates away,
+        # Chromium no longer hands out the body.
+        answers: list[dict[str, object]] = []
+
+        def record(route: Route) -> None:
+            response = route.fetch()
+            answers.append(response.json())
+            route.fulfill(response=response)
+
+        page.route("**/ui/login/webauthn/begin", record)
+        page.get_by_role("button", name="Mit Passkey bestätigen").click()
+        expect(page).to_have_url(re.compile(r"/ui/$"))
+        assert [answer["allowCredentials"] for answer in answers] == [[]]
+
+        context.clear_cookies()
+        cdp.send("WebAuthn.clearCredentials", {"authenticatorId": authenticator_id})
+        _old_passkey_on_this_device(instance, cdp, authenticator_id)
+        _to_the_second_step(page, instance)
+        page.get_by_role("button", name="Mit Passkey bestätigen").click()
+        expect(page.locator("#webauthn-error")).to_have_text(
+            "Anmeldung mit Passkey nicht möglich. Geben Sie den Code aus der "
+            "Authenticator-App ein. Wird Ihr Passkey nie angeboten, fügen Sie ihn danach "
+            "unter „Mein Konto“ neu hinzu."
+        )
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        if output:
+            page.evaluate("document.fonts.ready")
+            target = Path(output) / f"{width}-{scheme}-zweiter-faktor-alter-passkey.png"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=target, full_page=True)
+
+        assert errors == []
+        browser.close()
 
 
 @pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "handy"])

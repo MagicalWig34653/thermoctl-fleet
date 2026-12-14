@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 from starlette.responses import Response
-from webauthn.helpers import base64url_to_bytes
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
 from fleet.app import app
 from fleet.storage import (
@@ -41,7 +41,11 @@ from fleet.webauthn_auth import (
     complete_registration,
     rp_id,
 )
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import (
+    create_ui_user_with_totp,
+    ensure_admin_role,
+    store_encrypted_totp_secret,
+)
 from tests.webauthn_fixtures import SoftAuthenticator
 
 USERNAME = "landlord"
@@ -225,42 +229,34 @@ def test_login_webauthn_begin_returns_404_when_not_configured(
     assert response.status_code == 404
 
 
-def test_login_webauthn_begin_returns_empty_allow_list_for_unknown_user(
-    client: TestClient,
-) -> None:
-    pre_csrf, _ = _get_login_form(client)
-    response = client.post(
-        "/ui/login/webauthn/begin", data={"username": "no-such-user", "pre_csrf": pre_csrf}
-    )
-    assert response.status_code == 200
-    assert response.json()["allowCredentials"] == []
-
-
-def test_login_webauthn_begin_returns_empty_allow_list_for_a_user_with_no_passkeys(
-    client: TestClient, user_id: int
-) -> None:
-    pre_csrf, _ = _get_login_form(client)
-    response = client.post(
-        "/ui/login/webauthn/begin", data={"username": USERNAME, "pre_csrf": pre_csrf}
-    )
-    assert response.status_code == 200
-    assert response.json()["allowCredentials"] == []
-
-
-def test_login_webauthn_begin_lists_a_registered_credential(
+def test_login_webauthn_begin_names_no_passkey_and_answers_every_name_alike(
     client: TestClient, user_id: int, password: str, totp_secret: str, storage: Storage
 ) -> None:
+    """Card 272FEDB8: the answer must not tell whether an account exists or
+    which passkeys it has."""
+
     credential_id, _authenticator, _csrf = _register_passkey_via_http(
         client, password, totp_secret, storage
     )
-
-    pre_csrf, _ = _get_login_form(client)
-    response = client.post(
-        "/ui/login/webauthn/begin", data={"username": USERNAME, "pre_csrf": pre_csrf}
+    create_ui_user_with_totp(
+        storage, "no-passkey", hash_password(password), totp_secret, datetime.now(UTC)
     )
-    assert response.status_code == 200
-    allow_ids = [base64url_to_bytes(e["id"]) for e in response.json()["allowCredentials"]]
-    assert credential_id in allow_ids
+    client.cookies.clear()
+
+    shapes = []
+    for name in (USERNAME, "no-passkey", "no-such-user"):
+        pre_csrf, _ = _get_login_form(client)
+        response = client.post(
+            "/ui/login/webauthn/begin", data={"username": name, "pre_csrf": pre_csrf}
+        )
+        assert response.status_code == 200
+        assert bytes_to_base64url(credential_id) not in response.text
+        options = response.json()
+        assert options["allowCredentials"] == []
+        del options["challenge"], options["fleetChallengeId"]
+        shapes.append(options)
+
+    assert shapes[0] == shapes[1] == shapes[2]
 
 
 def test_login_webauthn_begin_is_rate_limited_per_ip(
