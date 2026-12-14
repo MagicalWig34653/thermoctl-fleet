@@ -96,6 +96,50 @@ def test_checker_passes_on_this_checkout():
     run(sys.executable, str(CHECKER))
 
 
+def test_every_export_source_is_in_the_push_paths():
+    """A change to a shipped file that is missing in `paths` never reaches `deploy`."""
+    triggers = yaml_file(ROOT / WORKFLOW)
+    paths = triggers.get("on", triggers.get(True))["push"]["paths"]
+    uncovered = [
+        source
+        for source in export_mapping()
+        if not any(
+            source == pattern or (pattern.endswith("/**") and source.startswith(pattern[:-2]))
+            for pattern in paths
+        )
+    ]
+    assert uncovered == []
+
+
+@pytest.mark.parametrize("pattern", ["docs/EINRICHTUNG.md", "docs/PROXY.md", "deploy/**"])
+def test_checker_rejects_an_export_source_outside_the_push_paths(tmp_path, pattern):
+    for part in ("deploy", "scripts", "fleet", "docs", ".github"):
+        shutil.copytree(ROOT / part, tmp_path / part)
+    for name in ("LICENSE", str(TEMPLATE)):
+        shutil.copy2(ROOT / name, tmp_path / name)
+    workflow = tmp_path / WORKFLOW
+    text = workflow.read_text()
+    assert f"      - {pattern}\n" in text
+    workflow.write_text(text.replace(f"      - {pattern}\n", ""))
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        run(sys.executable, str(CHECKER), cwd=tmp_path)
+    assert "Missing from workflow paths: " in failure.value.stderr
+
+
+def test_compose_smoke_runs_on_both_architectures_before_publishing():
+    jobs = yaml_file(ROOT / ".github/workflows/docker.yml")["jobs"]
+    matrix = jobs["compose"]["strategy"]["matrix"]["include"]
+    assert {(entry["arch"], entry["runner"]) for entry in matrix} == {
+        ("amd64", "ubuntu-24.04"),
+        ("arm64", "ubuntu-24.04-arm"),
+    }
+    assert any(
+        step.get("run") == "tools/compose-check.sh ${{ matrix.arch }}"
+        for step in jobs["compose"]["steps"]
+    )
+    assert "compose" in jobs["build"]["needs"]
+
+
 def test_export_contents_in_temporary_git_repo(tmp_path):
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()

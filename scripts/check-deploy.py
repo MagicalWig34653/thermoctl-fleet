@@ -84,6 +84,13 @@ def export_mapping(root: Path) -> dict[str, str]:
     raise ValueError("Cannot locate the export allowlist.")
 
 
+def push_paths(root: Path) -> list[str]:
+    block = re.search(r"^    paths:\n((?:      - .*\n)+)", (root / WORKFLOW).read_text(), re.M)
+    if block is None:
+        raise ValueError("Cannot locate the push paths in the workflow.")
+    return [line.strip()[2:].strip("\"'") for line in block[1].splitlines()]
+
+
 def fleet_env_names(root: Path) -> set[str]:
     names: set[str] = set()
     fleet = root / "fleet"
@@ -142,6 +149,17 @@ def check(root: Path) -> list[str]:
         if path.is_file() or path.is_symlink()
     }
     errors = [f"Missing from allowlist: {path}" for path in sorted(expected - files.keys())]
+    # A shipped file outside `paths` would change on main without ever reaching `deploy`.
+    # Only literal paths and `directory/**` count, anything else is reported as uncovered.
+    paths = push_paths(root)
+    errors += [
+        f"Missing from workflow paths: {name}"
+        for name in files
+        if not any(
+            name == pattern or (pattern.endswith("/**") and name.startswith(pattern[:-2]))
+            for pattern in paths
+        )
+    ]
     for name, target in files.items():
         relative = Path(name)
         path = root / relative
