@@ -56,6 +56,10 @@ RETENTION_FIELDS = (
     RETENTION_BUNDLE_DAYS,
 )
 MAX_RETENTION_DAYS = 3650
+RETENTION_RANGE_HELP = f" Erlaubt sind 1 bis {MAX_RETENTION_DAYS} Tage."
+RETENTION_DELETE_HELP = (
+    " Ältere löscht Fleet beim nächsten stündlichen Lauf endgültig." + RETENTION_RANGE_HELP
+)
 
 
 @dataclass(frozen=True)
@@ -165,28 +169,35 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
                 "Herzschläge aufbewahren (Tage)",
                 "number",
                 str(HEARTBEAT_RETENTION_DAYS),
-                help="Ältere Herzschläge löscht Fleet beim nächsten stündlichen Lauf.",
+                help=(
+                    "Ältere Herzschläge löscht Fleet beim nächsten stündlichen Lauf endgültig."
+                    + RETENTION_RANGE_HELP
+                ),
             ),
             Field(
                 RETENTION_FAULT_DAYS,
                 "Störungen aufbewahren (Tage)",
                 "number",
                 str(FAULT_RETENTION_DAYS),
-                help="Gilt für behobene Störungen, Alarme und Ereignisse; offene bleiben stehen.",
+                help=(
+                    "Gilt für behobene Störungen, Alarme und Ereignisse; offene bleiben stehen."
+                    + RETENTION_DELETE_HELP
+                ),
             ),
             Field(
                 RETENTION_LOG_DAYS,
                 "Logs aufbewahren (Tage)",
                 "number",
                 str(LOG_RETENTION_DAYS),
-                help="Von Wohnungen abgerufene Log-Auszüge.",
+                help="Von Wohnungen abgerufene Log-Auszüge." + RETENTION_DELETE_HELP,
             ),
             Field(
                 RETENTION_BUNDLE_DAYS,
                 "Diagnosepakete aufbewahren (Tage)",
                 "number",
                 str(BUNDLE_RETENTION_DAYS),
-                help="Von Wohnungen abgerufene, verschlüsselte Diagnosepakete.",
+                help="Von Wohnungen abgerufene, verschlüsselte Diagnosepakete."
+                + RETENTION_DELETE_HELP,
             ),
         ),
     ),

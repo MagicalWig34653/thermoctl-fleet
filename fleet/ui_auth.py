@@ -44,8 +44,8 @@ independent layers, not one.
 
 1. **Per-client-IP throttle (primary defence).** `Storage
    .record_ip_login_failure` blocks one IP address for
-   `FLEET_UI_IP_THROTTLE_DURATION_S` after `FLEET_UI_IP_THROTTLE_THRESHOLD`
-   failures within `FLEET_UI_IP_THROTTLE_WINDOW_S` -- checked (`Storage
+   `IP_THROTTLE_DURATION_S` after `FLEET_UI_IP_THROTTLE_THRESHOLD`
+   failures within `IP_THROTTLE_WINDOW_S` -- checked (`Storage
    .is_ip_login_blocked`) **before** `authenticate` (and therefore any
    Argon2 work) ever runs, by the caller (`fleet/ui_routes.py`), not inside
    this function. A blocked IP's attempts are never passed to `authenticate`
@@ -53,7 +53,7 @@ independent layers, not one.
 2. **Account-level lock (backstop, much higher threshold).** `Storage
    .record_ui_login_failure` locks the account for
    `FLEET_UI_LOCKOUT_DURATION_S` after `FLEET_UI_LOCKOUT_THRESHOLD` failures
-   within `FLEET_UI_LOCKOUT_WINDOW_S` -- unlike the IP throttle, this exists
+   within `LOCKOUT_WINDOW_S` -- unlike the IP throttle, this exists
    because a *distributed* attacker (more source addresses than the IP
    throttle alone can absorb) can still force it; see `docs/STATUS.md` for
    that trade-off stated plainly, not hidden. `notify_ui_account_locked`
@@ -136,8 +136,9 @@ _LOCKOUT_THRESHOLD_ENV = "FLEET_UI_LOCKOUT_THRESHOLD"
 # below is). See the module docstring and docs/STATUS.md.
 _DEFAULT_LOCKOUT_THRESHOLD = 50
 
-_LOCKOUT_WINDOW_S_ENV = "FLEET_UI_LOCKOUT_WINDOW_S"
-_DEFAULT_LOCKOUT_WINDOW_S = 24 * 60 * 60.0
+# Fixed values, no environment variable (card AC4045E5): neither a test nor the
+# simulation changes them, tests pass the window as an argument.
+LOCKOUT_WINDOW_S = 24 * 60 * 60.0
 
 _LOCKOUT_DURATION_S_ENV = "FLEET_UI_LOCKOUT_DURATION_S"
 _DEFAULT_LOCKOUT_DURATION_S = 60 * 60.0
@@ -145,11 +146,9 @@ _DEFAULT_LOCKOUT_DURATION_S = 60 * 60.0
 _IP_THROTTLE_THRESHOLD_ENV = "FLEET_UI_IP_THROTTLE_THRESHOLD"
 _DEFAULT_IP_THROTTLE_THRESHOLD = 5
 
-_IP_THROTTLE_WINDOW_S_ENV = "FLEET_UI_IP_THROTTLE_WINDOW_S"
-_DEFAULT_IP_THROTTLE_WINDOW_S = 15 * 60.0
+IP_THROTTLE_WINDOW_S = 15 * 60.0
 
-_IP_THROTTLE_DURATION_S_ENV = "FLEET_UI_IP_THROTTLE_DURATION_S"
-_DEFAULT_IP_THROTTLE_DURATION_S = 15 * 60.0
+IP_THROTTLE_DURATION_S = 15 * 60.0
 
 # `/ui/login/webauthn/begin`'s own, separate budget (2026-10-03 fix, main
 # session review): sharing `login_submit`'s per-IP throttle counter was a
@@ -161,7 +160,7 @@ _DEFAULT_IP_THROTTLE_DURATION_S = 15 * 60.0
 # its own reservation back) -- an office NAT's shared IP could hit the
 # shared budget after two or three ordinary passkey logins plus a single
 # mistyped password, locking out *password* logins from that IP for a full
-# `_DEFAULT_IP_THROTTLE_DURATION_S`, not just passkey ones. Same mechanism
+# `IP_THROTTLE_DURATION_S`, not just passkey ones. Same mechanism
 # (`Storage.reserve_ip_login_attempt`), but keyed under a distinct string
 # (`webauthn_begin_throttle_key`) so it is a genuinely separate counter row
 # -- `begin` calls never spend `login_submit`'s budget and vice versa. A
@@ -216,7 +215,7 @@ def lockout_threshold() -> int:
 
 
 def lockout_window_s() -> float:
-    return float(os.environ.get(_LOCKOUT_WINDOW_S_ENV, _DEFAULT_LOCKOUT_WINDOW_S))
+    return LOCKOUT_WINDOW_S
 
 
 def lockout_duration_s() -> float:
@@ -228,11 +227,11 @@ def ip_throttle_threshold() -> int:
 
 
 def ip_throttle_window_s() -> float:
-    return float(os.environ.get(_IP_THROTTLE_WINDOW_S_ENV, _DEFAULT_IP_THROTTLE_WINDOW_S))
+    return IP_THROTTLE_WINDOW_S
 
 
 def ip_throttle_duration_s() -> float:
-    return float(os.environ.get(_IP_THROTTLE_DURATION_S_ENV, _DEFAULT_IP_THROTTLE_DURATION_S))
+    return IP_THROTTLE_DURATION_S
 
 
 def webauthn_begin_throttle_threshold() -> int:

@@ -1,5 +1,19 @@
 # Status
 
+## 2026-12-14: Nachbesserung zur Abnahme von AC4045E5
+
+Sechs Befunde der Abnahme. (1) `FLEET_UI_LOCKOUT_WINDOW_S`, `FLEET_UI_IP_THROTTLE_WINDOW_S` und
+`FLEET_UI_IP_THROTTLE_DURATION_S` waren Umgebungsvariablen, obwohl nichts sie setzt (Tests übergeben das Fenster als
+Argument): jetzt Konstanten in `fleet/ui_auth.py` (24 h, 15 min, 15 min). Der Block `# --- test ---` der Vorlage nennt
+nur noch Variablen, die ein Test, `tools/sim` oder Smoke setzt; ein Test prüft das je Name. (2) `deploy/swarm/stack.yaml`
+reicht die vier Aufbewahrungsfristen jetzt durch: ein Wert in `.env` wirkt mit Compose (`env_file`) und mit Swarm
+(`read_env` plus Stack) gleich; ein Test spielt beide Wege durch und prüft, dass der Stack jede Server-Einstellung
+außer den Geheimnissen nennt. (3) Eine ungültige Frist nennt Feld und Bereich („ganze Zahl von 1 bis 3650“), das Feld
+ist markiert (`aria-invalid`, roter Rand, „Ungültig.“ in der Hilfe, Fokus). (4) Die Hilfe aller vier Fristen sagt, dass
+Fleet ältere Daten beim nächsten stündlichen Lauf endgültig löscht, und nennt den Bereich. (5) Die öffentliche Doku
+(`site/assets/js/docs.js`) bietet keine Test-Variablen mehr an; ein Test prüft das. (8) Der Untertitel der Seite nennt
+die Aufbewahrung.
+
 ## 2026-12-14: Interne Stellschrauben als Konstanten, Aufbewahrungsfristen in den Einstellungen (Karte AC4045E5, Pflege-Befund 2)
 
 Zehn Umgebungsvariablen sind Konstanten: Poll-Takt (`COMMANDS_POLL_INTERVAL_S`, 1 s) und Wiederverbindungshinweis

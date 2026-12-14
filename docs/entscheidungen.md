@@ -11,6 +11,10 @@
   einprogrammiert“ in der Projekt-CLAUDE.md meint Kennungen, Adressen und Zugangsdaten, nicht Takte. Die Fristen ändern
   sich im Betrieb (Speicherplatz, Datenschutz) und gehören deshalb in die Oberfläche, nicht in eine Datei, die ein
   Rollout braucht. Ändert jemand eine Frist nach unten, löscht der nächste Lauf ältere Daten; die Hilfe am Feld sagt das.
+- Nachtrag nach der Abnahme: Auch die drei Fenster der Anmeldedrosselung (`LOCKOUT_WINDOW_S`, `IP_THROTTLE_WINDOW_S`,
+  `IP_THROTTLE_DURATION_S`) sind Konstanten, weil nichts sie setzt. `stack.yaml` reicht die vier Fristen durch, damit
+  ein Wert in `.env` mit Compose und Swarm gleich wirkt. Die Hilfe aller vier Felder nennt das endgültige Löschen und
+  den Bereich 1 bis 3650 jetzt wirklich (vorher nur bei Herzschlägen).
 
 ## 2026-12-14: Eine Zuordnung entsteht nur durch die Bestätigung der Geräte-Anmeldung (Karte 0DE1BB96)
 

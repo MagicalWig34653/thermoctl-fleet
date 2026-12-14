@@ -456,7 +456,7 @@ class UiUserRecord(Base):
     # Account-level lockout, round 3 (project owner decision, 2026-09-25):
     # when the current failure-counting window began. `failed_attempts`
     # counts failures *within* this window; once `now` is more than
-    # `FLEET_UI_LOCKOUT_WINDOW_S` past this timestamp, the next failure
+    # `fleet.ui_auth.LOCKOUT_WINDOW_S` past this timestamp, the next failure
     # starts a **fresh** window (failed_attempts reset to 1) rather than
     # accumulating forever -- see `Storage.record_ui_login_failure`'s
     # docstring for the full reasoning and `docs/STATUS.md`.
