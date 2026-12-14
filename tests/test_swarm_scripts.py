@@ -179,7 +179,11 @@ case "$*" in
   */manifests/*) echo '{"config":{"digest":"sha256:cccc"}}' ;;
   */blobs/*) echo '{"config":{"Labels":{"org.opencontainers.image.revision":"abcdef0123456"}}}' ;;
   *http_code*healthz*fleet.example.org*|*http_code*fleet.example.org*healthz*)
-    if [[ "${STUB_PUBLIC_DIES_WITH_RULE:-0}" == 1 &&
+    rule="$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall"
+    if [[ -n "${STUB_PUBLIC_DIES_WITH_PROXY:-}" ]] &&
+        grep -qx "# proxy=$STUB_PUBLIC_DIES_WITH_PROXY" "$rule" 2>/dev/null; then
+      printf 000
+    elif [[ "${STUB_PUBLIC_DIES_WITH_RULE:-0}" == 1 &&
           -f "$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall" ]]; then
       printf 000
     else printf 200; fi ;;
@@ -188,7 +192,8 @@ case "$*" in
 esac
 """
 
-# iptables/ip6tables: jumps into our chain are kept in a file, the drop counter in another one.
+# iptables/ip6tables: the rules are kept in a file (one "-A <chain> ..." line each), the drop
+# counter in another one. Like the real tool it refuses an address that is none (`1.2.3.400`).
 IPTABLES_STUB = r"""#!/usr/bin/env bash
 name=${0##*/}
 echo "$name $*" >> "$STUB/calls.log"
@@ -197,6 +202,12 @@ jumps="$STUB/jumps_$name"; touch "$jumps"
 case "$1" in
   -S) grep "^-A $2 " "$jumps" || true ;;
   -nL) [[ "${2:-}" == DOCKER-USER && "${STUB_NO_DOCKER_USER:-0}" == 1 ]] && exit 1; exit 0 ;;
+  -N) ! grep -q "^-A $2 " "$jumps" ;;
+  -F) grep -v "^-A $2 " "$jumps" > "$jumps.n" || true; cp "$jumps.n" "$jumps" ;;
+  -E) sed -e "s/^-A $2 /-A $3 /" -e "s/-j $2\$/-j $3/" "$jumps" > "$jumps.n"
+      cp "$jumps.n" "$jumps" ;;
+  -A) [[ "$*" != *.400* ]] || { echo "host/network '1.2.3.400' not found" >&2; exit 2; }
+      echo "$*" >> "$jumps" ;;
   -I) shift; echo "-A $*" >> "$jumps" ;;
   -D) shift; grep -vxF -- "-A $*" "$jumps" > "$jumps.n" || true; cp "$jumps.n" "$jumps" ;;
   -nvxL)
@@ -1755,3 +1766,59 @@ def test_setup_names_every_value_a_half_finished_env_file_no_longer_has(
     assert "Die Konfiguration ist unvollständig" in out
     assert "DB_HOST (Datenbank)" in out
     assert "FLEET_PUBLIC_URL (öffentliche Adresse)" in out
+
+
+# --- a changed PUBLISHED_PORT takes the firewall rule along (card 1F47DB01) ----
+
+
+def _rules(env: dict[str, str], tool: str = "iptables") -> list[str]:
+    return (Path(env["STUB"]) / f"jumps_{tool}").read_text().splitlines()
+
+
+def _closed_ports(env: dict[str, str]) -> set[str]:
+    """Published ports whose traffic is sent into the chain, which ends in DROP."""
+    rules = _rules(env)
+    assert "-A FLEET-FIREWALL -j DROP" in rules
+    return {line.split("--ctorigdstport ")[1].split()[0] for line in rules
+            if line.startswith("-A DOCKER-USER ") and line.endswith("-j FLEET-FIREWALL")}
+
+
+def _rule_then_new_port(env: dict[str, str]) -> None:
+    _ok(_run("firewall.sh", env, "apply", "--proxy", "10.1.2.3", "--port", "28000"))
+    _ok(_run("settings.sh", env, "--set", "PUBLISHED_PORT=29000"))
+    (Path(env["STUB"]) / "calls.log").write_text("")
+
+
+def test_a_new_port_is_closed_before_the_rollout_and_the_old_one_dropped_after_it(
+    stub: dict[str, str],
+) -> None:
+    _rule_then_new_port(stub)
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert _closed_ports(stub) == {"29000"}
+    calls = _calls(stub)
+    closed = next(i for i, c in enumerate(calls) if "--ctorigdstport 29000" in c)
+    assert closed < _index(stub, "docker stack deploy")
+    assert _run("firewall.sh", stub, "proxy").stdout.strip() == "10.1.2.3"
+    assert "weiteren Swarm-Knoten" in out  # their rules cannot be changed from here
+
+
+def test_a_failed_rollout_leaves_old_and_new_port_closed(stub: dict[str, str]) -> None:
+    _rule_then_new_port(stub)
+    stub["STUB_ROLLOUT"] = "rollback_completed"
+    assert _run("update.sh", stub, "--tag", "sha-2222222", "--yes").returncode != 0
+    assert _closed_ports(stub) == {"28000", "29000"}
+
+
+def test_without_the_rule_for_the_new_port_nothing_is_rolled_out(stub: dict[str, str]) -> None:
+    _rule_then_new_port(stub)
+    stub["STUB_NO_DOCKER_USER"] = "1"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0 and "nichts ausgerollt" in result.stderr
+    assert not [c for c in _calls(stub) if c.startswith("docker stack deploy")]
+    assert _closed_ports(stub) == {"28000"}
+
+
+def test_an_update_without_a_rule_on_this_node_sets_none(stub: dict[str, str]) -> None:
+    _ok(_run("settings.sh", stub, "--set", "PUBLISHED_PORT=29000"))
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert not [c for c in _calls(stub) if c.startswith("iptables")]
