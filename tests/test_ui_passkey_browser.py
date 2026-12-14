@@ -258,7 +258,7 @@ def test_passkey_as_second_factor_without_the_server_naming_it_in_browser(
         expect(page.locator("#webauthn-error")).to_have_text(
             "Anmeldung mit Passkey nicht möglich. Geben Sie den Code aus der "
             "Authenticator-App ein. Wird Ihr Passkey nie angeboten, fügen Sie ihn danach "
-            "unter „Konto“ neu hinzu."
+            "unter „Mein Konto“ neu hinzu."
         )
         assert page.evaluate("document.documentElement.scrollWidth") == width
         if output:

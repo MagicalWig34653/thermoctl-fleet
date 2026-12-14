@@ -126,7 +126,7 @@
             errorBox.textContent =
               "Anmeldung mit Passkey nicht möglich. Geben Sie den Code aus der " +
               "Authenticator-App ein. Wird Ihr Passkey nie angeboten, fügen Sie ihn " +
-              "danach unter „Konto“ neu hinzu.";
+              "danach unter „Mein Konto“ neu hinzu.";
           }
         });
     });
