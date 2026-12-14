@@ -13,7 +13,8 @@ Offen, eigener Auftrag: `/ui/login/webauthn/begin` nennt zu einem Benutzernamen 
 - Entscheidung: `firewall.sh apply` baut eine zweite Kette und tauscht erst, wenn sie für IPv4 und IPv6 vollständig
   ist; das installierte Skript wird erst nach Erfolg ersetzt. Bei geändertem `PUBLISHED_PORT` sperrt
   `scripts/swarm-deploy.sh` vor dem Rollout alten und neuen Port, `update.sh` nimmt den alten erst nach gutem Rollout
-  heraus. Lehnt der neue Proxy-Wert die öffentliche Adresse ab, setzt `setup.sh` die vorige Regel wieder.
+  heraus. `setup.sh` entfernt eine Regel
+  aus einem früheren Lauf nie; lehnt die öffentliche Adresse den neuen Proxy-Wert ab, gilt die vorige wieder.
 - Grund: Ein Tippfehler leerte die Kette ohne neues DROP, ein Portwechsel ließ den neuen Port offen (Klartext-HTTP,
   `X-Forwarded-For` fälschbar). Keine zweite Adressprüfung in Bash: was `iptables` ablehnt, ändert nichts.
 

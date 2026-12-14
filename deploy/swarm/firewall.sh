@@ -54,7 +54,7 @@ if [ "$command" = apply ]; then
   done
   [[ "$PROXY" == lokal || "$PROXY" == local || "$PROXY" =~ ^[0-9a-fA-F.:/,]+$ ]] ||
     die "Proxy als IP-Adresse oder Netz (mehrere mit Komma) oder 'lokal' angeben: --proxy 192.168.1.5"
-  [[ ",$PROXY," != */0,* ]] || die "Ein Netz mit /0 lässt alle durch; die Adresse des Proxys angeben."
+  [[ ! "$PROXY" =~ /(0+|0\.0\.0\.0|::)(,|$) ]] || die "Ein Netz mit /0 lässt alle durch; die Adresse des Proxys angeben."
   [ "$PROXY" != local ] || PROXY=lokal
 fi
 
@@ -97,6 +97,16 @@ swap() { # ipt: the finished chain $CHAIN-NEW takes the place of $CHAIN
   "$1" -w -X "$CHAIN" 2>/dev/null || true
   "$1" -w -E "$CHAIN-NEW" "$CHAIN"
 }
+adopt() { # ipt: $CHAIN-NEW gets every jump $CHAIN still has, so removing $CHAIN then opens nothing
+  local chain rule
+  for chain in DOCKER-USER INPUT; do
+    while IFS= read -r rule; do
+      case "$rule" in
+        *"-j $CHAIN") read -ra parts <<< "${rule#-A }"; parts[${#parts[@]}-1]="$CHAIN-NEW"; "$1" -w -I "${parts[@]}" ;;
+      esac
+    done < <("$1" -w -S "$chain" 2>/dev/null || true)
+  done
+}
 interrupted() { # ipt: a run stopped between hooking the new chain (only ever a complete one) and renaming it
   { "$1" -w -S DOCKER-USER; "$1" -w -S INPUT; } 2>/dev/null | grep -q -- "-j $CHAIN-NEW\$"
 }
@@ -131,11 +141,11 @@ case "$command" in
       printf '#!/usr/bin/env bash\n# Written by deploy/swarm/firewall.sh; change it there.\n'
       printf '# port=%s\n# proxy=%s\n' "$PORT" "$PROXY"
       printf 'set -eu\nexport PATH="$PATH:/usr/sbin:/sbin"\nCHAIN=%s\n' "$CHAIN"
-      declare -f families unhook swap interrupted
+      declare -f families unhook swap adopt interrupted
       # A new chain is built next to the one in force; only when it is complete for IPv4 and IPv6 does it take
       # over. So a rule that cannot be set (`set -e`) leaves the port as closed as it was.
       echo 'for ipt in $(families); do'
-      echo '  ! interrupted "$ipt" || swap "$ipt"'
+      echo '  ! interrupted "$ipt" || { adopt "$ipt"; swap "$ipt"; }'
       echo '  "$ipt" -w -N "$CHAIN-NEW" 2>/dev/null || "$ipt" -w -F "$CHAIN-NEW"'
       # this machine and its containers (the health check, a proxy running here)
       echo '  for i in lo docker0 docker_gwbridge br-+; do "$ipt" -w -A "$CHAIN-NEW" -i "$i" -j RETURN; done'

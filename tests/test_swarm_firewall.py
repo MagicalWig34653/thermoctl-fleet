@@ -95,6 +95,7 @@ def test_status_counts_what_was_turned_away_and_remove_opens_the_port(
 
 @pytest.mark.parametrize("args", [
     ["apply"], ["apply", "--proxy", "proxy.example.org"], ["apply", "--proxy", "0.0.0.0/0"],
+    ["apply", "--proxy", "1.2.3.4/00"], ["apply", "--proxy", "1.2.3.4/0.0.0.0,10.1.2.3"],
     ["apply", "--proxy", "10.1.2.3; rm -rf /"], ["apply", "--proxy", "10.1.2.3", "--port", "x"],
     ["wat"],
 ])
@@ -122,6 +123,20 @@ def test_a_failed_apply_leaves_the_old_rule_in_force(stub: dict[str, str], proxy
     assert _fw(stub, "proxy").stdout.strip() == "10.1.2.3"
     _ok(_fw(stub, "apply", "--proxy", "10.9.9.9", "--port", "28000"))
     assert not [line for line in _rules(stub) if "-NEW" in line]
+
+
+def test_a_hook_that_fails_twice_never_opens_the_port(stub: dict[str, str]) -> None:
+    _ok(_fw(stub, "apply", "--proxy", "10.1.2.3", "--port", "28000"))
+    stub["STUB_INPUT_INSERT_FAILS"] = "1"
+    for _ in range(2):
+        assert _fw(stub, "apply", "--proxy", "10.9.9.9", "--port", "28000").returncode != 0
+        rules = _rules(stub)
+        jumps = [line for line in rules if line.startswith("-A INPUT -p tcp --dport 28000 -j ")]
+        assert any(f"-A {line.split()[-1]} -j DROP" in rules for line in jumps), rules
+    stub.pop("STUB_INPUT_INSERT_FAILS")
+    _ok(_fw(stub, "apply", "--proxy", "10.9.9.9", "--port", "29000"))
+    jumps = [line for line in _rules(stub) if "-j FLEET-FIREWALL" in line]
+    assert len(jumps) == 2 and all("29000" in line and "-NEW" not in line for line in jumps)
 
 
 def test_apply_closes_two_ports_while_the_port_changes(stub: dict[str, str]) -> None:
@@ -222,6 +237,18 @@ def test_setup_goes_back_to_the_earlier_rule_when_the_new_proxy_is_shut_out(
     assert _fw(stub, "proxy").stdout.strip() == "10.1.2.3"
     assert "-A FLEET-FIREWALL -j DROP" in _rules(stub)
     assert "[x] Port 28000: die Firewall lässt nur den Reverse Proxy (10.1.2.3) durch." in out
+
+
+def test_setup_never_removes_a_rule_from_an_earlier_run(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _ok(_fw(stub, "apply", "--proxy", "10.1.2.3", "--port", "28000"))
+    stub["STUB_PUBLIC_ANSWERS_ONCE"] = "1"
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\n")
+    out = _ok(result)
+    assert "bisherige Regel" in out and "Regel wieder entfernt" not in out
+    assert _fw(stub, "proxy").stdout.strip() == "10.1.2.3"
+    assert "-A FLEET-FIREWALL -j DROP" in _rules(stub)
 
 
 def test_setup_leaves_the_port_open_when_the_operator_says_no(

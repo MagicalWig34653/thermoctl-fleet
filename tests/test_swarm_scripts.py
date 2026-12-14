@@ -180,6 +180,11 @@ case "$*" in
   */blobs/*) echo '{"config":{"Labels":{"org.opencontainers.image.revision":"abcdef0123456"}}}' ;;
   *http_code*healthz*fleet.example.org*|*http_code*fleet.example.org*healthz*)
     rule="$FLEET_FIREWALL_SBIN/thermoctl-fleet-firewall"
+    if [[ "${STUB_PUBLIC_ANSWERS_ONCE:-0}" == 1 ]]; then
+      [[ ! -f "$STUB/public_asked" ]] || { printf 000; exit 0; }
+      touch "$STUB/public_asked"; printf 200
+      exit 0
+    fi
     if [[ -n "${STUB_PUBLIC_DIES_WITH_PROXY:-}" ]] &&
         grep -qx "# proxy=$STUB_PUBLIC_DIES_WITH_PROXY" "$rule" 2>/dev/null; then
       printf 000
@@ -208,7 +213,8 @@ case "$1" in
       cp "$jumps.n" "$jumps" ;;
   -A) [[ "$*" != *.400* ]] || { echo "host/network '1.2.3.400' not found" >&2; exit 2; }
       echo "$*" >> "$jumps" ;;
-  -I) shift; echo "-A $*" >> "$jumps" ;;
+  -I) shift; [[ "${STUB_INPUT_INSERT_FAILS:-0}" != 1 || "$1" != INPUT ]] || exit 4
+      echo "-A $*" >> "$jumps" ;;
   -D) shift; grep -vxF -- "-A $*" "$jumps" > "$jumps.n" || true; cp "$jumps.n" "$jumps" ;;
   -nvxL)
     count=$(cat "$STUB/dropped" 2>/dev/null || echo 0)

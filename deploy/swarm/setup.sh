@@ -613,13 +613,19 @@ elif [ "$public_ok" = 1 ] &&
   # it answered before the rule and no longer does: the address is not the proxy's
   public_ok=1
   shut_out="Mit der Regel war ${FLEET_PUBLIC_URL%/} nicht mehr erreichbar: $FIREWALL_PROXY ist nicht die Adresse, mit der der Proxy hier ankommt."
-  if [ -n "$firewall_proxy" ] && [ "$firewall_proxy" != "$FIREWALL_PROXY" ] &&
-      "$firewall" apply --proxy "$firewall_proxy" --port "$PUBLISHED_PORT"; then
+  if [ -z "$firewall_proxy" ]; then
+    "$firewall" remove || true
+    warn "$shut_out Regel wieder entfernt."
+  # A rule from an earlier run is never removed: that would open the port.
+  elif [ "$firewall_proxy" = "$FIREWALL_PROXY" ]; then
+    firewall_set=1
+    warn "${FLEET_PUBLIC_URL%/} antwortet gerade nicht. Die bisherige Regel ($firewall_proxy) bleibt; später prüfen."
+  elif "$firewall" apply --proxy "$firewall_proxy" --port "$PUBLISHED_PORT"; then
     FIREWALL_PROXY="$firewall_proxy"; firewall_set=1
     warn "$shut_out Die bisherige Regel ($firewall_proxy) gilt wieder."
   else
-    "$firewall" remove || true
-    warn "$shut_out Regel wieder entfernt."
+    firewall_set=1
+    warn "$shut_out Die bisherige Regel ließ sich nicht wiederherstellen: deploy/swarm/firewall.sh apply --proxy $firewall_proxy --port $PUBLISHED_PORT"
   fi
 else
   firewall_set=1
