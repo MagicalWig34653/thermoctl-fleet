@@ -37,10 +37,9 @@ them cannot silently entangle with this one.
 
 Both `HEARTBEAT_RETENTION_DAYS`/`FAULT_RETENTION_DAYS` are the
 specification's own proposed defaults (section 12's open point, confirmed
-unchanged in the "Decided afterward" paragraph) -- overridable via
-`fleet.app`'s own `FLEET_RETENTION_HEARTBEAT_DAYS`/`FLEET_RETENTION_FAULT_
-DAYS` environment variables (CLAUDE.md: "nothing hard-coded except the
-security principles").
+unchanged in the "Decided afterward" paragraph) -- the periods themselves
+are server settings (`fleet.server_settings.retention_days`: web UI,
+environment first), read again on every run.
 """
 
 from __future__ import annotations

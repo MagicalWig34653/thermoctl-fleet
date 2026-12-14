@@ -1343,8 +1343,8 @@ class PendingRestoreRecord(Base):
     -- belt and braces, the same reasoning applied throughout this
     codebase's registration/assignment code).
 
-    **Expiry, not permanence** (`expires_at`, 15 minutes by default,
-    `fleet.ui_routes.RESTORE_KEY_BLOCK_TTL_S_ENV`) and **single-fetch**
+    **Expiry, not permanence** (`expires_at`, 15 minutes,
+    `fleet.ui_routes.RESTORE_KEY_BLOCK_TTL_S`) and **single-fetch**
     (`fetch_and_delete_pending_restore` deletes the row in the same
     transaction it reads it in, so a second fetch -- retry, replay, a
     second device racing the first -- always finds nothing) are this
