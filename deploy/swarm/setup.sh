@@ -602,12 +602,21 @@ else
   ask FIREWALL_PROXY "IP-Adresse des Reverse Proxy (lokal = läuft auf diesem Rechner, leer = später)" "" \
     valid_firewall_proxy "Der Port spricht unverschlüsselt. Die Firewall lässt dann nur den Proxy und diesen Rechner durch; SSH und alle anderen Ports bleiben, wie sie sind."
 fi
+# No new rule was set: one from an earlier run stays in force, and the list at the end has to say so.
+no_new_rule() { # what happened, what is true without an earlier rule
+  if [ -n "$firewall_proxy" ]; then
+    FIREWALL_PROXY="$firewall_proxy"; firewall_set=1
+    warn "$1 Die bisherige Regel ($firewall_proxy) bleibt in Kraft."
+  else
+    warn "$2 Nachholen: $firewall_command"
+  fi
+}
 if [ -z "$FIREWALL_PROXY" ]; then
-  warn "Port $PUBLISHED_PORT bleibt für alle offen. Nachholen: $firewall_command"
+  no_new_rule "Keine neue Proxy-Adresse angegeben." "Port $PUBLISHED_PORT bleibt für alle offen."
 elif [ "$firewall_confirmed" = 0 ] && ! confirm "Firewall-Regel jetzt setzen (Port $PUBLISHED_PORT nur für $FIREWALL_PROXY)?" y; then
-  warn "Keine Regel gesetzt. Nachholen: $firewall_command"
+  no_new_rule "Die neue Regel wurde nicht gesetzt." "Keine Regel gesetzt."
 elif ! "$firewall" apply --proxy "$FIREWALL_PROXY" --port "$PUBLISHED_PORT"; then
-  warn "Die Firewall-Regel ließ sich nicht setzen (Meldung darüber). Nachholen: $firewall_command"
+  no_new_rule "Die neue Regel ließ sich nicht setzen (Meldung darüber)." "Die Firewall-Regel ließ sich nicht setzen (Meldung darüber)."
 elif [ "$public_ok" = 1 ] &&
     [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "${FLEET_PUBLIC_URL%/}/healthz" 2>/dev/null || true)" != 200 ]; then
   # it answered before the rule and no longer does: the address is not the proxy's

@@ -251,6 +251,31 @@ def test_setup_never_removes_a_rule_from_an_earlier_run(
     assert "-A FLEET-FIREWALL -j DROP" in _rules(stub)
 
 
+def _assert_still_closed_and_said_so(stub: dict[str, str], out: str) -> None:
+    assert "für alle offen" not in out and "Keine Regel gesetzt" not in out
+    assert "bisherige Regel (10.1.2.3) bleibt in Kraft" in out
+    assert "[x] Port 28000: die Firewall lässt nur den Reverse Proxy (10.1.2.3) durch." in out
+    assert _fw(stub, "proxy").stdout.strip() == "10.1.2.3"
+
+
+@pytest.mark.parametrize("answer", ["1.2.3.400", ""])
+def test_setup_does_not_call_the_port_open_while_the_earlier_rule_holds(
+    stub: dict[str, str], tmp_path: Path, answer: str
+) -> None:
+    _ok(_fw(stub, "apply", "--proxy", "10.1.2.3", "--port", "28000"))
+    result, _ = _setup(stub, tmp_path, ANSWERS + f"DB_PASSWORD=x\nFIREWALL_PROXY={answer}\n")
+    _assert_still_closed_and_said_so(stub, _ok(result))
+
+
+def test_setup_says_the_earlier_rule_holds_when_the_operator_declines_the_new_one(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _ok(_fw(stub, "apply", "--proxy", "10.1.2.3", "--port", "28000"))
+    out = _interactive(stub, tmp_path, "\nn\n\n",
+                       INTERACTIVE_ANSWERS + "FIREWALL_PROXY=10.9.9.9\n")
+    _assert_still_closed_and_said_so(stub, out)
+
+
 def test_setup_leaves_the_port_open_when_the_operator_says_no(
     stub: dict[str, str], tmp_path: Path
 ) -> None:

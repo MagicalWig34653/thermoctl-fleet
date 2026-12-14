@@ -5,7 +5,8 @@
 `deploy/swarm/firewall.sh apply` tauscht die Kette erst, wenn die neue vollständig ist; scheitert es (z. B. Adresse
 `1.2.3.400`), bleibt die alte Sperre samt DROP, auch nach einem Neustart. Ändert sich `PUBLISHED_PORT`, sperrt der
 Rollout vorher alten und neuen Port und danach nur den neuen. `setup.sh` setzt bei falscher neuer Proxy-Adresse die
-vorige Regel wieder statt sie zu entfernen. Weitere Swarm-Knoten: Regel dort selbst nachziehen (Hinweis im Lauf).
+vorige Regel wieder statt sie zu entfernen. Kommt keine neue Regel zustande (Tippfehler, leer, abgelehnt), sagt
+die Schlussliste, dass die bisherige gilt, nicht „für alle offen“ (Abnahme f-8a5c9602 B2). Weitere Swarm-Knoten: Regel dort selbst nachziehen (Hinweis im Lauf).
 Kein Server-Deploy.
 
 ## 2026-12-13: Mit Passkey anmelden, ohne Benutzername und Passwort (Karte 9F48F785)
