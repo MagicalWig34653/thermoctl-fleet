@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-14: Actions-Artefakte nur kurz aufheben (Karte 33FBA42E, Pflege-Befund 5)
+
+Jeder `upload-artifact` hat `retention-days: 1` (vorher die 90 Tage Vorgabe; Speicher bei 100 %). In `go.yml` laden die drei
+Binär-Uploads nur noch bei rotem Lauf (`if: failure()`); grün braucht sie niemand, `image.yml` baut seine Binärdateien selbst.
+Die Abbild-Artefakte in `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. `tests/test_workflows.py`
+prüft beides für jeden Upload. Die Aufbau-Anleitung lädt das Abbild jetzt aus dem Release v0.5.0
+(`gh release download`), nicht mehr aus einem Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
+
 ## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
 
 `deploy/swarm/firewall.sh apply` tauscht die Kette erst, wenn die neue vollständig ist; scheitert es (z. B. Adresse

@@ -94,20 +94,26 @@ jobs:
       - run: sha256sum thermoctl-watchdog-${{ matrix.arch }} > thermoctl-watchdog-${{ matrix.arch }}.sha256
       - run: sha256sum thermoctl-leds-${{ matrix.arch }} > thermoctl-leds-${{ matrix.arch }}.sha256
       - run: sha256sum thermoctl-restore-mover-${{ matrix.arch }} > thermoctl-restore-mover-${{ matrix.arch }}.sha256
-      - uses: actions/upload-artifact@v4
+      - if: failure()
+        uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: thermoctl-watchdog-${{ matrix.arch }}
           path: |
             watchdog/thermoctl-watchdog-${{ matrix.arch }}
             watchdog/thermoctl-watchdog-${{ matrix.arch }}.sha256
-      - uses: actions/upload-artifact@v4
+      - if: failure()
+        uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: thermoctl-leds-${{ matrix.arch }}
           path: |
             watchdog/thermoctl-leds-${{ matrix.arch }}
             watchdog/thermoctl-leds-${{ matrix.arch }}.sha256
-      - uses: actions/upload-artifact@v4
+      - if: failure()
+        uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: thermoctl-restore-mover-${{ matrix.arch }}
           path: |
             watchdog/thermoctl-restore-mover-${{ matrix.arch }}

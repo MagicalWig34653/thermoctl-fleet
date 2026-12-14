@@ -86,14 +86,32 @@ def test_guide_names_the_paths_and_address_the_image_really_uses() -> None:
 
 
 def test_guide_downloads_and_verifies_the_current_image() -> None:
-    """The image of image.yml run 47948935590 (main 54f4292), not the old one."""
+    """The image of release v0.5.0, not a run artifact: those are kept one day (card 33FBA42E).
+
+    A new image means a new tag; guide, tag, checksum and agent digest change together here."""
     text = GUIDE.read_text("utf-8")
-    (download,) = [c for c in _commands() if c.startswith("gh run download")]
-    assert download.split()[3] == "47948935590"
-    assert "git -C thermoctl-fleet checkout 54f4292" in _commands()
-    assert "56fb81242fcfb7df981382609ff09a420ee8cd9c537ed50096ff34fa5178e676" in text
-    assert "`sha256:105b1587`" in text  # agent digest preset in that image
-    for outdated in ("47882910985", "09b9c0b0", "a590f1f", "--branch v0.3.0"):
+    commands = _commands()
+    assert [c for c in commands if c.startswith("gh run download")] == []
+    (download,) = [c for c in commands if c.startswith("gh release download")]
+    assert download.split()[3] == "v0.5.0"
+    assert "--pattern '*lite.img.xz'" in download
+    assert "--pattern SHA256SUMS" in download
+    assert "git -C thermoctl-fleet checkout v0.5.0" in commands
+    # The release's SHA256SUMS lists both images; only the Pi image is downloaded.
+    assert "grep lite SHA256SUMS | shasum -a 256 -c" in " ".join(commands)
+    assert "40c358db4d600abb235fe2faf0883602f76ba76cf84dee05414da63b912084e8" in text
+    assert "`sha256:3d24d907`" in text  # agent digest preset in that image
+    for outdated in (
+        "47948935590",
+        "47882910985",
+        "54f4292",
+        "56fb81242fcfb7df981382609ff09a420ee8cd9c537ed50096ff34fa5178e676",
+        "105b1587",
+        "09b9c0b0",
+        "a590f1f",
+        "--branch v0.3.0",
+        "90 Tage",
+    ):
         assert outdated not in text
 
 

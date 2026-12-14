@@ -7,7 +7,10 @@ run through its PR. One concurrency group per PR cancels a superseded PR run but
 a run on `main`, so every main commit keeps its own verdict.
 """
 
+import fnmatch
+import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -126,3 +129,59 @@ def test_image_build_jobs_run_on_a_pinned_runner_image() -> None:
     assert isinstance(jobs, dict)
     for job in ("build-pi-image", "build-x86-image"):
         assert jobs[job]["runs-on"] == "ubuntu-24.04", job
+
+
+def _steps_using(action: str) -> list[tuple[str, str, dict[str, Any]]]:
+    """(workflow, job, step) for every step that uses `action@...`."""
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        jobs = _load(path.name)["jobs"]
+        assert isinstance(jobs, dict)
+        for job_name, job in jobs.items():
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith(action + "@"):
+                    found.append((path.name, job_name, step))
+    return found
+
+
+def test_the_uploads_are_found_at_all() -> None:
+    # Guards the two artifact tests below against passing on an empty list.
+    uploads = _steps_using("actions/upload-artifact")
+    assert {name for name, _, _ in uploads} == {"go.yml", "image.yml"}
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job", "step"),
+    _steps_using("actions/upload-artifact"),
+    ids=lambda v: v if isinstance(v, str) else v["with"]["name"],
+)
+def test_every_artifact_is_kept_one_to_three_days(
+    workflow: str, job: str, step: dict[str, Any]
+) -> None:
+    # Actions storage hit 100 % (care round 2026-12-13): nothing is kept for the 90-day default.
+    days = step["with"].get("retention-days")
+    assert isinstance(days, int), (workflow, job, step["with"]["name"])
+    assert 1 <= days <= 3, (workflow, job, step["with"]["name"])
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job", "step"),
+    _steps_using("actions/upload-artifact"),
+    ids=lambda v: v if isinstance(v, str) else v["with"]["name"],
+)
+def test_an_artifact_is_uploaded_only_on_red_or_when_a_later_job_downloads_it(
+    workflow: str, job: str, step: dict[str, Any]
+) -> None:
+    uploaded = str(step["with"]["name"])
+    downloaded = {
+        str(other["with"].get("name") or other["with"].get("pattern"))
+        for name, _, other in _steps_using("actions/download-artifact")
+        if name == workflow
+    }
+    on_red = "failure()" in str(step.get("if", "")) or step.get("continue-on-error") is True
+    # `${{ matrix.arch }}` in a name stands for a value the download names literally.
+    pattern = re.sub(r"\$\{\{.*?\}\}", "*", uploaded)
+    taken = any(
+        fnmatch.fnmatchcase(pattern, d) or fnmatch.fnmatchcase(d, pattern) for d in downloaded
+    )
+    assert on_red or taken, (workflow, job, uploaded)

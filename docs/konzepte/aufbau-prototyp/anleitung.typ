@@ -3,7 +3,7 @@
 // tests/test_aufbau_anleitung.py führt die Befehle aus den ```sh-Blöcken gegen den Code aus.
 #set document(title: "thermoctl-Prototyp: zusammenbauen und erstmals starten")
 #set page(paper: "a4", margin: (x: 1.7cm, y: 1.5cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 8.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 14.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 10pt, font: "Helvetica Neue", fallback: false)
 #set par(justify: false, leading: 0.55em)
 #show table: it => block(breakable: false, it)
@@ -105,7 +105,7 @@ Eine Zeile, die mit `\` endet, geht in der nächsten weiter: beide zusammen kopi
 brew install libusb pkgconf e2fsprogs python@3.13 gh
 mkdir -p ~/thermoctl-aufbau && cd ~/thermoctl-aufbau
 git clone https://github.com/MagicalWig34653/thermoctl-fleet
-git -C thermoctl-fleet checkout 54f4292
+git -C thermoctl-fleet checkout v0.5.0
 git clone --recurse-submodules --shallow-submodules --depth=1 \
   https://github.com/raspberrypi/usbboot
 ```
@@ -148,18 +148,19 @@ Ist `gh` noch nicht angemeldet: `gh auth login`.
 
 === 3b Abbild herunterladen
 
-Das Abbild für heute stammt aus einem von Hand gestarteten Bau von GitHub (Lauf *47948935590*, Stand main `54f4292`). An einem Release hängt es nicht. Es bleibt 90 Tage bei GitHub liegen. Der Befehl `git … checkout 54f4292` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
+Das Abbild für heute hängt am Release *v0.5.0* auf GitHub (Raspberry-Pi-Abbild und Prüfsummen). Ein Lauf-Artefakt wäre nach einem Tag weg. Der Befehl `git … checkout v0.5.0` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
 
 ```sh
-gh run download 47948935590 \
+gh release download v0.5.0 \
   --repo MagicalWig34653/thermoctl-fleet \
-  --name thermoctl-base-station-pi \
+  --pattern '*lite.img.xz' --pattern SHA256SUMS \
   --dir ~/thermoctl-aufbau/abbild
-cd ~/thermoctl-aufbau/abbild && shasum -a 256 -c SHA256SUMS
+cd ~/thermoctl-aufbau/abbild
+grep lite SHA256SUMS | shasum -a 256 -c
 IMG="$(ls ~/thermoctl-aufbau/abbild/*.img.xz)"
 ```
 
-#erfolg[`shasum` meldet hinter dem Dateinamen `OK`. Und `cat SHA256SUMS` zeigt genau diese Prüfsumme (sonst ist es ein anderes Abbild): \ #text(8pt)[`56fb81242fcfb7df981382609ff09a420ee8cd9c537ed50096ff34fa5178e676`]]
+#erfolg[`shasum` meldet hinter dem Dateinamen `OK`. Und `cat SHA256SUMS` zeigt in der Zeile mit `lite` genau diese Prüfsumme (sonst ist es ein anderes Abbild): \ #text(8pt)[`40c358db4d600abb235fe2faf0883602f76ba76cf84dee05414da63b912084e8`]]
 
 === 3c Techniker-Schlüssel anlegen (einmalig)
 
@@ -327,7 +328,7 @@ Im Menü `1` (Status) wählen und die Werte mit dieser Tabelle vergleichen.
   [Ping auf 172.30.7.1], [3 von 3], [],
   [SSH-Anmeldung], [Menü erscheint], [],
   [USB-C access], [`ssh techniker@172.30.7.1 (DHCP: active)`], [],
-  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:105b1587`], [],
+  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:3d24d907`], [],
   [Konsole mit Notschlüssel], [Menü erscheint], [],
   [Disk (Zeile `/`)], [Größe ungefähr 55 bis 60 GB], [],
   [Temperature], [unter 70 C], [],

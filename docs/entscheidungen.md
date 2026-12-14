@@ -8,6 +8,19 @@
 
 Offen, eigener Auftrag: `/ui/login/webauthn/begin` nennt zu einem Benutzernamen die echten Credential-IDs (Konto-Orakel, besteht seit P6.2).
 
+## 2026-12-14: Abbilder kommen an die Aufbau-Anleitung über das Release, nicht über ein Lauf-Artefakt (Karte 33FBA42E)
+
+- Entscheidung: Die Anleitung lädt das Pi-Abbild mit `gh release download <Tag>` (Datei `*lite.img.xz` und `SHA256SUMS`) und
+  checkt das Flash-Programm am selben Tag aus. Jetzt v0.5.0 (Prüfsumme `40c358db…`, Agent-Digest `sha256:3d24d907`, Stand der
+  Digest aus dem Tag-Lauf 48976256299). Ein neues Abbild heißt ein neuer Tag; Anleitung, Tag, Prüfsumme und Digest ändern sich
+  zusammen mit `tests/test_aufbau_anleitung.py`. Kein Handstart von `image.yml` mehr als Quelle für die Anleitung.
+  Ersetzt „Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590“ (2026-12-08). Der Eintrag zum Lauf bleibt als Verlauf stehen.
+- Alle `upload-artifact`-Schritte: `retention-days: 1`; `go.yml` lädt nur bei rotem Lauf (`if: failure()`); die Abbilder in
+  `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. Wächter: `tests/test_workflows.py`,
+  `regelwerk_pruefen.py --artefakte`.
+- Grund: Actions-Speicher bei 100 % (Pflege-Runde 13.12.). Ein Lauf-Artefakt mit 1–3 Tagen Aufbewahrung ist für eine Anleitung,
+  die Wochen gültig bleibt, keine Quelle; ein Release-Anhang ist es (die Tag-Läufe v0.4.1 und v0.5.0 haben Abbilder angehängt).
+
 ## 2026-12-14: Die Port-Firewall ist nie weniger zu als vorher (Karte 1F47DB01)
 
 - Entscheidung: `firewall.sh apply` baut eine zweite Kette und tauscht erst, wenn sie für IPv4 und IPv6 vollständig
