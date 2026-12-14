@@ -126,3 +126,15 @@ def test_image_build_jobs_run_on_a_pinned_runner_image() -> None:
     assert isinstance(jobs, dict)
     for job in ("build-pi-image", "build-x86-image"):
         assert jobs[job]["runs-on"] == "ubuntu-24.04", job
+
+
+def test_every_artifact_upload_expires_within_three_days() -> None:
+    # Actions storage was full (9 Dec): every upload names a short retention.
+    found = 0
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job in _load(path.name)["jobs"].values():  # type: ignore[attr-defined]
+            for step in job.get("steps", []):
+                if str(step.get("uses", "")).startswith("actions/upload-artifact"):
+                    found += 1
+                    assert 1 <= step["with"].get("retention-days", 0) <= 3, step["with"]["name"]
+    assert found
