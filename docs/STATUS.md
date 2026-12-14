@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-14: Test-Zweitweg `create_assignment` gelöscht (Karte 0DE1BB96, Pflege-Befund 1)
+
+`Storage.create_assignment` war ein öffentlicher Weg zu einer Zuordnung ohne Gerätezustand, Registrierung und
+Prüfcode; keine Route rief ihn, nur Tests. Methode gelöscht. Die Tests ordnen jetzt über `assign_device` in
+`tests/conftest.py` zu (vorbereiten, Meldung des Geräts, `confirm_device`): das Gerät ist danach `in_service`, das
+Audit-Protokoll hat zwei Gerätezeilen mehr als früher (`prepared`, `reported` -> `in_service`). Die Index-Tests in
+`tests/test_storage.py` legen den offenen Datensatz direkt an und erwarten `IntegrityError`. Kein Deploy.
+
 ## 2026-12-14: deploy-Branch deckt jede Exportdatei ab, Compose-Rauchtest in der CI (Karte 1394B529)
 
 `deploy-branch.yml` `paths:` nennt jetzt auch `docs/EINRICHTUNG.md` und `docs/PROXY.md`; `scripts/check-deploy.py`
@@ -11391,10 +11399,10 @@ therefore structurally impossible to violate, not merely validated
 away)/`get_device`/`list_devices`; `get_current_assignment`/
 `get_current_device_for_apartment` (two queries, not a join, mirroring
 `get_house_overview`'s existing "acceptable for a handful of apartments"
-reasoning); `create_assignment` (not used by any P4.1 route -- P4.2's
-"confirm device registration" flow will call it -- provided here so the
-two partial unique indexes have a tested entry point, including under
-concurrency, see above); `list_audit_log_for_entity`.
+reasoning); `list_audit_log_for_entity`. (`create_assignment`, which
+P4.1 provided as a test entry point for the two partial unique indexes,
+is gone since card 0DE1BB96: an assignment arises only through
+`confirm_device`.)
 
 **UI (`fleet/ui_inventory.py`, `fleet/ui_routes.py`, `fleet/templates/ui/
 {inventory,inventory_apartment_edit}.html`, `fleet/static/ui/
@@ -11594,8 +11602,8 @@ Python 3.13.14, SQLAlchemy 2.1.1, mypy 2.3.1) -- both clean.
 **Open points, left for later packages, not invented here:**
 
 - **P4.2/P4.2b/P4.3** (prepare/confirm/replace/state, device-side Ed25519
-  registration) are not built -- `Storage.create_assignment` exists and is
-  tested, but no `/ui` route calls it yet.
+  registration) are not built -- at the time. (Built since; the old
+  `Storage.create_assignment` is gone, card 0DE1BB96.)
 - **No bulk "assign an existing (legacy) apartment to a property" tool.**
   A legacy apartment's `property_id` stays `NULL` until someone edits it
   through a future package -- P4.1's own "edit apartment" form does not

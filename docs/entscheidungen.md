@@ -1,5 +1,13 @@
 # Entscheidungen
 
+## 2026-12-14: Eine Zuordnung entsteht nur durch die Bestätigung der Geräte-Anmeldung (Karte 0DE1BB96)
+
+- Entscheidung: `Storage.create_assignment` ist gelöscht, nicht als Testhilfe behalten. Tests ordnen über
+  `assign_device` (`tests/conftest.py`) zu: vorbereiten, Meldung, `confirm_device`. Nur die Index-Tests und der
+  Grenzfall „Gerät hat schon eine offene Zuordnung anderswo“ legen Zeilen direkt an.
+- Grund: Der Zweitweg hatte weder Gerätezustand noch Prüfcode noch Token-Behandlung; ein Test, der darüber
+  zuordnet, prüft nicht das, was im Betrieb läuft. Kein toter Pfad im Produktivcode.
+
 ## 2026-12-14: CI-Artefakte höchstens 3 Tage, ungeladene Uploads entfallen (Brain 9.12., Pflege-Runde f-67e74584)
 
 - Entscheidung: `retention-days: 3` in `image.yml`; die Uploads in `go.yml` sind gelöscht statt mit

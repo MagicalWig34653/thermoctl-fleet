@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import assign_device, ensure_admin_role, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 
@@ -472,9 +472,7 @@ def test_confirm_submit_apartment_already_assigned_requires_replace_checkbox(
 ) -> None:
     _make_apartment(storage)
     _register_device(storage, "sn-old")
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
     csrf_token = _login_and_get_csrf(
@@ -501,9 +499,7 @@ def test_confirm_submit_with_replace_previous_closes_old_assignment(
 ) -> None:
     _make_apartment(storage)
     _register_device(storage, "sn-old")
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
     csrf_token = _login_and_get_csrf(

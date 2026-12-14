@@ -99,6 +99,41 @@ def running_clock_from(start: datetime) -> Callable[[], datetime]:
     return lambda: start + timedelta(seconds=time.monotonic() - started)
 
 
+def assign_device(
+    storage: Storage,
+    device_id: str,
+    apartment_id: str,
+    *,
+    now: datetime = datetime(2026, 1, 1, tzinfo=UTC),
+    reason: str = "Erstinbetriebnahme",
+    ui_user: str = "landlord",
+) -> None:
+    """Assigns a registered device to a free apartment the way the service
+    does: prepare, the device's report, then the landlord's confirmation
+    (`Storage.confirm_device`, the only way an assignment arises in
+    operation, section 20.2). The device ends `in_service`, the
+    registration confirmed; there is no second route that skips the
+    verification code (card 0DE1BB96)."""
+
+    raw_code = storage.prepare_device(
+        device_id, ui_username=ui_user, confirmed_reset=False, now=now
+    )
+    verification_code = secrets.token_hex(4)
+    assert storage.record_device_report(
+        raw_code, f"pubkey-{device_id}", verification_code, now
+    )
+    storage.confirm_device(
+        device_id,
+        apartment_id,
+        verification_code,
+        ui_user=ui_user,
+        reason=reason,
+        replace_previous=False,
+        previous_device_target_state=None,
+        now=now + timedelta(minutes=1),
+    )
+
+
 def store_encrypted_totp_secret(storage: Storage, user_id: int, secret: str) -> None:
     """Encrypts `secret` for `user_id` with the session's `FLEET_TOTP_KEY`
     and writes it -- the one extra step every `user_id` fixture across the
