@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab (Pflege-Runde f-67e74584)
+
+`image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
+sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` hält die Frist fest.
+Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen heruntergeladen werden; dauerhaft liegt es nur am
+Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+
 ## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
 
 `deploy/swarm/firewall.sh apply` tauscht die Kette erst, wenn die neue vollständig ist; scheitert es (z. B. Adresse
