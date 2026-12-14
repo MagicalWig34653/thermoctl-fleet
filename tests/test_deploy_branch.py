@@ -126,6 +126,18 @@ def test_checker_rejects_an_export_source_outside_the_push_paths(tmp_path, patte
     assert "Missing from workflow paths: " in failure.value.stderr
 
 
+def test_checker_rejects_an_exclusion_in_the_push_paths(tmp_path):
+    for part in ("deploy", "scripts", "fleet", "docs", ".github"):
+        shutil.copytree(ROOT / part, tmp_path / part)
+    for name in ("LICENSE", str(TEMPLATE)):
+        shutil.copy2(ROOT / name, tmp_path / name)
+    workflow = tmp_path / WORKFLOW
+    excluded = "      - deploy/**\n      - '!deploy/branch/**'\n"
+    workflow.write_text(workflow.read_text().replace("      - deploy/**\n", excluded))
+    with pytest.raises(subprocess.CalledProcessError):
+        run(sys.executable, str(CHECKER), cwd=tmp_path)
+
+
 def test_compose_smoke_runs_on_both_architectures_before_publishing():
     jobs = yaml_file(ROOT / ".github/workflows/docker.yml")["jobs"]
     matrix = jobs["compose"]["strategy"]["matrix"]["include"]

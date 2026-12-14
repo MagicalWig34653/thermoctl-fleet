@@ -88,7 +88,10 @@ def push_paths(root: Path) -> list[str]:
     block = re.search(r"^    paths:\n((?:      - .*\n)+)", (root / WORKFLOW).read_text(), re.M)
     if block is None:
         raise ValueError("Cannot locate the push paths in the workflow.")
-    return [line.strip()[2:].strip("\"'") for line in block[1].splitlines()]
+    paths = [line.strip()[2:].strip("\"'") for line in block[1].splitlines()]
+    if any(path.startswith("!") for path in paths):
+        raise ValueError("Exclusions in the push paths are not supported.")
+    return paths
 
 
 def fleet_env_names(root: Path) -> set[str]:
