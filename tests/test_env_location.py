@@ -95,9 +95,14 @@ def test_swarm_block_contains_only_keys_the_swarm_scripts_accept() -> None:
 
 
 def test_compose_block_feeds_the_container() -> None:
-    keys = {line.split("=", 1)[0] for line in _block("compose")}
-    assert {"FLEET_IMAGE_TAG", "FLEET_DATABASE_URL", "FLEET_TOTP_KEY"} <= keys
-    assert "FLEET_STACK" not in keys
+    """Only the start value is an active line; setup.sh fills the commented ones."""
+    active = {line.split("=", 1)[0] for line in _block("compose")}
+    assert active == {"FLEET_IMAGE_TAG"}
+    text = (ROOT / ".env.example").read_text().split("# --- compose ---", 1)[1]
+    text = text.split("# --- test ---", 1)[0]
+    for key in ("FLEET_DATABASE_URL", "FLEET_TOTP_KEY"):
+        assert f"\n# {key}=" in text
+    assert "FLEET_STACK=" not in text
 
 
 def test_compose_file_reads_the_root_env() -> None:
@@ -255,6 +260,8 @@ def test_compose_setup_writes_the_root_env(checkout: Path, compose_env: dict[str
     assert result.returncode == 0, result.stderr
     text = (checkout / ".env").read_text()
     assert "FLEET_IMAGE_TAG=1.2.3\n" in text
+    assert "\nFLEET_DATABASE_URL=sqlite:////data/fleet.sqlite3\n" in text
+    assert "\nFLEET_TOTP_KEY=" in text
     assert "FLEET_STACK" not in text  # only the compose block
     assert not (checkout / "deploy/compose/.env").exists()
 
