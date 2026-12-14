@@ -611,9 +611,16 @@ elif ! "$firewall" apply --proxy "$FIREWALL_PROXY" --port "$PUBLISHED_PORT"; the
 elif [ "$public_ok" = 1 ] &&
     [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "${FLEET_PUBLIC_URL%/}/healthz" 2>/dev/null || true)" != 200 ]; then
   # it answered before the rule and no longer does: the address is not the proxy's
-  "$firewall" remove || true
   public_ok=1
-  warn "Mit der Regel war ${FLEET_PUBLIC_URL%/} nicht mehr erreichbar: $FIREWALL_PROXY ist nicht die Adresse, mit der der Proxy hier ankommt. Regel wieder entfernt."
+  shut_out="Mit der Regel war ${FLEET_PUBLIC_URL%/} nicht mehr erreichbar: $FIREWALL_PROXY ist nicht die Adresse, mit der der Proxy hier ankommt."
+  if [ -n "$firewall_proxy" ] && [ "$firewall_proxy" != "$FIREWALL_PROXY" ] &&
+      "$firewall" apply --proxy "$firewall_proxy" --port "$PUBLISHED_PORT"; then
+    FIREWALL_PROXY="$firewall_proxy"; firewall_set=1
+    warn "$shut_out Die bisherige Regel ($firewall_proxy) gilt wieder."
+  else
+    "$firewall" remove || true
+    warn "$shut_out Regel wieder entfernt."
+  fi
 else
   firewall_set=1
   if interactive; then

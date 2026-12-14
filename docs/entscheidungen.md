@@ -8,6 +8,15 @@
 
 Offen, eigener Auftrag: `/ui/login/webauthn/begin` nennt zu einem Benutzernamen die echten Credential-IDs (Konto-Orakel, besteht seit P6.2).
 
+## 2026-12-14: Die Port-Firewall ist nie weniger zu als vorher (Karte 1F47DB01)
+
+- Entscheidung: `firewall.sh apply` baut eine zweite Kette und tauscht erst, wenn sie für IPv4 und IPv6 vollständig
+  ist; das installierte Skript wird erst nach Erfolg ersetzt. Bei geändertem `PUBLISHED_PORT` sperrt
+  `scripts/swarm-deploy.sh` vor dem Rollout alten und neuen Port, `update.sh` nimmt den alten erst nach gutem Rollout
+  heraus. Lehnt der neue Proxy-Wert die öffentliche Adresse ab, setzt `setup.sh` die vorige Regel wieder.
+- Grund: Ein Tippfehler leerte die Kette ohne neues DROP, ein Portwechsel ließ den neuen Port offen (Klartext-HTTP,
+  `X-Forwarded-For` fälschbar). Keine zweite Adressprüfung in Bash: was `iptables` ablehnt, ändert nichts.
+
 ## 2026-12-13: Die Netzwerkbuchse ist die Strecke zum Dongle, mit genau einer Firewall-Regel (Karte 5EEFBAB1)
 - Entscheidung: `nftables.conf` erlaubt auf `eth0` (nicht `eth*`) nur TCP 8883 und 8443 an `172.16.0.1`, nur von `172.16.0.2` und `172.20.0.0/28`. Keine DNS-Regel, kein IPv6, keine MAC-Bindung; ein Formtest und eine E2E-Prüfung halten die Regel eng.
 - Grund: Linos Wahl vom 5.12. (Zigbee und Panel-Netz über Ethernet) macht die Buchse zur Strecke; „Ethernet nimmt nichts an“ (1.12.) bleibt für alles andere. DNS kommt mit dem Dienst, der antwortet, sonst wäre die Regel ein toter Pfad. Eine MAC-Bindung schützt nicht gegen jemanden mit Zugang zum Kasten und erschwert den Dongle-Tausch. Rückfall: Regel streichen, die Strecke ist dann zu.

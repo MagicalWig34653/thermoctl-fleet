@@ -60,6 +60,8 @@ secrets=("$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET")
 docker secret inspect "${secrets[@]}" >/dev/null || die "Docker-Secret fehlt: ${secrets[*]}"
 docker volume inspect "${STACK}_data" >/dev/null || die "Datenvolume ${STACK}_data fehlt (setup.sh)."
 
+firewall_widen # a changed PUBLISHED_PORT must not be open for everyone
+
 FLEET_IMAGE=$(resolve_image "${image_arg:-${tag_arg:-${FLEET_IMAGE_TAG:-${FLEET_IMAGE_REF:-latest}}}}")
 export FLEET_IMAGE
 

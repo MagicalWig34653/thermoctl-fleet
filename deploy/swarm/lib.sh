@@ -412,3 +412,23 @@ data_run() {
     --mount "type=volume,source=$volume,target=/data" -e "FLEET_DATABASE_URL=$database_url" \
     --entrypoint python "$image" "$@"
 }
+
+# A changed PUBLISHED_PORT takes this node's firewall rule along (deploy/swarm/firewall.sh). Before the rollout the
+# rule closes old and new port, so neither is open in between; only a good rollout drops the old one.
+firewall_widen() {
+  local firewall="$SCRIPT_DIR/firewall.sh" port="${PUBLISHED_PORT:-28000}" proxy old
+  proxy="$("$firewall" proxy)"
+  [[ -n "$proxy" ]] || return 0 # no rule on this node: nothing to move
+  old="$("$firewall" port)"
+  [[ ",$old," != *",$port,"* ]] || return 0
+  "$firewall" apply --proxy "$proxy" --port "$old,$port" ||
+    die "Die Firewall-Regel ließ sich nicht auf Port $port erweitern; nichts ausgerollt. Als root ausführen: deploy/swarm/firewall.sh apply --proxy $proxy --port $old,$port"
+  echo "Auf allen weiteren Swarm-Knoten ebenfalls ausführen: deploy/swarm/firewall.sh apply --proxy <Proxy> --port $port"
+}
+firewall_narrow() {
+  local firewall="$SCRIPT_DIR/firewall.sh" port="${PUBLISHED_PORT:-28000}" proxy
+  proxy="$("$firewall" proxy)"
+  [[ -n "$proxy" && "$("$firewall" port)" != "$port" ]] || return 0
+  "$firewall" apply --proxy "$proxy" --port "$port" ||
+    echo "WARNUNG: die Firewall-Regel nennt noch den alten Port. Nachholen: deploy/swarm/firewall.sh apply --proxy $proxy --port $port" >&2
+}
