@@ -2,6 +2,7 @@
 - Entscheidung: Der Weg Passwort plus Passkey bekommt immer leere `allowCredentials`; der Endpunkt nimmt keinen Benutzernamen mehr an. Die Identitätsbestätigung angemeldeter Personen (Konto-Seite) nennt die eigenen Kennungen weiter.
 - Grund: Vor der Anmeldung war die Liste ein Konto-Orakel. Erfundene Kennungen oder eine Passwortprüfung in `begin` wären eine zweite Lösung neben der namenlosen Anmeldung (9F48F785).
 - Folge: Ein vor dem 13.12. ohne „resident key“ angelegter Passkey (praktisch nur Sicherheitsschlüssel) taugt nicht mehr als zweiter Faktor beim Anmelden. Dann Code aus der Authenticator-App, danach Passkey neu hinzufügen; die Meldung sagt das.
+- Folge: Liegen auf einem Gerät Passkeys für zwei Konten, kann der Browser den falschen anbieten; das scheitert und zählt als Fehlversuch des eingetippten Kontos.
 
 # Entscheidungen
 
