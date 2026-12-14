@@ -276,6 +276,17 @@ def test_setup_says_the_earlier_rule_holds_when_the_operator_declines_the_new_on
     _assert_still_closed_and_said_so(stub, out)
 
 
+def test_setup_does_not_call_the_port_closed_when_the_earlier_rule_is_not_active(
+    stub: dict[str, str], tmp_path: Path
+) -> None:
+    _ok(_fw(stub, "apply", "--proxy", "10.1.2.3", "--port", "28000"))
+    (Path(stub["STUB"]) / "jumps_iptables").write_text("")  # e.g. a reboot without systemd
+    result, _ = _setup(stub, tmp_path, ANSWERS + "DB_PASSWORD=x\nFIREWALL_PROXY=\n")
+    out = _ok(result)
+    assert "[x] Port 28000" not in out and "bleibt in Kraft" not in out
+    assert "nicht als aktiv bestätigen" in out and "firewall.sh status" in out
+
+
 def test_setup_leaves_the_port_open_when_the_operator_says_no(
     stub: dict[str, str], tmp_path: Path
 ) -> None:

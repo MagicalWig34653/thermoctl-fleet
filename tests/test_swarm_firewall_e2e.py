@@ -149,3 +149,17 @@ def test_the_rule_follows_a_changed_port(swarm: None) -> None:
     finally:
         firewall("remove")
         on_server("docker service update --publish-rm 29000 --publish-add 28000:80 web >/dev/null")
+
+
+def test_a_run_interrupted_between_the_hooks_is_finished_without_opening(swarm: None) -> None:
+    firewall(f"apply --proxy {address(PROXY)} --port {PORT}")
+    # the state a killed run leaves: the new chain is complete but hooked into DOCKER-USER only
+    new = "FLEET-FIREWALL-NEW"
+    on_server(f"iptables -N {new} && iptables -A {new} -s {address(PROXY)} -j RETURN && "
+              f"iptables -A {new} -j DROP && iptables -I DOCKER-USER -p tcp -m conntrack "
+              f"--ctorigdstport {PORT} --ctdir ORIGINAL -j {new}")
+    on_server("/usr/local/sbin/thermoctl-fleet-firewall")
+    rules = on_server("iptables -S").stdout
+    assert new not in rules and rules.count("-j FLEET-FIREWALL\n") == 2
+    assert reaches(PROXY) and not reaches(OTHER)
+    firewall("remove")

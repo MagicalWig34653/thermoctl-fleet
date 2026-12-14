@@ -591,7 +591,7 @@ step "Firewall: Port $PUBLISHED_PORT nur für den Reverse Proxy"
 firewall="$SCRIPT_DIR/firewall.sh"
 firewall_command="deploy/swarm/firewall.sh apply --proxy <Adresse-des-Proxys> --port $PUBLISHED_PORT"
 firewall_proxy="$("$firewall" proxy)" # a rule from an earlier run is kept without asking again
-firewall_set=0; outside_ok=0
+firewall_set=0; outside_ok=0; firewall_unsure=0
 server_address="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }' || true)"
 server_address="${server_address:-<Adresse-dieses-Servers>}"
 outside_command="curl -m 5 http://$server_address:$PUBLISHED_PORT/healthz"
@@ -604,11 +604,14 @@ else
 fi
 # No new rule was set: one from an earlier run stays in force, and the list at the end has to say so.
 no_new_rule() { # what happened, what is true without an earlier rule
-  if [ -n "$firewall_proxy" ]; then
+  if [ -z "$firewall_proxy" ]; then
+    warn "$2 Nachholen: $firewall_command"
+  elif "$firewall" status >/dev/null 2>&1; then
     FIREWALL_PROXY="$firewall_proxy"; firewall_set=1
     warn "$1 Die bisherige Regel ($firewall_proxy) bleibt in Kraft."
   else
-    warn "$2 Nachholen: $firewall_command"
+    firewall_unsure=1
+    warn "$1 Die frühere Regel ließ sich nicht als aktiv bestätigen. Prüfen: deploy/swarm/firewall.sh status"
   fi
 }
 if [ -z "$FIREWALL_PROXY" ]; then
@@ -692,7 +695,8 @@ if [ "$firewall_set" = 1 ]; then
   if [ "$outside_ok" = 1 ]; then item x "Von außen geprüft: ein Zugriff von einem anderen Rechner wurde abgewiesen."
   else item ' ' "Von außen noch nicht geprüft. Auf einem anderen Rechner im Netz: $outside_command - das muss scheitern; danach zeigt deploy/swarm/firewall.sh status die abgewiesenen Pakete."; fi
 else
-  item ' ' "Port $PUBLISHED_PORT ist noch für alle offen: $firewall_command"
+  if [ "$firewall_unsure" = 1 ]; then item ' ' "Port $PUBLISHED_PORT: frühere Regel nicht als aktiv bestätigt. Prüfen: deploy/swarm/firewall.sh status; neu setzen: $firewall_command"
+  else item ' ' "Port $PUBLISHED_PORT ist noch für alle offen: $firewall_command"; fi
 fi
 [ "$(docker node ls -q 2>/dev/null | wc -l)" -le 1 ] ||
   item ' ' "Weitere Swarm-Knoten: dort ebenfalls $firewall_command (Port und Regel gelten je Rechner)."
