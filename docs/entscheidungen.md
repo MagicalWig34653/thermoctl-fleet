@@ -1,5 +1,17 @@
 # Entscheidungen
 
+## 2026-12-14: Interne Takte und Drosselungen sind Konstanten, Aufbewahrungsfristen Server-Einstellungen (Karte AC4045E5)
+
+- Entscheidung: Eine Umgebungsvariable bleibt nur, wenn ein Test, `tools/sim` oder Smoke sie setzt oder ein Betreiber sie
+  braucht (Adresse, Zugangsdaten, Ablage, Alarmkanal). Zehn Variablen wurden Konstanten (Befehlskanal-Takt und -Retry,
+  Restore-Frist und -Aufräumtakt, Token- und Rotations-Drosselung). Die vier Aufbewahrungsfristen sind Felder in
+  `fleet/server_settings.py` (Oberfläche, Umgebung hat Vorrang wie bei EAB78E5A) und werden bei jedem Lauf gelesen. Die
+  Variablen für Tests und Simulation stehen im Block `# --- test ---` am Ende von `.env.example`.
+- Grund: Compose las die Werte aus `.env`, Swarm reichte sie nie durch: zwei Wege, zwei Verhalten. „Nichts fest
+  einprogrammiert“ in der Projekt-CLAUDE.md meint Kennungen, Adressen und Zugangsdaten, nicht Takte. Die Fristen ändern
+  sich im Betrieb (Speicherplatz, Datenschutz) und gehören deshalb in die Oberfläche, nicht in eine Datei, die ein
+  Rollout braucht. Ändert jemand eine Frist nach unten, löscht der nächste Lauf ältere Daten; die Hilfe am Feld sagt das.
+
 ## 2026-12-14: Eine Zuordnung entsteht nur durch die Bestätigung der Geräte-Anmeldung (Karte 0DE1BB96)
 
 - Entscheidung: `Storage.create_assignment` ist gelöscht, nicht als Testhilfe behalten. Tests ordnen über

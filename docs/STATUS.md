@@ -1,5 +1,19 @@
 # Status
 
+## 2026-12-14: Interne Stellschrauben als Konstanten, Aufbewahrungsfristen in den Einstellungen (Karte AC4045E5, Pflege-Befund 2)
+
+Zehn Umgebungsvariablen sind Konstanten: Poll-Takt (`COMMANDS_POLL_INTERVAL_S`, 1 s) und Wiederverbindungshinweis
+(`COMMANDS_SSE_RETRY_MS`, 5000 ms) des Befehlskanals, Aufräumtakt (60 s) und Lebensdauer (15 min) der Wiederherstellung,
+Drosselung von Token-Ausgabe und Token-Rotation (je 10 Versuche, 15 min Fenster, 15 min Sperre). Compose las sie aus
+`.env`, Swarm reichte sie nie durch. Bleiben, weil Tests, `tools/sim` oder Smoke sie setzen: Takte von Alarm, Aufräumen
+und Rollout, Drosselung von Registrierung, Challenge und Anmeldung, Sitzungsdauer, Größengrenzen der Herzschläge,
+Wartezeiten des Wartungs-MCP, SSE-Ping. Sie stehen nicht mehr in den Betriebsblöcken von `.env.example`, sondern im
+Block `# --- test ---`, den Setup und Server-Menü überspringen. Die vier Aufbewahrungsfristen (Herzschläge 90, Störungen
+365, Logs 14, Diagnosepakete 14 Tage) sind Felder in `fleet/server_settings.py` und stehen in der Oberfläche unter
+Einstellungen, Aufbewahrung (1 bis 3650 Tage). Die Aufräumschleifen lesen sie bei jedem Lauf
+(`server_settings.retention_days`), eine Änderung gilt also ohne Neustart; ein Wert in `.env` hat Vorrang und sperrt das
+Feld. Kein Deploy.
+
 ## 2026-12-14: Test-Zweitweg `create_assignment` gelöscht (Karte 0DE1BB96, Pflege-Befund 1)
 
 `Storage.create_assignment` war ein öffentlicher Weg zu einer Zuordnung ohne Gerätezustand, Registrierung und

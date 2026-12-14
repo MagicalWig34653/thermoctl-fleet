@@ -22,6 +22,7 @@ from fleet.alarms import (
     Notifier,
     load_notifiers_from_env,
 )
+from fleet.data_retention import FAULT_RETENTION_DAYS, HEARTBEAT_RETENTION_DAYS
 from fleet.storage import BERLIN, Storage
 from fleet.totp_crypto import TOTP_KEY_ENV, decrypt_secret, encrypt_secret, load_totp_key
 from protocol.certificate_fingerprint import (
@@ -40,6 +41,21 @@ EXTERNAL_STALE = "FLEET_EXTERNAL_STALE_AFTER_S"
 BACKUP_STALE = "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S"
 DEFAULT_EXTERNAL_STALE = 20 * 60
 DEFAULT_BACKUP_STALE = 36 * 3600
+RETENTION_HEARTBEAT_DAYS = "FLEET_RETENTION_HEARTBEAT_DAYS"
+RETENTION_FAULT_DAYS = "FLEET_RETENTION_FAULT_DAYS"
+RETENTION_LOG_DAYS = "FLEET_LOG_RETENTION_DAYS"
+RETENTION_BUNDLE_DAYS = "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS"
+# Fetched log excerpts and diagnostic bundles: two constants, so that a change to one never
+# moves the other (they were two separate constants in `fleet.app` before).
+LOG_RETENTION_DAYS = 14
+BUNDLE_RETENTION_DAYS = 14
+RETENTION_FIELDS = (
+    RETENTION_HEARTBEAT_DAYS,
+    RETENTION_FAULT_DAYS,
+    RETENTION_LOG_DAYS,
+    RETENTION_BUNDLE_DAYS,
+)
+MAX_RETENTION_DAYS = 3650
 
 
 @dataclass(frozen=True)
@@ -138,6 +154,39 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
                 str(DEFAULT_BACKUP_STALE),
                 help="Ist die letzte Sicherung älter als dieser Wert, gilt sie als veraltet.",
                 unit=3600,
+            ),
+        ),
+    ),
+    (
+        "Aufbewahrung",
+        (
+            Field(
+                RETENTION_HEARTBEAT_DAYS,
+                "Herzschläge aufbewahren (Tage)",
+                "number",
+                str(HEARTBEAT_RETENTION_DAYS),
+                help="Ältere Herzschläge löscht Fleet beim nächsten stündlichen Lauf.",
+            ),
+            Field(
+                RETENTION_FAULT_DAYS,
+                "Störungen aufbewahren (Tage)",
+                "number",
+                str(FAULT_RETENTION_DAYS),
+                help="Gilt für behobene Störungen, Alarme und Ereignisse; offene bleiben stehen.",
+            ),
+            Field(
+                RETENTION_LOG_DAYS,
+                "Logs aufbewahren (Tage)",
+                "number",
+                str(LOG_RETENTION_DAYS),
+                help="Von Wohnungen abgerufene Log-Auszüge.",
+            ),
+            Field(
+                RETENTION_BUNDLE_DAYS,
+                "Diagnosepakete aufbewahren (Tage)",
+                "number",
+                str(BUNDLE_RETENTION_DAYS),
+                help="Von Wohnungen abgerufene, verschlüsselte Diagnosepakete.",
             ),
         ),
     ),
@@ -298,7 +347,20 @@ def valid_field(field: Field, value: str) -> bool:
                 return False
         case "FLEET_EXTERNAL_STALE_AFTER_S" | "FLEET_EXTERNAL_BACKUP_STALE_AFTER_S":
             return value.isascii() and value.isdigit() and 60 <= int(value) <= 31 * 86400
+        case name if name in RETENTION_FIELDS:
+            return value.isascii() and value.isdigit() and 1 <= int(value) <= MAX_RETENTION_DAYS
     return True
+
+
+def retention_days(storage: Storage) -> tuple[int, int, int, int]:
+    """Heartbeat, fault, log and diagnostic-bundle retention in days, read on every run of
+    the cleanup jobs: a value saved in the UI applies to the next run, no restart. The
+    environment wins over the database; a value that is no number raises (logged by the
+    job, retried at the next run) rather than silently falling back to the default."""
+
+    values = read_settings(storage, *RETENTION_FIELDS)
+    heartbeat, fault, log, bundle = (int(values[name]) for name in RETENTION_FIELDS)
+    return heartbeat, fault, log, bundle
 
 
 def notification_channels(storage: Storage, *, warn_if_empty: bool = False) -> list[Notifier]:
