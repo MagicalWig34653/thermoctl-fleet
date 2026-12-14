@@ -41,6 +41,7 @@ from playwright.sync_api import (
     CDPSession,
     Locator,
     Page,
+    Route,
     expect,
     sync_playwright,
 )  # noqa: E402
@@ -235,10 +236,19 @@ def test_passkey_as_second_factor_without_the_server_naming_it_in_browser(
 
         context.clear_cookies()
         _to_the_second_step(page, instance)
-        with page.expect_response("**/ui/login/webauthn/begin") as begin:
-            page.get_by_role("button", name="Mit Passkey bestätigen").click()
-        assert begin.value.json()["allowCredentials"] == []
+        # Read the answer before the page gets it: after the login navigates away,
+        # Chromium no longer hands out the body.
+        answers: list[dict[str, object]] = []
+
+        def record(route: Route) -> None:
+            response = route.fetch()
+            answers.append(response.json())
+            route.fulfill(response=response)
+
+        page.route("**/ui/login/webauthn/begin", record)
+        page.get_by_role("button", name="Mit Passkey bestätigen").click()
         expect(page).to_have_url(re.compile(r"/ui/$"))
+        assert [answer["allowCredentials"] for answer in answers] == [[]]
 
         context.clear_cookies()
         cdp.send("WebAuthn.clearCredentials", {"authenticatorId": authenticator_id})
