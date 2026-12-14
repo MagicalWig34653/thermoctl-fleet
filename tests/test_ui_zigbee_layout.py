@@ -31,8 +31,9 @@ from fleet.ui_zigbee import (
     PlacedLink,
     PlacedNode,
     TopologyView,
+    _Grid,
+    _line_crosses,
     build_topology_view,
-    foreign_crossings,
 )
 from protocol.zigbee_topology import MAX_LINKS, MAX_NODES, MAX_REPORT_BYTES, ZigbeeTopology
 
@@ -295,6 +296,23 @@ def test_no_link_crosses_a_foreign_node(view: TopologyView) -> None:
                 continue
             gap = _distance(points, (node.x, node.y))
             assert gap >= NODE_SYMBOL, (link.source.label, link.target.label, node.label, gap)
+
+
+def foreign_crossings(view: TopologyView) -> int:
+    """How many drawn links of `view` pass through a symbol that is not one of their
+    ends (see `_line_crosses`)."""
+
+    position = {node.index: (node.x, node.y) for node in view.nodes}
+    coordinators = {node.index for node in view.nodes if node.role == "coordinator"}
+    grid = _Grid.of_points({i: (float(x), float(y)) for i, (x, y) in position.items()})
+    return sum(
+        _line_crosses(
+            (link.source.index, link.target.index),
+            (link.source.x, link.source.y), (link.target.x, link.target.y),
+            link.control, position, grid, coordinators,
+        )
+        for link in view.links
+    )
 
 
 def _crossing_links(view: TopologyView) -> int:

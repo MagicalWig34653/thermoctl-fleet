@@ -149,9 +149,7 @@ def test_migration_0022_adds_table_and_column_and_downgrades(tmp_path: Path) -> 
     upgrade(url)
 
 
-def test_build_row_shows_missing_fresh_overdue_and_requested(
-    storage: Storage, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_build_row_shows_missing_fresh_overdue_and_requested(storage: Storage) -> None:
     instance_id = _paired(storage)
     record = storage.get_external_instance(instance_id)
     assert record is not None
@@ -163,8 +161,11 @@ def test_build_row_shows_missing_fresh_overdue_and_requested(
     overdue = build_row(record, NOW, latest_backup_at=NOW - timedelta(hours=40))
     assert "Backup überfällig" in overdue.backup and overdue.backup_badge == "warn"
 
-    monkeypatch.setenv("FLEET_EXTERNAL_BACKUP_STALE_AFTER_S", str(72 * 3600))
-    assert build_row(record, NOW, latest_backup_at=NOW - timedelta(hours=40)).backup_badge == ""
+    lenient = build_row(
+        record, NOW, latest_backup_at=NOW - timedelta(hours=40),
+        backup_stale_after=timedelta(hours=72),
+    )
+    assert lenient.backup_badge == ""
 
     storage.request_external_backup(instance_id, NOW)
     requested = storage.get_external_instance(instance_id)
