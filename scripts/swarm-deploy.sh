@@ -74,6 +74,13 @@ sed "${drop[@]+"${drop[@]}"}" -e '' "$SCRIPT_DIR/stack.yaml" > "$work_dir/stack.
 cp "$SCRIPT_DIR/entrypoint.sh" "$SCRIPT_DIR/healthcheck.sh" "$work_dir/"
 # Everything but the `fleet:` service block (up to the next service or top-level key).
 without_fleet() { awk '/^  fleet:$/ { skip = 1; next } skip && /^(  )?[^ #]/ { skip = 0 } !skip' "$1"; }
+# While the TOTP key is being changed, only an image that reads the previous key may run: an older one would
+# refuse every sign-in with a code that is not re-encrypted yet. Checked before anything is migrated.
+if [[ -n "${FLEET_TOTP_PREVIOUS_SECRET:-}" ]]; then
+  docker run --rm --network none --entrypoint python "$FLEET_IMAGE" \
+    -c 'from fleet.totp_crypto import TOTP_KEY_PREVIOUS_ENV' >/dev/null 2>&1 ||
+    die "Dieses Image kann den offenen TOTP-Schlüsselwechsel nicht (oder ließ sich nicht prüfen). Neueres Image nehmen oder zuerst settings.sh --rotate FLEET_TOTP_KEY abschließen. Nichts ausgerollt."
+fi
 without_fleet "$work_dir/stack.yaml" > "$work_dir/migrate.yaml"
 
 content_hash() { openssl dgst -sha256 "$1" | awk '{print substr($NF,1,16)}'; }

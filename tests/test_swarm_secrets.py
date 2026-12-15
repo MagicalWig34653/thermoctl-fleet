@@ -28,6 +28,7 @@ from tests.test_swarm_scripts import (  # noqa: F401 -- `stub` is a fixture
     _env_text,
     _ok,
     _run,
+    _set_env,
     _setup,
     stub,
 )
@@ -384,3 +385,27 @@ def test_an_unfinished_key_change_is_reported_by_check(stub: dict[str, str]) -> 
     _append_env(stub, "FLEET_TOTP_PREVIOUS_SECRET=totp\n")
     out = _run("settings.sh", stub, "--check").stdout
     assert "--rotate FLEET_TOTP_KEY" in out
+
+
+def test_no_rollout_during_a_key_change_with_an_image_that_lacks_it(stub: dict[str, str]) -> None:
+    _fresh_db(stub)
+    _append_env(stub, "FLEET_TOTP_PREVIOUS_SECRET=totp\n")
+    stub["STUB_OLD_TARGET"] = "1"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "Schlüsselwechsel" in result.stdout + result.stderr
+    assert not [line for line in _calls(stub) if line.startswith("STACK ")]
+
+
+def test_an_interrupted_last_step_is_continued_not_started_again(stub: dict[str, str]) -> None:
+    _fresh_db(stub)  # the env file lost the line, the running service still mounts the old key
+    (Path(stub["STUB"]) / "secret_totp_v2").write_text("new")
+    _set_env(stub, _env_text(stub).replace("FLEET_TOTP_SECRET=totp\n",
+                                           "FLEET_TOTP_SECRET=totp_v2\n"))
+    stub["STUB_LIVE_PREVIOUS"] = "totp"
+    out = _ok(_rotate(stub))
+    assert "wird fortgesetzt" in out
+    assert _steps(stub) == [
+        "TOTP totp_v2 previous=totp mounted=2", "rekey", "TOTP totp_v2 previous= mounted=0",
+    ]
+    assert not (Path(stub["STUB"]) / "secret_totp_v3").exists()

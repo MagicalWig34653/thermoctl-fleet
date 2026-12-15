@@ -163,3 +163,58 @@ def test_a_malformed_previous_key_stops_the_start(
     monkeypatch.setenv("FLEET_TOTP_KEY_PREVIOUS", "zu-kurz")
     with pytest.raises(TotpKeyError, match="FLEET_TOTP_KEY_PREVIOUS"), TestClient(app):
         pass
+
+
+def test_a_code_checked_while_its_row_is_re_encrypted_is_still_accepted(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service compares the stored ciphertext it read; rekeying changes that, not the secret."""
+    user_id, _ = _account(storage, "landlord", os.environ["FLEET_TOTP_KEY"])
+    _switch(monkeypatch)
+    seen = storage.get_ui_user_by_id(user_id)  # what a sign-in in flight has read
+    assert seen is not None
+    assert admin.main(["rotate-totp-key"]) == 0
+    now = datetime.now(UTC)
+    credentials = (seen.password_hash, seen.totp_secret)
+
+    assert storage.create_ui_session(
+        user_id, "hash", "csrf", now, 3600, expected_credentials=credentials
+    )
+    session = storage.get_ui_session_by_token_hash("hash")
+    assert session is not None
+    assert storage.mark_ui_reauthenticated(user_id, session.id, now, seen.totp_secret)
+    assert storage.record_ui_login_success(user_id, 1, expected_secret=seen.totp_secret)
+
+    # Another secret (reset-totp, new authenticator) is still refused.
+    key = load_totp_key(os.environ["FLEET_TOTP_KEY"])
+    storage.set_ui_user_totp_secret(
+        user_id, encrypt_totp_secret(pyotp.random_base32(), user_id, key)
+    )
+    assert not storage.record_ui_login_success(user_id, 2, expected_secret=seen.totp_secret)
+    assert not storage.mark_ui_reauthenticated(user_id, session.id, now, seen.totp_secret)
+    assert not storage.create_ui_session(
+        user_id, "hash2", "csrf", now, 3600, expected_credentials=credentials
+    )
+
+
+def test_a_credential_changed_while_rekeying_keeps_the_new_value(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = next(iter(server_settings.SECRET_FIELDS))
+    old = load_totp_key(os.environ["FLEET_TOTP_KEY"])
+    storage.change_fleet_settings({name: server_settings.encode_setting(name, "alt", old)})
+    new = load_totp_key(_switch(monkeypatch)[1])
+    original = storage.change_fleet_settings
+    saved_meanwhile: list[str] = []
+
+    def admin_saves_first(changes, validate=None) -> None:  # type: ignore[no-untyped-def]
+        if not saved_meanwhile:
+            saved_meanwhile.append("neu")
+            original({name: server_settings.encode_setting(name, "neu", new)})
+        original(changes, validate)
+
+    monkeypatch.setattr(storage, "change_fleet_settings", admin_saves_first)
+    server_settings.rotate_setting_secrets(storage, old, new)
+
+    stored = storage.fleet_settings([name])[name]
+    assert server_settings.decode_setting(name, stored, new) == "neu"

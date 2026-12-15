@@ -631,6 +631,14 @@ rotate_totp() { # [--yes]
   fi
 
   if [ -z "$old" ]; then
+    # Abgebrochen im letzten Schritt (Zeile schon weg, der Dienst hängt noch am alten Schlüssel): dort weiter.
+    old="$(docker service inspect --format \
+      '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "fleet_totp_key_previous"}}{{.SecretName}}{{end}}{{end}}' \
+      "$(eff_value FLEET_STACK)_fleet" 2>/dev/null || true)"
+    if [ -n "$old" ]; then queue_set FLEET_TOTP_PREVIOUS_SECRET "$old"; write_env; fi
+  fi
+
+  if [ -z "$old" ]; then
     old="$cur"; new="$(sec_next_name "$cur")"
     validate FLEET_TOTP_SECRET "$new" || { echo "FLEET_TOTP_SECRET ($new): $V_ERR" >&2; return 2; }
     err="$(sec_random_key | docker secret create "$new" - 2>&1 >/dev/null)" || rc=$?

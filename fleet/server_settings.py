@@ -248,16 +248,32 @@ def decode_setting(name: str, value: str, key: bytes) -> str:
 def rotate_setting_secrets(storage: Storage, old_key: bytes, new_key: bytes) -> None:
     from fleet.totp_crypto import TotpDecryptionError
 
-    replacements: dict[str, str | None] = {}
-    for name, value in storage.fleet_settings(SECRET_FIELDS).items():
+    class Changed(Exception):
+        pass
+
+    for _ in range(5):
+        stored = storage.fleet_settings(SECRET_FIELDS)
+        replacements: dict[str, str | None] = {}
+        for name, value in stored.items():
+            try:
+                plaintext = decode_setting(name, value, old_key)
+            except TotpDecryptionError:
+                decode_setting(name, value, new_key)
+            else:
+                replacements[name] = encode_setting(name, plaintext, new_key)
+        if not replacements:
+            return
+
+        def unchanged(previous: dict[str, str], _: dict[str, str]) -> None:
+            # Checked in the writing transaction: what the running service saved meanwhile wins.
+            if any(previous.get(name) != stored[name] for name in replacements):  # noqa: B023
+                raise Changed
+
         try:
-            plaintext = decode_setting(name, value, old_key)
-        except TotpDecryptionError:
-            decode_setting(name, value, new_key)
-        else:
-            replacements[name] = encode_setting(name, plaintext, new_key)
-    if replacements:
-        storage.change_fleet_settings(replacements)
+            return storage.change_fleet_settings(replacements, unchanged)
+        except Changed:
+            continue
+    raise TotpDecryptionError("The saved credentials keep changing; run the command again.")
 
 
 def effective_values(

@@ -171,7 +171,22 @@ def _associated_data(user_id: int) -> bytes:
     return str(user_id).encode("ascii")
 
 
+def same_totp_secret(stored: str, seen: str, user_id: int) -> bool:
+    """Whether two stored values hold the same TOTP secret. `rotate-totp-key` changes the
+    ciphertext while the service runs, not the secret: whoever compares what it read earlier
+    must not take that for a new secret."""
+
+    if stored == seen:
+        return True
+    try:
+        key = load_totp_key(os.environ.get(TOTP_KEY_ENV))
+        return decrypt_totp_secret(stored, user_id, key) == decrypt_totp_secret(seen, user_id, key)
+    except (TotpKeyError, TotpDecryptionError):
+        return False
+
+
 __all__ = [
+    "same_totp_secret",
     "TOTP_KEY_ENV",
     "TOTP_KEY_PREVIOUS_ENV",
     "TotpDecryptionError",

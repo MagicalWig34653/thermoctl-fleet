@@ -118,6 +118,7 @@ case "$1" in
         [[ "${STUB_NO_SERVICE:-0}" == 1 && ! -f "$STUB/deployed_image" ]] && exit 1
         case "$args" in
           *ContainerSpec.Configs*) echo "${STUB_ENTRY_CONFIG-}" ;;
+          *ContainerSpec.Secrets*) echo "${STUB_LIVE_PREVIOUS-}" ;;
           *UpdateStatus.Message*) echo "task failed" ;;
           *UpdateStatus*)
             echo $(( $(cat "$STUB/polls" 2>/dev/null || echo 0) + 1 )) > "$STUB/polls"
@@ -177,6 +178,7 @@ case "$1" in
         printf '%s' "${MYSQL_PWD-}" > "$STUB/db_password"
         [[ "${STUB_DB_FAIL:-0}" == 1 ]] && exit 1 ;;
       *" backup") echo SNAPSHOT-BYTES ;;
+      *TOTP_KEY_PREVIOUS_ENV*) [[ "${STUB_OLD_TARGET:-0}" != 1 ]] || exit 1 ;;
     esac ;;
   *) echo "unerwarteter docker-Aufruf: $args" >&2; exit 99 ;;
 esac
