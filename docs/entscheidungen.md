@@ -657,3 +657,7 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 ## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
 - Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.
 - Grund: Die Summe der Zeilen stimmt so immer mit der Überschrift überein; eine Liste aller Arten in der Vorlage wäre ein zweiter Weg, der beim nächsten neuen Typ wieder auseinanderläuft.
+
+## 2026-12-15: Kein `uv.lock` im Repo (Karte CDD82D39)
+- Entscheidung: `uv.lock` ist entfernt. Das Projekt installiert mit `pip install -e ".[…]"` (CI, Dockerfiles), nichts liest die Lock-Datei.
+- Grund: Sie kam mit PR #96 ungefragt auf main und wäre ein zweiter, ungepflegter Abhängigkeitsstand neben `pyproject.toml`.
