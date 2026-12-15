@@ -47,7 +47,7 @@ from protocol.maintenance import (
     ShellOutput,
     ToolClass,
 )
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 from tests.maintenance_fixtures import SEEDED, RecordingProbe, seeded_sources
 from tests.tls_support import run_tls_fleet_app
 
@@ -155,7 +155,7 @@ def _make_apartment(storage: Storage, apartment_id: str) -> None:
 
 def _device_token(storage: Storage, apartment_id: str) -> str:
     token = f"agent_{apartment_id}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment_id, token)
+    set_apartment_token(storage, apartment_id, token)
     return token
 
 

@@ -32,7 +32,12 @@ from fleet.ui_inventory import (
     build_inventory_view,
 )
 from protocol.inventory import ApartmentState, DeviceLifecycle
-from tests.conftest import assign_device, ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import (
+    assign_device,
+    ensure_admin_role,
+    set_apartment_token,
+    store_encrypted_totp_secret,
+)
 
 USERNAME = "landlord"
 
@@ -111,7 +116,7 @@ def test_build_inventory_view_lists_an_apartment_without_a_property_separately(
     # Simulates a legacy row (0006_inventory.py's own backfill: property_id
     # stays NULL for a pre-P4.1 apartment) via the same helper P1.1-P3.x
     # tests already use.
-    storage.set_apartment_token("house7-a04", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "house7-a04", secrets.token_urlsafe(32))
 
     view = build_inventory_view(storage, None)
 
@@ -1355,7 +1360,7 @@ def _make_apartment_with_device(
         apartment_id, property_id=property_.id, label="A", floor=None, orientation=None,
         state="occupied", heating_circuits=1, pilot_mode=False,
     )
-    storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
     storage.register_device(
         device_id, model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
@@ -1576,7 +1581,7 @@ def test_replace_device_submit_old_token_gets_403_on_a_real_heartbeat(
         "house7-a03", property_id=property_.id, label="A", floor=None, orientation=None,
         state="occupied", heating_circuits=1, pilot_mode=False,
     )
-    storage.set_apartment_token("house7-a03", old_token)
+    set_apartment_token(storage, "house7-a03", old_token)
     storage.register_device(
         "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",

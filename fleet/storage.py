@@ -1572,7 +1572,7 @@ class ApartmentOverview:
     # `fleet.ui_house` does not need a second query per apartment).
     # `property_name`/`property_address` are `None` for an apartment with
     # no `property_id` (the pre-P4.1 shape every P1.1-P3.x test still
-    # produces via `set_apartment_token` alone) -- `fleet.ui_house` falls
+    # produces: an apartment with a token only) -- `fleet.ui_house` falls
     # back to a plain, ungrouped list for those, never draws a building.
     floor: str | None = None
     orientation: str | None = None
@@ -1790,42 +1790,6 @@ class Storage:
 
     # -- apartments / token hash -------------------------------------------------
 
-    def set_apartment_token(self, apartment_id: str, token: str) -> None:
-        """Sets or replaces the stored token hash for `apartment_id`.
-
-        Hashes internally (see `hash_token`) so that a caller cannot
-        accidentally persist the raw token by calling the wrong function --
-        there is no sibling function that stores a token unhashed.
-
-        **P4.1:** if this creates a brand-new apartment row (no prior
-        `create_apartment` call -- the shape every P1.1-P3.x test still
-        uses, registering only a token without going through the inventory
-        UI), the new, now-`NOT NULL` inventory columns are filled with the
-        same defaults `0006_inventory.py`'s data migration applies to a
-        legacy row (see that migration's own docstring): `label` defaults
-        to the apartment id itself, `state` to `ApartmentState.OCCUPIED`,
-        `heating_circuits` to `0`, `pilot_mode` to `False`, no property.
-        An apartment created *through* `create_apartment` first is
-        unaffected -- this only ever fills in a row that did not exist yet.
-        """
-
-        digest = hash_token(token)
-        with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
-            if record is None:
-                session.add(
-                    ApartmentRecord(
-                        id=apartment_id,
-                        token_hash=digest,
-                        label=apartment_id,
-                        state="occupied",
-                        heating_circuits=0,
-                        pilot_mode=False,
-                    )
-                )
-            else:
-                record.token_hash = digest
-
     def get_apartment_token_hash(self, apartment_id: str) -> str | None:
         """Looks up the stored token hash, or `None` for an unknown apartment."""
 
@@ -1851,7 +1815,7 @@ class Storage:
     def get_apartment_label(self, apartment_id: str) -> str | None:
         """The apartment's `label`, or `None` if the apartment does not
         exist (P4.1). `label` is `NOT NULL` for every row that exists (see
-        `create_apartment`/`set_apartment_token`/`0006_inventory.py`'s
+        `create_apartment`/`0006_inventory.py`'s
         backfill) -- `None` from this method is therefore unambiguous
         "unknown apartment", used by `fleet/ui_apartment.py::
         build_apartment_detail` for its own existence check now that
@@ -5141,18 +5105,6 @@ class Storage:
             session.expunge_all()
             return rows
 
-    def list_apartments_by_property(self, property_id: int) -> list[ApartmentRecord]:
-        with self.session() as session:
-            rows = list(
-                session.scalars(
-                    select(ApartmentRecord)
-                    .where(ApartmentRecord.property_id == property_id)
-                    .order_by(ApartmentRecord.id)
-                ).all()
-            )
-            session.expunge_all()
-            return rows
-
     def update_apartment(
         self,
         apartment_id: str,
@@ -7872,20 +7824,6 @@ class Storage:
 
     # -- per-IP login throttle (P3.0 round 3) -------------------------------------
 
-    def is_ip_login_blocked(self, ip: str, now: datetime) -> bool:
-        """Read-only status check for the per-client-IP throttle (P3.0
-        round 3) -- **not** part of the request path any more (round 4:
-        see `reserve_ip_login_attempt` for why a separate check-then-act
-        read was itself a race). Kept as a plain read for inspection/tests
-        and any future admin/status view; never call this to decide
-        whether a login attempt may proceed."""
-
-        with self.session() as session:
-            record = session.get(UiLoginThrottleRecord, ip)
-            if record is None or record.blocked_until is None:
-                return False
-            return naive_utc(now) < record.blocked_until
-
     def reserve_ip_login_attempt(
         self,
         ip: str,
@@ -7902,7 +7840,7 @@ class Storage:
         `throttle_threshold`, i.e. whether *this* request is allowed to
         proceed at all.
 
-        **The bug this replaces:** round 3's `is_ip_login_blocked` (a
+        **The bug this replaces:** round 3's status read (a
         read) followed by `record_ip_login_failure` (a write, only *after*
         `authenticate` had already failed) left a wide-open check-then-act
         window -- any number of concurrent requests could all read "not

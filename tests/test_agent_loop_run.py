@@ -34,6 +34,7 @@ from fleet.storage import CommandRecord, Storage, create_storage, get_storage, h
 from protocol.commands import CommandResult, CommandType
 from protocol.registration import encode_bytes, verification_code_for
 from protocol.version import PROTOCOL_VERSION
+from tests.conftest import set_apartment_token
 from tests.tls_support import (
     _free_port,
     _UvicornThread,
@@ -71,7 +72,7 @@ def _override_storage(app_storage: Storage) -> Iterator[None]:
 
 def _issue_token(storage: Storage, apartment: str = APARTMENT) -> str:
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
     return token
 
 

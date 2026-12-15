@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-15: Test-Zweitwege aus `Storage` entfernt (Karte 2602650B)
+
+`set_apartment_token`, `is_ip_login_blocked` und `list_apartments_by_property` rief nur noch die Testsuite auf.
+Sie stehen jetzt als Hilfen in `tests/conftest.py`; Wächter in `tests/test_doppelwege.py`. Der Nachweis „nur der
+Token-Hash wird gespeichert“ liest die Zeile jetzt im Anmelde-E2E (`tests/test_agent_registration.py`) nach dem
+echten Weg über `issue_device_token`. Ältere Einträge unten nennen die alten Namen. Verhalten unverändert.
+
 ## 2026-12-14: Passkey-Start nennt keine Kennungen mehr (Karte 272FEDB8)
 
 `/ui/login/webauthn/begin` (Passwort plus Passkey) nimmt keinen Benutzernamen mehr an und antwortet immer mit

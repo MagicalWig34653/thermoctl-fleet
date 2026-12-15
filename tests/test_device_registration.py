@@ -31,7 +31,7 @@ from fleet.storage import (
     get_storage,
     upgrade,
 )
-from tests.conftest import assign_device
+from tests.conftest import assign_device, set_apartment_token
 
 USERNAME = "landlord"
 
@@ -453,7 +453,7 @@ def test_confirm_device_with_replace_previous_closes_old_assignment_and_revokes_
     _make_apartment(storage)
     _register_device(storage, "sn-old")
     old_token = "agent_house7-a03_" + "x" * 40
-    storage.set_apartment_token("house7-a03", old_token)
+    set_apartment_token(storage, "house7-a03", old_token)
     assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
@@ -502,7 +502,7 @@ def test_confirm_device_with_replace_previous_revoked_token_gets_403_on_a_real_r
     _make_apartment(storage)
     _register_device(storage, "sn-old")
     old_token = "agent_house7-a03_" + "y" * 40
-    storage.set_apartment_token("house7-a03", old_token)
+    set_apartment_token(storage, "house7-a03", old_token)
     assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")

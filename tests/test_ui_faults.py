@@ -28,7 +28,7 @@ from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -154,7 +154,7 @@ def _csrf_from_apartment_page(client: TestClient, apartment_id: str) -> str:
 def _store_open_fault(
     storage: Storage, since: datetime, *, sent_at: datetime | None = None
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     actual_sent_at = sent_at or since
     storage.save_heartbeat(
         APARTMENT,

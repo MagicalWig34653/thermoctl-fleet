@@ -29,7 +29,7 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_house import FAULT_KIND_LABELS, build_house_overview, group_tiles_by_property
 from protocol import FaultKind, Heartbeat
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT_A = "house7-a03"
@@ -101,7 +101,7 @@ def test_fault_kind_labels_cover_every_fault_kind() -> None:
 
 
 def test_never_reported_apartment_renders_the_placeholder_text(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
 
     tiles = build_house_overview(storage, BASE_TIME)
 
@@ -116,7 +116,7 @@ def test_never_reported_apartment_renders_the_placeholder_text(storage: Storage)
 
 
 def test_tile_reflects_the_latest_heartbeat_fields(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     received_at = BASE_TIME
     storage.save_heartbeat(
         APARTMENT_A,
@@ -159,7 +159,7 @@ def test_relative_duration_under_a_minute_and_in_hours(storage: Storage) -> None
     `test_tile_reflects_the_latest_heartbeat_fields` above already covers
     the "X Min." branch, and the ordering test covers "X Tagen"."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME
     )
@@ -172,7 +172,7 @@ def test_relative_duration_under_a_minute_and_in_hours(storage: Storage) -> None
 
 
 def test_tile_flags_an_open_not_reporting_alarm_with_since_text(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     received_at = BASE_TIME
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), received_at
@@ -190,7 +190,7 @@ def test_tile_flags_an_open_not_reporting_alarm_with_since_text(storage: Storage
 
 
 def test_a_cleared_alarm_does_not_flag_the_tile(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     received_at = BASE_TIME
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), received_at
@@ -208,7 +208,7 @@ def test_a_cleared_alarm_does_not_flag_the_tile(storage: Storage) -> None:
 def test_an_apartment_with_no_open_faults_and_current_protocol_and_no_alarm_is_quiet(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
 
     tiles = build_house_overview(storage, BASE_TIME + timedelta(minutes=1))
@@ -223,7 +223,7 @@ def test_an_outdated_protocol_version_is_flagged_but_not_quiet(
     # `PROTOCOL_VERSION` past the heartbeat's own (valid, >=1) version,
     # rather than trying to construct an invalid heartbeat.
     monkeypatch.setattr(storage_module, "PROTOCOL_VERSION", 2)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, protocol_version=1),
@@ -258,21 +258,21 @@ def test_ordering_across_all_five_categories_and_the_id_tie_break(
     monkeypatch.setattr(storage_module, "PROTOCOL_VERSION", 2)
 
     # Category 4 ("fine"), two of them, to prove the id tie-break.
-    storage.set_apartment_token("z-fine", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "z-fine", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "z-fine", _make_heartbeat("z-fine", sent_at=BASE_TIME, protocol_version=2), BASE_TIME
     )
-    storage.set_apartment_token("a-fine", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "a-fine", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "a-fine", _make_heartbeat("a-fine", sent_at=BASE_TIME, protocol_version=2), BASE_TIME
     )
 
     # Category 3 ("never reported").
-    storage.set_apartment_token("never-reported", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "never-reported", secrets.token_urlsafe(32))
 
     # Category 2 ("outdated") -- protocol_version=1 < the monkeypatched
     # PROTOCOL_VERSION=2 above.
-    storage.set_apartment_token("outdated", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "outdated", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "outdated",
         _make_heartbeat("outdated", sent_at=BASE_TIME, protocol_version=1),
@@ -280,7 +280,7 @@ def test_ordering_across_all_five_categories_and_the_id_tie_break(
     )
 
     # Category 1 ("open faults"), two apartments -- more faults first.
-    storage.set_apartment_token("one-fault", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "one-fault", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "one-fault",
         _make_heartbeat(
@@ -291,7 +291,7 @@ def test_ordering_across_all_five_categories_and_the_id_tie_break(
         ),
         BASE_TIME,
     )
-    storage.set_apartment_token("two-faults", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "two-faults", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "two-faults",
         _make_heartbeat(
@@ -307,7 +307,7 @@ def test_ordering_across_all_five_categories_and_the_id_tie_break(
     )
 
     # Category 0 ("not reporting alarm open") -- the worst.
-    storage.set_apartment_token("silent", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "silent", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "silent", _make_heartbeat("silent", sent_at=BASE_TIME, protocol_version=2), BASE_TIME
     )
@@ -332,11 +332,11 @@ def test_ordering_across_all_five_categories_and_the_id_tie_break(
 def test_get_house_overview_returns_one_entry_per_apartment_including_never_reported(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME
     )
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
 
     overview = storage.get_house_overview()
 
@@ -351,7 +351,7 @@ def test_get_house_overview_returns_one_entry_per_apartment_including_never_repo
 
 
 def test_get_house_overview_reports_only_the_open_not_reporting_alarm(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME
     )
@@ -392,7 +392,7 @@ def test_get_house_overview_carries_property_and_floor_data(storage: Storage) ->
         heating_circuits=4,
         pilot_mode=False,
     )
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))  # no property at all
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))  # no property at all
 
     overview = storage.get_house_overview()
     by_id = {row.apartment_id: row for row in overview}
@@ -443,7 +443,7 @@ def test_short_label_falls_back_to_the_apartment_id_without_a_comma(storage: Sto
     id unchanged, never truncated blindly (two different apartments must
     never end up displaying identically)."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
 
     tiles = build_house_overview(storage, BASE_TIME)
 
@@ -528,7 +528,7 @@ def test_group_tiles_by_property_falls_back_to_a_plain_list_when_one_floor_is_mi
 def test_group_tiles_by_property_puts_apartments_without_a_property_in_their_own_group(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
 
     tiles = build_house_overview(storage, BASE_TIME)
     groups = group_tiles_by_property(tiles)
@@ -650,7 +650,7 @@ def test_unauthenticated_house_view_redirects_to_login(client: TestClient) -> No
 def test_house_view_renders_every_stored_apartment(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -660,7 +660,7 @@ def test_house_view_renders_every_stored_apartment(
         ),
         BASE_TIME,
     )
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))  # never reported
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))  # never reported
 
     _login(client, password, totp_secret)
     response = client.get("/ui/")
@@ -676,7 +676,7 @@ def test_house_view_renders_every_stored_apartment(
 def test_house_view_shows_the_open_not_reporting_alarm(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME
     )
@@ -693,7 +693,7 @@ def test_house_view_escapes_an_apartment_id_with_html_special_characters(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     dangerous_id = "<script>alert(1)</script>"
-    storage.set_apartment_token(dangerous_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, dangerous_id, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get("/ui/")
@@ -713,7 +713,7 @@ def test_house_view_contains_no_section_6_data(
     being added to the template without a matching field ever existing to
     add."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(

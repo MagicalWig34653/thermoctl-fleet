@@ -54,6 +54,7 @@ from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.backups import AGE_HEADER_MAGIC
 from protocol.commands import Command, CommandType
 from protocol.version import PROTOCOL_VERSION
+from tests.conftest import set_apartment_token
 from tests.tls_support import _free_port, _UvicornThread
 
 APARTMENT = "house7-diagnostic-bundle"
@@ -674,7 +675,7 @@ def fleet_base_url(_override_storage_for_server_startup: None) -> Iterator[str]:
 
 def _token_header(storage: Storage, apartment: str = APARTMENT) -> dict[str, str]:
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
     return {"Authorization": f"Bearer {token}"}
 
 

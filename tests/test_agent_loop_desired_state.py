@@ -51,6 +51,7 @@ from protocol.desired_state import (
     ServiceState,
     UpdateWindow,
 )
+from tests.conftest import set_apartment_token
 from tests.tls_support import run_tls_fleet_app
 
 APARTMENT = "house7-a03"
@@ -114,7 +115,7 @@ def _override_storage(app_storage: Storage) -> Iterator[None]:
 
 def _issue_token(storage: Storage, apartment: str = APARTMENT) -> str:
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
     return token
 
 

@@ -35,6 +35,8 @@ from tools import docs_screenshots as demo
 pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Locator, expect, sync_playwright  # noqa: E402
 
+from tests.conftest import set_apartment_token
+
 MAIN_PAGES = (
     *demo._REBUILT_PAGES,
     ("/ui/users", "nutzer"),
@@ -687,17 +689,17 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     token = secrets.token_urlsafe(32)
     stale_token = secrets.token_urlsafe(32)
     storage = create_storage(database)
-    storage.set_apartment_token("gateway-eins", token)
-    storage.set_apartment_token("gateway-zwei", stale_token)
-    storage.set_apartment_token("gateway-drei", secrets.token_urlsafe(32))  # nie gemeldet
+    set_apartment_token(storage, "gateway-eins", token)
+    set_apartment_token(storage, "gateway-zwei", stale_token)
+    set_apartment_token(storage, "gateway-drei", secrets.token_urlsafe(32))  # nie gemeldet
     # Meldet sich (Statusmeldung), schickt aber keine Netzkarte.
-    storage.set_apartment_token("gateway-vier", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "gateway-vier", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "gateway-vier", signal_heartbeat("gateway-vier", 80), datetime.now(UTC),
     )
     # Runde 5, Befund 2: je eine Wohnung mit Netzkarte und gutem bzw. mittlerem Empfang.
     for apartment, lqi in (("gateway-fuenf", 190), ("gateway-sechs", 100)):
-        storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+        set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
         storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate({
             "taken_at": datetime.now(UTC).isoformat(),
             "nodes": [
@@ -1142,7 +1144,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             # Zahlen behält.
             later = create_storage(database)
             for apartment, branches in WEAK_FANS.items():
-                later.set_apartment_token(apartment, secrets.token_urlsafe(32))
+                set_apartment_token(later, apartment, secrets.token_urlsafe(32))
                 later.save_zigbee_topology(apartment, weak_fan_report(branches))
             later.engine.dispose()
             for apartment in WEAK_FANS:
