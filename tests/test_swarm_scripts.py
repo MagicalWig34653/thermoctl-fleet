@@ -739,9 +739,17 @@ def test_stack_has_the_database_in_the_base_file_and_a_migrate_job() -> None:
         env = service["environment"]
         assert env["DB_HOST"] == "${DB_HOST:-}"
         assert env["DB_PASSWORD_FILE"] == "/run/secrets/db_password"
-    name = stack["secrets"]["database"]["name"]
+    name = stack["secrets"]["db_password"]["name"]
     assert name == "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}"
     assert not (SWARM / "stack.mariadb.yaml").exists()
+
+
+def test_every_secret_of_the_stack_is_named_after_what_it_holds() -> None:
+    """SECRET-ART: the keys under `secrets:` say password/key, not what the value is used for."""
+    stack = _stack()
+    assert sorted(stack["secrets"]) == ["alerts_key", "db_password", "totp"]
+    sources = {s["source"] for s in stack["services"]["fleet"]["secrets"]}
+    assert sources == set(stack["secrets"])
 
 
 def test_stack_publishes_the_port_through_the_routing_mesh() -> None:

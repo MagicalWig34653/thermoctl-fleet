@@ -138,6 +138,9 @@ def secret_line(contents: str) -> int | None:
         return contents.count("\n", 0, match.start()) + 1
     for match in SECRET_ASSIGNMENT.finditer(contents):
         value = match[1].strip().strip("\"'")
+        # `db_password: { external: true, ... }` in a stack file names a Swarm secret, it is none.
+        if re.match(r"\{\s*external:\s*true\b", value):
+            continue
         if value and not re.fullmatch(r"<[A-Z_]+>", value):
             return contents.count("\n", 0, match.start(1)) + 1
     return None

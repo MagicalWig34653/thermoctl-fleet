@@ -56,8 +56,8 @@ x-fleet: &fleet
     - data:/data
   secrets:
     - { source: totp, target: fleet_totp_key, uid: "10001", gid: "10001", mode: 0400 }
-    - { source: alerts, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
-    - { source: database, target: db_password, uid: "10001", gid: "10001", mode: 0400 } # mariadb
+    - { source: alerts_key, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
+    - { source: db_password, target: db_password, uid: "10001", gid: "10001", mode: 0400 } # mariadb
   configs:
     - { source: entrypoint, target: /fleet-entrypoint.sh }
     - { source: healthcheck, target: /healthcheck.sh }
@@ -126,8 +126,8 @@ volumes:
   data: { external: true, name: "${FLEET_STACK}_data" }
 secrets:
   totp: { external: true, name: "${FLEET_TOTP_SECRET}" }
-  alerts: { external: true, name: "${FLEET_ALERTS_SECRET}" }
-  database: { external: true, name: "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}" } # mariadb
+  alerts_key: { external: true, name: "${FLEET_ALERTS_SECRET}" }
+  db_password: { external: true, name: "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}" } # mariadb
 configs:
   entrypoint: { file: ./entrypoint.sh, name: "${FLEET_ENTRYPOINT_CONFIG:-fleet_entrypoint}" }
   healthcheck: { file: ./healthcheck.sh, name: "${FLEET_HEALTHCHECK_CONFIG:-fleet_healthcheck}" }
