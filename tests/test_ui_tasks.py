@@ -535,3 +535,29 @@ def test_authenticated_tasks_view_renders_the_aufgaben_page(
 
     assert response.status_code == 200
     assert "<h1>Das steht an.</h1>" in response.text
+
+
+def test_tasks_side_panel_rows_add_up_to_the_number_in_the_heading(
+    client: TestClient,
+    storage: Storage,
+    tmp_path: object,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+) -> None:
+    """Every kind of task shows up in the side panel: the sum of the rows'
+    counts equals the number in the heading (demo fleet: 8 tasks, 4 of them
+    storage), and "Speicher" has a row of its own."""
+    from tools.docs_screenshots import seed
+
+    seed(f"sqlite:///{tmp_path}/tasks-test.db")  # the `storage` fixture's database
+    _login(client, password, totp_secret)
+    html = client.get("/ui/tasks").text
+
+    heading = re.search(r"(\d+) offene Aufgaben in Ihrem Portfolio", html)
+    assert heading is not None
+    aside = html.split('aria-labelledby="know-heading"', 1)[1]
+    counts = [int(n) for n in re.findall(r'data-count="(\d+)"', aside)]
+    assert sum(counts) == int(heading.group(1)) == 8
+    assert "<span>Speicher</span>" in aside
+    assert 'data-count="4"' in aside
