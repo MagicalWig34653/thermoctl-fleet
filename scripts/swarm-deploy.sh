@@ -57,6 +57,7 @@ trap 'exit 143' TERM
 
 secrets=("$FLEET_TOTP_SECRET" "$FLEET_ALERTS_SECRET")
 [[ -z "${DB_HOST:-}" ]] || secrets+=("$DB_PASSWORD_SECRET")
+[[ -z "${FLEET_TOTP_PREVIOUS_SECRET:-}" ]] || secrets+=("$FLEET_TOTP_PREVIOUS_SECRET")
 docker secret inspect "${secrets[@]}" >/dev/null || die "Docker-Secret fehlt: ${secrets[*]}"
 docker volume inspect "${STACK}_data" >/dev/null || die "Datenvolume ${STACK}_data fehlt (setup.sh)."
 
@@ -65,8 +66,11 @@ firewall_widen # a changed PUBLISHED_PORT must not be open for everyone
 FLEET_IMAGE=$(resolve_image "${image_arg:-${tag_arg:-${FLEET_IMAGE_TAG:-${FLEET_IMAGE_REF:-latest}}}}")
 export FLEET_IMAGE
 
-if [[ -n "${DB_HOST:-}" ]]; then cp "$SCRIPT_DIR/stack.yaml" "$work_dir/stack.yaml"
-else sed '/# mariadb$/d' "$SCRIPT_DIR/stack.yaml" > "$work_dir/stack.yaml"; fi
+# Lines for something this installation does not have right now are left out.
+drop=()
+[[ -n "${DB_HOST:-}" ]] || drop+=(-e '/# mariadb$/d')
+[[ -n "${FLEET_TOTP_PREVIOUS_SECRET:-}" ]] || drop+=(-e '/# totp-previous$/d')
+sed "${drop[@]+"${drop[@]}"}" -e '' "$SCRIPT_DIR/stack.yaml" > "$work_dir/stack.yaml"
 cp "$SCRIPT_DIR/entrypoint.sh" "$SCRIPT_DIR/healthcheck.sh" "$work_dir/"
 # Everything but the `fleet:` service block (up to the next service or top-level key).
 without_fleet() { awk '/^  fleet:$/ { skip = 1; next } skip && /^(  )?[^ #]/ { skip = 0 } !skip' "$1"; }

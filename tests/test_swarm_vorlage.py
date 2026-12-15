@@ -48,7 +48,7 @@ ENV_KEYS = {
     "DB_PASSWORD_SECRET": "DB_PASSWORD_SECRET",
 }
 # Only passwords and keys are secrets: never an address or a database URL.
-SECRET_TARGETS = {"fleet_totp_key", "fleet_alerts", "db_password"}
+SECRET_TARGETS = {"fleet_totp_key", "fleet_totp_key_previous", "fleet_alerts", "db_password"}
 # Rollout behaviour of the served service, as in the template. `order` is the one deviation
 # (one replica with a local volume), reasoned in the file header.
 RUNTIME = {

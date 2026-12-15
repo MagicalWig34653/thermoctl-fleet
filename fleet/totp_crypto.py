@@ -47,10 +47,17 @@ lives in `fleet.admin rotate-totp-key`):** generate a new key, run
 `python -m fleet.admin rotate-totp-key` with `FLEET_TOTP_KEY` set to the
 *old* key and `FLEET_TOTP_KEY_NEW` set to the new one -- the command decrypts
 every row with the old key and re-encrypts with the new one inside one
-transaction per row (never both keys at rest in the database, never a mixed
-state persisted across rows: see that command's own docstring for the
-all-or-nothing behaviour), then the operator switches the deployment's
-`FLEET_TOTP_KEY` environment variable to the new value and restarts.
+transaction per row (see that command's own docstring), then the operator
+switches the deployment's `FLEET_TOTP_KEY` environment variable to the new
+value and restarts.
+
+**Changing the key without an outage** (card 32781EA5, the guided way on
+Swarm is `deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY`): for the time of
+the change the service also gets `FLEET_TOTP_KEY_PREVIOUS`, the old key.
+`FLEET_TOTP_KEY` is then the new one and the only key anything is encrypted
+with; the previous key is only tried when reading. So every row is readable
+before, while and after it is re-encrypted, and `rotate-totp-key` takes the
+pair from these two variables. Unset it once the change is finished.
 """
 
 from __future__ import annotations
@@ -62,6 +69,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 TOTP_KEY_ENV = "FLEET_TOTP_KEY"
+# Read only, set only while the key is being changed (module docstring).
+TOTP_KEY_PREVIOUS_ENV = "FLEET_TOTP_KEY_PREVIOUS"
 _KEY_LENGTH_BYTES = 32
 _NONCE_LENGTH_BYTES = 12
 
@@ -79,27 +88,34 @@ class TotpDecryptionError(ValueError):
     tag), so neither does this exception."""
 
 
-def load_totp_key(raw: str | None) -> bytes:
+def load_totp_key(raw: str | None, name: str = TOTP_KEY_ENV) -> bytes:
     """Decodes and length-checks a `FLEET_TOTP_KEY`-shaped value. `raw=None`
     (the environment variable unset) is a `TotpKeyError`, not a silent
     "no encryption" fallback -- there is no plaintext mode in this package."""
 
     if not raw:
         raise TotpKeyError(
-            f"{TOTP_KEY_ENV} is not set. Generate one with: "
+            f"{name} is not set. Generate one with: "
             "python -c \"import base64, os; "
             "print(base64.urlsafe_b64encode(os.urandom(32)).decode())\""
         )
     try:
         key = base64.urlsafe_b64decode(_pad_b64(raw))
     except ValueError as exc:  # binascii.Error subclasses ValueError
-        raise TotpKeyError(f"{TOTP_KEY_ENV} is not valid base64.") from exc
+        raise TotpKeyError(f"{name} is not valid base64.") from exc
     if len(key) != _KEY_LENGTH_BYTES:
         raise TotpKeyError(
-            f"{TOTP_KEY_ENV} must decode to exactly {_KEY_LENGTH_BYTES} bytes "
+            f"{name} must decode to exactly {_KEY_LENGTH_BYTES} bytes "
             f"(got {len(key)})."
         )
     return key
+
+
+def previous_totp_key() -> bytes | None:
+    """The old key while the key is being changed, else `None`."""
+
+    raw = os.environ.get(TOTP_KEY_PREVIOUS_ENV)
+    return load_totp_key(raw, TOTP_KEY_PREVIOUS_ENV) if raw else None
 
 
 def _pad_b64(value: str) -> str:
@@ -138,15 +154,17 @@ def decrypt_secret(blob: str, context: bytes, key: bytes) -> str:
     if len(raw) <= _NONCE_LENGTH_BYTES:
         raise TotpDecryptionError("TOTP ciphertext is too short to contain a nonce.")
     nonce, ciphertext = raw[:_NONCE_LENGTH_BYTES], raw[_NONCE_LENGTH_BYTES:]
-    aesgcm = AESGCM(key)
-    try:
-        plaintext = aesgcm.decrypt(nonce, ciphertext, context)
-    except InvalidTag as exc:
-        raise TotpDecryptionError(
-            "TOTP ciphertext could not be decrypted (wrong key, tampered "
-            "ciphertext, or associated data mismatch)."
-        ) from exc
-    return plaintext.decode("utf-8")
+    for candidate in (key, previous_totp_key()):
+        if candidate is None:
+            continue
+        try:
+            return AESGCM(candidate).decrypt(nonce, ciphertext, context).decode("utf-8")
+        except InvalidTag:
+            pass
+    raise TotpDecryptionError(
+        "TOTP ciphertext could not be decrypted (wrong key, tampered "
+        "ciphertext, or associated data mismatch)."
+    )
 
 
 def _associated_data(user_id: int) -> bytes:
@@ -155,6 +173,7 @@ def _associated_data(user_id: int) -> bytes:
 
 __all__ = [
     "TOTP_KEY_ENV",
+    "TOTP_KEY_PREVIOUS_ENV",
     "TotpDecryptionError",
     "TotpKeyError",
     "decrypt_secret",
@@ -162,4 +181,5 @@ __all__ = [
     "encrypt_secret",
     "encrypt_totp_secret",
     "load_totp_key",
+    "previous_totp_key",
 ]

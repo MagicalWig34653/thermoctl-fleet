@@ -105,6 +105,9 @@ case "$1" in
     line="STACK $kind image=${FLEET_IMAGE-} replicas=${FLEET_REPLICAS-}"
     line+=" db=${DB_HOST-}|${DB_PORT-}|${DB_NAME-}|${DB_USER-}"
     echo "$line secret=${DB_PASSWORD_SECRET-} port=${PUBLISHED_PORT-}" >> "$STUB/calls.log"
+    old=${FLEET_TOTP_PREVIOUS_SECRET-}; marked=$(grep -c '# totp-previous$' "$file")
+    seen="TOTP ${FLEET_TOTP_SECRET-} previous=$old mounted=$marked"
+    [[ $kind == migrate ]] || echo "$seen" >> "$STUB/calls.log"
     if [[ $kind == full ]]; then
       printf '%s' "$FLEET_ROLLOUT_REV" > "$STUB/deployed_revision"
       printf '%s' "$FLEET_IMAGE" > "$STUB/deployed_image"
@@ -118,17 +121,21 @@ case "$1" in
           *UpdateStatus.Message*) echo "task failed" ;;
           *UpdateStatus*)
             echo $(( $(cat "$STUB/polls" 2>/dev/null || echo 0) + 1 )) > "$STUB/polls"
-            echo "${STUB_ROLLOUT-completed}" ;;
+            state=${STUB_ROLLOUT-completed}
+            [[ "${STUB_FAIL_AFTER_REKEY:-0}" != 1 ]] ||
+              [[ ! -f "$STUB/rekeyed" ]] || state=rollback_completed
+            echo "$state" ;;
           *Replicated.Replicas*) cat "$STUB/replicas" 2>/dev/null || echo 1 ;;
           *ContainerSpec.Image*)
             cat "$STUB/deployed_image" 2>/dev/null || echo "${STUB_LIVE_IMAGE-}" ;;
         esac ;;
       ps)
         if [[ "$args" == *_migrate* ]]; then
-          [[ -f "$STUB/migrate_ran" ]] && echo mtask
+          # A new task for every migration run, as in a real Swarm.
+          [[ -f "$STUB/migrate_ran" ]] && echo "mtask$(wc -l < "$STUB/migrate_ran" | tr -d ' ')"
         elif [[ "$args" == *CurrentState* ]]; then echo "Shutdown 1 second ago"
         else echo task1; fi ;;
-      update) [[ "$args" != *_migrate ]] || : > "$STUB/migrate_ran" ;;
+      update) [[ "$args" != *_migrate ]] || echo >> "$STUB/migrate_ran" ;;
       scale) [[ "$args" == *_fleet=0* ]] && echo 0 > "$STUB/replicas" ;;
       ls) echo "t_fleet 1/1" ;;
       logs) echo "migration log" ;;
@@ -151,6 +158,10 @@ case "$1" in
       *url-parts*)
         [[ "${STUB_URL_FAIL:-0}" == 1 ]] && { echo "Adresse mit Zusätzen" >&2; exit 1; }
         printf 'db.test\n3307\nfleetdb\nfleetuser\n' ;;
+      *TOTP_KEY_PREVIOUS_ENV*) [[ "${STUB_OLD_IMAGE:-0}" != 1 ]] || exit 1 ;;
+      *rotate-totp-key*)
+        [[ "${STUB_REKEY_FAIL:-0}" != 1 ]] || exit 1
+        : > "$STUB/rekeyed"; echo "Rotated 1 user(s) to the new TOTP key." ;;
       *count-users*) echo "${STUB_USERS:-0}" ;;
       *create-user*) echo "${args#*create-user }" > "$STUB/created_user" ;;
       *url-password*)

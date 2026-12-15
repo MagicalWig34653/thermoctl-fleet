@@ -7739,6 +7739,19 @@ class Storage:
                 record.locked_until = None
                 record.failure_window_started_at = None
 
+    def replace_ui_user_totp_ciphertext(self, user_id: int, old: str, new: str) -> bool:
+        """`rotate-totp-key`: the same secret under another key. Replaces only
+        the ciphertext it read (a change made meanwhile by the running service
+        wins) and leaves lock, failure count and replay protection alone."""
+
+        with self.session() as session:
+            result = session.execute(
+                update(UiUserRecord)
+                .where(UiUserRecord.id == user_id, UiUserRecord.totp_secret == old)
+                .values(totp_secret=new)
+            )
+            return bool(cast("CursorResult[Any]", result).rowcount)
+
     def unlock_ui_user(self, user_id: int) -> None:
         """`fleet.admin unlock` -- also resets the failure counter and
         window start, not only `locked_until`, so the account is not one

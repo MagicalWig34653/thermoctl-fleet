@@ -76,6 +76,12 @@ fi
 key_material=$(cat /run/secrets/fleet_totp_key)
 export "FLEET_TOTP_KEY=$key_material"
 unset key_material
+# Only mounted while the TOTP key is being changed (settings.sh --rotate): the old one, Fleet only reads with it.
+if [ -f /run/secrets/fleet_totp_key_previous ]; then
+  key_material=$(cat /run/secrets/fleet_totp_key_previous)
+  export "FLEET_TOTP_KEY_PREVIOUS=$key_material"
+  unset key_material
+fi
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     ''|'#'*) ;;

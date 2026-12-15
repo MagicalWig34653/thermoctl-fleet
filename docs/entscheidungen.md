@@ -6,6 +6,18 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-15: Beim Wechsel des TOTP-Schlüssels liest Fleet kurz auch den alten (Karte 32781EA5)
+
+- Entscheidung: `settings.sh --rotate FLEET_TOTP_KEY` führt den Wechsel in drei Schritten: Rollout mit neuem und altem
+  Schlüssel (`FLEET_TOTP_KEY_PREVIOUS`, nur lesend), `rotate-totp-key` im laufenden Dienst, Rollout nur mit dem neuen.
+  Der Stand steht allein in `./.env` (`FLEET_TOTP_PREVIOUS_SECRET`), derselbe Aufruf setzt nach einem Fehler fort.
+- Grund: Ein Dienst mit nur einem Schlüssel kann zwischen Umschlüsseln und Rollout die Codes nicht prüfen, in keiner
+  Reihenfolge. Fleet vorher zu stoppen wäre der ganze Ausfall statt nur der Anmeldung. Zwei Schlüssel machen jeden
+  Zwischenstand lesbar, auch nach einem automatischen Rollback von Swarm.
+- Folge: Die Zeile `VORLAGE-SECRET[settings_key_previous]` heißt hier `totp_previous` und hängt nur während eines
+  Wechsels am Dienst (löst den Eintrag 05092D65 für diesen Punkt ab). Tests: `tests/test_totp_key_rotation.py`,
+  `tests/test_swarm_secrets.py`, `tools/swarm-e2e.sh`.
+
 ## 2026-12-15: Fehlende Vorlagen-Teile werden begründet, nicht nachgebaut (Karte 05092D65)
 
 - Entscheidung: Zu den 21 Soll-Abweichungen gegen Todolinos `deploy` entsteht keine neue Datei und kein neues Secret.
@@ -666,7 +678,7 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 
 ## 2026-12-14: Geheimnisse werden eingegeben oder erzeugt, Rotation per versioniertem Namen (Karte 0429CCCE)
 - Entscheidung: `deploy/swarm/secrets.sh` (Muster Todolino) legt Swarm-Secrets selbst an; `settings.sh --secret` fragt verdeckt, neuer Name `_vN`, `update.sh` entfernt das alte erst nach erfolgreichem Rollout. Das Alarm-Secret bleibt ein Bündel (SMTP-Benutzer, Passwort, Webhooks), alle drei werden zusammen neu eingegeben. Compose: dieselben Werte in `./.env` (0600), geschrieben von `setup.sh`/`settings.sh`. `.env.example` hat nur Startwerte als Zeilen, den Rest als Kommentar, den `setup.sh` füllt.
-- Grund: REGELN §12; ein Bündel braucht keine Umstellung bestehender Installationen, ein Swarm-Secret lässt sich nicht zurücklesen. Der TOTP-Schlüssel wird nie über die Skripte ersetzt (sonst gilt keine Anmeldung mit Code).
+- Grund: REGELN §12; ein Bündel braucht keine Umstellung bestehender Installationen, ein Swarm-Secret lässt sich nicht zurücklesen. Der TOTP-Schlüssel wird nie über die Skripte ersetzt (sonst gilt keine Anmeldung mit Code; seit 32781EA5 gibt es den geführten Wechsel `--rotate`, oben).
 - Nachtrag (Abnahme): `--secret-file KEY=PFAD` ist wie in der Vorlage gestrichen, `--secret` ist der einzige Weg (stdin geht weiter). Nach einem neuen Datenbank-Passwort nennen die Skripte das nötige `ALTER USER`; sie ändern MariaDB nicht selbst.
 
 ## 2026-12-15: Testabkürzungen stehen in `tests/conftest.py`, nicht in `Storage` (Karte 2602650B)

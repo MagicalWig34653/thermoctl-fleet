@@ -13,7 +13,10 @@
 #   --secret KEY      Geheimnis eintippen (verdeckt, am Terminal mit Wiederholung; sonst von stdin): DB_PASSWORD oder
 #                     FLEET_ALERTS (SMTP-Benutzer, SMTP-Passwort, Webhooks). Das Skript legt das Swarm-Secret selbst an,
 #                     bei einem vorhandenen unter neuem versionierten Namen; update.sh entfernt das alte nach dem Rollout.
-#   --generate KEY    FLEET_TOTP_KEY mit Zufallswert anlegen, wenn er fehlt (wird nie ersetzt)
+#   --generate KEY    FLEET_TOTP_KEY mit Zufallswert anlegen, wenn er fehlt (ersetzt nie einen vorhandenen)
+#   --rotate KEY      FLEET_TOTP_KEY wechseln, Anmeldung mit Code bleibt möglich: neues Secret, Rollout mit beiden
+#                     Schlüsseln, umschlüsseln, Rollout nur mit dem neuen. Nach einem Fehler denselben Aufruf wiederholen.
+#   --yes             --rotate ohne Rückfrage
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Konflikte, unbekannte Variablen, Geheimnisse, Secrets)
 #   -h, --help        diese Hilfe
 #
@@ -21,8 +24,8 @@
 # .env.example (Vorlagenwerte sind der Default).
 # Geheimnisse werden nie angezeigt und nie in die Datei geschrieben. Gespeichert wird atomar (temporäre Datei im
 # selben Verzeichnis, dann mv) mit Modus 0600; vorher entsteht eine Sicherung <Datei>.bak.JJJJMMTT-HHMMSS.
-# Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh); --set, --unset, --secret und --generate
-# rollen nie aus.
+# Ausgerollt wird nur im Menü ("Anwenden") und bei --rotate, jeweils nach Bestätigung (update.sh); --set, --unset,
+# --secret und --generate rollen nie aus.
 #
 # Vorlage: Todolino deploy/swarm/settings.sh (Optionen, Menü, Schreibweise). Abweichungen mit Grund:
 #   - Standarddatei ./.env im Projektordner (Server-Regel), die alte stack.env daneben wird weiter gelesen.
@@ -138,7 +141,7 @@ secret_hint() {
   ref="$(secret_ref "$k")"
   printf '%s ist ein Geheimnis und steht nie in der Env-Datei.\n\n' "$k"
   if [ "$ref" = FLEET_TOTP_SECRET ]; then
-    printf 'Den TOTP-Schlüssel legt setup.sh als Swarm-Secret "%s" an. Er wird nicht ersetzt: sonst gilt keine Anmeldung mit Code mehr.' "$(eff_value "$ref")"
+    printf 'Den TOTP-Schlüssel legt setup.sh als Swarm-Secret "%s" an. Wechseln nur mit settings.sh --rotate FLEET_TOTP_KEY: ein bloß ersetztes Secret macht jede Anmeldung mit Code ungültig.' "$(eff_value "$ref")"
   elif [ -n "$ref" ]; then
     source=DB_PASSWORD; [ "$ref" = DB_PASSWORD_SECRET ] || source=FLEET_ALERTS
     printf 'Quelle ist das Swarm-Secret "%s". Neu eingeben: settings.sh --secret %s (Menü: SecretAnlegen), dann ausrollen.\nDas Skript legt das Secret unter neuem versionierten Namen an.' "$(eff_value "$ref")" "$source"
@@ -350,6 +353,9 @@ check_all() {
     if [ -n "$v" ] && ! validate "$k" "$v"; then chk_err "$k: $V_ERR"; fi
   done
 
+  [ -z "$(file_val FLEET_TOTP_PREVIOUS_SECRET)" ] ||
+    chk_warn "Der Wechsel des TOTP-Schlüssels ist nicht abgeschlossen: settings.sh --rotate FLEET_TOTP_KEY ausführen."
+
   # Konflikte: Basis ist der Zustand der Datei samt offenen Änderungen; Defaults zählen nicht.
   if [ "$ENV_EXISTS" = 1 ]; then
     v="$(file_val FLEET_PUBLIC_URL)"
@@ -380,8 +386,9 @@ check_swarm() {
   local k name stack
   command -v docker >/dev/null 2>&1 || { chk_note "docker fehlt: Secrets und Volume nicht geprüft."; return 0; }
   [ "$ENV_EXISTS" = 1 ] || return 0
-  for k in FLEET_TOTP_SECRET FLEET_ALERTS_SECRET DB_PASSWORD_SECRET; do
+  for k in FLEET_TOTP_SECRET FLEET_TOTP_PREVIOUS_SECRET FLEET_ALERTS_SECRET DB_PASSWORD_SECRET; do
     name="$(file_val "$k")"
+    if [ "$k" = FLEET_TOTP_PREVIOUS_SECRET ] && [ -z "$name" ]; then continue; fi
     if [ "$k" = DB_PASSWORD_SECRET ]; then
       [ -n "$(file_val DB_HOST)" ] || continue
       if [ -z "$name" ]; then
@@ -570,13 +577,87 @@ cli_generate() { # KEY
   secret_state "$name"
   case "$SS_STATE" in
     error) echo "$SS_ERR Es wurde nichts angelegt." >&2; return 2 ;;
-    exists) echo "Secret '$name' gibt es schon; der Schlüssel wird nicht ersetzt (sonst gilt keine Anmeldung mit Code mehr)."; return 0 ;;
+    exists) echo "Secret '$name' gibt es schon; der Schlüssel wird nicht ersetzt. Wechseln: --rotate FLEET_TOTP_KEY."; return 0 ;;
   esac
   validate FLEET_TOTP_SECRET "$name" || { echo "FLEET_TOTP_SECRET ($name): $V_ERR" >&2; return 2; }
   err="$(sec_random_key | docker secret create "$name" - 2>&1 >/dev/null)" || rc=$?
   [ "$rc" = 0 ] || { echo "docker secret create '$name' schlug fehl (${err%%$'\n'*})." >&2; return 2; }
   [ "$name" = "$(file_val FLEET_TOTP_SECRET)" ] || queue_set FLEET_TOTP_SECRET "$name"
   echo "Secret '$name' (TOTP-Schlüssel) mit Zufallswert angelegt."
+}
+
+# ---------------------------------------------------------------- TOTP-Schlüssel wechseln
+# Ohne Ausfall der Anmeldung mit Code: Fleet bekommt für die Dauer des Wechsels beide Schlüssel (der neue
+# verschlüsselt, der alte liest nur), dann werden die Zeilen umgeschlüsselt, dann fällt der alte weg. Der Stand steht
+# allein in der Env-Datei (FLEET_TOTP_PREVIOUS_SECRET gesetzt = Wechsel läuft), jeder Schritt darf wiederholt werden.
+# Werte stehen nie in Argumenten oder Ausgaben.
+IMAGE_ARGS=(); IMAGE_SHOWN=""
+kept_image_args() { # update.sh ohne --tag holt das neueste Image; eine reine Konfiguration rollt das eingetragene aus
+  local tag ref
+  tag="$(file_val FLEET_IMAGE_TAG)"
+  ref="$(file_val FLEET_IMAGE_REF)"
+  IMAGE_ARGS=(--tag "${tag:-$STACK_DEFAULT_TAG}"); IMAGE_SHOWN="--tag ${tag:-$STACK_DEFAULT_TAG}"
+  if [ -z "$tag" ] && [ -n "$ref" ]; then IMAGE_ARGS=("$ref"); IMAGE_SHOWN="$ref"; fi
+  return 0
+}
+rotate_rollout() {
+  local rc=0
+  kept_image_args
+  "$UPDATE_SCRIPT" --env-file "$ENV_FILE" "${IMAGE_ARGS[@]}" --force --yes || rc=$?
+  env_load
+  return "$rc"
+}
+fleet_exec() { "$SCRIPT_DIR/admin.sh" exec "$@"; }
+rotate_totp() { # [--yes]
+  local yes="${1:-}" cur old new err answer rc=0
+  local again="Danach denselben Aufruf wiederholen: settings.sh --rotate FLEET_TOTP_KEY"
+  [ "$ENV_EXISTS" = 1 ] || { echo "Env-Datei $ENV_FILE fehlt; zuerst setup.sh ausführen." >&2; return 2; }
+  command -v docker >/dev/null 2>&1 || { echo "docker fehlt; auf dem Daten-Manager ausführen." >&2; return 2; }
+  cur="$(file_val FLEET_TOTP_SECRET)"
+  old="$(file_val FLEET_TOTP_PREVIOUS_SECRET)"
+  [ -n "$cur" ] || { echo "FLEET_TOTP_SECRET fehlt in $ENV_FILE; zuerst setup.sh ausführen." >&2; return 2; }
+  # admin.sh und update.sh lesen ./.env: eine andere Datei (--env) gilt auch für sie.
+  export FLEET_SWARM_ENV="$ENV_FILE"
+  # Ein älteres Image kennt den alten Schlüssel nicht: nach dem ersten Rollout wäre jede Anmeldung mit Code weg.
+  fleet_exec python -c 'from fleet.totp_crypto import TOTP_KEY_PREVIOUS_ENV' >/dev/null 2>&1 || {
+    echo "Fleet läuft nicht gesund auf diesem Knoten, oder das Image kann noch keinen Schlüsselwechsel. Zuerst deploy/swarm/update.sh, dann erneut. Nichts geändert." >&2
+    return 2
+  }
+  if [ "$yes" != --yes ]; then
+    [ -t 0 ] || { echo "Ohne Terminal nur mit --yes. Nichts geändert." >&2; return 2; }
+    printf 'TOTP-Schlüssel wechseln? Fleet wird zweimal neu ausgerollt (kurz nicht erreichbar). Vorher Datenbank und alten Schlüssel sichern (docs/SWARM.md). [j/N] '
+    read -r answer || answer=""
+    case "$answer" in y|Y|j|J|ja|yes) ;; *) echo "Abgebrochen. Nichts geändert."; return 1 ;; esac
+  fi
+
+  if [ -z "$old" ]; then
+    old="$cur"; new="$(sec_next_name "$cur")"
+    validate FLEET_TOTP_SECRET "$new" || { echo "FLEET_TOTP_SECRET ($new): $V_ERR" >&2; return 2; }
+    err="$(sec_random_key | docker secret create "$new" - 2>&1 >/dev/null)" || rc=$?
+    [ "$rc" = 0 ] || { echo "docker secret create '$new' schlug fehl (${err%%$'\n'*}). Nichts geändert." >&2; return 2; }
+    queue_set FLEET_TOTP_SECRET "$new"; queue_set FLEET_TOTP_PREVIOUS_SECRET "$old"
+    write_env
+    echo "Neuer Schlüssel als Secret '$new' angelegt."
+  else
+    new="$cur"
+    echo "Ein angefangener Wechsel wird fortgesetzt ('$old' auf '$new')."
+  fi
+
+  echo "Schritt 1/3: Fleet bekommt beide Schlüssel (Rollout)."
+  rotate_rollout || { echo "Schritt 1 ist gescheitert; der alte Schlüssel gilt weiter, nichts wurde umgeschlüsselt. Ursache beheben. $again" >&2; return 1; }
+  echo "Schritt 2/3: gespeicherte Geheimnisse neu verschlüsseln."
+  fleet_exec python -m fleet.admin rotate-totp-key || {
+    echo "Schritt 2 ist gescheitert; Fleet liest weiter mit beiden Schlüsseln, die Anmeldung geht. Ursache beheben. $again" >&2; return 1; }
+  echo "Umgeschlüsselt."
+  echo "Schritt 3/3: alten Schlüssel entfernen (Rollout)."
+  sec_retire_add "$ENV_FILE" "$old" # entfernt update.sh erst nach gutem Rollout
+  queue_unset FLEET_TOTP_PREVIOUS_SECRET
+  write_env
+  rotate_rollout || {
+    queue_set FLEET_TOTP_PREVIOUS_SECRET "$old"; write_env
+    echo "Schritt 3 ist gescheitert; Fleet behält vorerst beide Schlüssel, die Anmeldung geht. Ursache beheben. $again" >&2; return 1; }
+  echo "Schlüssel gewechselt: Secret '$new'. Den neuen Schlüssel jetzt zusammen mit einer frischen Datenbanksicherung aufbewahren (docs/SWARM.md); ältere Sicherungen brauchen den alten."
+  return 0
 }
 
 # ---------------------------------------------------------------- Menü (whiptail)
@@ -590,7 +671,7 @@ ui_init() {
     cat >&2 <<'EOF'
 whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar. Installieren mit: apt install whiptail
 Ohne Menü funktionieren: --list, --get KEY, --set KEY=VALUE, --unset KEY, --info KEY, --secret KEY, --generate FLEET_TOTP_KEY,
---check, --help
+--rotate FLEET_TOTP_KEY, --check, --help
 EOF
     exit 1
   fi
@@ -718,7 +799,7 @@ info_text() { # KEY -> Erklärung (lang, falls vorhanden) plus Typ, Default, akt
   if [ "${T_SECRET[$k]}" = 1 ]; then
     ref="$(secret_ref "$k")"
     effect="ein neues Secret wirkt nach dem nächsten Rollout"
-    [ "$ref" != FLEET_TOTP_SECRET ] || effect="nicht ersetzen, sonst gilt keine Anmeldung mit Code mehr"
+    [ "$ref" != FLEET_TOTP_SECRET ] || effect="nur mit settings.sh --rotate FLEET_TOTP_KEY wechseln, sonst gilt keine Anmeldung mit Code mehr"
     printf 'Wirkung:  steht im Docker-Secret (Name in %s); %s' "$ref" "$effect"
     web_note "$k"
     return 0
@@ -944,6 +1025,16 @@ SMTP-Benutzer (leer = keine Anmeldung)" @H @W "" || return 0
   else PEND_SET=(); ui_msg "$title" "$GEN_ERR"; fi
   return 0
 }
+rotate_flow() {
+  local title; title="$(crumb "TOTP-Schlüssel")"
+  if [ "$(pending_count)" -gt 0 ]; then ui_msg "$title" "Es gibt ungespeicherte Änderungen. Erst speichern oder verwerfen."; return 0; fi
+  ui_yesno "$title" "TOTP-Schlüssel wechseln? Fleet wird zweimal neu ausgerollt (kurz nicht erreichbar), die Anmeldung mit Code bleibt möglich. Vorher Datenbank und alten Schlüssel sichern (docs/SWARM.md)." --defaultno || return 0
+  clear 2>/dev/null || true
+  rotate_totp --yes || true
+  env_load
+  read -r -p "Enter zum Zurückkehren ... " _ || true
+  return 0
+}
 apply_now() {
   local choice tag
   if [ "$(pending_count)" -gt 0 ]; then
@@ -958,13 +1049,11 @@ $(printf '%s\n' "${CHK_ERR[@]}")"
     return 0
   fi
   [ -x "$UPDATE_SCRIPT" ] || { ui_msg "Anwenden" "$UPDATE_SCRIPT nicht gefunden oder nicht ausführbar."; return 0; }
-  # update.sh ohne --tag fragt die Registry nach dem neuesten Image. Hier soll nur die Konfiguration ausgerollt werden: der Tag bleibt.
-  tag="$(file_val FLEET_IMAGE_TAG)"
-  # Ältere Dateien und ein Update per Digest nennen das Image als Referenz: genau die bleibt dann.
-  local ref; ref="$(file_val FLEET_IMAGE_REF)"
-  local image_args=(--tag "${tag:-$STACK_DEFAULT_TAG}") shown="--tag ${tag:-$STACK_DEFAULT_TAG}"
-  if [ -z "$tag" ] && [ -n "$ref" ]; then image_args=("$ref"); shown="$ref"; tag="$ref"; fi
-  tag="${tag:-$STACK_DEFAULT_TAG}"
+  # Hier soll nur die Konfiguration ausgerollt werden: das eingetragene Image bleibt (auch eine Referenz aus
+  # älteren Dateien oder einem Update per Digest).
+  kept_image_args
+  local image_args=("${IMAGE_ARGS[@]}") shown="$IMAGE_SHOWN"
+  tag="${image_args[${#image_args[@]}-1]}"
   wt --title "$(crumb Anwenden)" --cancel-button Zurück --menu "Nichts wird ohne Bestätigung ausgerollt. Image-Tag bleibt: $tag" @H @W 3 \
     A "Einstellungen ausrollen (update.sh $shown --force)" \
     D "Trockenlauf anzeigen (update.sh --dry-run, ändert nichts)" || return 0
@@ -1010,6 +1099,7 @@ main_menu() {
     done
     d="Prüfen, speichern ($(pending_count) offen)"
     items+=("Suchen" "Filtern nach Text" "Hinweise" "Wann Änderungen wirken" "SecretAnlegen" "Geheimnis neu eingeben" \
+            "SchluesselWechseln" "TOTP-Schlüssel wechseln" \
             "Speichern" "${d:0:dw}" "Anwenden" "Ausrollen (mit Bestätigung)")
     t="Gruppe wählen (Enter), Esc beendet."
     if [ "$ROWS" -lt 24 ] || [ "$COLS" -lt 80 ]; then t+=$'\n'"Terminal ${COLS}x${ROWS}: empfohlen 80x24 oder größer."; fi
@@ -1020,6 +1110,7 @@ main_menu() {
         Suchen) search_menu ;;
         Hinweise) show_notes ;;
         SecretAnlegen) secret_flow ;;
+        SchluesselWechseln) rotate_flow ;;
         Speichern) save_flow || true ;;
         Anwenden) apply_now ;;
         *) for i in "${!MENU_TITLES[@]}"; do if [ "${MENU_TITLES[$i]}" = "$sel" ]; then group_menu "$i"; break; fi; done ;;
@@ -1097,7 +1188,7 @@ cli_unset() {
 
 main() {
   local -a actions=()
-  local want_menu=1 rc=0 act before="" after="" line mutate=0 new_err=""
+  local want_menu=1 rc=0 act before="" after="" line mutate=0 new_err="" yes=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --env) need_value settings.sh "$1" "der Pfad der Konfiguration" "${2:-}"; ENV_FILE="$2"; shift 2 ;;
@@ -1108,6 +1199,8 @@ main() {
       --info) need_value settings.sh "$1" "der Name der Variablen" "${2:-}"; actions+=("info:$2"); want_menu=0; shift 2 ;;
       --secret) need_value settings.sh "$1" "der Name des Geheimnisses" "${2:-}"; actions+=("enter:$2"); want_menu=0; shift 2 ;;
       --generate) need_value settings.sh "$1" "der Name des Schlüssels" "${2:-}"; actions+=("generate:$2"); want_menu=0; shift 2 ;;
+      --rotate) need_value settings.sh "$1" "der Name des Schlüssels" "${2:-}"; actions+=("rotate:$2"); want_menu=0; shift 2 ;;
+      --yes|-y) yes=--yes; shift ;;
       --check) actions+=("check"); want_menu=0; shift ;;
       -h|--help) usage; exit 0 ;;
       *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
@@ -1137,6 +1230,8 @@ main() {
       get:*) cli_get "${act#get:}" || rc=$? ;;
       enter:*) cli_secret "${act#enter:}" || { rc=$?; break; } ;;
       generate:*) cli_generate "${act#generate:}" || { rc=$?; break; } ;;
+      rotate:FLEET_TOTP_KEY) rotate_totp "$yes" || { rc=$?; break; } ;;
+      rotate:*) echo "--rotate wechselt nur FLEET_TOTP_KEY (nicht ${act#rotate:})." >&2; rc=2; break ;;
       info:*) cli_info "${act#info:}" || rc=$? ;;
       set:*) cli_set "${act#set:}" || { rc=$?; break; } ;;
       unset:*) cli_unset "${act#unset:}" || { rc=$?; break; } ;;

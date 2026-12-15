@@ -52,7 +52,7 @@ Sie sich unter `/ui/login` per HTTPS an.
 |---|---|
 | `setup.sh` | `--non-interactive --answers-file DATEI`, `--tag`, `--stack`, `--reconfigure`, `--no-deploy`, `--dry-run`, `--skip-checks`, `--swarm-init`, `--yes` |
 | `update.sh` | `--tag TAG`, `--force` (auch ohne neuen Tag ausrollen), `--dry-run`, `--yes`, `--env-file`, `--stack` |
-| `settings.sh` | ohne Option Menü; `--list`, `--get`, `--set KEY=WERT`, `--unset`, `--info`, `--secret NAME`, `--generate FLEET_TOTP_KEY`, `--check` |
+| `settings.sh` | ohne Option Menü; `--list`, `--get`, `--set KEY=WERT`, `--unset`, `--info`, `--secret NAME`, `--generate FLEET_TOTP_KEY`, `--rotate FLEET_TOTP_KEY` (`--yes`), `--check` |
 
 `update.sh` sucht den neuesten `sha-…`-Tag, zeigt „Was ist neu:“ (aus dem
 Image-Label `org.thermoctl-fleet.changes`), fragt nach, sperrt gegen parallele
@@ -109,12 +109,49 @@ offen, neue brauchen schon das neue Passwort, also direkt danach ausrollen.
 Ein Swarm-Secret lässt sich nicht ändern, darum entsteht ein neues mit
 versioniertem Namen (`…_v2`), und `./.env` nennt es. `update.sh` entfernt das
 ersetzte erst nach einem erfolgreichen Rollout; scheitert er, bleibt es. Der
-TOTP-Schlüssel wird nie ersetzt (`--generate FLEET_TOTP_KEY` legt nur einen
-fehlenden an), sein Wechsel läuft über `python -m fleet.admin rotate-totp-key`.
+TOTP-Schlüssel wird nie einfach ersetzt (`--generate FLEET_TOTP_KEY` legt nur
+einen fehlenden an), gewechselt wird er mit `--rotate` (nächster Abschnitt).
 Bewahre ihn bei einer Wiederherstellung zusammen mit dem DB-Snapshot auf.
 
 Bewahre die zum Rückfall benötigten Secrets und
 Docker-Configs auf. TLS-Schlüssel bleiben beim Proxy.
+
+### TOTP-Schlüssel wechseln
+
+Der Schlüssel verschlüsselt die TOTP-Geheimnisse der Konten und die in der
+Weboberfläche gespeicherten Zugänge (SMTP, Webhooks). Der Wechsel läuft in
+einem Befehl auf dem Daten-Manager; die Anmeldung mit Code bleibt dabei
+gültig, die Authenticator-Apps ändern sich nicht.
+
+1. Vorher sichern: Datenbank und alten Schlüssel (Befehle unter „Sicherung und
+   Wiederherstellung“). Ältere Datenbankstände lassen sich nur mit dem alten
+   Schlüssel lesen.
+2. Fleet muss gesund laufen, mit einem Image, das den Wechsel kennt (sonst
+   zuerst `update.sh`; der Befehl prüft das und ändert dann nichts).
+3. Wechseln:
+
+```bash
+./deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY        # fragt nach; ohne Terminal: --yes
+```
+
+Der Befehl legt den neuen Schlüssel als Docker-Secret `…_totp_vN` an, rollt
+Fleet mit beiden Schlüsseln aus (der neue verschlüsselt, der alte liest nur),
+verschlüsselt alle Einträge neu (`fleet.admin rotate-totp-key`) und rollt noch
+einmal ohne den alten aus. Das alte Secret wird erst nach diesem guten Rollout
+entfernt. Kein Schlüssel erscheint in Ausgaben, Argumenten oder `./.env`; dort
+stehen nur die Namen. Jeder der beiden Rollouts unterbricht Fleet kurz (eine
+Replik, `order: stop-first`), wie bei jedem Update.
+
+**Abgebrochen oder gescheitert?** Die Ursache beheben und denselben Befehl noch
+einmal aufrufen; er setzt fort und legt keinen weiteren Schlüssel an. Solange
+`FLEET_TOTP_PREVIOUS_SECRET` in `./.env` steht, ist der Wechsel offen
+(`settings.sh --check` warnt) und Fleet kennt beide Schlüssel. Diese Zeile
+nicht von Hand löschen: noch nicht umgeschlüsselte Konten könnten sich dann
+nicht mehr mit Code anmelden.
+
+4. Danach den neuen Schlüssel zusammen mit einer frischen Datenbanksicherung
+   ablegen und in der Weboberfläche einmal mit Code anmelden. Eine beim Wechsel
+   offene Einladung einmal neu laden.
 
 ### Port und Firewall
 

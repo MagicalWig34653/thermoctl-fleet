@@ -41,6 +41,7 @@ from fleet.server_settings import rotate_setting_secrets
 from fleet.storage import AdminOutcome, create_storage
 from fleet.totp_crypto import (
     TOTP_KEY_ENV,
+    TOTP_KEY_PREVIOUS_ENV,
     TotpDecryptionError,
     TotpKeyError,
     decrypt_totp_secret,
@@ -61,7 +62,7 @@ _TOTP_KEY_NEW_ENV = "FLEET_TOTP_KEY_NEW"
 
 def _require_totp_key(env_var: str) -> bytes:
     try:
-        return load_totp_key(os.environ.get(env_var))
+        return load_totp_key(os.environ.get(env_var), env_var)
     except TotpKeyError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(2) from None
@@ -221,8 +222,14 @@ def rotate_totp_key() -> int:
     this maintenance command is.
     """
 
-    old_key = _require_totp_key(TOTP_KEY_ENV)
-    new_key = _require_totp_key(_TOTP_KEY_NEW_ENV)
+    # During a change on a running service (`totp_crypto` module docstring)
+    # FLEET_TOTP_KEY is already the new key.
+    running = not os.environ.get(_TOTP_KEY_NEW_ENV) and os.environ.get(TOTP_KEY_PREVIOUS_ENV)
+    old_env, new_env = (
+        (TOTP_KEY_PREVIOUS_ENV, TOTP_KEY_ENV) if running else (TOTP_KEY_ENV, _TOTP_KEY_NEW_ENV)
+    )
+    old_key = _require_totp_key(old_env)
+    new_key = _require_totp_key(new_env)
     storage = create_storage(_require_database_url())
     rotated = 0
     already_rotated = 0
@@ -238,7 +245,7 @@ def rotate_totp_key() -> int:
             except TotpDecryptionError as exc:
                 print(
                     f"Could not decrypt TOTP secret for user {user.username!r} with "
-                    f"either {TOTP_KEY_ENV} or {_TOTP_KEY_NEW_ENV}: {exc} Rotated "
+                    f"either {old_env} or {new_env}: {exc} Rotated "
                     f"{rotated} user(s) before this failure ({already_rotated} more "
                     "were already on the new key) -- fix the key(s) and re-run with "
                     "the same, unchanged pair to resume from here.",
@@ -247,8 +254,11 @@ def rotate_totp_key() -> int:
                 return 1
             already_rotated += 1
             continue
-        storage.set_ui_user_totp_secret(user.id, encrypt_totp_secret(plaintext, user.id, new_key))
-        rotated += 1
+        # Not replaced: the running service rewrote the row, with the new key.
+        if storage.replace_ui_user_totp_ciphertext(
+            user.id, user.totp_secret, encrypt_totp_secret(plaintext, user.id, new_key)
+        ):
+            rotated += 1
     try:
         rotate_setting_secrets(storage, old_key, new_key)
     except TotpDecryptionError:
@@ -262,7 +272,10 @@ def rotate_totp_key() -> int:
         f"Rotated {rotated} user(s) to the new TOTP key"
         + (f" ({already_rotated} already on it, skipped)." if already_rotated else ".")
     )
-    print(f"Now set {TOTP_KEY_ENV} to the value of {_TOTP_KEY_NEW_ENV} and restart the service.")
+    if not running:
+        print(
+            f"Now set {TOTP_KEY_ENV} to the value of {_TOTP_KEY_NEW_ENV} and restart the service."
+        )
     return 0
 
 
