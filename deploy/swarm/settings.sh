@@ -10,8 +10,10 @@
 #   --set KEY=VALUE   Wert prüfen und speichern (mit Sicherung); mehrfach möglich
 #   --unset KEY       Variable aus der Datei nehmen (zurück auf den Default); mehrfach möglich
 #   --info KEY        ausführliche Erklärung einer Variablen
-#   --secret-file KEY=PFAD  Swarm-Secret aus einer Datei anlegen, wenn es fehlt: DB_PASSWORD (eine Zeile, Name aus
-#                     DB_PASSWORD_SECRET) oder FLEET_ALERTS (Zeilen FLEET_ALERT_…=…, Name aus FLEET_ALERTS_SECRET)
+#   --secret KEY      Geheimnis eintippen (verdeckt, am Terminal mit Wiederholung; sonst von stdin): DB_PASSWORD oder
+#                     FLEET_ALERTS (SMTP-Benutzer, SMTP-Passwort, Webhooks). Das Skript legt das Swarm-Secret selbst an,
+#                     bei einem vorhandenen unter neuem versionierten Namen; update.sh entfernt das alte nach dem Rollout.
+#   --generate KEY    FLEET_TOTP_KEY mit Zufallswert anlegen, wenn er fehlt (wird nie ersetzt)
 #   --check           gesamte Datei prüfen (Typ, Grenzen, Konflikte, unbekannte Variablen, Geheimnisse, Secrets)
 #   -h, --help        diese Hilfe
 #
@@ -19,14 +21,15 @@
 # .env.example (Vorlagenwerte sind der Default).
 # Geheimnisse werden nie angezeigt und nie in die Datei geschrieben. Gespeichert wird atomar (temporäre Datei im
 # selben Verzeichnis, dann mv) mit Modus 0600; vorher entsteht eine Sicherung <Datei>.bak.JJJJMMTT-HHMMSS.
-# Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh); --set, --unset und --secret-file rollen nie aus.
+# Ausgerollt wird nur im Menü ("Anwenden") nach Bestätigung (update.sh); --set, --unset, --secret und --generate
+# rollen nie aus.
 #
 # Vorlage: Todolino deploy/swarm/settings.sh (Optionen, Menü, Schreibweise). Abweichungen mit Grund:
 #   - Standarddatei ./.env im Projektordner (Server-Regel), die alte stack.env daneben wird weiter gelesen.
 #   - nur config-extra.tsv: Fleet hat kein aus dem Programm erzeugtes Einstellungsregister.
-#   - kein --generate, keine Platzierungs-, APNs-, GitHub- und S3-Prüfungen: diese Funktionen gibt es nicht.
+#   - keine Platzierungs-, APNs-, GitHub- und S3-Prüfungen: diese Funktionen gibt es nicht.
 #   - Typ "readonly" für FLEET_NODE_ID und Altnamen: ein falscher Manager würde auf leere Daten zeigen.
-#   - --secret-file kennt DB_PASSWORD und FLEET_ALERTS (die beiden Secrets, die man selbst befüllt).
+#   - --secret kennt DB_PASSWORD und FLEET_ALERTS (die beiden Secrets, die man selbst befüllt); nie ein Dateipfad.
 #   - keine Wirkungsarten "live"/"Neustart": Werte aus Datei oder Docker-Secret wirken erst nach einem Rollout. Einen Teil davon
 #     ändert auch Fleets Oberfläche (Spalte apply: ui/derived); ein hier gesetzter Wert hat Vorrang und sperrt dort das Feld.
 #   - fehlende Optionswerte melden sich auf Deutsch (lib.sh need_value) statt mit der Meldung der Shell.
@@ -138,7 +141,7 @@ secret_hint() {
     printf 'Den TOTP-Schlüssel legt setup.sh als Swarm-Secret "%s" an. Er wird nicht ersetzt: sonst gilt keine Anmeldung mit Code mehr.' "$(eff_value "$ref")"
   elif [ -n "$ref" ]; then
     source=DB_PASSWORD; [ "$ref" = DB_PASSWORD_SECRET ] || source=FLEET_ALERTS
-    printf 'Quelle ist das Swarm-Secret "%s". Ein Secret lässt sich nicht ändern: unter neuem Namen anlegen mit\nsettings.sh --set %s=<neuer Name> --secret-file %s=<Pfad>   (Menü: Secrets), dann ausrollen.' "$(eff_value "$ref")" "$ref" "$source"
+    printf 'Quelle ist das Swarm-Secret "%s". Neu eingeben: settings.sh --secret %s (Menü: SecretAnlegen), dann ausrollen.\nDas Skript legt das Secret unter neuem versionierten Namen an.' "$(eff_value "$ref")" "$source"
   else
     printf 'Geheimnisse gehören in ein Swarm-Secret, nicht in diese Datei.'
   fi
@@ -496,42 +499,84 @@ secret_state() { # Name -> SS_STATE=exists|missing|error (SS_ERR bei error); än
   else SS_STATE=error; SS_ERR="Dieser Knoten ist kein Swarm-Manager; Secrets lassen sich nur auf einem Manager anlegen."; fi
   return 0
 }
-# Swarm-Secret aus einer Datei. Der Inhalt geht per stdin an docker und steht nie in Argumenten, in der Env-Datei oder
-# in Ausgaben. Ein vorhandenes Secret wird nie ersetzt.
-secret_from_file() { # KEY PFAD
-  local k="$1" path="$2" name ref size value="" err rc=0
+# A typed or generated value becomes a secret: under the current name when that does not exist yet, else under the
+# next versioned name (the old one is marked for removal). Queues the new name for the env file.
+secret_store() { # KEY VALUE
+  local k="$1" ref cur name err rc=0
   GEN_MSG=""; GEN_ERR=""
+  ref="$(secret_ref "$k")"
+  cur="$(eff_value "$ref")"
+  if [ -z "$cur" ]; then
+    if [ "$ref" = DB_PASSWORD_SECRET ]; then cur="$(db_secret_default "$(file_val FLEET_STACK)")"
+    else GEN_ERR="$ref fehlt in der Env-Datei; zuerst setup.sh ausführen."; return 2; fi
+  fi
+  command -v docker >/dev/null 2>&1 || { GEN_ERR="docker fehlt; auf einem Swarm-Manager ausführen. Es wurde nichts angelegt."; return 2; }
+  secret_state "$cur"
+  [ "$SS_STATE" != error ] || { GEN_ERR="$SS_ERR Es wurde nichts angelegt."; return 2; }
+  name="$cur"
+  [ "$SS_STATE" = missing ] || name="$(sec_next_name "$cur")"
+  validate "$ref" "$name" || { GEN_ERR="$ref ($name): $V_ERR"; return 2; }
+  err="$(printf '%s' "$2" | docker secret create "$name" - 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" = 0 ] || { GEN_ERR="docker secret create '$name' schlug fehl (${err%%$'\n'*})."; return 2; }
+  [ "$name" = "$cur" ] || sec_retire_add "$ENV_FILE" "$cur"
+  [ "$name" = "$(file_val "$ref")" ] || queue_set "$ref" "$name"
+  GEN_MSG="Secret '$name' angelegt. Es wirkt nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh --force)."
+  # the same rule as in the template: the script cannot change the password in MariaDB itself
+  [ "$k" != DB_PASSWORD ] || GEN_MSG+=$'\n'"$(db_password_hint "$(eff_value DB_USER)")"
+  return 0
+}
+
+# --secret KEY: at a terminal asked hidden, otherwise read from stdin (one line, or the alert lines).
+cli_secret() { # KEY
+  local k="$1" value="" rc=0
   case "$k" in
     DB_PASSWORD|FLEET_ALERTS) ;;
-    *) GEN_ERR="Aus einer Datei gehen nur DB_PASSWORD und FLEET_ALERTS (nicht $k). Es wurde nichts angelegt."; return 2 ;;
+    FLEET_TOTP_KEY) echo "FLEET_TOTP_KEY wird nicht eingetippt: fehlt er, --generate FLEET_TOTP_KEY." >&2; return 2 ;;
+    *) echo "--secret kennt DB_PASSWORD und FLEET_ALERTS (nicht $k)." >&2; return 2 ;;
   esac
-  [ "$path" = "${path#"~/"}" ] || path="$HOME/${path#"~/"}"
-  if [ ! -f "$path" ] || [ ! -r "$path" ]; then GEN_ERR="Datei '$path' fehlt oder ist nicht lesbar. Es wurde nichts angelegt."; return 2; fi
-  size="$(wc -c < "$path" | tr -d ' ')"
-  if [ "$size" -lt 1 ] || [ "$size" -gt 16384 ]; then GEN_ERR="'$path' ist leer oder größer als 16 kB. Es wurde nichts angelegt."; return 2; fi
-  if [ "$k" = DB_PASSWORD ]; then
-    if [ "$(grep -c '' "$path")" != 1 ]; then GEN_ERR="'$path' muss genau eine Zeile mit dem Passwort enthalten. Es wurde nichts angelegt."; return 2; fi
-    IFS= read -r value < "$path" || true
-    value="${value%$'\r'}"
-  elif grep -Evq '^(#.*|FLEET_ALERT_(SMTP_USER|SMTP_PASSWORD|WEBHOOK_URLS)=.*)?$' "$path"; then
-    GEN_ERR="'$path' darf nur Zeilen FLEET_ALERT_SMTP_USER=, FLEET_ALERT_SMTP_PASSWORD=, FLEET_ALERT_WEBHOOK_URLS= und Kommentare enthalten. Es wurde nichts angelegt."; return 2
+  [ "$ENV_EXISTS" = 1 ] || { echo "Env-Datei $ENV_FILE fehlt; zuerst setup.sh ausführen." >&2; return 2; }
+  if [ -t 0 ]; then
+    if [ "$k" = DB_PASSWORD ]; then
+      sec_read_hidden "Neues Datenbank-Passwort" || return 2
+      value="$SECRET_VALUE"; SECRET_VALUE=""
+    else
+      echo "$ALERTS_REPLACE_HINT"
+      alerts_ask || return 2
+      value="$ALERTS_BODY"
+    fi
+  else
+    value="$(cat; printf .)"; value="${value%.}"
+    if [ "$k" = DB_PASSWORD ]; then
+      value="${value%$'\n'}"; value="${value%$'\r'}"
+      [[ $value != *$'\n'* ]] || { echo "Das Passwort muss genau eine Zeile sein. Es wurde nichts angelegt." >&2; return 2; }
+    elif [ -n "$value" ] && grep -Evq '^(#.*|FLEET_ALERT_(SMTP_USER|SMTP_PASSWORD|WEBHOOK_URLS)=.*)?$' <<< "$value"; then
+      echo "Erlaubt sind Zeilen FLEET_ALERT_SMTP_USER=, FLEET_ALERT_SMTP_PASSWORD=, FLEET_ALERT_WEBHOOK_URLS=. Es wurde nichts angelegt." >&2
+      return 2
+    fi
   fi
-  ref="$(secret_ref "$k")"
-  name="$(eff_value "$ref")"
-  if [ -z "$name" ] || ! validate "$ref" "$name"; then value=""; GEN_ERR="$ref ($name): ${V_ERR:-kein Name gesetzt}"; return 2; fi
-  command -v docker >/dev/null 2>&1 || { value=""; GEN_ERR="docker fehlt; auf einem Swarm-Manager ausführen. Es wurde nichts angelegt."; return 2; }
+  [ -n "$value" ] || { echo "Kein Wert eingegeben. Es wurde nichts angelegt." >&2; return 2; }
+  secret_store "$k" "$value" || rc=$?
+  value=""
+  if [ "$rc" != 0 ]; then echo "$GEN_ERR" >&2; return "$rc"; fi
+  echo "$GEN_MSG"
+}
+
+cli_generate() { # KEY
+  local name err rc=0
+  [ "$1" = FLEET_TOTP_KEY ] || { echo "--generate erzeugt nur FLEET_TOTP_KEY (nicht $1)." >&2; return 2; }
+  [ "$ENV_EXISTS" = 1 ] || { echo "Env-Datei $ENV_FILE fehlt; zuerst setup.sh ausführen." >&2; return 2; }
+  name="$(eff_value FLEET_TOTP_SECRET)"
+  [ -n "$name" ] || name="$(file_val FLEET_STACK)_totp_v1"
   secret_state "$name"
   case "$SS_STATE" in
-    error) value=""; GEN_ERR="$SS_ERR Es wurde nichts angelegt."; return 2 ;;
-    exists) value=""
-      GEN_ERR="Secret '$name' existiert schon und bleibt unverändert. Zum Ersetzen einen neuen Namen wählen: --set $ref=<neuer Name> zusammen mit --secret-file, danach ausrollen."; return 2 ;;
+    error) echo "$SS_ERR Es wurde nichts angelegt." >&2; return 2 ;;
+    exists) echo "Secret '$name' gibt es schon; der Schlüssel wird nicht ersetzt (sonst gilt keine Anmeldung mit Code mehr)."; return 0 ;;
   esac
-  if [ "$k" = FLEET_ALERTS ]; then err="$(docker secret create "$name" - 2>&1 >/dev/null < "$path")" || rc=$?
-  else err="$(printf '%s' "$value" | docker secret create "$name" - 2>&1 >/dev/null)" || rc=$?; fi
-  value=""
-  if [ "$rc" != 0 ]; then GEN_ERR="docker secret create '$name' schlug fehl (${err%%$'\n'*})."; return 2; fi
-  GEN_MSG="Secret '$name' angelegt. Der Inhalt wird nicht angezeigt. Jetzt die Datei löschen: $path"
-  return 0
+  validate FLEET_TOTP_SECRET "$name" || { echo "FLEET_TOTP_SECRET ($name): $V_ERR" >&2; return 2; }
+  err="$(sec_random_key | docker secret create "$name" - 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" = 0 ] || { echo "docker secret create '$name' schlug fehl (${err%%$'\n'*})." >&2; return 2; }
+  [ "$name" = "$(file_val FLEET_TOTP_SECRET)" ] || queue_set FLEET_TOTP_SECRET "$name"
+  echo "Secret '$name' (TOTP-Schlüssel) mit Zufallswert angelegt."
 }
 
 # ---------------------------------------------------------------- Menü (whiptail)
@@ -544,8 +589,8 @@ ui_init() {
   else
     cat >&2 <<'EOF'
 whiptail (oder dialog) fehlt; das Menü ist nicht verfügbar. Installieren mit: apt install whiptail
-Ohne Menü funktionieren: --list, --get KEY, --set KEY=VALUE, --unset KEY, --info KEY, --secret-file KEY=PFAD,
---secret-file KEY=PFAD, --check, --help
+Ohne Menü funktionieren: --list, --get KEY, --set KEY=VALUE, --unset KEY, --info KEY, --secret KEY, --generate FLEET_TOTP_KEY,
+--check, --help
 EOF
     exit 1
   fi
@@ -864,24 +909,39 @@ Vorher wird eine Sicherung angelegt."; then
   ui_msg "$(crumb Gespeichert)" "${BACKUP_PATH:+Sicherung: $BACKUP_PATH
 }Datei: $ENV_FILE
 
-Die Dienste laufen noch mit den alten Werten. Wirksam wird die Änderung erst nach 'Anwenden' (oder update.sh)."
+Die Dienste laufen noch mit den alten Werten. Wirksam wird die Änderung erst nach 'Anwenden' (oder update.sh --force)."
   return 0
 }
-secret_flow() { # Menü "SecretAnlegen": Datenbank-Passwort oder Alarm-Zugänge als neues Swarm-Secret aus einer Datei
-  local k path ref
-  if [ "$ENV_EXISTS" = 0 ]; then ui_msg "$(crumb Secrets)" "Die Datei $ENV_FILE existiert nicht. Zuerst setup.sh ausführen."; return 0; fi
-  if [ "$(pending_count)" -gt 0 ]; then ui_msg "$(crumb Secrets)" "Es gibt ungespeicherte Änderungen. Erst speichern oder verwerfen."; return 0; fi
-  wt --title "$(crumb Secrets)" --menu "Welches Secret aus einer Datei neu anlegen?" @H @W 2 \
-    DB_PASSWORD "Datenbank-Passwort (Datei mit einer Zeile)" FLEET_ALERTS "SMTP-Zugang und Webhooks (FLEET_ALERT_…=…)" || return 0
+secret_flow() { # Menü "SecretAnlegen": Datenbank-Passwort oder Alarm-Zugänge verdeckt eintippen
+  local k title first user="" entry="" hooks=""
+  title="$(crumb Secrets)"
+  if [ "$ENV_EXISTS" = 0 ]; then ui_msg "$title" "Die Datei $ENV_FILE existiert nicht. Zuerst setup.sh ausführen."; return 0; fi
+  if [ "$(pending_count)" -gt 0 ]; then ui_msg "$title" "Es gibt ungespeicherte Änderungen. Erst speichern oder verwerfen."; return 0; fi
+  wt --title "$title" --menu "Welches Geheimnis neu eingeben?" @H @W 2 \
+    DB_PASSWORD "Datenbank-Passwort" FLEET_ALERTS "SMTP-Zugang und Webhooks (alle drei)" || return 0
   k="$WT_OUT"
-  ref="$(secret_ref "$k")"
-  ui_input "$(crumb Secrets)" "Name des neuen Secrets ($ref; vorhandene bleiben unverändert):" "$(eff_value "$ref")" || return 0
-  [ "$WT_OUT" = "$(eff_value "$ref")" ] || queue_set "$ref" "$WT_OUT"
-  ui_input "$(crumb Secrets)" "Pfad der Datei (voller Pfad):" "" || { PEND_SET=(); return 0; }
-  path="$WT_OUT"
-  [ -n "$path" ] || { PEND_SET=(); return 0; }
-  if secret_from_file "$k" "$path"; then write_env; ui_msg "$(crumb Secrets)" "$GEN_MSG"
-  else PEND_SET=(); ui_msg "$(crumb Secrets)" "$GEN_ERR"; fi
+  if [ "$k" = FLEET_ALERTS ]; then
+    wt --title "$title" --inputbox "$ALERTS_REPLACE_HINT
+
+SMTP-Benutzer (leer = keine Anmeldung)" @H @W "" || return 0
+    user="$WT_OUT"
+  fi
+  wt --title "$title" --passwordbox "Passwort (${k/FLEET_ALERTS/SMTP, leer = keines})" @H @W || return 0
+  first="$WT_OUT"
+  if [ -n "$first" ]; then
+    wt --title "$title" --passwordbox "Passwort wiederholen" @H @W || return 0
+    [ "$WT_OUT" = "$first" ] || { ui_msg "$title" "Eingaben stimmen nicht überein. Es wurde nichts angelegt."; return 0; }
+  fi
+  entry="$first"
+  if [ "$k" = FLEET_ALERTS ]; then
+    wt --title "$title" --passwordbox "Webhook-Adressen, mit Komma getrennt (leer = keine)" @H @W || return 0
+    hooks="$WT_OUT"
+    alerts_body "$user" "$entry" "$hooks"; entry="$ALERTS_BODY"
+  fi
+  WT_OUT=""
+  [ -n "$entry" ] || { ui_msg "$title" "Kein Wert eingegeben. Es wurde nichts angelegt."; return 0; }
+  if secret_store "$k" "$entry"; then write_env; ui_msg "$title" "$GEN_MSG"
+  else PEND_SET=(); ui_msg "$title" "$GEN_ERR"; fi
   return 0
 }
 apply_now() {
@@ -949,7 +1009,7 @@ main_menu() {
       items+=("${MENU_TITLES[$i]}" "${d:0:dw}")
     done
     d="Prüfen, speichern ($(pending_count) offen)"
-    items+=("Suchen" "Filtern nach Text" "Hinweise" "Wann Änderungen wirken" "SecretAnlegen" "Neues Secret aus einer Datei" \
+    items+=("Suchen" "Filtern nach Text" "Hinweise" "Wann Änderungen wirken" "SecretAnlegen" "Geheimnis neu eingeben" \
             "Speichern" "${d:0:dw}" "Anwenden" "Ausrollen (mit Bestätigung)")
     t="Gruppe wählen (Enter), Esc beendet."
     if [ "$ROWS" -lt 24 ] || [ "$COLS" -lt 80 ]; then t+=$'\n'"Terminal ${COLS}x${ROWS}: empfohlen 80x24 oder größer."; fi
@@ -991,14 +1051,6 @@ cli_list() {
     if is_secretlike "$k"; then extra="***"; else extra="${ENV_VAL[$k]:-(leer)}"; fi
     printf '%-38s %-26s %-18s %s\n' "$k" "$extra" "-" "Datei (unbekannt)"
   done
-  return 0
-}
-cli_secret_file() { # KEY=PFAD
-  local pair="$1" rc=0
-  if ! [[ $pair == ?*=?* ]]; then echo "Format: --secret-file KEY=PFAD" >&2; return 64; fi
-  secret_from_file "${pair%%=*}" "${pair#*=}" || rc=$?
-  if [ "$rc" != 0 ]; then echo "$GEN_ERR" >&2; return "$rc"; fi
-  echo "$GEN_MSG"
   return 0
 }
 cli_info() {
@@ -1054,7 +1106,8 @@ main() {
       --set) need_value settings.sh "$1" "die Angabe KEY=VALUE" "${2:-}"; actions+=("set:$2"); want_menu=0; shift 2 ;;
       --unset) need_value settings.sh "$1" "der Name der Variablen" "${2:-}"; actions+=("unset:$2"); want_menu=0; shift 2 ;;
       --info) need_value settings.sh "$1" "der Name der Variablen" "${2:-}"; actions+=("info:$2"); want_menu=0; shift 2 ;;
-      --secret-file) need_value settings.sh "$1" "die Angabe KEY=PFAD" "${2:-}"; actions+=("secretfile:$2"); want_menu=0; shift 2 ;;
+      --secret) need_value settings.sh "$1" "der Name des Geheimnisses" "${2:-}"; actions+=("enter:$2"); want_menu=0; shift 2 ;;
+      --generate) need_value settings.sh "$1" "der Name des Schlüssels" "${2:-}"; actions+=("generate:$2"); want_menu=0; shift 2 ;;
       --check) actions+=("check"); want_menu=0; shift ;;
       -h|--help) usage; exit 0 ;;
       *) echo "Unbekannte Option: $1 (siehe --help)" >&2; exit 64 ;;
@@ -1076,13 +1129,14 @@ main() {
     return 0
   fi
 
-  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|secretfile:*) mutate=1 ;; esac; done
+  for act in "${actions[@]}"; do case "$act" in set:*|unset:*|enter:*|generate:*) mutate=1 ;; esac; done
   if [ "$mutate" = 1 ]; then check_all; before="$(print_check || true)"; fi
   for act in "${actions[@]}"; do
     case "$act" in
       list) cli_list ;;
       get:*) cli_get "${act#get:}" || rc=$? ;;
-      secretfile:*) cli_secret_file "${act#secretfile:}" || { rc=$?; break; } ;;
+      enter:*) cli_secret "${act#enter:}" || { rc=$?; break; } ;;
+      generate:*) cli_generate "${act#generate:}" || { rc=$?; break; } ;;
       info:*) cli_info "${act#info:}" || rc=$? ;;
       set:*) cli_set "${act#set:}" || { rc=$?; break; } ;;
       unset:*) cli_unset "${act#unset:}" || { rc=$?; break; } ;;
@@ -1105,7 +1159,7 @@ main() {
     write_env
     if [ -n "$BACKUP_PATH" ]; then
       echo "Sicherung: $BACKUP_PATH"
-      echo "Gespeichert: $ENV_FILE. Die Änderung ist nicht ausgerollt; sie wirkt erst nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh)."
+      echo "Gespeichert: $ENV_FILE. Die Änderung ist nicht ausgerollt; sie wirkt erst nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh --force)."
     else
       echo "Unverändert: $ENV_FILE"
     fi
