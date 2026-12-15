@@ -148,6 +148,8 @@ einmal aufrufen; er setzt fort und legt keinen weiteren Schlüssel an. Solange
 (`settings.sh --check` warnt) und Fleet kennt beide Schlüssel. Diese Zeile
 nicht von Hand löschen: noch nicht umgeschlüsselte Konten könnten sich dann
 nicht mehr mit Code anmelden.
+Solange der Wechsel offen ist, rollt auch `update.sh` nur ein Image aus, das
+den alten Schlüssel lesen kann, und migriert bei einem älteren nichts.
 
 4. Danach den neuen Schlüssel zusammen mit einer frischen Datenbanksicherung
    ablegen und in der Weboberfläche einmal mit Code anmelden. Eine beim Wechsel
