@@ -52,7 +52,7 @@ Sie sich unter `/ui/login` per HTTPS an.
 |---|---|
 | `setup.sh` | `--non-interactive --answers-file DATEI`, `--tag`, `--stack`, `--reconfigure`, `--no-deploy`, `--dry-run`, `--skip-checks`, `--swarm-init`, `--yes` |
 | `update.sh` | `--tag TAG`, `--force` (auch ohne neuen Tag ausrollen), `--dry-run`, `--yes`, `--env-file`, `--stack` |
-| `settings.sh` | ohne Option Menü; `--list`, `--get`, `--set KEY=WERT`, `--unset`, `--info`, `--secret NAME`, `--generate FLEET_TOTP_KEY`, `--secret-file`, `--check` |
+| `settings.sh` | ohne Option Menü; `--list`, `--get`, `--set KEY=WERT`, `--unset`, `--info`, `--secret NAME`, `--generate FLEET_TOTP_KEY`, `--check` |
 
 `update.sh` sucht den neuesten `sha-…`-Tag, zeigt „Was ist neu:“ (aus dem
 Image-Label `org.thermoctl-fleet.changes`), fragt nach, sperrt gegen parallele
@@ -91,10 +91,20 @@ ist, SMTP-Benutzer, SMTP-Passwort und Webhook-Adressen für
 Später ändern (Menü „SecretAnlegen“ oder Kommandozeile):
 
 ```bash
-./deploy/swarm/settings.sh --secret FLEET_ALERTS   # fragt alle drei neu ab
+./deploy/swarm/settings.sh --secret FLEET_ALERTS   # fragt alle drei neu ab und ersetzt alle drei
 ./deploy/swarm/settings.sh --secret DB_PASSWORD
 ./deploy/swarm/update.sh --force
 ```
+
+**Datenbank-Passwort:** dasselbe Passwort vor `update.sh` auch in MariaDB
+setzen, sonst scheitert der Rollout und wird zurückgerollt:
+
+```sql
+ALTER USER 'fleet'@'%' IDENTIFIED BY '<neues Passwort>';
+```
+
+(`fleet` steht für den Wert von `DB_USER`.) Laufende Verbindungen bleiben dabei
+offen, neue brauchen schon das neue Passwort, also direkt danach ausrollen.
 
 Ein Swarm-Secret lässt sich nicht ändern, darum entsteht ein neues mit
 versioniertem Namen (`…_v2`), und `./.env` nennt es. `update.sh` entfernt das
@@ -102,8 +112,6 @@ ersetzte erst nach einem erfolgreichen Rollout; scheitert er, bleibt es. Der
 TOTP-Schlüssel wird nie ersetzt (`--generate FLEET_TOTP_KEY` legt nur einen
 fehlenden an), sein Wechsel läuft über `python -m fleet.admin rotate-totp-key`.
 Bewahre ihn bei einer Wiederherstellung zusammen mit dem DB-Snapshot auf.
-`--secret-file NAME=PFAD` liest weiterhin eine Datei; das ersetzte Secret
-bleibt dabei stehen.
 
 Bewahre die zum Rückfall benötigten Secrets und
 Docker-Configs auf. TLS-Schlüssel bleiben beim Proxy.

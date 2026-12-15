@@ -18,6 +18,9 @@ there is no env file in `deploy/compose/` any more.
    by hand. Change a secret later with
    `./deploy/compose/settings.sh --secret DB_PASSWORD` (or
    `FLEET_ALERT_SMTP_PASSWORD`, `FLEET_ALERT_WEBHOOK_URLS`), then `update.sh`.
+   A new database password has to be set in MariaDB as well before `update.sh`
+   (`ALTER USER 'fleet'@'%' IDENTIFIED BY '<new password>';`), otherwise the
+   start fails.
 2. Edit that file to set `FLEET_PUBLIC_URL` to the public HTTPS base URL and
    `FLEET_CERT_FINGERPRINT` to the public leaf certificate fingerprint in
    `sha256:<64 lowercase hex characters>` format when issuing station

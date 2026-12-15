@@ -94,6 +94,7 @@ def test_the_password_from_stdin_becomes_a_new_versioned_secret(stub: dict[str, 
     assert DB_PASSWORD not in out and DB_PASSWORD not in _env_text(stub)
     retire = Path(stub["FLEET_SWARM_ENV"] + ".retire")
     assert retire.read_text() == "t_db_password\n"
+    assert "ALTER USER 'fleet'@'%'" in out  # MariaDB must get the same password
     assert _secret(stub, "t_db_password") == "old"  # stays until the rollout succeeded
 
 
@@ -120,6 +121,7 @@ def test_the_alert_logins_are_typed_hidden(stub: dict[str, str]) -> None:
     )
     assert "FLEET_ALERTS_SECRET=alerts_v2" in _env_text(stub)
     assert SMTP_PASSWORD not in shown and "T0ken" not in shown
+    assert shown.index("Alle drei Werte werden ersetzt") < shown.index("SMTP-Benutzer")
 
 
 @pytest.mark.parametrize("args,stdin", [
@@ -203,6 +205,14 @@ def test_setup_takes_the_mail_login_from_the_answers(stub: dict[str, str], tmp_p
     assert re.search(r"(?m)^FLEET_NODE_ID=NODE1$", text)
 
 
+def test_there_is_one_way_for_a_secret_and_it_takes_no_path(stub: dict[str, str]) -> None:
+    _fresh_db(stub)
+    assert _run("settings.sh", stub, "--secret-file", "DB_PASSWORD=/tmp/x").returncode == 64
+    assert "--secret-file" not in _ok(_run("settings.sh", stub, "--help"))
+    for name in ("docs/SWARM.md", "docs/BETRIEB.md"):
+        assert "--secret-file" not in (ROOT / name).read_text(), name
+
+
 def test_the_env_template_only_asks_for_what_is_needed_before_the_start() -> None:
     names = re.findall(r"(?m)^[ \t]*([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text())
     assert [n for n in names if not BEFORE_THE_START.search(n)] == []
@@ -273,6 +283,8 @@ def test_compose_setup_asks_hidden_and_writes_the_file_itself(checkout: Path) ->
         dict(os.environ), [("nicht angezeigt", "rot@ted"), ("Wiederholung", "rot@ted")],
     )
     assert "rot@ted" not in changed and env.stat().st_mode & 0o777 == 0o600
+    assert "Neues Datenbank-Passwort" in changed and "ALTER USER 'fleet'@'%'" in changed
+    assert "Angelegt:" in shown and "Created" not in shown
     rotated = make_url(_env_values(checkout)["FLEET_DATABASE_URL"])
     assert (rotated.host, rotated.password) == ("db.example.org", "rot@ted")
 

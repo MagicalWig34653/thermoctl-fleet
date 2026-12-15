@@ -278,13 +278,12 @@ else
   # A new database password as a new secret, rolled out afterwards.
   db_sql "ALTER USER 'fleet'@'%' IDENTIFIED BY '$db_password_next';"
   printf '%s\n' "$db_password_next" > "$work/password"
-  "$swarm/settings.sh" --set "DB_PASSWORD_SECRET=${stack}_db_password_v3" --secret-file "DB_PASSWORD=$work/password"
+  "$swarm/settings.sh" --secret DB_PASSWORD < "$work/password"
   update --tag "$tag" --force
   [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
   echo '##### settings.sh: Datenbankverbindung ändern (anderer Benutzer)'
   db_sql "CREATE USER 'fleet2'@'%' IDENTIFIED BY '$db_password_next'; GRANT ALL ON fleet.* TO 'fleet2'@'%';"
-  "$swarm/settings.sh" --set DB_USER=fleet2 --set "DB_PASSWORD_SECRET=${stack}_db_password_v4" \
-    --secret-file "DB_PASSWORD=$work/password"
+  "$swarm/settings.sh" --set DB_USER=fleet2 --secret DB_PASSWORD < "$work/password"
   rm -f "$work/password"
   update --tag "$tag" --force
   [[ "$("$swarm/admin.sh" exec printenv DB_USER)" == fleet2 ]]

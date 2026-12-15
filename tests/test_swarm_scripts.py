@@ -674,27 +674,6 @@ def test_settings_list_info_and_check(stub: dict[str, str]) -> None:
     assert result.returncode == 1 and "FLEET_PUBLIC_URL" in result.stdout
 
 
-def test_settings_secret_file_creates_the_secret_without_showing_it(
-    stub: dict[str, str], tmp_path: Path
-) -> None:
-    stub["STUB_FRESH"] = "1"
-    source = tmp_path / "pw"
-    source.write_text(DB_PASSWORD + "\n")
-    _append_env(stub, "DB_HOST=db.test\n")
-    out = _ok(_run("settings.sh", stub, "--set", "DB_PASSWORD_SECRET=t_db_password_v2",
-                   "--secret-file", f"DB_PASSWORD={source}"))
-    assert (Path(stub["STUB"]) / "secret_t_db_password_v2").read_text() == DB_PASSWORD
-    assert DB_PASSWORD not in out and DB_PASSWORD not in _env_text(stub)
-    alerts = tmp_path / "alerts"
-    alerts.write_text("FLEET_ALERT_SMTP_PASSWORD=geheim\n")
-    _ok(_run("settings.sh", stub, "--set", "FLEET_ALERTS_SECRET=t_alerts_v2",
-             "--secret-file", f"FLEET_ALERTS={alerts}"))
-    assert "geheim" in (Path(stub["STUB"]) / "secret_t_alerts_v2").read_text()
-    alerts.write_text("ANDERES=1\n")
-    assert _run("settings.sh", stub, "--set", "FLEET_ALERTS_SECRET=t_alerts_v3",
-                "--secret-file", f"FLEET_ALERTS={alerts}").returncode != 0
-
-
 # --- the other old commands ----------------------------------------------------
 
 
@@ -1257,7 +1236,7 @@ def test_a_missing_env_file_is_explained(stub: dict[str, str], script: str) -> N
     *(("setup.sh", o) for o in ("--env-file", "--answers-file", "--stack", "--tag")),
     *(("update.sh", o) for o in ("--env-file", "--tag", "--stack")),
     *(("settings.sh", o) for o in
-      ("--env", "--get", "--set", "--unset", "--info", "--secret-file")),
+      ("--env", "--get", "--set", "--unset", "--info", "--secret")),
 ])
 def test_an_option_without_its_value_is_explained(
     stub: dict[str, str], script: str, option: str

@@ -7,12 +7,12 @@ cd "$(dirname "$0")/../.."
 umask 077
 
 if [[ $# != 1 || ! "$1" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
-  echo 'Usage: deploy/compose/setup.sh IMAGE_TAG (release version or sha-… tag)' >&2
+  echo 'Aufruf: deploy/compose/setup.sh IMAGE_TAG (Release-Version oder sha-…-Tag)' >&2
   exit 2
 fi
 for existing in .env deploy/compose/.env; do
   if [[ -e "$existing" || -L "$existing" ]]; then
-    echo "An existing $existing was kept. Edit it directly to change settings (deploy/compose/.env: bitte nach ./.env umziehen)." >&2
+    echo "$existing gibt es schon und bleibt unverändert. Ändern: deploy/compose/settings.sh (deploy/compose/.env: bitte nach ./.env umziehen)." >&2
     exit 1
   fi
 done
@@ -20,7 +20,7 @@ done
 source deploy/swarm/secrets.sh
 template=$(awk '/^# --- compose ---$/ { on = 1; next } /^# --- / { on = 0 } on' .env.example)
 if [[ -z "$template" ]]; then
-  echo 'Compose block missing in .env.example.' >&2
+  echo 'Der Compose-Block fehlt in .env.example.' >&2
   exit 1
 fi
 
@@ -79,4 +79,4 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   fi
 done <<< "$template" > "$tmp"
 ln "$tmp" .env
-echo "Created $PWD/.env with mode 0600. Set the public URL with deploy/compose/settings.sh, then run deploy/compose/update.sh."
+echo "Angelegt: $PWD/.env (nur für dich lesbar). Als Nächstes die öffentliche Adresse mit deploy/compose/settings.sh eintragen, dann deploy/compose/update.sh ausführen."

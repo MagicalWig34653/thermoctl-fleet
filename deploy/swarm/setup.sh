@@ -484,7 +484,7 @@ cat <<SUMMARY
   Image:      ${LEGACY_REF:-$IMAGE_BASE:$FLEET_IMAGE_TAG}
   Adresse:    ${FLEET_PUBLIC_URL:-(noch keine)}
   Port:       $PUBLISHED_PORT (alle Swarm-Knoten)
-  Alarme:     $([ -n "$FLEET_ALERT_SMTP_HOST" ] && echo "Mail an $FLEET_ALERT_SMTP_TO" || echo 'noch nirgends hin')
+  Alarme:     $([ -n "$FLEET_ALERT_SMTP_HOST" ] && echo "Mail an $FLEET_ALERT_SMTP_TO" || echo 'noch nirgends hin (Webhooks: deploy/swarm/settings.sh --secret FLEET_ALERTS)')
   Datenbank:  $([ -n "$DB_HOST" ] && echo "MariaDB $DB_USER@$DB_HOST:$DB_PORT/$DB_NAME" || echo "SQLite im Volume ${FLEET_STACK}_data")
   Env-Datei:  $ENV_FILE
 SUMMARY

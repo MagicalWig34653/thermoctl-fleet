@@ -12,28 +12,30 @@ case "${1:-}:$#" in
   --secret:2)
     case "$2" in
       DB_PASSWORD|FLEET_ALERT_SMTP_PASSWORD|FLEET_ALERT_WEBHOOK_URLS) which="$2" ;;
-      *) echo '--secret: DB_PASSWORD, FLEET_ALERT_SMTP_PASSWORD or FLEET_ALERT_WEBHOOK_URLS' >&2; exit 2 ;;
+      *) echo '--secret kennt DB_PASSWORD, FLEET_ALERT_SMTP_PASSWORD und FLEET_ALERT_WEBHOOK_URLS.' >&2; exit 2 ;;
     esac ;;
-  *) echo 'Usage: settings.sh [--check | --secret NAME]' >&2; exit 2 ;;
+  *) echo 'Aufruf: settings.sh [--check | --secret NAME]' >&2; exit 2 ;;
 esac
 # shellcheck source=scripts/db-common.sh
 source "$(dirname "$0")/../../scripts/db-common.sh"
 resolve_compose_env
 if [[ ! -f "$compose_env" || -L "$compose_env" ]]; then
-  echo 'A regular ./.env file in the project folder is required. Run deploy/compose/setup.sh IMAGE_TAG first.' >&2
+  echo 'Im Projektordner fehlt eine reguläre ./.env. Zuerst deploy/compose/setup.sh IMAGE_TAG ausführen.' >&2
   exit 2
 fi
 
 if [[ -n "$which" ]]; then
   # shellcheck source=deploy/swarm/secrets.sh
   source "$(dirname "$0")/../swarm/secrets.sh"
-  if [[ -t 0 ]]; then sec_read_hidden "New value for $which" || exit 1; value="$SECRET_VALUE"
+  label="Neuer Wert für $which"
+  [[ "$which" != DB_PASSWORD ]] || label='Neues Datenbank-Passwort'
+  if [[ -t 0 ]]; then sec_read_hidden "$label" || exit 1; value="$SECRET_VALUE"
   else IFS= read -r value || true; fi
-  [[ -n "$value" ]] || { echo 'No value given; nothing changed.' >&2; exit 2; }
+  [[ -n "$value" ]] || { echo 'Kein Wert eingegeben; nichts geändert.' >&2; exit 2; }
   if [[ "$which" == DB_PASSWORD ]]; then
     url=$(sed -n 's/^FLEET_DATABASE_URL=//p' "$compose_env" | tail -n 1)
     [[ "$url" =~ ^(mysql\+pymysql://[^:@/]+:)[^@]*(@.*)$ ]] ||
-      { echo 'FLEET_DATABASE_URL names no external database with a password; nothing changed.' >&2; exit 2; }
+      { echo 'FLEET_DATABASE_URL nennt keine externe Datenbank mit Passwort; nichts geändert.' >&2; exit 2; }
     prefix="${BASH_REMATCH[1]}" suffix="${BASH_REMATCH[2]}"
     name=FLEET_DATABASE_URL line="FLEET_DATABASE_URL=$prefix$(url_encode "$value")$suffix"
   else
@@ -53,10 +55,13 @@ if [[ -n "$which" ]]; then
   done < "$compose_env" > "$tmp"
   [[ -n "$found" ]] || printf '%s\n' "$line" >> "$tmp"
   mv -- "$tmp" "$compose_env"
+  if [[ "$which" == DB_PASSWORD ]]; then
+    user="${prefix#mysql+pymysql://}"; db_password_hint "${user%:}"; echo
+  fi
 elif [[ $# == 0 ]]; then
   chmod 600 "$compose_env"
   "${VISUAL:-${EDITOR:-vi}}" "$compose_env"
   chmod 600 "$compose_env"
 fi
 compose config --quiet
-echo 'Compose configuration is valid. Run update.sh to apply changes.'
+echo 'Compose-Konfiguration ist gültig. Zum Anwenden deploy/compose/update.sh ausführen.'

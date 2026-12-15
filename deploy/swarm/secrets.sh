@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # Helpers for secrets, sourced by lib.sh (setup.sh, settings.sh, update.sh) and deploy/compose/.
-# Template: Todolino deploy/swarm/secrets.sh. A secret is typed in (hidden) or generated, the script creates it
+# Modelled on Todolino deploy/swarm/secrets.sh, Fleet's own version. A secret is typed in (hidden) or generated, the script creates it
 # itself; a change creates a new secret with a versioned name (name_v2, name_v3 ...) and the old one is removed only
 # after a successful rollout. Values never appear in arguments or output. Bash 3.2 compatible (Compose on macOS).
 
@@ -37,6 +37,14 @@ alerts_ask() {
   IFS= read -rs webhooks || return 1; echo
   SECRET_VALUE=""
   alerts_body "$user" "$pw" "$webhooks"
+}
+
+# shellcheck disable=SC2034 # read by settings.sh
+ALERTS_REPLACE_HINT="Alle drei Werte werden ersetzt: Anmeldung am Mailserver (Benutzer und Passwort) und Webhooks. Was leer bleibt, entfällt."
+
+# Changing the password only here lets the rollout fail: MariaDB has to know it too.
+db_password_hint() { # db-user
+  printf "Vor dem Rollout in MariaDB dasselbe Passwort setzen, sonst scheitert er und wird zurückgerollt:\n  ALTER USER '%s'@'%%' IDENTIFIED BY '<neues Passwort>';" "${1:-fleet}"
 }
 
 # Next free versioned name: fleet_alerts_v1 -> fleet_alerts_v2; name_without_version -> name_without_version_v2.
