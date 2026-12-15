@@ -56,7 +56,7 @@ from protocol import CommandResult, Event, FaultKind, Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
 from tests import server_database
-from tests.conftest import assign_device, ensure_admin_role
+from tests.conftest import assign_device, ensure_admin_role, set_apartment_token
 
 
 def _database_url(tmp_path: object) -> str:
@@ -610,8 +610,8 @@ def test_apartment_token_hash_lookup_by_hash_finds_the_right_apartment(
 
     token_a = f"agent_house7-a03_{secrets.token_urlsafe(32)}"
     token_b = f"agent_house7-a04_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token("house7-a03", token_a)
-    storage.set_apartment_token("house7-a04", token_b)
+    set_apartment_token(storage, "house7-a03", token_a)
+    set_apartment_token(storage, "house7-a04", token_b)
 
     assert storage.get_apartment_id_by_token_hash(hash_token(token_a)) == "house7-a03"
     assert storage.get_apartment_id_by_token_hash(hash_token(token_b)) == "house7-a04"
@@ -632,9 +632,9 @@ def test_apartment_token_hash_lookup_follows_rotation(storage: Storage) -> None:
     apartment = "house7-a03"
     old_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
     new_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, old_token)
+    set_apartment_token(storage, apartment, old_token)
 
-    storage.set_apartment_token(apartment, new_token)
+    set_apartment_token(storage, apartment, new_token)
 
     assert storage.get_apartment_id_by_token_hash(hash_token(old_token)) is None
     assert storage.get_apartment_id_by_token_hash(hash_token(new_token)) == apartment
@@ -644,53 +644,13 @@ def test_apartment_token_hash_can_be_set_and_looked_up(storage: Storage) -> None
     apartment = "house7-a03"
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
 
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
 
     assert storage.get_apartment_token_hash(apartment) == hash_token(token)
 
 
 def test_unknown_apartment_token_lookup_returns_none(storage: Storage) -> None:
     assert storage.get_apartment_token_hash("no-such-apartment") is None
-
-
-def test_replacing_the_apartment_token_invalidates_the_old_hash(storage: Storage) -> None:
-    apartment = "house7-a03"
-    old_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    new_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-
-    storage.set_apartment_token(apartment, old_token)
-    old_hash = storage.get_apartment_token_hash(apartment)
-
-    storage.set_apartment_token(apartment, new_token)
-    new_hash = storage.get_apartment_token_hash(apartment)
-
-    assert new_hash == hash_token(new_token)
-    assert new_hash != old_hash
-
-
-def test_no_raw_token_is_stored_in_the_apartments_table(storage: Storage) -> None:
-    """Section 4: 'the cloud stores only its hash' -- inspects the actual
-    stored row via a raw SQL query, not through `Storage`'s own accessor, so
-    a bug in `get_apartment_token_hash` could not hide a raw token."""
-
-    apartment = "house7-a03"
-    token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
-
-    with storage.engine.connect() as connection:
-        from sqlalchemy import text
-
-        row = connection.execute(
-            text("SELECT id, token_hash FROM apartments WHERE id = :id"),
-            {"id": apartment},
-        ).one()
-
-    assert row.token_hash == hash_token(token)
-    assert row.token_hash != token
-    assert token not in row.token_hash
-    # A SHA-256 hex digest is always 64 characters -- also demonstrates that
-    # what is stored is a hash, not the (much longer) raw token itself.
-    assert len(row.token_hash) == 64
 
 
 def test_naive_received_at_is_stored_and_read_back_unchanged(storage: Storage) -> None:
@@ -753,8 +713,8 @@ def test_get_storage_reads_the_environment_variable_and_caches_the_instance(
 
 
 def test_list_apartment_ids_returns_all_registered_apartments(storage: Storage) -> None:
-    storage.set_apartment_token("house7-a03", secrets.token_urlsafe(32))
-    storage.set_apartment_token("house7-a04", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "house7-a03", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "house7-a04", secrets.token_urlsafe(32))
 
     assert set(storage.list_apartment_ids()) == {"house7-a03", "house7-a04"}
 
@@ -1615,35 +1575,6 @@ def test_get_apartment_label_returns_the_label_for_a_token_less_apartment(
     assert storage.get_apartment_label("house7-a04") == "4. OG rechts"
 
 
-def test_list_apartments_by_property(storage: Storage) -> None:
-    property_a = storage.create_property("A", "Street A")
-    property_b = storage.create_property("B", "Street B")
-    storage.create_apartment(
-        "a1",
-        property_id=property_a.id,
-        label="A1",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
-    storage.create_apartment(
-        "b1",
-        property_id=property_b.id,
-        label="B1",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
-
-    result = storage.list_apartments_by_property(property_a.id)
-
-    assert [a.id for a in result] == ["a1"]
-
-
 def test_update_apartment_requires_a_non_empty_reason(storage: Storage) -> None:
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(
@@ -2064,7 +1995,7 @@ def _make_apartment_with_device(
         heating_circuits=1,
         pilot_mode=False,
     )
-    storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
     storage.register_device(
         device_id, model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",

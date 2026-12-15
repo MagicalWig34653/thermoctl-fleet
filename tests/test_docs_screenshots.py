@@ -41,6 +41,7 @@ import pytest
 import tools.docs_screenshots as docs_screenshots
 from fleet.storage import Storage, create_storage, upgrade
 from protocol.heartbeat import FaultKind
+from tests.conftest import list_apartments_by_property
 from tools.docs_screenshots import (
     _ALARM,
     _BATTERY,
@@ -88,7 +89,7 @@ def test_seed_creates_three_fictional_properties_with_six_six_and_four_apartment
     assert [p.name for p in properties] == [p.name for p in PROPERTIES]
     assert len(APARTMENTS) == 16
     by_property = [
-        len(storage.list_apartments_by_property(prop.id)) for prop in storage.list_properties()
+        len(list_apartments_by_property(storage, prop.id)) for prop in storage.list_properties()
     ]
     assert by_property == [6, 6, 4]
 

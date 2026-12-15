@@ -51,7 +51,7 @@ from fleet.ui_auth import (
     totp_provisioning_uri,
     verify_totp,
 )
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 
@@ -1110,7 +1110,7 @@ def test_protected_page_reflects_idle_session_expiry(
 def test_agent_token_cannot_access_protected_ui_page(client: TestClient, storage: Storage) -> None:
     apartment = "house7-a03"
     agent_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, agent_token)
+    set_apartment_token(storage, apartment, agent_token)
 
     response = client.get(
         "/ui/", headers={"Authorization": f"Bearer {agent_token}"}, follow_redirects=False

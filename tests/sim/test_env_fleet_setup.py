@@ -8,6 +8,7 @@ import pytest
 
 from fleet.storage import create_storage
 from protocol.registration import AgentRegistrationFile
+from tests.conftest import list_apartments_by_property
 from tools.sim.clock import clock_path
 from tools.sim.env.config import APARTMENT_IDS, UI_USERS
 from tools.sim.env.fleet_setup import create_sim_users, seed_fleet, virtual_now
@@ -38,7 +39,7 @@ def test_three_properties_twelve_apartments(seeded):
     apts = storage.list_apartments()
     assert sorted(a.id for a in apts) == list(APARTMENT_IDS)
     for prop in props:
-        assert len(storage.list_apartments_by_property(prop.id)) == 4
+        assert len(list_apartments_by_property(storage, prop.id)) == 4
     assert all(a.label and a.floor for a in apts)
     assert len({a.label for a in apts}) == 12
     assert result.apartments == list(APARTMENT_IDS)

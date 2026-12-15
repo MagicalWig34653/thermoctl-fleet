@@ -18,6 +18,7 @@ from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.storage_wear import WearDay
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
+from tests.conftest import set_apartment_token
 
 APARTMENT = "house7-a03"
 OTHER_APARTMENT = "house7-a04"
@@ -89,7 +90,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 
 def _token(storage: Storage, apartment: str = APARTMENT) -> dict[str, str]:
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
     return {"Authorization": f"Bearer {token}"}
 
 

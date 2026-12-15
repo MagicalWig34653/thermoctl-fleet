@@ -27,7 +27,15 @@ import pyotp
 import pytest
 
 from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS, Permission
-from fleet.storage import AdminOutcome, Storage, UiUserRecord
+from fleet.storage import (
+    AdminOutcome,
+    ApartmentRecord,
+    Storage,
+    UiLoginThrottleRecord,
+    UiUserRecord,
+    hash_token,
+    naive_utc,
+)
 from fleet.totp_crypto import encrypt_totp_secret
 from fleet.ui_auth import generate_totp_secret, hash_password
 from tests import server_database
@@ -97,6 +105,40 @@ def running_clock_from(start: datetime) -> Callable[[], datetime]:
 
     started = time.monotonic()
     return lambda: start + timedelta(seconds=time.monotonic() - started)
+
+
+def set_apartment_token(storage: Storage, apartment_id: str, token: str) -> None:
+    """Gives `apartment_id` a known bearer token (only its hash is stored),
+    creating a bare apartment row if there is none. In operation a token only
+    arises through device registration (`Storage.issue_device_token`); this is
+    the test shortcut past that."""
+
+    with storage.session() as session:
+        record = session.get(ApartmentRecord, apartment_id)
+        if record is None:
+            record = ApartmentRecord(
+                id=apartment_id,
+                label=apartment_id,
+                state="occupied",
+                heating_circuits=0,
+                pilot_mode=False,
+            )
+            session.add(record)
+        record.token_hash = hash_token(token)
+
+
+def is_ip_login_blocked(storage: Storage, ip: str, now: datetime) -> bool:
+    """Whether the login throttle currently blocks `ip` (read only)."""
+
+    with storage.session() as session:
+        record = session.get(UiLoginThrottleRecord, ip)
+        if record is None or record.blocked_until is None:
+            return False
+        return naive_utc(now) < record.blocked_until
+
+
+def list_apartments_by_property(storage: Storage, property_id: int) -> list[ApartmentRecord]:
+    return [a for a in storage.list_apartments() if a.property_id == property_id]
 
 
 def assign_device(

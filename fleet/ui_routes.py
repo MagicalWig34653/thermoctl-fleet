@@ -512,7 +512,7 @@ def login_submit(
     client_ip = resolve_client_ip(request, trusted_proxies=proxies)
 
     # Per-IP throttle (P3.0 round 4: **reserve-then-verify**, replacing
-    # round 3's check-then-act "is_ip_login_blocked, then record a failure
+    # round 3's check-then-act "read the block, then record a failure
     # afterward" -- that left a race a single IP with enough concurrent
     # connections could exploit to force the account-level lock (30
     # concurrent requests at threshold 5 all passed the read before any of

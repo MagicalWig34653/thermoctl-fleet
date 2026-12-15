@@ -33,6 +33,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import text
 
 from agent.age_identity import load_or_create_identity, recipient_for
 from agent.registration import (
@@ -59,7 +60,7 @@ from agent.transport import (
     build_client,
 )
 from fleet.app import app
-from fleet.storage import Storage, create_storage, get_storage, upgrade
+from fleet.storage import Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.registration import RegistrationAccepted, TokenChallenge, TokenIssued, TokenRequest
 from tests.tls_support import run_tls_fleet_app
 
@@ -199,6 +200,15 @@ def test_full_registration_end_to_end(
         assert outcome.already_registered is False
         token = outcome.token
         assert token.startswith(f"agent_{APARTMENT}_")
+
+        # Section 4: the cloud stores only the hash, never the raw token --
+        # read the row with raw SQL, past `Storage`'s own accessors.
+        with app_storage.engine.connect() as connection:
+            stored = connection.execute(
+                text("SELECT token_hash FROM apartments WHERE id = :id"), {"id": APARTMENT}
+            ).scalar_one()
+        assert stored == hash_token(token)
+        assert token not in stored
 
         # Token file: mode 0600, present.
         path = token_path(data_dir)

@@ -28,6 +28,7 @@ from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.storage import CommandRecord, Storage, create_storage, get_storage, upgrade
 from protocol.backups import AGE_HEADER_MAGIC
 from protocol.commands import CommandType
+from tests.conftest import set_apartment_token
 from tests.tls_support import run_tls_fleet_app
 
 APARTMENT = "house10-backup-e2e"
@@ -67,7 +68,7 @@ def _override_dependencies(
 
 def _issue_token(storage: Storage, apartment: str = APARTMENT) -> str:
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
     return token
 
 

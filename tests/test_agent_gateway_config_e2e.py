@@ -18,6 +18,7 @@ from agent.transport import build_client
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.desired_state import Z2mExternalConfig
+from tests.conftest import set_apartment_token
 from tests.docker_api_support import run_fake_docker_api_with_app
 from tests.test_agent_gateway_config import (
     PREFIX,
@@ -51,7 +52,7 @@ def test_the_landlords_setting_reaches_the_gateway_container(
     tmp_path: Path, storage: Storage
 ) -> None:
     token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(storage, APARTMENT, token)
     storage.update_apartment(
         APARTMENT,
         label=APARTMENT,

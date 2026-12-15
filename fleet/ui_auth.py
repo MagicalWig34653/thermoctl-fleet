@@ -46,7 +46,7 @@ independent layers, not one.
    .record_ip_login_failure` blocks one IP address for
    `IP_THROTTLE_DURATION_S` after `FLEET_UI_IP_THROTTLE_THRESHOLD`
    failures within `IP_THROTTLE_WINDOW_S` -- checked (`Storage
-   .is_ip_login_blocked`) **before** `authenticate` (and therefore any
+   .reserve_ip_login_attempt`) **before** `authenticate` (and therefore any
    Argon2 work) ever runs, by the caller (`fleet/ui_routes.py`), not inside
    this function. A blocked IP's attempts are never passed to `authenticate`
    at all, so they are never counted against the account either.
