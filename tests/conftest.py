@@ -39,6 +39,7 @@ from fleet.storage import (
 from fleet.totp_crypto import encrypt_totp_secret
 from fleet.ui_auth import generate_totp_secret, hash_password
 from tests import server_database
+from tests.browser_fixture import systemprotokolle  # noqa: F401  (autouse, E2E-SYSTEMPROTOKOLLE)
 
 # `FLEET_TEST_DATABASE_URL` (MariaDB/PostgreSQL run): redirect every
 # `sqlite:///...` test database to a fresh server database. Must happen
