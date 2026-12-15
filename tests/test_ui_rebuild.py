@@ -560,7 +560,7 @@ def test_tasks_page_lists_every_inbox_item_with_the_side_panel(
     assert f'href="/ui/rollouts/{rollout_id}"' in html
     assert "Priorität hat Erreichbarkeit." in html
     assert "Verbindung &amp; Störungen" in html
-    assert re.search(r'badge error">1 offen', html)  # the never-reported apartment
+    assert re.search(r'badge error" data-count="1">1 offen', html)  # the never-reported apartment
     assert "Wartet" in html  # rollout waits for a decision
     assert re.search(r'class="nav-link active" href="/ui/tasks" aria-current="page"', html)
 

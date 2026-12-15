@@ -647,3 +647,7 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 ## 2026-12-15: Testabkürzungen stehen in `tests/conftest.py`, nicht in `Storage` (Karte 2602650B)
 - Entscheidung: Methoden, die nur Tests aufrufen (Token setzen, Sperre lesen, Wohnungen je Haus), sind Hilfen in `tests/conftest.py`. Ein Apartment-Token entsteht im Betrieb nur über die Geräte-Anmeldung.
 - Grund: ein Weg je Aufgabe; `set_apartment_token` war ein zweiter Weg zum Token am Anmeldeverfahren vorbei.
+
+## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
+- Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.
+- Grund: Die Summe der Zeilen stimmt so immer mit der Überschrift überein; eine Liste aller Arten in der Vorlage wäre ein zweiter Weg, der beim nächsten neuen Typ wieder auseinanderläuft.
