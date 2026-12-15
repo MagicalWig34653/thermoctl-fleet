@@ -520,7 +520,7 @@ secret_store() { # KEY VALUE
   [ "$rc" = 0 ] || { GEN_ERR="docker secret create '$name' schlug fehl (${err%%$'\n'*})."; return 2; }
   [ "$name" = "$cur" ] || sec_retire_add "$ENV_FILE" "$cur"
   [ "$name" = "$(file_val "$ref")" ] || queue_set "$ref" "$name"
-  GEN_MSG="Secret '$name' angelegt. Es wirkt nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh)."
+  GEN_MSG="Secret '$name' angelegt. Es wirkt nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh --force)."
   # the same rule as in the template: the script cannot change the password in MariaDB itself
   [ "$k" != DB_PASSWORD ] || GEN_MSG+=$'\n'"$(db_password_hint "$(eff_value DB_USER)")"
   return 0
@@ -909,7 +909,7 @@ Vorher wird eine Sicherung angelegt."; then
   ui_msg "$(crumb Gespeichert)" "${BACKUP_PATH:+Sicherung: $BACKUP_PATH
 }Datei: $ENV_FILE
 
-Die Dienste laufen noch mit den alten Werten. Wirksam wird die Änderung erst nach 'Anwenden' (oder update.sh)."
+Die Dienste laufen noch mit den alten Werten. Wirksam wird die Änderung erst nach 'Anwenden' (oder update.sh --force)."
   return 0
 }
 secret_flow() { # Menü "SecretAnlegen": Datenbank-Passwort oder Alarm-Zugänge verdeckt eintippen
@@ -1159,7 +1159,7 @@ main() {
     write_env
     if [ -n "$BACKUP_PATH" ]; then
       echo "Sicherung: $BACKUP_PATH"
-      echo "Gespeichert: $ENV_FILE. Die Änderung ist nicht ausgerollt; sie wirkt erst nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh)."
+      echo "Gespeichert: $ENV_FILE. Die Änderung ist nicht ausgerollt; sie wirkt erst nach dem nächsten Rollout (Menü \"Anwenden\" oder update.sh --force)."
     else
       echo "Unverändert: $ENV_FILE"
     fi

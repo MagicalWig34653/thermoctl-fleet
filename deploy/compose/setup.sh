@@ -12,7 +12,8 @@ if [[ $# != 1 || ! "$1" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
 fi
 for existing in .env deploy/compose/.env; do
   if [[ -e "$existing" || -L "$existing" ]]; then
-    echo "$existing gibt es schon und bleibt unverändert. Ändern: deploy/compose/settings.sh (deploy/compose/.env: bitte nach ./.env umziehen)." >&2
+    hint=""; [[ "$existing" == .env ]] || hint=' Bitte nach ./.env umziehen.'
+    echo "$existing gibt es schon und bleibt unverändert. Ändern: deploy/compose/settings.sh.$hint" >&2
     exit 1
   fi
 done

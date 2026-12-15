@@ -55,6 +55,7 @@ if [[ -n "$which" ]]; then
   done < "$compose_env" > "$tmp"
   [[ -n "$found" ]] || printf '%s\n' "$line" >> "$tmp"
   mv -- "$tmp" "$compose_env"
+  echo "$name in $compose_env gespeichert."
   if [[ "$which" == DB_PASSWORD ]]; then
     user="${prefix#mysql+pymysql://}"; db_password_hint "${user%:}"; echo
   fi

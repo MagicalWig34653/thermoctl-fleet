@@ -95,6 +95,7 @@ def test_the_password_from_stdin_becomes_a_new_versioned_secret(stub: dict[str, 
     retire = Path(stub["FLEET_SWARM_ENV"] + ".retire")
     assert retire.read_text() == "t_db_password\n"
     assert "ALTER USER 'fleet'@'%'" in out  # MariaDB must get the same password
+    assert "update.sh --force" in out  # plain update.sh does nothing on an unchanged tag
     assert _secret(stub, "t_db_password") == "old"  # stays until the rollout succeeded
 
 
@@ -284,7 +285,7 @@ def test_compose_setup_asks_hidden_and_writes_the_file_itself(checkout: Path) ->
     )
     assert "rot@ted" not in changed and env.stat().st_mode & 0o777 == 0o600
     assert "Neues Datenbank-Passwort" in changed and "ALTER USER 'fleet'@'%'" in changed
-    assert "Angelegt:" in shown and "Created" not in shown
+    assert "Angelegt:" in shown and "Created" not in shown and "gespeichert" in changed
     rotated = make_url(_env_values(checkout)["FLEET_DATABASE_URL"])
     assert (rotated.host, rotated.password) == ("db.example.org", "rot@ted")
 
