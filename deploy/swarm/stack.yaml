@@ -12,6 +12,12 @@
 #   - optional override.yaml (proxy overlay) instead of feature overlays: Fleet has no S3/APNs/mail overlays.
 #   - no required-variable syntax for the image: its message is English and unhelpful; the scripts always set it and
 #     check ./.env before, with a German message (lib.sh require_setting).
+# Reported by the rulebook check, wanted here:
+# Abweichung STATELESS: SQLite nur für Bestandsinstallationen (DB_HOST leer); neue Installationen fragen MariaDB ab.
+# Abweichung VORLAGE-STACK[order: start-first]: eine Replik mit lokalem Datenvolumen und Zustand im Speicher, zwei Prozesse dürfen nie nebeneinander laufen.
+# Abweichung VORLAGE-DATEI[deploy/swarm/placement.sh]: Fleet läuft fest auf dem Manager FLEET_NODE_ID (lokales Volume), es gibt nichts zu platzieren.
+# Abweichung VORLAGE-DATEI[deploy/swarm/config-registry.tsv]: Fleet hat kein aus dem Programm erzeugtes Einstellungsregister, config-extra.tsv ist die Liste.
+# Abweichung VORLAGE-SECRET[bootstrap_token]: es gibt kein Ersteinrichtungs-Token, das erste Konto legt setup.sh mit admin.sh an (Passwort verdeckt).
 # Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
 # stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
 # config-registry.tsv (no generated register).
@@ -56,8 +62,8 @@ x-fleet: &fleet
     - data:/data
   secrets:
     - { source: totp, target: fleet_totp_key, uid: "10001", gid: "10001", mode: 0400 }
-    - { source: alerts, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
-    - { source: database, target: db_password, uid: "10001", gid: "10001", mode: 0400 } # mariadb
+    - { source: alert_secrets, target: fleet_alerts, uid: "10001", gid: "10001", mode: 0400 }
+    - { source: db_password, target: db_password, uid: "10001", gid: "10001", mode: 0400 } # mariadb
   configs:
     - { source: entrypoint, target: /fleet-entrypoint.sh }
     - { source: healthcheck, target: /healthcheck.sh }
@@ -126,8 +132,8 @@ volumes:
   data: { external: true, name: "${FLEET_STACK}_data" }
 secrets:
   totp: { external: true, name: "${FLEET_TOTP_SECRET}" }
-  alerts: { external: true, name: "${FLEET_ALERTS_SECRET}" }
-  database: { external: true, name: "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}" } # mariadb
+  alert_secrets: { external: true, name: "${FLEET_ALERTS_SECRET}" }
+  db_password: { external: true, name: "${DB_PASSWORD_SECRET:-thermoctl_fleet_db_password}" } # mariadb
 configs:
   entrypoint: { file: ./entrypoint.sh, name: "${FLEET_ENTRYPOINT_CONFIG:-fleet_entrypoint}" }
   healthcheck: { file: ./healthcheck.sh, name: "${FLEET_HEALTHCHECK_CONFIG:-fleet_healthcheck}" }

@@ -14076,3 +14076,11 @@ passiert“, Modus und Bridge-Zustand deutsch und ohne Widerspruch zur Störung,
 Handlungsbedarf-Aufschlüsselung vollständig, Zigbee-Hinweis ohne Netzkarte unter den Werten.
 Tests: `tests/test_ui_health_abnahme_r4.py`. Offen: die Alarm-Benachrichtigung wird nicht
 wiederholt (wie bei allen Alarmen).
+
+## 2026-12-14: Deploy-Geheimnisse eingeben statt Datei (Karte 0429CCCE)
+
+`setup.sh`/`settings.sh` (Swarm und Compose) nehmen Geheimnisse verdeckt an, erzeugen Schlüssel
+selbst und rotieren Swarm-Secrets per versioniertem Namen (`deploy/swarm/secrets.sh`).
+Stack-Secrets heißen `alert_secrets` und `db_password`; `.env.example` hat nur noch Startwerte.
+Die begründeten Abweichungen vom Regelwerk stehen oben in `deploy/swarm/stack.yaml`.
+Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.

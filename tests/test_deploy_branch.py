@@ -509,7 +509,7 @@ def test_settings_checks_without_opening_editor(configured_compose):
         cwd=directory,
         env=env | {"EDITOR": "false"},
     )
-    assert "Compose configuration is valid." in output.stdout
+    assert "Compose-Konfiguration ist gültig" in output.stdout
 
 
 @pytest.fixture

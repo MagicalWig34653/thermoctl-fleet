@@ -45,8 +45,8 @@ cleanup() {
   docker rm -f -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
   docker service rm "${stack}_db-import" >/dev/null 2>&1 || true
-  for secret in totp_v1 alerts_v1 alerts_broken database_v1 db_password db_password_v2 db_password_v3 db_password_v4 \
-    db_password_broken; do
+  for secret in totp_v1 alerts_v1 alerts_broken database_v1 alerts_v2 db_password db_password_v2 db_password_v3 db_password_v4 \
+    db_password_v5 db_password_broken; do
     docker secret rm "${stack}_$secret" >/dev/null 2>&1 || true
   done
   docker volume rm "${stack}_data" >/dev/null 2>&1 || true
@@ -93,7 +93,7 @@ database_url() { # password -> the URL as installations from before kept it
 update() { "$swarm/update.sh" --yes "$@"; }
 install() { # DB_PASSWORD
   printf '%s\n' "FLEET_PUBLIC_URL=https://fleet.test" "FLEET_UI_TRUSTED_PROXIES=$subnet" "PUBLISHED_PORT=$port" \
-    "DB_HOST=$db_host" "DB_PORT=$db_port" "DB_PASSWORD=$1" > "$work/answers"
+    "DB_HOST=$db_host" "DB_PORT=$db_port" "DB_PASSWORD=$1" "FLEET_ALERT_SMTP_PASSWORD=erste" > "$work/answers"
   "$swarm/setup.sh" --non-interactive --swarm-init --stack "$stack" --tag "$tag" --answers-file "$work/answers"
 }
 subnet=$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' ingress)
@@ -278,13 +278,12 @@ else
   # A new database password as a new secret, rolled out afterwards.
   db_sql "ALTER USER 'fleet'@'%' IDENTIFIED BY '$db_password_next';"
   printf '%s\n' "$db_password_next" > "$work/password"
-  "$swarm/settings.sh" --set "DB_PASSWORD_SECRET=${stack}_db_password_v3" --secret-file "DB_PASSWORD=$work/password"
+  "$swarm/settings.sh" --secret DB_PASSWORD < "$work/password"
   update --tag "$tag" --force
   [[ "$(secret_at db_password)" == "${stack}_db_password_v3" ]]
   echo '##### settings.sh: Datenbankverbindung ändern (anderer Benutzer)'
   db_sql "CREATE USER 'fleet2'@'%' IDENTIFIED BY '$db_password_next'; GRANT ALL ON fleet.* TO 'fleet2'@'%';"
-  "$swarm/settings.sh" --set DB_USER=fleet2 --set "DB_PASSWORD_SECRET=${stack}_db_password_v4" \
-    --secret-file "DB_PASSWORD=$work/password"
+  "$swarm/settings.sh" --set DB_USER=fleet2 --secret DB_PASSWORD < "$work/password"
   rm -f "$work/password"
   update --tag "$tag" --force
   [[ "$("$swarm/admin.sh" exec printenv DB_USER)" == fleet2 ]]
@@ -397,6 +396,28 @@ print(inspect(create_engine_from_url(os.environ["FLEET_DATABASE_URL"])).has_tabl
   if [[ "$database" == sqlite ]]; then
     "$swarm/admin.sh" exec sh -c 'ls /data/fleet.sqlite3.vor-*'
   fi
+  verify_row
+
+  # Typed in, not prepared as a file: a new versioned secret, the old one goes after the successful rollout.
+  echo '##### settings.sh: Geheimnis neu eingeben, Rotation per versioniertem Namen'
+  [[ "$("$swarm/admin.sh" exec cat /run/secrets/fleet_alerts)" == 'FLEET_ALERT_SMTP_PASSWORD=erste' ]]
+  printf 'FLEET_ALERT_SMTP_PASSWORD=zweite\n' | "$swarm/settings.sh" --secret FLEET_ALERTS
+  grep -qx "FLEET_ALERTS_SECRET=${stack}_alerts_v2" "$FLEET_SWARM_ENV"
+  rotated=alerts_v1
+  if [[ "$database" == mariadb ]]; then
+    printf '%s\n' "$db_password_next" | "$swarm/settings.sh" --secret DB_PASSWORD
+    grep -qx "DB_PASSWORD_SECRET=${stack}_db_password_v5" "$FLEET_SWARM_ENV"
+    rotated="$rotated db_password_v4"
+  fi
+  update --tag sha-0000004 --force
+  [[ "$(secret_at fleet_alerts)" == "${stack}_alerts_v2" ]]
+  [[ "$("$swarm/admin.sh" exec cat /run/secrets/fleet_alerts)" == 'FLEET_ALERT_SMTP_PASSWORD=zweite' ]]
+  for old in $rotated; do
+    if docker secret inspect "${stack}_$old" >/dev/null 2>&1; then
+      echo "Das ersetzte Secret ${stack}_$old blieb liegen" >&2
+      exit 1
+    fi
+  done
   verify_row
   update --tag sha-0000002
   [[ "$(running)" == "$repo:sha-0000002" ]]

@@ -71,7 +71,7 @@ def swarm() -> Iterator[None]:
         on_server("mkdir -p /srv && echo ok > /srv/healthz")
         on_server("docker service create --name web --publish 28000:80 "
                   "--mount type=bind,source=/srv,target=/www busybox:stable httpd -f -p 80 -h /www")
-        for script in ("firewall.sh", "lib.sh"):
+        for script in ("firewall.sh", "lib.sh", "secrets.sh"):
             docker("cp", str(ROOT / "deploy/swarm" / script), f"{SERVER}:/{script}")
         for _ in range(60):
             if reaches(OTHER):
