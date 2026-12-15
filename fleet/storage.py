@@ -7720,16 +7720,25 @@ class Storage:
             # (no `rowcount`) even for a Core UPDATE, which always actually
             # returns a `CursorResult` at runtime -- narrowed explicitly
             # rather than silencing the check.
-            if expected_secret is not None:
-                current = session.scalar(
-                    select(UiUserRecord.totp_secret).where(UiUserRecord.id == user_id)
-                )
-                # The same secret under the new key (`rotate-totp-key` in between) still counts.
-                if current is not None and same_totp_secret(current, expected_secret, user_id):
-                    expected_secret = current
-                statement = statement.where(UiUserRecord.totp_secret == expected_secret)
-            result = cast(CursorResult[Any], session.execute(statement))
-            return bool(result.rowcount and result.rowcount > 0)
+            def write(secret: str | None) -> bool:
+                checked = statement
+                if secret is not None:
+                    checked = statement.where(UiUserRecord.totp_secret == secret)
+                result = cast(CursorResult[Any], session.execute(checked))
+                return bool(result.rowcount and result.rowcount > 0)
+
+            if write(expected_secret):
+                return True
+            if expected_secret is None:
+                return False
+            # The same secret under the new key (`rotate-totp-key` in between) still counts.
+            current = session.scalar(
+                select(UiUserRecord.totp_secret).where(UiUserRecord.id == user_id)
+            )
+            return (
+                current is not None and current != expected_secret
+                and same_totp_secret(current, expected_secret, user_id) and write(current)
+            )
 
     def set_ui_user_totp_secret(self, user_id: int, totp_secret: str) -> None:
         """`fleet.admin reset-totp` -- also clears `last_totp_step` (a step

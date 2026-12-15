@@ -635,6 +635,7 @@ rotate_totp() { # [--yes]
     old="$(docker service inspect --format \
       '{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{if eq .File.Name "fleet_totp_key_previous"}}{{.SecretName}}{{end}}{{end}}' \
       "$(eff_value FLEET_STACK)_fleet" 2>/dev/null || true)"
+    [ "$old" != "$cur" ] || old=""
     if [ -n "$old" ]; then queue_set FLEET_TOTP_PREVIOUS_SECRET "$old"; write_env; fi
   fi
 
