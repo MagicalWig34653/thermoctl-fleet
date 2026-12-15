@@ -6094,68 +6094,14 @@ class Storage:
         applies unchanged here, only the table and its key differ.
         """
 
-        normalized_now = naive_utc(now)
-        window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
-        new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
-        fresh_window_over_threshold = 1 > throttle_threshold
-
-        with self.session() as session:
-            insert_values: dict[str, object] = {
-                "ip": ip,
-                "purpose": purpose,
-                "failures": 0,
-                "window_started_at": normalized_now,
-                "blocked_until": None,
-            }
-            insert_skip_duplicates(
-                session, DeviceRegistrationThrottleRecord, insert_values, ["ip", "purpose"]
-            )
-
-            currently_blocked = and_(
-                DeviceRegistrationThrottleRecord.blocked_until.is_not(None),
-                DeviceRegistrationThrottleRecord.blocked_until > normalized_now,
-            )
-            window_lapsed = DeviceRegistrationThrottleRecord.window_started_at < window_deadline
-            crosses_threshold_in_place = (
-                DeviceRegistrationThrottleRecord.failures + 1
-            ) > throttle_threshold
-
-            new_failures = case(
-                (currently_blocked, DeviceRegistrationThrottleRecord.failures),
-                (window_lapsed, 1),
-                else_=DeviceRegistrationThrottleRecord.failures + 1,
-            )
-            new_window_started_at = case(
-                (currently_blocked, DeviceRegistrationThrottleRecord.window_started_at),
-                (window_lapsed, normalized_now),
-                else_=DeviceRegistrationThrottleRecord.window_started_at,
-            )
-            window_lapsed_blocks = new_blocked_until if fresh_window_over_threshold else None
-            new_blocked_until_expr = case(
-                (currently_blocked, DeviceRegistrationThrottleRecord.blocked_until),
-                (window_lapsed, window_lapsed_blocks),
-                (crosses_threshold_in_place, new_blocked_until),
-                else_=DeviceRegistrationThrottleRecord.blocked_until,
-            )
-
-            row = guarded_update(
-                session,
-                DeviceRegistrationThrottleRecord,
-                [
-                    DeviceRegistrationThrottleRecord.ip == ip,
-                    DeviceRegistrationThrottleRecord.purpose == purpose,
-                ],
-                dict(
-                    failures=new_failures,
-                    window_started_at=new_window_started_at,
-                    blocked_until=new_blocked_until_expr,
-                ),
-                [DeviceRegistrationThrottleRecord.failures],
-            )
-            if row is None:  # pragma: no cover -- the insert above guarantees a row
-                return True
-            resulting_failures = row[0]
-            return bool(resulting_failures <= throttle_threshold)
+        return self._reserve_throttle(
+            DeviceRegistrationThrottleRecord,
+            {"ip": ip, "purpose": purpose},
+            now,
+            throttle_threshold,
+            throttle_window_s,
+            throttle_duration_s,
+        )
 
     def release_registration_throttle(self, ip: str, purpose: str, now: datetime) -> None:
         """Gives back one reserved attempt slot for `(ip, purpose)` after a
@@ -6171,26 +6117,9 @@ class Storage:
         docstring.
         """
 
-        del now
-        with self.session() as session:
-            session.execute(
-                update(DeviceRegistrationThrottleRecord)
-                .where(
-                    DeviceRegistrationThrottleRecord.ip == ip,
-                    DeviceRegistrationThrottleRecord.purpose == purpose,
-                )
-                .values(
-                    # Portable "max(failures - 1, 0)": a two-argument `max()` is
-                    # scalar only on SQLite (PostgreSQL/MariaDB: aggregate).
-                    failures=case(
-                        (
-                            DeviceRegistrationThrottleRecord.failures > 0,
-                            DeviceRegistrationThrottleRecord.failures - 1,
-                        ),
-                        else_=0,
-                    )
-                )
-            )
+        self._release_throttle(
+            DeviceRegistrationThrottleRecord, {"ip": ip, "purpose": purpose}, now
+        )
 
     def assign_registration_external_id(
         self, device_id: str, now: datetime
@@ -7885,67 +7814,14 @@ class Storage:
         way "your account got locked" does.
         """
 
-        normalized_now = naive_utc(now)
-        window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
-        new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
-        # A threshold of 0 (degenerate, "block everything") means even a
-        # fresh window's first attempt (failures=1) is already over it --
-        # a plain Python `bool`, not a SQL comparison, since `throttle_
-        # threshold` is a fixed argument to this call, never a column value
-        # that could itself be raced.
-        fresh_window_over_threshold = 1 > throttle_threshold
-
-        with self.session() as session:
-            insert_values: dict[str, object] = {
-                "ip": ip,
-                "failures": 0,
-                "window_started_at": normalized_now,
-                "blocked_until": None,
-            }
-            insert_skip_duplicates(session, UiLoginThrottleRecord, insert_values, ["ip"])
-
-            currently_blocked = and_(
-                UiLoginThrottleRecord.blocked_until.is_not(None),
-                UiLoginThrottleRecord.blocked_until > normalized_now,
-            )
-            window_lapsed = UiLoginThrottleRecord.window_started_at < window_deadline
-            crosses_threshold_in_place = (
-                UiLoginThrottleRecord.failures + 1
-            ) > throttle_threshold
-
-            new_failures = case(
-                (currently_blocked, UiLoginThrottleRecord.failures),
-                (window_lapsed, 1),
-                else_=UiLoginThrottleRecord.failures + 1,
-            )
-            new_window_started_at = case(
-                (currently_blocked, UiLoginThrottleRecord.window_started_at),
-                (window_lapsed, normalized_now),
-                else_=UiLoginThrottleRecord.window_started_at,
-            )
-            window_lapsed_blocks = new_blocked_until if fresh_window_over_threshold else None
-            new_blocked_until_expr = case(
-                (currently_blocked, UiLoginThrottleRecord.blocked_until),
-                (window_lapsed, window_lapsed_blocks),
-                (crosses_threshold_in_place, new_blocked_until),
-                else_=UiLoginThrottleRecord.blocked_until,
-            )
-
-            row = guarded_update(
-                session,
-                UiLoginThrottleRecord,
-                [UiLoginThrottleRecord.ip == ip],
-                dict(
-                    failures=new_failures,
-                    window_started_at=new_window_started_at,
-                    blocked_until=new_blocked_until_expr,
-                ),
-                [UiLoginThrottleRecord.failures],
-            )
-            if row is None:  # pragma: no cover -- the insert above guarantees a row
-                return True
-            resulting_failures = row[0]
-            return bool(resulting_failures <= throttle_threshold)
+        return self._reserve_throttle(
+            UiLoginThrottleRecord,
+            {"ip": ip},
+            now,
+            throttle_threshold,
+            throttle_window_s,
+            throttle_duration_s,
+        )
 
     def release_ip_login_attempt(self, ip: str, now: datetime) -> None:
         """Gives back one reserved attempt slot after a request that went
@@ -7974,18 +7850,105 @@ class Storage:
         in the computation itself -- the decrement is unconditional.
         """
 
+        self._release_throttle(UiLoginThrottleRecord, {"ip": ip}, now)
+
+    # -- the one implementation behind both per-IP throttles -----------------------
+
+    def _reserve_throttle(
+        self,
+        model: type[UiLoginThrottleRecord] | type[DeviceRegistrationThrottleRecord],
+        key: dict[str, str],
+        now: datetime,
+        throttle_threshold: int,
+        throttle_window_s: float,
+        throttle_duration_s: float,
+    ) -> bool:
+        """Shared body of `reserve_ip_login_attempt` and
+        `reserve_registration_throttle`: only the table (`model`) and its
+        primary key (`key`, column name -> value) differ. See
+        `reserve_ip_login_attempt` for the reasoning.
+        """
+
+        normalized_now = naive_utc(now)
+        window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
+        new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
+        # A threshold of 0 (degenerate, "block everything") means even a
+        # fresh window's first attempt (failures=1) is already over it --
+        # a plain Python `bool`, not a SQL comparison, since `throttle_
+        # threshold` is a fixed argument to this call, never a column value
+        # that could itself be raced.
+        fresh_window_over_threshold = 1 > throttle_threshold
+
+        with self.session() as session:
+            insert_values: dict[str, object] = {
+                **key,
+                "failures": 0,
+                "window_started_at": normalized_now,
+                "blocked_until": None,
+            }
+            insert_skip_duplicates(session, model, insert_values, list(key))
+
+            currently_blocked = and_(
+                model.blocked_until.is_not(None),
+                model.blocked_until > normalized_now,
+            )
+            window_lapsed = model.window_started_at < window_deadline
+            crosses_threshold_in_place = (model.failures + 1) > throttle_threshold
+
+            new_failures = case(
+                (currently_blocked, model.failures),
+                (window_lapsed, 1),
+                else_=model.failures + 1,
+            )
+            new_window_started_at = case(
+                (currently_blocked, model.window_started_at),
+                (window_lapsed, normalized_now),
+                else_=model.window_started_at,
+            )
+            window_lapsed_blocks = new_blocked_until if fresh_window_over_threshold else None
+            new_blocked_until_expr = case(
+                (currently_blocked, model.blocked_until),
+                (window_lapsed, window_lapsed_blocks),
+                (crosses_threshold_in_place, new_blocked_until),
+                else_=model.blocked_until,
+            )
+
+            row = guarded_update(
+                session,
+                model,
+                [getattr(model, column) == value for column, value in key.items()],
+                dict(
+                    failures=new_failures,
+                    window_started_at=new_window_started_at,
+                    blocked_until=new_blocked_until_expr,
+                ),
+                [model.failures],
+            )
+            if row is None:  # pragma: no cover -- the insert above guarantees a row
+                return True
+            resulting_failures = row[0]
+            return bool(resulting_failures <= throttle_threshold)
+
+    def _release_throttle(
+        self,
+        model: type[UiLoginThrottleRecord] | type[DeviceRegistrationThrottleRecord],
+        key: dict[str, str],
+        now: datetime,
+    ) -> None:
+        """Shared body of `release_ip_login_attempt` and
+        `release_registration_throttle`; see the former for the semantics
+        (floored at 0, leaves window and block untouched, safe on a missing row).
+        """
+
         del now
         with self.session() as session:
             session.execute(
-                update(UiLoginThrottleRecord)
-                .where(UiLoginThrottleRecord.ip == ip)
+                update(model)
+                .where(*[getattr(model, column) == value for column, value in key.items()])
                 .values(
                     # Portable "max(failures - 1, 0)": a two-argument `max()` is
                     # scalar only on SQLite (PostgreSQL/MariaDB: aggregate).
-                    failures=case(
-                        (UiLoginThrottleRecord.failures > 0, UiLoginThrottleRecord.failures - 1),
-                        else_=0,
-                    )
+                    failures=case((model.failures > 0, model.failures - 1), else_=0)
                 )
             )
 
