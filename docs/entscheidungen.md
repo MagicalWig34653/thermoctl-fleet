@@ -1,16 +1,32 @@
-## 2026-12-14: `/ui/login/webauthn/begin` nennt keine Passkey-Kennungen mehr (Karte 272FEDB8)
-- Entscheidung: Der Weg Passwort plus Passkey bekommt immer leere `allowCredentials`; der Endpunkt nimmt keinen Benutzernamen mehr an. Die Identitätsbestätigung angemeldeter Personen (Konto-Seite) nennt die eigenen Kennungen weiter.
-- Grund: Vor der Anmeldung war die Liste ein Konto-Orakel. Erfundene Kennungen oder eine Passwortprüfung in `begin` wären eine zweite Lösung neben der namenlosen Anmeldung (9F48F785).
-- Folge: Ein vor dem 13.12. ohne „resident key“ angelegter Passkey (praktisch nur Sicherheitsschlüssel) taugt nicht mehr als zweiter Faktor beim Anmelden. Dann Code aus der Authenticator-App, danach Passkey neu hinzufügen; die Meldung sagt das.
-- Folge: Liegen auf einem Gerät Passkeys für zwei Konten, kann der Browser den falschen anbieten; das scheitert und zählt als Fehlversuch des eingetippten Kontos.
-
 # Entscheidungen
+
+Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+
+Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.md); ein Ordner docs/adr/ wäre eine zweite Ablage.
+
+Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
+
+## 2026-12-15: Fehlende Vorlagen-Teile werden begründet, nicht nachgebaut (Karte 05092D65)
+
+- Entscheidung: Zu den 21 Soll-Abweichungen gegen Todolinos `deploy` entsteht keine neue Datei und kein neues Secret.
+  Jede steht als Zeile `Abweichung REGEL[punkt]: Grund` in `deploy/swarm/stack.yaml` (ADR und GitHub-App-Anleitung:
+  oben in dieser Datei, weil `stack.yaml` im Branch `deploy` keine fehlenden Dokumente nennen darf);
+  `tests/test_swarm_vorlage.py` hält die Liste. Kommt eine der Funktionen dazu, fällt die Zeile mit ihr weg.
+- Grund: KI, GitHub-App, Apple-Push, S3 und ein zweiter Dienst gibt es in Fleet nicht. Mail-Passwort und
+  Geheimnis-Schlüssel gibt es schon (`alert_secrets`, `totp`); eigene Overlays wären ein zweiter Weg und verlangten
+  von Bestandsinstallationen neue Secrets.
 
 ## 2026-12-15: Eine IP-Drosselung für Anmeldung und Geräte-Registrierung (Karte 9117E886)
 
 - Entscheidung: `Storage._reserve_throttle` und `_release_throttle` sind die einzige Umsetzung der Reserve-then-verify-Drosselung; Modell und Schlüssel (`{"ip"}` bzw. `{"ip", "purpose"}`) sind Parameter. `reserve_ip_login_attempt`, `release_ip_login_attempt`, `reserve_registration_throttle` und `release_registration_throttle` bleiben die öffentlichen Wege und rufen nur den Helfer.
 - Grund: Zwei fast gleiche Blöcke von je rund 70 Zeilen driften auseinander; eine Korrektur der Drossel (Sicherheitsfunktion) muss an einer Stelle greifen.
 - Folge: Tabellen und Verhalten unverändert, keine Migration. `tests/test_ip_throttle_both_ways.py` prüft beide Wege mit denselben Fällen.
+
+## 2026-12-14: `/ui/login/webauthn/begin` nennt keine Passkey-Kennungen mehr (Karte 272FEDB8)
+- Entscheidung: Der Weg Passwort plus Passkey bekommt immer leere `allowCredentials`; der Endpunkt nimmt keinen Benutzernamen mehr an. Die Identitätsbestätigung angemeldeter Personen (Konto-Seite) nennt die eigenen Kennungen weiter.
+- Grund: Vor der Anmeldung war die Liste ein Konto-Orakel. Erfundene Kennungen oder eine Passwortprüfung in `begin` wären eine zweite Lösung neben der namenlosen Anmeldung (9F48F785).
+- Folge: Ein vor dem 13.12. ohne „resident key“ angelegter Passkey (praktisch nur Sicherheitsschlüssel) taugt nicht mehr als zweiter Faktor beim Anmelden. Dann Code aus der Authenticator-App, danach Passkey neu hinzufügen; die Meldung sagt das.
+- Folge: Liegen auf einem Gerät Passkeys für zwei Konten, kann der Browser den falschen anbieten; das scheitert und zählt als Fehlversuch des eingetippten Kontos.
 
 ## 2026-12-14: Interne Takte und Drosselungen sind Konstanten, Aufbewahrungsfristen Server-Einstellungen (Karte AC4045E5)
 
@@ -181,8 +197,6 @@ nach dem Öffnen des Schirms erschienen ist. Geschrieben wird danach mit dem vor
 getippter Bestätigung. Grund: `rpiboot` braucht root und kommt aus einem selbst gebauten Ordner;
 das Werkzeug soll nichts Fremdes als root starten. Der USB-Name der eMMC ist nicht belegt, darum
 kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht dort.
-
-Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
 
 ## 2026-12-08: Swarm nimmt DB_HOST/PORT/NAME/USER, nur das Passwort als Secret, ohne TLS (Karte E92F438A)
 

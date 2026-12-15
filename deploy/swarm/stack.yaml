@@ -18,9 +18,27 @@
 # Abweichung VORLAGE-DATEI[deploy/swarm/placement.sh]: Fleet läuft fest auf dem Manager FLEET_NODE_ID (lokales Volume), es gibt nichts zu platzieren.
 # Abweichung VORLAGE-DATEI[deploy/swarm/config-registry.tsv]: Fleet hat kein aus dem Programm erzeugtes Einstellungsregister, config-extra.tsv ist die Liste.
 # Abweichung VORLAGE-SECRET[bootstrap_token]: es gibt kein Ersteinrichtungs-Token, das erste Konto legt setup.sh mit admin.sh an (Passwort verdeckt).
-# Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
-# stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
-# config-registry.tsv (no generated register).
+# Template parts that have no counterpart here (card 05092D65); stack.env.example is the "swarm" block of
+# .env.example, ./.env is the one settings file on our servers.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.anthropic.yaml]: Fleet hat keine KI-Funktion.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.openai.yaml]: Fleet hat keine KI-Funktion.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.github.yaml]: Fleet hat keine GitHub-App-Anbindung.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.push.yaml]: Fleet hat keine Apple-App, Alarme gehen per E-Mail und Webhook.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.s3.yaml]: Sicherungen und Diagnosepakete liegen im Datenvolumen, kein S3-Speicher.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.pinned.yaml]: eine Replik auf FLEET_NODE_ID, kein zweiter fester Dienst.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.mail.yaml]: Alarm-Mail steckt in dieser Datei und im Secret alert_secrets; ein Overlay wäre ein zweiter Weg.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings.yaml]: der Schlüssel für gespeicherte Geheimnisse ist das immer nötige Secret totp, kein Overlay.
+# Abweichung VORLAGE-DATEI[deploy/swarm/stack.settings-previous.yaml]: fleet.admin rotate-totp-key verschlüsselt alles neu, der Dienst liest nie einen Vorgänger-Schlüssel.
+# Abweichung VORLAGE-SECRET[anthropic_key]: Fleet hat keine KI-Funktion.
+# Abweichung VORLAGE-SECRET[openai_key]: Fleet hat keine KI-Funktion.
+# Abweichung VORLAGE-SECRET[github_app_key]: Fleet hat keine GitHub-App-Anbindung.
+# Abweichung VORLAGE-SECRET[github_app_client_secret]: Fleet hat keine GitHub-App-Anbindung.
+# Abweichung VORLAGE-SECRET[apns_key]: Fleet hat keine Apple-App.
+# Abweichung VORLAGE-SECRET[s3_access_key]: Fleet hat keinen S3-Speicher.
+# Abweichung VORLAGE-SECRET[s3_secret_key]: Fleet hat keinen S3-Speicher.
+# Abweichung VORLAGE-SECRET[smtp_password]: das SMTP-Passwort ist der Eintrag FLEET_ALERT_SMTP_PASSWORD im Secret alert_secrets.
+# Abweichung VORLAGE-SECRET[settings_key]: heißt hier totp; der Schlüssel verschlüsselt TOTP-Geheimnisse und gespeicherte Zugänge.
+# Abweichung VORLAGE-SECRET[settings_key_previous]: fleet.admin rotate-totp-key verschlüsselt alles neu, kein Vorgänger-Schlüssel im Dienst.
 version: "3.8"
 
 # The registry the scripts look up tags in and accept images from.
