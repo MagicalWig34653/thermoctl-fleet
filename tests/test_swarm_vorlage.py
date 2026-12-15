@@ -62,6 +62,29 @@ RUNTIME = {
 }
 
 
+# Parts of the template that Fleet deliberately does not have. The rulebook check accepts each only
+# with a line "Abweichung RULE[item]: reason" (card 05092D65).
+LEFT_OUT = [
+    "ADR",
+    *(f"VORLAGE-DATEI[deploy/swarm/stack.{n}.yaml]" for n in
+      ("anthropic", "github", "mail", "openai", "pinned", "push", "s3", "settings-previous",
+       "settings")),
+    "VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]",
+    *(f"VORLAGE-SECRET[{n}]" for n in
+      ("anthropic_key", "github_app_key", "github_app_client_secret", "smtp_password",
+       "openai_key", "apns_key", "s3_access_key", "s3_secret_key", "settings_key_previous",
+       "settings_key")),
+]
+
+
+def test_every_part_of_the_template_that_is_left_out_has_a_reason() -> None:
+    text = "".join((ROOT / p).read_text()
+                   for p in ("deploy/swarm/stack.yaml", "docs/entscheidungen.md"))
+    found = re.findall(r"Abweichung ([A-Z0-9-]+(?:\[[^\]\n]+\])?):[ \t]*([^\n]*)", text)
+    reasons = {key: reason.strip() for key, reason in found}
+    assert not [key for key in LEFT_OUT if len(reasons.get(key, "")) < 8]
+
+
 def runtime_values(stack_yaml: str, name: str) -> dict[str, object]:
     stack = yaml.safe_load(stack_yaml)
     service = stack["services"][name]

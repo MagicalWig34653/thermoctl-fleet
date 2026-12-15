@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-15: Die 21 Soll-Punkte der Server-Vorlage sind begründet (Karte 05092D65)
+
+`regelwerk_pruefen.py` meldet 0 Muss und 0 Soll. Keine neue Datei, kein neues Secret, kein geändertes Verhalten:
+jede Abweichung steht mit Grund in `deploy/swarm/stack.yaml` (ADR und GitHub-App-Anleitung in `docs/entscheidungen.md`), Wächter in
+`tests/test_swarm_vorlage.py`. Offen, nicht Teil der Vorlage-Prüfung: Für den Wechsel des TOTP-Schlüssels beschreibt
+`docs/SWARM.md` nur den Befehl `rotate-totp-key`, nicht den Weg im Swarm (neuer Schlüssel, neues Secret, Rollout).
+
 ## 2026-12-15: Aufgaben-Seitenleiste zählt alle Arten (Karte CDD82D39)
 
 „Gut zu wissen“ auf `/ui/tasks` hat neue Zeilen „Speicher“ (Art `storage_wear`) und „Weitere Aufgaben“ (alles übrige:
