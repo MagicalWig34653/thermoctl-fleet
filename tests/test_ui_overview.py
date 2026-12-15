@@ -26,7 +26,7 @@ from protocol import Heartbeat
 from protocol.desired_state import DesiredState
 from protocol.heartbeat import StorageMedium, StorageReport
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT_A = "house7-a03"
@@ -94,7 +94,7 @@ def test_empty_fleet_has_calm_headline_and_empty_inbox(storage: Storage) -> None
 
 
 def test_healthy_apartment_appears_only_in_the_site_map(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
 
     overview = build_overview(storage, BASE_TIME + timedelta(minutes=1))
@@ -110,7 +110,7 @@ def test_healthy_apartment_appears_only_in_the_site_map(storage: Storage) -> Non
 
 
 def test_absence_alarm_produces_one_inbox_item(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
     storage.raise_alarm(APARTMENT_A, "not_reporting", "high", BASE_TIME + timedelta(minutes=6))
 
@@ -126,7 +126,7 @@ def test_absence_alarm_produces_one_inbox_item(storage: Storage) -> None:
 
 
 def test_never_reported_apartment_produces_one_inbox_item(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
 
     overview = build_overview(storage, BASE_TIME)
 
@@ -135,7 +135,7 @@ def test_never_reported_apartment_produces_one_inbox_item(storage: Storage) -> N
 
 
 def test_overdue_fault_produces_an_inbox_item_with_quittieren_action(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -155,7 +155,7 @@ def test_overdue_fault_produces_an_inbox_item_with_quittieren_action(storage: St
 
 
 def test_battery_item_links_to_the_apartment(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, weakest_battery_percent=5),
@@ -177,7 +177,7 @@ def test_red_items_come_before_amber_ones_whatever_their_kind(storage: Storage) 
     full = StorageReport(medium=emmc, life_time_a=1, life_time_b=1, pre_eol=1, data_free_percent=4)
     worn = StorageReport(medium=emmc, life_time_a=8, life_time_b=1, pre_eol=1)
     for apartment, report, battery in ((APARTMENT_A, full, 62), (APARTMENT_B, worn, 5)):
-        storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+        set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
         heartbeat = _make_heartbeat(apartment, sent_at=BASE_TIME, weakest_battery_percent=battery)
         heartbeat = heartbeat.model_copy(update={"storage": report})
         storage.save_heartbeat(apartment, heartbeat, BASE_TIME)
@@ -197,7 +197,7 @@ def test_outdated_item_links_to_the_technik_tab(
     import fleet.storage as storage_module
 
     monkeypatch.setattr(storage_module, "PROTOCOL_VERSION", 2)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, protocol_version=1),
@@ -212,10 +212,10 @@ def test_outdated_item_links_to_the_technik_tab(
 
 
 def test_two_distinct_apartments_with_trouble_count_separately(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
     storage.raise_alarm(APARTMENT_A, "not_reporting", "high", BASE_TIME + timedelta(minutes=6))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_B,
         _make_heartbeat(APARTMENT_B, sent_at=BASE_TIME, weakest_battery_percent=5),
@@ -293,7 +293,7 @@ def test_rollout_waiting_for_decision_produces_an_inbox_item(storage: Storage) -
 
 def test_apartment_href_is_url_encoded_in_inbox_items(storage: Storage) -> None:
     apartment_id = "house/7 a"
-    storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
 
     overview = build_overview(storage, BASE_TIME)
 
@@ -374,7 +374,7 @@ def test_unauthenticated_overview_redirects_to_login(client: TestClient) -> None
 def test_overview_shows_inbox_item_with_primary_action(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, weakest_battery_percent=5),
@@ -393,7 +393,7 @@ def test_overview_shows_inbox_item_with_primary_action(
 def test_overview_empty_inbox_is_a_calm_confirmation(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
 
     _login(client, password, totp_secret)
@@ -408,7 +408,7 @@ def test_overview_escapes_an_apartment_id_with_html_special_characters(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     dangerous_id = "<script>alert(1)</script>"
-    storage.set_apartment_token(dangerous_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, dangerous_id, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get("/ui/")
@@ -421,7 +421,7 @@ def test_overview_escapes_an_apartment_id_with_html_special_characters(
 def test_overview_contains_no_section_6_data(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -463,7 +463,7 @@ def test_tasks_url_renders_the_same_inbox_as_its_own_page(
     `/ui/tasks` answers 200 and lists the very inbox item the Übersicht
     shows (same `build_overview` data, so the two can never disagree)."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     _login(client, password, totp_secret)
     response = client.get("/ui/tasks", follow_redirects=False)
 

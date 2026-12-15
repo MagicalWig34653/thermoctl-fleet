@@ -25,7 +25,7 @@ from fleet.ui_signal import build_signal_view
 from fleet.ui_tasks import build_task_overview
 from fleet.ui_zigbee import build_topology_view
 from protocol.zigbee_topology import ZigbeeTopology
-from tests.conftest import ensure_admin_role
+from tests.conftest import ensure_admin_role, set_apartment_token
 
 NOW = datetime(2026, 12, 2, 15, 7, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +77,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 
 
 def _gateway(storage: Storage, apartment: str, report: ZigbeeTopology | None = None) -> None:
-    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
     if report is not None:
         storage.save_zigbee_topology(apartment, report)
 

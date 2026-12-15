@@ -13,6 +13,7 @@ import agent.loop
 import fleet.ui_external
 import fleet.ui_zigbee
 from fleet.server_settings import DEFAULT_BACKUP_STALE, DEFAULT_EXTERNAL_STALE
+from fleet.storage import Storage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -40,3 +41,10 @@ def test_build_row_liest_keine_umgebung() -> None:
 
 def test_foreign_crossings_ist_kein_produktcode() -> None:
     assert not hasattr(fleet.ui_zigbee, "foreign_crossings")
+
+
+def test_storage_hat_keine_test_zweitwege() -> None:
+    """Pflege-Befunde 1 und 4 (Karte 2602650B): im Betrieb ruft das niemand auf."""
+
+    for name in ("set_apartment_token", "is_ip_login_blocked", "list_apartments_by_property"):
+        assert not hasattr(Storage, name), name

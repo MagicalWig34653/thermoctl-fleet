@@ -33,7 +33,7 @@ from fleet.ui_tasks import (
 )
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT_A = "house7-a03"
@@ -93,13 +93,13 @@ def storage(tmp_path: object) -> Storage:
 
 
 def test_battery_round_threshold_boundary_19_vs_20(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, weakest_battery_percent=19),
         BASE_TIME,
     )
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_B,
         _make_heartbeat(APARTMENT_B, sent_at=BASE_TIME, weakest_battery_percent=20),
@@ -114,13 +114,13 @@ def test_battery_round_threshold_boundary_19_vs_20(storage: Storage) -> None:
 
 
 def test_battery_round_last_contact_text_and_sorting_ascending(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, weakest_battery_percent=15),
         BASE_TIME,
     )
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_B,
         _make_heartbeat(APARTMENT_B, sent_at=BASE_TIME, weakest_battery_percent=5),
@@ -140,7 +140,7 @@ def test_battery_round_last_contact_text_under_a_minute(storage: Storage) -> Non
     fault "seit 2 Std." assertion above covers that same branch a second
     way for `_fault_task`'s use of the same helper."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME, weakest_battery_percent=5),
@@ -156,7 +156,7 @@ def test_update_task_created_only_when_outdated(
     storage: Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(storage_module, "PROTOCOL_VERSION", 2)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -168,7 +168,7 @@ def test_update_task_created_only_when_outdated(
         ),
         BASE_TIME,
     )
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_B,
         _make_heartbeat(APARTMENT_B, sent_at=BASE_TIME, protocol_version=2),
@@ -183,7 +183,7 @@ def test_update_task_created_only_when_outdated(
 
 
 def test_fault_task_threshold_boundary_1h59_vs_2h01(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -210,7 +210,7 @@ def test_fault_task_threshold_boundary_1h59_vs_2h01(storage: Storage) -> None:
 
 
 def test_fault_tasks_sorted_oldest_first(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -241,7 +241,7 @@ def test_fault_tasks_sorted_oldest_first(storage: Storage) -> None:
 
 
 def test_acknowledged_fault_is_hidden_from_unconfirmed_faults(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     since = BASE_TIME
     storage.save_heartbeat(
         APARTMENT_A,
@@ -276,7 +276,7 @@ def test_a_recurring_fault_with_a_new_since_shows_again_despite_the_old_acknowle
     silence a later, genuinely new occurrence of the identical
     kind/zone."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     first_since = BASE_TIME
     storage.acknowledge_fault(
         APARTMENT_A,
@@ -309,7 +309,7 @@ def test_a_recurring_fault_with_a_new_since_shows_again_despite_the_old_acknowle
 
 
 def test_never_reported_apartment_excluded_from_every_group(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
 
     overview = build_task_overview(storage, BASE_TIME)
 
@@ -333,7 +333,7 @@ def test_apartment_with_open_not_reporting_alarm_keeps_its_tasks_marked_stale(
     sich nicht". No update task here (the heartbeat's protocol version is
     current) -- that group is exercised by its own tests above."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -379,7 +379,7 @@ def test_apartment_with_open_not_reporting_alarm_keeps_its_tasks_marked_stale(
 
 
 def test_fresh_apartment_rows_are_not_marked_stale(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A,
         _make_heartbeat(
@@ -412,7 +412,7 @@ def test_silent_apartment_with_fine_values_has_no_task(storage: Storage) -> None
     values do not cross any threshold still gets no task -- staleness only
     keeps an already-qualifying row, it never invents a new one."""
 
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME
     )
@@ -427,7 +427,7 @@ def test_silent_apartment_with_fine_values_has_no_task(storage: Storage) -> None
 
 def test_apartment_href_is_url_encoded(storage: Storage) -> None:
     apartment_id = "house/7 a"
-    storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         apartment_id,
         _make_heartbeat(apartment_id, sent_at=BASE_TIME, weakest_battery_percent=5),
@@ -443,7 +443,7 @@ def test_apartment_href_is_url_encoded(storage: Storage) -> None:
 
 
 def test_empty_groups_when_nothing_is_due(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME
     )
@@ -535,3 +535,29 @@ def test_authenticated_tasks_view_renders_the_aufgaben_page(
 
     assert response.status_code == 200
     assert "<h1>Das steht an.</h1>" in response.text
+
+
+def test_tasks_side_panel_rows_add_up_to_the_number_in_the_heading(
+    client: TestClient,
+    storage: Storage,
+    tmp_path: object,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+) -> None:
+    """Every kind of task shows up in the side panel: the sum of the rows'
+    counts equals the number in the heading (demo fleet: 8 tasks, 4 of them
+    storage), and "Speicher" has a row of its own."""
+    from tools.docs_screenshots import seed
+
+    seed(f"sqlite:///{tmp_path}/tasks-test.db")  # the `storage` fixture's database
+    _login(client, password, totp_secret)
+    html = client.get("/ui/tasks").text
+
+    heading = re.search(r"(\d+) offene Aufgaben in Ihrem Portfolio", html)
+    assert heading is not None
+    aside = html.split('aria-labelledby="know-heading"', 1)[1]
+    counts = [int(n) for n in re.findall(r'data-count="(\d+)"', aside)]
+    assert sum(counts) == int(heading.group(1)) == 8
+    assert "<span>Speicher</span>" in aside
+    assert 'data-count="4"' in aside

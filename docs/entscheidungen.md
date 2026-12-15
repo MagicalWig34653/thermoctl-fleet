@@ -6,6 +6,12 @@
 
 # Entscheidungen
 
+## 2026-12-15: Eine IP-Drosselung für Anmeldung und Geräte-Registrierung (Karte 9117E886)
+
+- Entscheidung: `Storage._reserve_throttle` und `_release_throttle` sind die einzige Umsetzung der Reserve-then-verify-Drosselung; Modell und Schlüssel (`{"ip"}` bzw. `{"ip", "purpose"}`) sind Parameter. `reserve_ip_login_attempt`, `release_ip_login_attempt`, `reserve_registration_throttle` und `release_registration_throttle` bleiben die öffentlichen Wege und rufen nur den Helfer.
+- Grund: Zwei fast gleiche Blöcke von je rund 70 Zeilen driften auseinander; eine Korrektur der Drossel (Sicherheitsfunktion) muss an einer Stelle greifen.
+- Folge: Tabellen und Verhalten unverändert, keine Migration. `tests/test_ip_throttle_both_ways.py` prüft beide Wege mit denselben Fällen.
+
 ## 2026-12-14: Interne Takte und Drosselungen sind Konstanten, Aufbewahrungsfristen Server-Einstellungen (Karte AC4045E5)
 
 - Entscheidung: Eine Umgebungsvariable bleibt nur, wenn ein Test, `tools/sim` oder Smoke sie setzt oder ein Betreiber sie
@@ -648,3 +654,15 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 - Entscheidung: `deploy/swarm/secrets.sh` (Muster Todolino) legt Swarm-Secrets selbst an; `settings.sh --secret` fragt verdeckt, neuer Name `_vN`, `update.sh` entfernt das alte erst nach erfolgreichem Rollout. Das Alarm-Secret bleibt ein Bündel (SMTP-Benutzer, Passwort, Webhooks), alle drei werden zusammen neu eingegeben. Compose: dieselben Werte in `./.env` (0600), geschrieben von `setup.sh`/`settings.sh`. `.env.example` hat nur Startwerte als Zeilen, den Rest als Kommentar, den `setup.sh` füllt.
 - Grund: REGELN §12; ein Bündel braucht keine Umstellung bestehender Installationen, ein Swarm-Secret lässt sich nicht zurücklesen. Der TOTP-Schlüssel wird nie über die Skripte ersetzt (sonst gilt keine Anmeldung mit Code).
 - Nachtrag (Abnahme): `--secret-file KEY=PFAD` ist wie in der Vorlage gestrichen, `--secret` ist der einzige Weg (stdin geht weiter). Nach einem neuen Datenbank-Passwort nennen die Skripte das nötige `ALTER USER`; sie ändern MariaDB nicht selbst.
+
+## 2026-12-15: Testabkürzungen stehen in `tests/conftest.py`, nicht in `Storage` (Karte 2602650B)
+- Entscheidung: Methoden, die nur Tests aufrufen (Token setzen, Sperre lesen, Wohnungen je Haus), sind Hilfen in `tests/conftest.py`. Ein Apartment-Token entsteht im Betrieb nur über die Geräte-Anmeldung.
+- Grund: ein Weg je Aufgabe; `set_apartment_token` war ein zweiter Weg zum Token am Anmeldeverfahren vorbei.
+
+## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
+- Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.
+- Grund: Die Summe der Zeilen stimmt so immer mit der Überschrift überein; eine Liste aller Arten in der Vorlage wäre ein zweiter Weg, der beim nächsten neuen Typ wieder auseinanderläuft.
+
+## 2026-12-15: Kein `uv.lock` im Repo (Karte CDD82D39)
+- Entscheidung: `uv.lock` ist entfernt. Das Projekt installiert mit `pip install -e ".[…]"` (CI, Dockerfiles), nichts liest die Lock-Datei.
+- Grund: Sie kam mit PR #96 ungefragt auf main und wäre ein zweiter, ungepflegter Abhängigkeitsstand neben `pyproject.toml`.

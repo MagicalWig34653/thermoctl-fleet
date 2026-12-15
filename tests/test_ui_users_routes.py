@@ -20,7 +20,7 @@ from fleet.storage import (
     hash_token,
     upgrade,
 )
-from tests.conftest import login_with_role, set_role_permissions
+from tests.conftest import login_with_role, set_apartment_token, set_role_permissions
 
 NOW = datetime.now(UTC)
 
@@ -396,7 +396,7 @@ def test_rollout_detail_hides_actions_without_permission(
 
 def test_apartment_page_hides_controls_the_role_lacks(client: TestClient, storage: Storage) -> None:
     apartment_id = "house7-a03"
-    storage.set_apartment_token(apartment_id, "tok")
+    set_apartment_token(storage, apartment_id, "tok")
     reader = storage.create_ui_role("Leser", set())
     login_with_role(client, storage, reader.id)
     page = client.get(f"/ui/apartments/{apartment_id}?ansicht=wartung")

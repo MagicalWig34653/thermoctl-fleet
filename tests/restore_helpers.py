@@ -6,7 +6,7 @@ establishes as this codebase's own pattern for exercising the full
 registration/assignment machinery without mocking any of it.
 
 `_set_bearer_token` bypasses the actual challenge/nonce token-issuance
-dance (`Storage.issue_device_token`) via `Storage.set_apartment_token`,
+dance (`Storage.issue_device_token`) via `tests.conftest.set_apartment_token`,
 the same shortcut `tests/test_fleet_backups.py` already takes for its own
 apartment-token fixture -- this file is not testing registration itself
 (that is `tests/test_device_registration_v1.py`'s job), only what P5.5b
@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from fleet.storage import Storage
+from tests.conftest import set_apartment_token
 
 USERNAME = "landlord"
 
@@ -67,7 +68,7 @@ def make_confirmed_device(
         previous_device_target_state=None,
         now=now,
     )
-    storage.set_apartment_token(apartment_id, token)
+    set_apartment_token(storage, apartment_id, token)
 
 
 def bearer(token: str) -> dict[str, str]:

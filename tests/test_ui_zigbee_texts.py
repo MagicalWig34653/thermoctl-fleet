@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
 from fleet.ui_nav import nav_links
 from protocol.zigbee_topology import ZigbeeTopology
-from tests.conftest import ensure_admin_role
+from tests.conftest import ensure_admin_role, set_apartment_token
 from tests.test_ui_signal import _heartbeat
 
 NOW = datetime(2026, 12, 2, 15, 7, tzinfo=UTC)
@@ -71,7 +71,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 
 
 def _gateway(storage: Storage, apartment: str, report: ZigbeeTopology | None = None) -> None:
-    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
     if report is not None:
         storage.save_zigbee_topology(apartment, report)
 

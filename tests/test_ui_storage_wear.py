@@ -16,6 +16,7 @@ from fleet.ui_overview import build_overview
 from fleet.ui_storage_wear import build_storage_wear_display, format_bytes
 from protocol import Heartbeat
 from protocol.heartbeat import StorageMedium, StorageReport
+from tests.conftest import set_apartment_token
 from tests.test_ui_apartment import _make_heartbeat
 
 APARTMENT = "house7-a03"
@@ -186,7 +187,7 @@ def storage(tmp_path: object) -> Storage:
     url = f"sqlite:///{tmp_path}/wear-ui.db"
     upgrade(url)
     created = create_storage(url)
-    created.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(created, APARTMENT, secrets.token_urlsafe(32))
     return created
 
 

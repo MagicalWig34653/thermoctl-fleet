@@ -32,6 +32,7 @@ from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.commands import Command, CommandType
 from protocol.version import PROTOCOL_VERSION
+from tests.conftest import set_apartment_token
 from tests.tls_support import _free_port, _UvicornThread
 
 APARTMENT = "house7-fetch-logs"
@@ -203,7 +204,7 @@ def _fleet_client(base_url: str) -> httpx.Client:
 
 def _token_header(storage: Storage, apartment: str = APARTMENT) -> dict[str, str]:
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
     return {"Authorization": f"Bearer {token}"}
 
 

@@ -34,7 +34,7 @@ from fleet.ui_auth import (
     resolve_client_ip,
 )
 from fleet.ui_routes import get_ui_notifiers
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, is_ip_login_blocked, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 
@@ -273,7 +273,7 @@ def test_resolve_client_ip_handles_an_empty_xff_header(monkeypatch: pytest.Monke
     assert resolve_client_ip(request) == "10.0.0.1"
 
 
-# -- Storage.is_ip_login_blocked / reserve_ip_login_attempt ---------------------
+# -- Storage.reserve_ip_login_attempt -------------------------------------------
 #
 # `reserve_ip_login_attempt` is the atomic reserve-then-verify write (P3.0
 # round 4) -- it both counts *and* answers "is this attempt still within
@@ -287,7 +287,7 @@ def test_resolve_client_ip_handles_an_empty_xff_header(monkeypatch: pytest.Monke
 
 
 def test_ip_not_blocked_before_any_failures(storage: Storage) -> None:
-    assert storage.is_ip_login_blocked("203.0.113.9", datetime.now(UTC)) is False
+    assert is_ip_login_blocked(storage, "203.0.113.9", datetime.now(UTC)) is False
 
 
 def test_ip_blocks_only_once_the_threshold_is_exceeded(storage: Storage) -> None:
@@ -302,11 +302,11 @@ def test_ip_blocks_only_once_the_threshold_is_exceeded(storage: Storage) -> None
     for _ in range(5):
         allowed = storage.reserve_ip_login_attempt(ip, now, 5, 900, 900)
         assert allowed is True
-        assert storage.is_ip_login_blocked(ip, now) is False
+        assert is_ip_login_blocked(storage, ip, now) is False
 
     sixth_allowed = storage.reserve_ip_login_attempt(ip, now, 5, 900, 900)
     assert sixth_allowed is False
-    assert storage.is_ip_login_blocked(ip, now) is True
+    assert is_ip_login_blocked(storage, ip, now) is True
 
 
 def test_ip_block_lapses_after_the_configured_duration(storage: Storage) -> None:
@@ -314,12 +314,12 @@ def test_ip_block_lapses_after_the_configured_duration(storage: Storage) -> None
     now = datetime.now(UTC)
     for _ in range(6):  # 5 allowed, the 6th is the one that blocks
         storage.reserve_ip_login_attempt(ip, now, 5, 900, 900)
-    assert storage.is_ip_login_blocked(ip, now) is True
+    assert is_ip_login_blocked(storage, ip, now) is True
 
     just_before = now + timedelta(seconds=899)
     just_after = now + timedelta(seconds=901)
-    assert storage.is_ip_login_blocked(ip, just_before) is True
-    assert storage.is_ip_login_blocked(ip, just_after) is False
+    assert is_ip_login_blocked(storage, ip, just_before) is True
+    assert is_ip_login_blocked(storage, ip, just_after) is False
 
 
 def test_ip_throttle_window_resets_after_it_lapses(storage: Storage) -> None:
@@ -337,7 +337,7 @@ def test_ip_throttle_window_resets_after_it_lapses(storage: Storage) -> None:
 
     # A fresh window started at `later` with exactly one failure in it --
     # nowhere near the threshold of 5.
-    assert storage.is_ip_login_blocked(ip, later) is False
+    assert is_ip_login_blocked(storage, ip, later) is False
 
 
 def test_ip_throttle_is_independent_per_address(storage: Storage) -> None:
@@ -345,8 +345,8 @@ def test_ip_throttle_is_independent_per_address(storage: Storage) -> None:
     for _ in range(6):  # 5 allowed, the 6th is the one that blocks
         storage.reserve_ip_login_attempt("203.0.113.9", now, 5, 900, 900)
 
-    assert storage.is_ip_login_blocked("203.0.113.9", now) is True
-    assert storage.is_ip_login_blocked("198.51.100.1", now) is False
+    assert is_ip_login_blocked(storage, "203.0.113.9", now) is True
+    assert is_ip_login_blocked(storage, "198.51.100.1", now) is False
 
 
 def test_concurrent_ip_failures_do_not_lose_updates(storage: Storage) -> None:
@@ -392,7 +392,7 @@ def test_concurrent_ip_failures_block_deterministically(storage: Storage) -> Non
     for thread in threads:
         thread.join()
 
-    assert storage.is_ip_login_blocked(ip, now) is True
+    assert is_ip_login_blocked(storage, ip, now) is True
 
 
 def test_ip_throttle_concurrency_regression_runs_reliably(storage: Storage) -> None:
@@ -966,9 +966,9 @@ def test_login_success_does_not_unblock_a_different_ip(
     now = datetime.now(UTC)
     for _ in range(6):  # 5 allowed, the 6th is the one that blocks
         storage.reserve_ip_login_attempt(blocked_ip, now, 5, 900, 900)
-    assert storage.is_ip_login_blocked(blocked_ip, now) is True
+    assert is_ip_login_blocked(storage, blocked_ip, now) is True
 
     result = authenticate(storage, USERNAME, password, _totp_now(totp_secret, now), now)
     assert result is not None
 
-    assert storage.is_ip_login_blocked(blocked_ip, now) is True
+    assert is_ip_login_blocked(storage, blocked_ip, now) is True

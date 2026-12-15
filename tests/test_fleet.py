@@ -46,6 +46,7 @@ from protocol import Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
 from tests import server_database
+from tests.conftest import set_apartment_token
 
 APARTMENT = "house7-a03"
 OTHER_APARTMENT = "house7-a04"
@@ -119,7 +120,7 @@ def token(storage: Storage) -> str:
     """A valid, freshly generated token for `APARTMENT`."""
 
     generated = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, generated)
+    set_apartment_token(storage, APARTMENT, generated)
     return generated
 
 
@@ -128,7 +129,7 @@ def other_token(storage: Storage) -> str:
     """A valid token, but for `OTHER_APARTMENT`, not `APARTMENT`."""
 
     generated = f"agent_{OTHER_APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(OTHER_APARTMENT, generated)
+    set_apartment_token(storage, OTHER_APARTMENT, generated)
     return generated
 
 
@@ -293,7 +294,7 @@ def test_lifespan_restart_an_old_bookmark_resumes_from_0_without_losing_a_pendin
     upgrade(url)
     setup_storage = create_storage(url)
     token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    setup_storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(setup_storage, APARTMENT, token)
     old_epoch = setup_storage.get_epoch()
     command = setup_storage.create_command(
         APARTMENT, CommandType.REPORT_NOW, lines=None, ui_username="landlord",
@@ -791,7 +792,7 @@ def test_rotated_token_old_one_is_403_new_one_passes(
 
     old_token = token
     new_token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, new_token)
+    set_apartment_token(storage, APARTMENT, new_token)
 
     old_response = client.post(
         f"/v1/events/{APARTMENT}", json=EVENT_EXAMPLE, headers=_bearer(old_token)
@@ -1392,7 +1393,7 @@ def test_commands_stream_sse_survives_a_simulated_restore_new_command_not_skippe
     old_url = f"sqlite:///{tmp_path}/fleet-before-restore.db"
     upgrade(old_url)
     old_storage = create_storage(old_url)
-    old_storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(old_storage, APARTMENT, token)
     old_storage.create_command(
         APARTMENT, CommandType.REPORT_NOW, lines=None, ui_username="landlord",
         now=datetime.now(UTC),
@@ -1405,7 +1406,7 @@ def test_commands_stream_sse_survives_a_simulated_restore_new_command_not_skippe
     new_url = f"sqlite:///{tmp_path}/fleet-after-restore.db"
     upgrade(new_url)
     new_storage = create_storage(new_url)
-    new_storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(new_storage, APARTMENT, token)
     new_command = new_storage.create_command(
         APARTMENT, CommandType.BACKUP_NOW, lines=None, ui_username="landlord",
         now=datetime.now(UTC),

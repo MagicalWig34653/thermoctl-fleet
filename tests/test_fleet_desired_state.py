@@ -32,6 +32,7 @@ from protocol.desired_state import (
     ServiceState,
     UpdateWindow,
 )
+from tests.conftest import set_apartment_token
 
 APARTMENT = "house7-desired-state"
 
@@ -82,7 +83,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 @pytest.fixture
 def token(storage: Storage) -> str:
     generated = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, generated)
+    set_apartment_token(storage, APARTMENT, generated)
     return generated
 
 
@@ -111,7 +112,7 @@ def test_display_sources_matches_agent_allowed_sources_exactly() -> None:
 def test_create_desired_state_revision_increments_and_records_history(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
+    set_apartment_token(storage, APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
 
     first = storage.create_desired_state_revision(
         APARTMENT, _desired_state(), ui_username="landlord", reason="initial",
@@ -136,7 +137,7 @@ def test_create_desired_state_revision_increments_and_records_history(
 
 
 def test_create_desired_state_revision_requires_a_reason(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
+    set_apartment_token(storage, APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
 
     with pytest.raises(ValueError, match="reason"):
         storage.create_desired_state_revision(
@@ -184,7 +185,7 @@ def test_create_desired_state_revision_serializes_concurrent_callers(
     url = f"sqlite:///{db_path}"
     upgrade(url)
     bootstrap = create_storage(url)
-    bootstrap.set_apartment_token(APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
+    set_apartment_token(bootstrap, APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
 
     errors: list[BaseException] = []
     revisions: list[int] = []
@@ -220,12 +221,12 @@ def test_create_desired_state_revision_serializes_concurrent_callers(
 
 
 def test_get_desired_state_none_when_never_set(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
+    set_apartment_token(storage, APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
     assert storage.get_desired_state(APARTMENT) is None
 
 
 def test_record_and_read_latest_desired_state_outcome(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
+    set_apartment_token(storage, APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(16)}")
 
     assert storage.latest_desired_state_outcome(APARTMENT) is None
 
@@ -398,7 +399,7 @@ def test_desired_state_result_is_scoped_to_the_authenticated_apartment(
 
     other = "house7-other-apartment"
     other_token = f"agent_{other}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(other, other_token)
+    set_apartment_token(storage, other, other_token)
 
     client.post(
         "/v1/desired-state/result",
