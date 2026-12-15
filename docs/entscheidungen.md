@@ -6,6 +6,13 @@
 
 # Entscheidungen
 
+## 2026-12-15: Server-Vorlage: was behoben, was begründet, was offen ist (Karte 05092D65)
+
+- Behoben: Browser-Tests lösen nie `mailto:`/`tel:`/`sms:` aus (`tests/browser_fixture.py`, `tests/test_system_protocols.py`); die Stack-Secrets heißen `db_password` und `alerts_key` (SECRET-ART, VORLAGE-SECRET `db_password`); `scripts/check-deploy.py` hält `name: { external: true, ... }` nicht mehr für einen Schlüssel.
+- Begründet, mit `Abweichung ...` im Kopf von `deploy/swarm/stack.yaml`: `order: start-first` (eine Replik mit lokalem Volumen), SQLite für Bestand, kein `bootstrap_token` (eigener Registrierungsweg), keine `placement.sh` (fest auf einem Manager). Ein Test (`test_the_documented_server_rulebook_deviations_still_hold`) hält die Voraussetzungen fest.
+- Offen (eigene Karte, berührt den Server-Ablauf): `secrets.sh` mit versionierten Secrets, `config-registry.tsv`, `settings.sh --generate` und `--secret`, die 18 Werte der `.env.example` (setup.sh und settings.sh lesen die Vorlage als Default-Quelle).
+- Grund: Die offenen Teile ändern, wie Secrets auf dem Server angelegt werden; Server-Deploys und Eingriffe daran bleiben bei Lino.
+
 ## 2026-12-15: Eine IP-Drosselung für Anmeldung und Geräte-Registrierung (Karte 9117E886)
 
 - Entscheidung: `Storage._reserve_throttle` und `_release_throttle` sind die einzige Umsetzung der Reserve-then-verify-Drosselung; Modell und Schlüssel (`{"ip"}` bzw. `{"ip", "purpose"}`) sind Parameter. `reserve_ip_login_attempt`, `release_ip_login_attempt`, `reserve_registration_throttle` und `release_registration_throttle` bleiben die öffentlichen Wege und rufen nur den Helfer.

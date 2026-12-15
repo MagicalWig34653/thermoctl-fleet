@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-15: Server-Vorlage, Muss-Abweichungen (Karte 05092D65)
+
+Von 13 Muss-Punkten sind 8 erledigt oder mit Grund festgehalten: E2E-SYSTEMPROTOKOLLE (Fixture
+`tests/browser_fixture.py`), SECRET-ART und `db_password` (Secret-Namen im Stack), `order: start-first`, STATELESS,
+`bootstrap_token`, `placement.sh` (begründet im Kopf von `deploy/swarm/stack.yaml`). Offen: `secrets.sh`,
+`config-registry.tsv`, `settings.sh --generate`/`--secret`, ENV-ZAHL. Einzelheiten in `docs/entscheidungen.md`.
+
 ## 2026-12-15: Aufgaben-Seitenleiste zählt alle Arten (Karte CDD82D39)
 
 „Gut zu wissen“ auf `/ui/tasks` hat neue Zeilen „Speicher“ (Art `storage_wear`) und „Weitere Aufgaben“ (alles übrige:

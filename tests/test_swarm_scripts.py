@@ -752,6 +752,20 @@ def test_every_secret_of_the_stack_is_named_after_what_it_holds() -> None:
     assert sources == set(stack["secrets"])
 
 
+def test_the_documented_server_rulebook_deviations_still_hold() -> None:
+    """The `Abweichung ...` lines in stack.yaml rest on these facts; change one, change both."""
+    text = (SWARM / "stack.yaml").read_text()
+    fleet = _stack()["services"]["fleet"]["deploy"]
+    assert fleet["replicas"] == "${FLEET_REPLICAS:-1}"
+    assert fleet["placement"]["constraints"] == ["node.id == ${FLEET_NODE_ID}"]
+    assert fleet["update_config"]["order"] == "stop-first"
+    rules = ("VORLAGE-STACK[order: start-first]", "STATELESS", "VORLAGE-SECRET[bootstrap_token]")
+    for rule in rules:
+        assert f"Abweichung {rule}:" in text
+    assert "Abweichung VORLAGE-DATEI[deploy/swarm/placement.sh]:" in text
+    assert not (SWARM / "bootstrap_token").exists()
+
+
 def test_stack_publishes_the_port_through_the_routing_mesh() -> None:
     stack = _stack()
     fleet = stack["services"]["fleet"]

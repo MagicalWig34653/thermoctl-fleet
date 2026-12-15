@@ -12,6 +12,11 @@
 #   - optional override.yaml (proxy overlay) instead of feature overlays: Fleet has no S3/APNs/mail overlays.
 #   - no required-variable syntax for the image: its message is English and unhelpful; the scripts always set it and
 #     check ./.env before, with a German message (lib.sh require_setting).
+# Documented deviations (read by the server rulebook check, `Abweichung RULE[point]: reason`; ADR 2026-12-15):
+#   Abweichung VORLAGE-STACK[order: start-first]: eine Replik mit lokalem Datenvolumen und Zustand im Speicher, zwei Prozesse nebeneinander dürfen nie laufen (siehe Abschnitt Deviations)
+#   Abweichung STATELESS: SQLite bleibt nur für Bestandsinstallationen mit leerem DB_HOST (MariaDB ist Standard, Entscheidung 8.12.); die SQLite-Zeilen sind nicht Teil der MariaDB-Bereitstellung
+#   Abweichung VORLAGE-SECRET[bootstrap_token]: Geräte melden sich über den eigenen Registrierungsweg (Prüfcode, Bestätigung in der Oberfläche), es gibt keinen Bootstrap-Token
+#   Abweichung VORLAGE-DATEI[deploy/swarm/placement.sh]: der Dienst läuft fest auf dem Manager FLEET_NODE_ID, es gibt keine Platzierungsvariablen und keine zweite Replik
 # Template files that have no counterpart here: stack.<feature>.yaml and stack.pinned.yaml, placement.sh (see above);
 # stack.env.example (the "swarm" block of .env.example, ./.env is the one settings file on our servers);
 # config-registry.tsv (no generated register).
