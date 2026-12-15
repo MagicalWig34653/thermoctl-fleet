@@ -71,6 +71,49 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     server_database.drop_all()
 
 
+# Runs in every page of a browser test: a mailto:/tel:/sms: link would open a real app on the
+# machine running it.
+_SYSTEM_LINK_GUARD = """
+addEventListener('click', event => {
+  const link = event.target.closest && event.target.closest('a[href]');
+  const href = link && link.getAttribute('href');
+  if (href && /^(mailto|tel|sms):/i.test(href)) {
+    event.preventDefault();
+    console.error('SYSTEM-LINK ' + href);
+  }
+}, true);
+"""
+
+
+@pytest.fixture(autouse=True)
+def system_links(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Blocks system links in every Playwright context and fails the test that clicks one."""
+    opened: list[str] = []
+    try:
+        from playwright.sync_api import Browser
+    except ImportError:  # pragma: no cover -- no browser extra, so no browser tests either
+        yield opened
+        return
+
+    def guard(context: Any) -> None:
+        context.add_init_script(_SYSTEM_LINK_GUARD)
+        context.on("console", lambda message: opened.append(message.text)
+                   if message.text.startswith("SYSTEM-LINK ") else None)
+
+    def guarded(name: str, original: Any) -> Any:
+        def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+            result = original(self, *args, **kwargs)
+            guard(result if name == "new_context" else result.context)
+            return result
+
+        return call
+
+    for name in ("new_context", "new_page"):
+        monkeypatch.setattr(Browser, name, guarded(name, getattr(Browser, name)))
+    yield opened
+    assert not opened, f"a browser test clicked a system link: {opened}"
+
+
 @pytest.fixture(autouse=True)
 def _server_database_cleanup(request: pytest.FixtureRequest) -> Any:
     """Drops the server databases a test created under its own `tmp_path`

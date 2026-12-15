@@ -6,12 +6,11 @@
 
 # Entscheidungen
 
-## 2026-12-15: Server-Vorlage: was behoben, was begründet, was offen ist (Karte 05092D65)
+## 2026-12-15: Server-Vorlage: E2E-Fixture gegen Systemprotokolle (Karte 05092D65)
 
-- Behoben: Browser-Tests lösen nie `mailto:`/`tel:`/`sms:` aus (`tests/browser_fixture.py`, `tests/test_system_protocols.py`); die Stack-Secrets heißen `db_password` und `alerts_key` (SECRET-ART, VORLAGE-SECRET `db_password`); `scripts/check-deploy.py` hält `name: { external: true, ... }` nicht mehr für einen Schlüssel.
-- Begründet, mit `Abweichung ...` im Kopf von `deploy/swarm/stack.yaml`: `order: start-first` (eine Replik mit lokalem Volumen), SQLite für Bestand, kein `bootstrap_token` (eigener Registrierungsweg), keine `placement.sh` (fest auf einem Manager). Ein Test (`test_the_documented_server_rulebook_deviations_still_hold`) hält die Voraussetzungen fest.
-- Offen (eigene Karte, berührt den Server-Ablauf): `secrets.sh` mit versionierten Secrets, `config-registry.tsv`, `settings.sh --generate` und `--secret`, die 18 Werte der `.env.example` (setup.sh und settings.sh lesen die Vorlage als Default-Quelle).
-- Grund: Die offenen Teile ändern, wie Secrets auf dem Server angelegt werden; Server-Deploys und Eingriffe daran bleiben bei Lino.
+- Entscheidung: `tests/browser_fixture.py` (autouse, eingebunden in `tests/conftest.py`) umhüllt `Browser.new_context` und `new_page` von Playwright und fängt `mailto:`, `tel:`, `sms:` und Verwandte ab (Klick, Formular, `window.open`, `location`, Navigation API, Anfrage als zweite Linie). Der Test schlägt fehl, wenn er die Adresse nicht aus der Fixture liest und leert. Wächter: `tests/test_system_protocols.py`.
+- Grund: Die Tests starten Playwright selbst, die Vorlage `vorlagen/e2e-python/conftest.py` setzt pytest-playwright mit der Fixture `context` voraus.
+- Stand der 13 Muss-Punkte nach dem Zusammenführen mit main (0429CCCE hat Secret-Namen, Stack-Begründungen, `secrets.sh`, `--generate`, `--secret` und die `.env.example` erledigt): 0 Muss-Abweichungen im Arbeitsbaum laut `regelwerk_pruefen.py`.
 
 ## 2026-12-15: Eine IP-Drosselung für Anmeldung und Geräte-Registrierung (Karte 9117E886)
 
@@ -656,6 +655,11 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 ## 2026-12-14: Compose-Rauchtest geht den Betreiberweg, `paths` deckt den Export (Karte 1394B529)
 - Entscheidung: `tools/compose-check.sh` (Job `compose` in `docker.yml`, amd64 und arm64) kopiert genau die Dateien des deploy-Branches, ruft `setup.sh` und dann `update.sh` ohne Handänderung auf und fragt `/healthz` ab. Ersetzt werden nur Registry-Pull und Registry-Digest (`docker`-Shim), weil das Image lokal gebaut ist. `check-deploy.py` verlangt jede Exportquelle in `paths` von `deploy-branch.yml` (wörtlich oder `verzeichnis/**`).
 - Grund: Ein nacktes `docker compose up` ist kein Betreiberweg: ein neues Volume gehört root, erst `update.sh` (`prepare_volume`) macht es beschreibbar. `docs/EINRICHTUNG.md` und `docs/PROXY.md` fehlten in `paths`, Änderungen daran erreichten `deploy` nicht.
+
+## 2026-12-14: Geheimnisse werden eingegeben oder erzeugt, Rotation per versioniertem Namen (Karte 0429CCCE)
+- Entscheidung: `deploy/swarm/secrets.sh` (Muster Todolino) legt Swarm-Secrets selbst an; `settings.sh --secret` fragt verdeckt, neuer Name `_vN`, `update.sh` entfernt das alte erst nach erfolgreichem Rollout. Das Alarm-Secret bleibt ein Bündel (SMTP-Benutzer, Passwort, Webhooks), alle drei werden zusammen neu eingegeben. Compose: dieselben Werte in `./.env` (0600), geschrieben von `setup.sh`/`settings.sh`. `.env.example` hat nur Startwerte als Zeilen, den Rest als Kommentar, den `setup.sh` füllt.
+- Grund: REGELN §12; ein Bündel braucht keine Umstellung bestehender Installationen, ein Swarm-Secret lässt sich nicht zurücklesen. Der TOTP-Schlüssel wird nie über die Skripte ersetzt (sonst gilt keine Anmeldung mit Code).
+- Nachtrag (Abnahme): `--secret-file KEY=PFAD` ist wie in der Vorlage gestrichen, `--secret` ist der einzige Weg (stdin geht weiter). Nach einem neuen Datenbank-Passwort nennen die Skripte das nötige `ALTER USER`; sie ändern MariaDB nicht selbst.
 
 ## 2026-12-15: Testabkürzungen stehen in `tests/conftest.py`, nicht in `Storage` (Karte 2602650B)
 - Entscheidung: Methoden, die nur Tests aufrufen (Token setzen, Sperre lesen, Wohnungen je Haus), sind Hilfen in `tests/conftest.py`. Ein Apartment-Token entsteht im Betrieb nur über die Geräte-Anmeldung.

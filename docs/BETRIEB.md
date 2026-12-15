@@ -13,7 +13,14 @@ there is no env file in `deploy/compose/` any more.
    (without the release tag's `v` prefix) or the published `sha-…` tag. The
    script creates `./.env` from the compose block of
    [`.env.example`](../.env.example) with mode 0600 and a locally generated
-   `FLEET_TOTP_KEY`.
+   `FLEET_TOTP_KEY`. At a terminal it also asks for an external MariaDB and
+   the mail server; passwords are typed hidden and nothing has to be edited in
+   by hand. Change a secret later with
+   `./deploy/compose/settings.sh --secret DB_PASSWORD` (or
+   `FLEET_ALERT_SMTP_PASSWORD`, `FLEET_ALERT_WEBHOOK_URLS`), then `update.sh`.
+   A new database password has to be set in MariaDB as well before `update.sh`
+   (`ALTER USER 'fleet'@'%' IDENTIFIED BY '<new password>';`), otherwise the
+   start fails.
 2. Edit that file to set `FLEET_PUBLIC_URL` to the public HTTPS base URL and
    `FLEET_CERT_FINGERPRINT` to the public leaf certificate fingerprint in
    `sha256:<64 lowercase hex characters>` format when issuing station
@@ -55,9 +62,8 @@ CREATE USER 'fleet'@'%' IDENTIFIED BY '<password>';
 GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';
 ```
 
-With Docker Compose, after `setup.sh`, replace `FLEET_DATABASE_URL` in `./.env` with
-`mysql+pymysql://` followed by `fleet:PASSWORD@HOST:3306/fleet?charset=utf8mb4`
-(URL-encode special characters in the password). `update.sh` then applies the
+With Docker Compose, `setup.sh` asks for this server and builds
+`FLEET_DATABASE_URL` itself (the password URL-encoded). `update.sh` then applies the
 migrations to MariaDB. Fleet sets strict mode, UTC and the binary
 `utf8mb4_nopad_bin` comparison on every connection itself, see
 `fleet/db_dialect.py`. Keep the data volume: apartment backups and diagnostic

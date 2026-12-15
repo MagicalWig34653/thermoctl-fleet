@@ -20,6 +20,8 @@ project_dir=$(cd "$swarm_dir/../.." && pwd)
 declare -F say >/dev/null || say() { printf '%s\n' "$*"; }
 declare -F die >/dev/null || die() { echo "$*" >&2; exit 1; }
 fail() { die "$*"; }
+# shellcheck source-path=SCRIPTDIR source=secrets.sh
+. "$swarm_dir/secrets.sh"
 
 # ---------------------------------------------------------------- missing input
 # Every message says what is missing, where, and what to do next. It never prints a value from the file.

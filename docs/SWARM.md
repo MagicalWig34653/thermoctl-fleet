@@ -52,7 +52,7 @@ Sie sich unter `/ui/login` per HTTPS an.
 |---|---|
 | `setup.sh` | `--non-interactive --answers-file DATEI`, `--tag`, `--stack`, `--reconfigure`, `--no-deploy`, `--dry-run`, `--skip-checks`, `--swarm-init`, `--yes` |
 | `update.sh` | `--tag TAG`, `--force` (auch ohne neuen Tag ausrollen), `--dry-run`, `--yes`, `--env-file`, `--stack` |
-| `settings.sh` | ohne Option Menü; `--list`, `--get`, `--set KEY=WERT`, `--unset`, `--info`, `--secret-file`, `--check` |
+| `settings.sh` | ohne Option Menü; `--list`, `--get`, `--set KEY=WERT`, `--unset`, `--info`, `--secret NAME`, `--generate FLEET_TOTP_KEY`, `--check` |
 
 `update.sh` sucht den neuesten `sha-…`-Tag, zeigt „Was ist neu:“ (aus dem
 Image-Label `org.thermoctl-fleet.changes`), fragt nach, sperrt gegen parallele
@@ -79,22 +79,39 @@ Menüs stehen nur in Datei oder Secret.
 
 ### Docker-Secrets
 
-Das TOTP-Secret `thermoctl-fleet_totp_v1` enthält den Schlüssel für
-TOTP und Einladungssignaturen. Bewahre ihn bei einer Wiederherstellung
-zusammen mit dem DB-Snapshot auf. Das optionale zweite Secret
-`thermoctl-fleet_alerts_v1` enthält anfangs nur einen Kommentar.
-Wenn du SMTP-Zugangsdaten oder Webhooks benötigst, lege ein neues
-versioniertes Docker-Secret aus einer geschützten Quelle an. Erlaubte
-Zeilen sind `FLEET_ALERT_SMTP_USER`, `FLEET_ALERT_SMTP_PASSWORD` und
-`FLEET_ALERT_WEBHOOK_URLS`, jeweils im Format `NAME=Wert`. Werte werden
-wörtlich gelesen. Hinterlege den Namen in `FLEET_ALERTS_SECRET` und
-aktualisiere den Stack, am einfachsten in einem Schritt:
+Keine Datei von Hand: Geheimnisse tippt man ein (verdeckt), Zufallsschlüssel
+entstehen selbst. `setup.sh` erzeugt beim ersten Lauf den TOTP-Schlüssel
+(`thermoctl-fleet_totp_v1`), fragt das Datenbank-Passwort ab (oder würfelt es,
+wenn es Datenbank und Benutzer selbst anlegt) und, wenn ein Mailserver genannt
+ist, SMTP-Benutzer, SMTP-Passwort und Webhook-Adressen für
+`thermoctl-fleet_alerts_v1`. Ohne Terminal kommen sie aus der Antwortdatei
+(`DB_PASSWORD`, `FLEET_ALERT_SMTP_USER`, `FLEET_ALERT_SMTP_PASSWORD`,
+`FLEET_ALERT_WEBHOOK_URLS`, jeweils auch als `…_FILE`).
+
+Später ändern (Menü „SecretAnlegen“ oder Kommandozeile):
 
 ```bash
-./deploy/swarm/settings.sh --set FLEET_ALERTS_SECRET=thermoctl-fleet_alerts_v2 \
-  --secret-file FLEET_ALERTS=/geschuetzt/alerts
+./deploy/swarm/settings.sh --secret FLEET_ALERTS   # fragt alle drei neu ab und ersetzt alle drei
+./deploy/swarm/settings.sh --secret DB_PASSWORD
 ./deploy/swarm/update.sh --force
 ```
+
+**Datenbank-Passwort:** dasselbe Passwort vor `update.sh` auch in MariaDB
+setzen, sonst scheitert der Rollout und wird zurückgerollt:
+
+```sql
+ALTER USER 'fleet'@'%' IDENTIFIED BY '<neues Passwort>';
+```
+
+(`fleet` steht für den Wert von `DB_USER`.) Laufende Verbindungen bleiben dabei
+offen, neue brauchen schon das neue Passwort, also direkt danach ausrollen.
+
+Ein Swarm-Secret lässt sich nicht ändern, darum entsteht ein neues mit
+versioniertem Namen (`…_v2`), und `./.env` nennt es. `update.sh` entfernt das
+ersetzte erst nach einem erfolgreichen Rollout; scheitert er, bleibt es. Der
+TOTP-Schlüssel wird nie ersetzt (`--generate FLEET_TOTP_KEY` legt nur einen
+fehlenden an), sein Wechsel läuft über `python -m fleet.admin rotate-totp-key`.
+Bewahre ihn bei einer Wiederherstellung zusammen mit dem DB-Snapshot auf.
 
 Bewahre die zum Rückfall benötigten Secrets und
 Docker-Configs auf. TLS-Schlüssel bleiben beim Proxy.
@@ -293,9 +310,8 @@ legt der Migrationsdienst an. Das Passwort-Secret heißt
 `thermoctl_fleet_db_password` (bei einem anderen Stack-Namen als `fleet` oder
 `thermoctl-fleet`: `<STACK>_db_password`); ein Name in `./.env` bleibt gültig.
 
-Ein neues Passwort kommt als neues Secret:
-`settings.sh --set DB_PASSWORD_SECRET=<NEUER_NAME> --secret-file DB_PASSWORD=DATEI`,
-dann `update.sh --force`. Ein Wechsel zwischen SQLite und MariaDB nimmt keine
+Ein neues Passwort: `settings.sh --secret DB_PASSWORD` (verdeckte Eingabe,
+neues Secret mit versioniertem Namen), dann `update.sh --force`. Ein Wechsel zwischen SQLite und MariaDB nimmt keine
 Daten mit. `entrypoint.sh` baut aus den `DB_*`-Werten die Verbindung;
 Sonderzeichen im Passwort brauchen keine Behandlung. Das Datenvolume bleibt für
 Wohnungsbackups und Diagnosepakete nötig.

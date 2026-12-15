@@ -509,7 +509,7 @@ def test_settings_checks_without_opening_editor(configured_compose):
         cwd=directory,
         env=env | {"EDITOR": "false"},
     )
-    assert "Compose configuration is valid." in output.stdout
+    assert "Compose-Konfiguration ist gültig" in output.stdout
 
 
 @pytest.fixture
@@ -678,24 +678,3 @@ def test_every_document_the_deploy_branch_points_to_is_shipped():
             named |= {f"docs/{name}" for name in re.findall(r"\]\(([A-Za-z0-9_-]+\.md)", text)}
         missing += [f"{target} -> {name}" for name in sorted(named - exported.keys())]
     assert missing == []
-
-
-def _secret_line(contents: str) -> int | None:
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("check_deploy", CHECKER)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ in scripts/
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = previous
-    result: int | None = module.secret_line(contents)
-    return result
-
-
-def test_a_stack_reference_to_an_external_secret_is_no_secret_but_a_value_is() -> None:
-    reference = 'secrets:\n  db_password: { external: true, name: "${DB_PASSWORD_SECRET}" }\n'
-    assert _secret_line(reference) is None
-    assert _secret_line("secrets:\n  db_password: hunter2hunter2\n") == 2

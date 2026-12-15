@@ -2,10 +2,9 @@
 
 ## 2026-12-15: Server-Vorlage, Muss-Abweichungen (Karte 05092D65)
 
-Von 13 Muss-Punkten sind 8 erledigt oder mit Grund festgehalten: E2E-SYSTEMPROTOKOLLE (Fixture
-`tests/browser_fixture.py`), SECRET-ART und `db_password` (Secret-Namen im Stack), `order: start-first`, STATELESS,
-`bootstrap_token`, `placement.sh` (begründet im Kopf von `deploy/swarm/stack.yaml`). Offen: `secrets.sh`,
-`config-registry.tsv`, `settings.sh --generate`/`--secret`, ENV-ZAHL. Einzelheiten in `docs/entscheidungen.md`.
+Browser-Tests lösen nie mehr `mailto:`/`tel:`/`sms:` aus: autouse-Fixture `tests/browser_fixture.py`, Wächter
+`tests/test_system_protocols.py`. Die übrigen Muss-Punkte der Karte hatte inzwischen 0429CCCE auf main erledigt
+oder im Stack begründet; `regelwerk_pruefen.py --arbeitsbaum` meldet danach 0 Muss-Abweichungen.
 
 ## 2026-12-15: Aufgaben-Seitenleiste zählt alle Arten (Karte CDD82D39)
 
@@ -14083,3 +14082,11 @@ passiert“, Modus und Bridge-Zustand deutsch und ohne Widerspruch zur Störung,
 Handlungsbedarf-Aufschlüsselung vollständig, Zigbee-Hinweis ohne Netzkarte unter den Werten.
 Tests: `tests/test_ui_health_abnahme_r4.py`. Offen: die Alarm-Benachrichtigung wird nicht
 wiederholt (wie bei allen Alarmen).
+
+## 2026-12-14: Deploy-Geheimnisse eingeben statt Datei (Karte 0429CCCE)
+
+`setup.sh`/`settings.sh` (Swarm und Compose) nehmen Geheimnisse verdeckt an, erzeugen Schlüssel
+selbst und rotieren Swarm-Secrets per versioniertem Namen (`deploy/swarm/secrets.sh`).
+Stack-Secrets heißen `alert_secrets` und `db_password`; `.env.example` hat nur noch Startwerte.
+Die begründeten Abweichungen vom Regelwerk stehen oben in `deploy/swarm/stack.yaml`.
+Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.
