@@ -6,6 +6,12 @@
 
 # Entscheidungen
 
+## 2026-12-15: Eine IP-Drosselung für Anmeldung und Geräte-Registrierung (Karte 9117E886)
+
+- Entscheidung: `Storage._reserve_throttle` und `_release_throttle` sind die einzige Umsetzung der Reserve-then-verify-Drosselung; Modell und Schlüssel (`{"ip"}` bzw. `{"ip", "purpose"}`) sind Parameter. `reserve_ip_login_attempt`, `release_ip_login_attempt`, `reserve_registration_throttle` und `release_registration_throttle` bleiben die öffentlichen Wege und rufen nur den Helfer.
+- Grund: Zwei fast gleiche Blöcke von je rund 70 Zeilen driften auseinander; eine Korrektur der Drossel (Sicherheitsfunktion) muss an einer Stelle greifen.
+- Folge: Tabellen und Verhalten unverändert, keine Migration. `tests/test_ip_throttle_both_ways.py` prüft beide Wege mit denselben Fällen.
+
 ## 2026-12-14: Interne Takte und Drosselungen sind Konstanten, Aufbewahrungsfristen Server-Einstellungen (Karte AC4045E5)
 
 - Entscheidung: Eine Umgebungsvariable bleibt nur, wenn ein Test, `tools/sim` oder Smoke sie setzt oder ein Betreiber sie
