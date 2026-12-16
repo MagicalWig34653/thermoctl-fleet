@@ -316,8 +316,14 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         page.wait_for_load_state("networkidle")
         expect(page.get_by_role("button", name="Darstellung ändern")).to_be_visible()
         assert fetched == []
-        with_script = (page.locator("#nav").inner_html(),
-                       page.locator("#fleet-apartments tbody").text_content())
+
+        def rendered(target: Any) -> tuple[str, str]:
+            # The ages ("vor < 1 Min.") move on between the two page loads.
+            rows = target.locator("#fleet-apartments tbody").text_content()
+            return (target.locator("#nav").inner_html(),
+                    re.sub(r"vor (< )?\d+ Min\.", "vor … Min.", rows))
+
+        with_script = rendered(page)
 
         with browser.new_context(
             java_script_enabled=False,
@@ -329,8 +335,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
             plain.goto(base + "/ui/apartments")
             expect(plain.get_by_role("heading", level=1)).to_have_text("Wohnungen")
             expect(plain.locator("tbody tr")).to_have_count(16)
-            assert (plain.locator("#nav").inner_html(),
-                    plain.locator("#fleet-apartments tbody").text_content()) == with_script
+            assert rendered(plain) == with_script
             plain.get_by_role("link", name="Menü öffnen").click()
             expect(plain.get_by_role("navigation").get_by_role(
                 "link", name="Benutzer und Rollen"
