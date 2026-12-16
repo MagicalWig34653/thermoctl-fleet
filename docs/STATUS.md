@@ -5,6 +5,13 @@
 Überschrift steht einmal, die Wohnungs-Legende ist eine Zeile ohne „--“, die Stundenfelder zeigen
 48 und 2 statt 48.0/2.0. Test: `tests/test_ui_rollout.py`.
 
+## 2026-12-16: Gebäude der Übersicht passt zur Aufgabenliste (Karte 5445E825)
+
+Fenster, Balken und Schild zählen jetzt die offenen Aufgaben (Speicher, Batterie, Empfang, …) mit;
+vorher zeigte ein Haus „Alles in Ordnung“ unter einer roten Speicher-Aufgabe. Noch nie gemeldete
+Wohnungen sind im Gebäude gelb wie ihre Aufgabe. Offen: die Liste „Wohnungen“ rechnet weiter mit
+Status und Speicher, Batterie und Empfang färben dort nichts.
+
 ## 2026-12-16: `legacy.css` entfernt (Karte DAEA8DED)
 
 Die zweite Stil-Schicht ist weg: `fleet-ui.css` ist das einzige Layout-Stylesheet der angemeldeten Oberfläche, der
