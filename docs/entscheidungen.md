@@ -692,3 +692,10 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 ## 2026-12-15: Kein `uv.lock` im Repo (Karte CDD82D39)
 - Entscheidung: `uv.lock` ist entfernt. Das Projekt installiert mit `pip install -e ".[…]"` (CI, Dockerfiles), nichts liest die Lock-Datei.
 - Grund: Sie kam mit PR #96 ungefragt auf main und wäre ein zweiter, ungepflegter Abhängigkeitsstand neben `pyproject.toml`.
+
+## 2026-12-08: „Was läuft gerade?“ kommt in Compose aus dem Container (Karte D47F8528)
+Entscheidung: `deploy/compose/update.sh` liest die laufende Revision vor dem Pull aus dem Image des
+vorhandenen `fleet`-Containers (auch gestoppt, `compose run`-Reste zählen nicht), wie Swarm den
+laufenden Service fragt. Ergänzt den Eintrag vom 6.12. (4B3FA1A8).
+Grund: das lokale Image des Tags aus `.env` ist nach einem Tag-Wechsel nicht das laufende; die Liste
+fehlte dann immer.

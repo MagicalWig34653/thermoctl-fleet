@@ -104,29 +104,35 @@ def test_docker_workflow_writes_the_label_from_a_deep_checkout() -> None:
 # deploy/compose/update.sh
 # ---------------------------------------------------------------------------
 
-# `docker compose ... <verb>` and `docker image inspect`. The pulled image's
-# labels live in $STUB/new.*, the local (running) ones in $STUB/cur.*; `pull`
-# makes the new ones the local ones, as a real pull does.
+# `docker compose ... <verb>`, `docker inspect` of the existing container and
+# `docker image inspect`. The existing container's image is `sha256:running`
+# (labels in $STUB/cur.*); the tag from `.env` carries $STUB/new.* and is only
+# local once `pull` ran.
 COMPOSE_DOCKER = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB/calls.log"
 args="$*"
+if [[ "$1" == inspect ]]; then
+  [[ "${*: -1}" == cid ]] && { echo sha256:running; exit 0; }
+  exit 1
+fi
 if [[ "$1" == image && "$2" == inspect ]]; then
-  # STUB_NO_LOCAL=1: a fresh install, the image is not on the machine before the pull.
-  [[ "${STUB_NO_LOCAL:-0}" == 1 && "$args" != *--format* && ! -e "$STUB/pulled" ]] && exit 1
+  ref=${*: -1}
+  [[ "$ref" == sha256:running || -e "$STUB/pulled" ]] || exit 1
+  side=new
+  [[ "$ref" == sha256:running ]] && side=cur
   case "$args" in
     *RepoDigests*) echo "$STUB_REPO@sha256:$(printf 'b%.0s' {1..64})" ;;
     *Config.Labels*)
       label=${args#*Config.Labels \"}; label=${label%%\"*}
-      cat "$STUB/cur.$label" 2>/dev/null || true ;;
+      cat "$STUB/$side.$label" 2>/dev/null || true ;;
   esac
   exit 0
 fi
 [[ "$1" == compose ]] || { echo "unerwarteter docker-Aufruf: $args" >&2; exit 99; }
 case "$args" in
   *" config --images"*) echo "$STUB_IMAGE" ;;
-  *" pull fleet"*)
-    touch "$STUB/pulled"
-    for f in "$STUB"/new.*; do [[ -e "$f" ]] && cp "$f" "$STUB/cur.${f##*/new.}"; done ;;
+  *" ps -aq fleet"*) [[ "${STUB_NO_CONTAINER:-0}" == 1 ]] || echo cid ;;
+  *" pull fleet"*) touch "$STUB/pulled" ;;
 esac
 exit 0
 """
@@ -190,6 +196,21 @@ def test_compose_update_shows_what_is_new_before_it_changes_anything(
     assert calls.index(" pull fleet") < calls.index(" stop fleet")
 
 
+def test_compose_update_reads_the_running_version_from_the_container(
+    compose_checkout: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    """Tag changed in `.env`: not local yet, the old container still runs."""
+    root, env = compose_checkout
+    _prepare(env, tmp_path, with_list=True)
+    result = _compose_update(root, env)
+    assert result.returncode == 0, result.stderr
+    assert "- Export als CSV im Projektmenü" in result.stdout
+    assert "steht nicht in der Liste" not in result.stdout
+    assert "Laufende Revision unbekannt" not in result.stdout
+    calls = (Path(env["STUB"]) / "calls.log").read_text()
+    assert calls.index(" ps -aq fleet") < calls.index(" pull fleet")
+
+
 def test_compose_update_goes_on_with_a_hint_without_a_list(
     compose_checkout: tuple[Path, dict[str, str]], tmp_path: Path
 ) -> None:
@@ -217,7 +238,7 @@ def test_compose_update_shows_no_list_on_a_fresh_install(
 ) -> None:
     root, env = compose_checkout
     _prepare(env, tmp_path, with_list=True)
-    env["STUB_NO_LOCAL"] = "1"
+    env["STUB_NO_CONTAINER"] = "1"
     result = _compose_update(root, env)
     assert result.returncode == 0, result.stderr
     assert "Was ist neu" not in result.stdout

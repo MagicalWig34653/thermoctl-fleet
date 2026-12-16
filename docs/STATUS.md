@@ -278,6 +278,13 @@ login over TLS, new password through the `settings.sh` menu, image update, rollb
 image and of a wrong database password). The proxy reaches Fleet through the node address
 instead of `host-gateway` (that hung in Colima), and the proxy IP is read in a way Docker 29 knows.
 
+## Compose update shows "Was ist neu" again (2026-12-08, card D47F8528)
+
+`deploy/compose/update.sh` took the local image of the tag in `.env` for the running one, so after
+the documented tag change the list never appeared. It now reads the image of the existing `fleet`
+container (stopped ones too, leftover `compose run` containers skipped). Real Docker test:
+`tests/test_compose_update_e2e.py` (CI job `firewall-e2e`). Not deployed.
+
 ## Aufbau-Anleitung: 172.30.7.0/28 and new image (2026-12-08, card 2F1E76D0)
 
 The guide uses the image of `image.yml` run 47948935590 (main `54f4292`) and the technician net
