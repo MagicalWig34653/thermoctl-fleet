@@ -5,9 +5,8 @@ services:
   fleet:
     image: ghcr.io/magicalwig34653/thermoctl-fleet:${FLEET_IMAGE_TAG:?Set FLEET_IMAGE_TAG in .env}
     restart: unless-stopped
-    # ./.env in the project folder; scripts/db-common.sh points FLEET_ENV_FILE
-    # at the old deploy/compose/.env for one release (docs/BETRIEB.md).
-    env_file: ${FLEET_ENV_FILE:-../../.env}
+    # ./.env in the project folder; scripts/db-common.sh passes the same file.
+    env_file: ../../.env
     ports:
       - "127.0.0.1:8100:8000"
     volumes:

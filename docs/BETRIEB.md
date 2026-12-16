@@ -211,11 +211,12 @@ new registration files if the certificate changes.
 
 ## Moving an existing installation to ./.env
 
-Older checkouts kept the Compose settings in `deploy/compose/.env`. For one
-release the scripts still read that file and print "bitte nach ./.env
-umziehen". After `git pull --ff-only`, run `mv deploy/compose/.env .env` in
-the checkout root; Fleet keeps running, nothing restarts. If both files exist
-the scripts stop until only `./.env` remains. Way back to an older checkout:
+Older checkouts kept the Compose settings in `deploy/compose/.env`. The
+scripts no longer read that file: while it is there they stop, so that no
+empty installation appears by accident. After `git pull --ff-only`, run
+`mv deploy/compose/.env .env` in the checkout root; Fleet keeps running,
+nothing restarts. If both files exist the scripts stop until only `./.env`
+remains. Way back to an older checkout:
 move the file back first (`mv .env deploy/compose/.env`), then reset the
 operation files; the old scripts only look in `deploy/compose/`.
 

@@ -16,7 +16,7 @@ tag="smoke-$arch-$$"
 image="ghcr.io/magicalwig34653/thermoctl-fleet:$tag"
 export COMPOSE_PROJECT_NAME="fleet-compose-smoke-$$"
 # Only what setup.sh writes may configure the stack.
-unset FLEET_ENV_FILE FLEET_IMAGE_TAG
+unset FLEET_IMAGE_TAG
 dir=$(mktemp -d)
 
 compose() {
