@@ -6,6 +6,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-16: Die alten Env-Dateien werden nicht mehr gelesen, sie stoppen das Skript (Karte A02FDB10)
+
+- Entscheidung: Der Rückfall vom 4.12. (Karte 42E0A609) ist entfernt. Liegt nur `deploy/swarm/stack.env` bzw.
+  `deploy/compose/.env`, bricht das Skript ab und nennt den `mv`-Befehl; liegen beide, bricht es wie bisher ab.
+  `FLEET_ENV_FILE` diente nur dem Rückfall und ist mit weg (`compose.yaml`: `env_file: ../../.env`).
+  Den nächsten freien Secret-Namen `_vN` berechnet allein `sec_next_name` (`deploy/swarm/secrets.sh`).
+- Grund: Der Rückfall war für eine Version gedacht (seither zehn Tags). Die alte Datei still zu übergehen sähe aus
+  wie eine neue, leere Installation.
+
 ## 2026-12-15: Beim Wechsel des TOTP-Schlüssels liest Fleet kurz auch den alten (Karte 32781EA5)
 
 - Entscheidung: `settings.sh --rotate FLEET_TOTP_KEY` führt den Wechsel in drei Schritten: Rollout mit neuem und altem

@@ -9,7 +9,7 @@
 #     what runs.
 #   - read_env parses ./.env instead of sourcing it: installations from before hold unquoted values with spaces
 #     (FLEET_WEBAUTHN_RP_NAME), which sourcing would execute. ./.env in the project folder is the server rulebook
-#     (ENV-WURZEL); deploy/swarm/stack.env from before is still read.
+#     (ENV-WURZEL).
 #   - wait_for_rollout also waits for the running container to carry this rollout's revision: with one replica and
 #     stop-first the old healthy task must not count as success.
 #   - no pinned service / placement: Fleet's data volume ties it to one manager (FLEET_NODE_ID).
@@ -76,16 +76,16 @@ Fehlt mehr als eine Angabe, ergänzt deploy/swarm/setup.sh die Datei in einem Zu
 override_file=${FLEET_SWARM_OVERRIDE:-"$swarm_dir/override.yaml"}
 database_url=sqlite:////data/fleet.sqlite3
 
-# Sets env_file: FLEET_SWARM_ENV, else ./.env in the project folder; the old deploy/swarm/stack.env with a hint.
+# Sets env_file: FLEET_SWARM_ENV, else ./.env in the project folder. A deploy/swarm/stack.env from before is not read
+# any more, but stops the script: carrying on without it would look like a new, empty installation.
 default_env_file() {
   env_file=${FLEET_SWARM_ENV:-"$project_dir/.env"}
-  local old_settings="$swarm_dir/stack.env"
-  if [[ -z "${FLEET_SWARM_ENV:-}" && -e "$old_settings" ]]; then
-    [[ ! -e "$env_file" ]] ||
-      die "Sowohl $env_file als auch $old_settings vorhanden. Gültig ist nur ./.env: die alte deploy/swarm/stack.env abgleichen und entfernen."
-    echo "Hinweis: Konfiguration aus $old_settings, bitte nach ./.env umziehen: cd $project_dir && mv deploy/swarm/stack.env .env (docs/SWARM.md)." >&2
-    env_file=$old_settings
-  fi
+  [[ -z "${FLEET_SWARM_ENV:-}" && ( -e "$swarm_dir/stack.env" || -L "$swarm_dir/stack.env" ) ]] || return 0
+  [[ ! -e "$env_file" ]] ||
+    die "Sowohl $env_file als auch $swarm_dir/stack.env vorhanden. Gültig ist nur ./.env: die alte deploy/swarm/stack.env abgleichen und entfernen."
+  die "Die alte deploy/swarm/stack.env wird nicht mehr gelesen.
+Ort: $swarm_dir/stack.env
+Nächster Schritt: cd $project_dir && mv deploy/swarm/stack.env .env (docs/SWARM.md), dann denselben Befehl wiederholen."
 }
 
 # Value of KEY in env_file (one surrounding pair of quotes removed).
@@ -377,20 +377,9 @@ db_secret_default() {
   case "$1" in fleet|thermoctl-fleet) echo thermoctl_fleet_db_password ;; *) echo "$1_db_password" ;; esac
 }
 free_db_secret_name() { # the default name, or the first unused _vN of it
-  local base name n
-  base=$(db_secret_default "$FLEET_STACK"); name=$base
-  for (( n=2; n<100; n++ )); do
-    docker secret inspect "$name" >/dev/null 2>&1 || break
-    name="${base}_v$n"
-  done
-  echo "$name"
-}
-free_secret_name() { # kind -> first unused ${FLEET_STACK}_<kind>_vN
-  local n
-  for (( n=1; n<1000; n++ )); do
-    docker secret inspect "${FLEET_STACK}_$1_v$n" >/dev/null 2>&1 || break
-  done
-  echo "${FLEET_STACK}_$1_v$n"
+  local base
+  base=$(db_secret_default "$FLEET_STACK")
+  if docker secret inspect "$base" >/dev/null 2>&1; then sec_next_name "$base"; else echo "$base"; fi
 }
 
 # Guard for a first setup without an env file: nothing of an existing installation may be overwritten.

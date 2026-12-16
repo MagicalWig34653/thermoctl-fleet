@@ -9,7 +9,7 @@
 # restored from its .bak copy. Installations from before are taken over (old URL secret, FLEET_IMAGE_REF).
 #
 # Usage: deploy/swarm/update.sh [options]
-#   --env-file FILE   stack variables (default: ./.env, else stack.env next to this script)
+#   --env-file FILE   stack variables (default: ./.env)
 #   --tag TAG         use this tag (e.g. sha-6c074f7 or 0.3.0) instead of looking up the newest sha- tag
 #   --stack NAME      stack name (default: FLEET_STACK from the env file)
 #   --dry-run         only show what would happen (no file change, no docker calls)

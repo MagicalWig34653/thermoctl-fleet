@@ -7,6 +7,13 @@ vorher zeigte ein Haus „Alles in Ordnung“ unter einer roten Speicher-Aufgabe
 Wohnungen sind im Gebäude gelb wie ihre Aufgabe. Offen: die Liste „Wohnungen“ rechnet weiter mit
 Status und Speicher, Batterie und Empfang färben dort nichts.
 
+## 2026-12-16: Alte Env-Dateien werden nicht mehr gelesen (Karte A02FDB10)
+
+Der Rückfall auf `deploy/swarm/stack.env` und `deploy/compose/.env` ist entfernt: Liegt eine davon noch da, bricht
+jedes Skript ab und nennt den `mv`-Befehl nach `./.env`. **Beim nächsten Update eines alten Servers ist das einmal
+nötig.** `FLEET_ENV_FILE` ist mit weg. Der nächste freie Secret-Name kommt nur noch aus `sec_next_name`;
+`free_secret_name` ist gelöscht. Tests: `tests/test_env_location.py`.
+
 ## 2026-12-15: TOTP-Schlüssel im Swarm geführt wechseln (Karte 32781EA5)
 
 `deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY` (auch im Menü) legt den neuen Schlüssel an, rollt mit beiden aus,

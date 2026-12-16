@@ -10,13 +10,13 @@ if [[ $# != 1 || ! "$1" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
   echo 'Aufruf: deploy/compose/setup.sh IMAGE_TAG (Release-Version oder sha-…-Tag)' >&2
   exit 2
 fi
-for existing in .env deploy/compose/.env; do
-  if [[ -e "$existing" || -L "$existing" ]]; then
-    hint=""; [[ "$existing" == .env ]] || hint=' Bitte nach ./.env umziehen.'
-    echo "$existing gibt es schon und bleibt unverändert. Ändern: deploy/compose/settings.sh.$hint" >&2
-    exit 1
-  fi
-done
+# shellcheck source=scripts/db-common.sh
+source scripts/db-common.sh
+resolve_compose_env # stops on an old deploy/compose/.env, with the mv command
+if [[ -e .env || -L .env ]]; then
+  echo '.env gibt es schon und bleibt unverändert. Ändern: deploy/compose/settings.sh.' >&2
+  exit 1
+fi
 # shellcheck source=deploy/swarm/secrets.sh
 source deploy/swarm/secrets.sh
 template=$(awk '/^# --- compose ---$/ { on = 1; next } /^# --- / { on = 0 } on' .env.example)
