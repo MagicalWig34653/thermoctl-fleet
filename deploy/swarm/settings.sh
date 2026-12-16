@@ -28,7 +28,7 @@
 # --secret und --generate rollen nie aus.
 #
 # Vorlage: Todolino deploy/swarm/settings.sh (Optionen, Menü, Schreibweise). Abweichungen mit Grund:
-#   - Standarddatei ./.env im Projektordner (Server-Regel), die alte stack.env daneben wird weiter gelesen.
+#   - Standarddatei ./.env im Projektordner (Server-Regel).
 #   - nur config-extra.tsv: Fleet hat kein aus dem Programm erzeugtes Einstellungsregister.
 #   - keine Platzierungs-, APNs-, GitHub- und S3-Prüfungen: diese Funktionen gibt es nicht.
 #   - Typ "readonly" für FLEET_NODE_ID und Altnamen: ein falscher Manager würde auf leere Daten zeigen.
