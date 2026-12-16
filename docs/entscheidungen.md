@@ -723,3 +723,9 @@ fehlte dann immer.
 ## 2026-12-16: Gebäude der Übersicht richten sich nach der Aufgabenliste (Karte 5445E825)
 - Entscheidung: `build_building_cards` bekommt die Aufgaben derselben Seite. Ein Fenster ist so schlimm wie seine schlimmste Aufgabe oder der Wohnungsstatus, je nachdem was schlimmer ist; das Schild zählt bei Gelb die offenen Aufgaben. Eine noch nie gemeldete Wohnung ist im Gebäude gelb wie ihre Aufgabe (vorher rot). Eine Störung, die noch keine Aufgabe oder schon quittiert ist, bleibt rot.
 - Grund: eine Rechnung für Liste und Gebäude; eine zweite Ableitung aus den Meldedaten lief auseinander („Alles in Ordnung“ unter einer offenen Speicher-Aufgabe).
+
+## 2026-12-16: Das Gebäudeschild zählt Zeilen der Aufgabenliste (Karte 5445E825)
+
+Eine Einheit für Rot und Gelb: die Zeilen der Aufgabenliste, Farbe nach der schlimmsten. Rote Wohnungen ohne rote
+Zeile (frische oder quittierte Störung) kommen als „Störung“ dazu, damit das Schild sie nicht verschweigt und nichts
+als Aufgabe zählt, was nicht in der Liste steht.

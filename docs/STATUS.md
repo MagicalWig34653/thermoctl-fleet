@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-16: Gebäudeschild zählt wie die Aufgabenliste (Karte 5445E825, Nachforderung)
+
+Das Schild zählt jetzt die Zeilen der Aufgabenliste, rot und gelb zusammen („! 3 Aufgaben offen“);
+eine Störung, die noch keine Aufgabe ist, steht als „1 Störung“ daneben. Unter dem Balken nennt die
+Karte den schlimmsten Grund, weil es am Handy keinen Tooltip gibt. Die Unterkante gelber und roter
+Fenster hat die Farbe des Zustands statt des bläulichen Rahmengraus.
+
 ## 2026-12-16: Lesewege nur für Tests entfernt (Karte AA27C39B)
 
 `Storage.list_events`, `list_heartbeats`, `list_audit_log_for_entity`, `get_apartment_label` und das nie gelesene

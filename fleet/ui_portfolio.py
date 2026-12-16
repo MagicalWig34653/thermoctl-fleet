@@ -15,7 +15,7 @@ builder), so tests control every age boundary.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -76,6 +76,7 @@ class BuildingCard:
     count_text: str
     badge_text: str
     badge_class: str  # "", "warn" or "error" -- the CSS modifier of `.badge`
+    reason: str  # the worst entry, named for a phone without tooltips; "" when fine
     rows: list[list[WindowView]]  # top floor first
     variant: str  # "", "two", "three" -- the house silhouette
     dense: bool
@@ -111,16 +112,42 @@ def _chunk(items: list[WindowView], size: int) -> list[list[WindowView]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
-def _badge(states: list[str], tasks: list[InboxItem]) -> tuple[str, str]:
-    trouble = states.count("error")
-    if trouble:
-        return f"! {plural(trouble, 'Auffälligkeit', 'Auffälligkeiten')}", "error"
-    if not tasks:
-        return "✓ Alles in Ordnung", ""
-    # No red window, so every task left is amber.
-    if all(t.kind == "update" for t in tasks):
-        return f"◔ {plural(len(tasks), 'Version', 'Versionen')} veraltet", "warn"
-    return f"◔ {plural(len(tasks), 'Aufgabe', 'Aufgaben')} offen", "warn"
+def _summary(
+    tiles: Sequence[ApartmentTile],
+    states: Sequence[str],
+    tasks: Mapping[str, Sequence[InboxItem]],
+) -> tuple[str, str, str]:
+    """Badge text, badge class and reason line of one building. The badge
+    counts in the unit of the task list (its rows); a red apartment without a
+    red row (a fault too fresh for the list, or acknowledged) is added as a
+    "Störung" (card 5445E825)."""
+
+    rows: list[tuple[int, str, str]] = []  # (order, title, apartment)
+    silent: list[tuple[int, str, str]] = []
+    for tile, state in zip(tiles, states, strict=True):
+        own = tasks.get(tile.apartment_id, [])
+        name = tile.label or tile.apartment_id
+        rows.extend((2 if item.warn else 0, item.title, name) for item in own)
+        if state == "error" and all(item.warn for item in own):
+            silent.append((1, tile.status_label, name))
+    entries = sorted(rows + silent, key=lambda entry: entry[0])  # red rows first
+    if not entries:
+        return "✓ Alles in Ordnung", "", ""
+    reason = f"{entries[0][1]}: {entries[0][2]}"
+    tone = "error" if "error" in states else "warn"
+    parts = []
+    if silent:
+        parts.append(plural(len(silent), "Störung", "Störungen"))
+    if rows:
+        kinds = {item.kind for tile in tiles for item in tasks.get(tile.apartment_id, [])}
+        if tone == "warn" and kinds == {"update"}:
+            parts.append(f"{plural(len(rows), 'Version', 'Versionen')} veraltet")
+        else:
+            offen = "" if silent else " offen"
+            parts.append(f"{plural(len(rows), 'Aufgabe', 'Aufgaben')}{offen}")
+    if len(parts) > 1:  # a narrow phone column breaks at the dot, not inside a part
+        parts = [part.replace(" ", "\u00a0") for part in parts]
+    return f"{'!' if tone == 'error' else '◔'} {' · '.join(parts)}", tone, reason
 
 
 def build_building_cards(
@@ -146,9 +173,7 @@ def build_building_cards(
         else:
             rows = _chunk(list(windows.values()), 2)
         states = [w.state for w in windows.values()]
-        badge_text, badge_class = _badge(
-            states, [item for t in tiles for item in tasks.get(t.apartment_id, [])]
-        )
+        badge_text, badge_class, reason = _summary(tiles, states, tasks)
         if group.property_id is None:
             name, href = "Ohne Liegenschaft", "/ui/apartments"
         else:
@@ -162,6 +187,7 @@ def build_building_cards(
                 count_text=plural(len(tiles), "Wohnung", "Wohnungen"),
                 badge_text=badge_text,
                 badge_class=badge_class,
+                reason=reason,
                 rows=rows,
                 variant=_HOUSE_VARIANTS[index % len(_HOUSE_VARIANTS)],
                 dense=len(rows) > 3,

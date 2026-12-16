@@ -123,8 +123,8 @@ h1,h2,h3,p{margin:0}
 .window{height:24px;position:relative;background:var(--background);border:1px solid var(--border);border-radius:2px;display:flex;align-items:center;justify-content:center;color:var(--fleet-muted-text);font-size:8px;padding:0;box-shadow:inset 0 -3px var(--border)}
 .window:after{content:'';height:100%;width:1px;background:var(--muted);position:absolute;left:50%}
 .window:hover{outline:2px solid var(--ring);z-index:2}
-.window.error{background:var(--danger-surface);border-color:var(--danger)}
-.window.warn{background:var(--warning-surface);border-color:var(--warning)}
+.window.error{background:var(--danger-surface);border-color:var(--danger);box-shadow:inset 0 -3px color-mix(in oklch, var(--danger) 30%, transparent)}
+.window.warn{background:var(--warning-surface);border-color:var(--warning);box-shadow:inset 0 -3px color-mix(in oklch, var(--warning) 30%, transparent)}
 .window .window-dot{width:5px;height:5px;background:var(--success);border-radius:50%;position:absolute;right:4px;top:4px;z-index:2}
 .window.error .window-dot{background:var(--danger)}
 .window.warn .window-dot{background:var(--warning)}
@@ -143,6 +143,8 @@ h1,h2,h3,p{margin:0}
 .status-bar span{height:100%;border-radius:2px;background:var(--success);flex:1}
 .status-bar .error{background:var(--danger)}
 .status-bar .warn{background:var(--warning)}
+.building-status .badge{white-space:normal}
+.building-reason{font-size:10px;margin-top:10px;overflow-wrap:anywhere}
 .bottom-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:20px;margin-top:27px}
 .panel{background:var(--background);border:1px solid var(--line);border-radius:10px;padding:21px}
 .activity-row{display:flex;align-items:center;gap:11px;padding:13px 0;border-bottom:1px solid var(--border);font-size:11px}
@@ -804,7 +806,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 /* Native disclosures and Svelte components. */
 .panel,.building,.issue,.table-wrap{border-radius:calc(var(--radius) + 4px)}
 .update-panel{background:var(--background)}
-.issue p,.issue-bottom,.activity-row,.metric-label,.building-status,.text-button{font-size:14px}
+.issue p,.issue-bottom,.activity-row,.metric-label,.building-status,.building-reason,.text-button{font-size:14px}
 .metric-foot,.activity-row small,.activity-row time,.footer{font-size:12px}
 .technical-details{margin:8px 0 0;font-size:13px}
 .technical-details summary{cursor:pointer;width:fit-content;padding:6px 8px;border-radius:var(--radius);font-weight:550}
