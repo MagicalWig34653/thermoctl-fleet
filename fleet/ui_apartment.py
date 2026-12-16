@@ -118,11 +118,22 @@ from fleet.ui_format import (
     naive_utc,
     relative_duration,
 )
-from fleet.ui_house import FAULT_KIND_LABELS, FAULT_NEXT_STEP_TEXT, NEXT_STEP_TEXT, STATUS_LABELS
+from fleet.ui_house import (
+    FAULT_KIND_LABELS,
+    FAULT_NEXT_STEP_TEXT,
+    NEXT_STEP_TEXT,
+    STATUS_LABELS,
+    status_key,
+)
 from fleet.ui_storage_wear import StorageWearDisplay, build_storage_wear_display
 from protocol import FaultKind, Heartbeat
 from protocol.backups import BackupKind
-from protocol.commands import CommandType
+from protocol.commands import (
+    DEFAULT_FETCH_LOGS_LINES,
+    MAX_FETCH_LOGS_LINES,
+    MIN_FETCH_LOGS_LINES,
+    CommandType,
+)
 from protocol.desired_state import DesiredState
 from protocol.heartbeat import FleetPath, FleetPathReport, OpenFault, PathState
 
@@ -174,18 +185,9 @@ COMMAND_TYPE_LABELS: dict[CommandType, str] = {
     CommandType.DIAGNOSTIC_BUNDLE: "Diagnosepaket erstellen",
 }
 
-# Section 7: "the last n lines ... capped at 500 lines" -- the confirmation
-# form's own bounds for `fetch_logs`'s line-count field
-# (`fleet/ui_routes.py`), mirrored from `protocol.commands.Command.lines`'s
-# own `Field(ge=1, le=500)` rather than re-deriving the same two numbers.
-MIN_FETCH_LOGS_LINES = 1
-MAX_FETCH_LOGS_LINES = 500
-DEFAULT_FETCH_LOGS_LINES = 200
-
 # P6.3 -- the fault-acknowledgement form's optional note, mirrored from
 # `fleet.storage.FaultAcknowledgementRecord.note`'s own `String(500)`
-# column, same "mirror the storage bound, don't re-derive it" reasoning as
-# `MAX_FETCH_LOGS_LINES` above.
+# column -- mirror the storage bound, don't re-derive it.
 MAX_FAULT_ACK_NOTE_LENGTH = 500
 
 # A sane display cap for `CommandRecord.error_text` (P5.3's future
@@ -1132,25 +1134,17 @@ def _detail_status(
     outdated: bool,
     thermoctl_unreachable: bool = False,
 ) -> tuple[str, str, str | None]:
-    """Mirrors `fleet.ui_house._category`'s own ordering exactly (alarm >
-    unreachable > fault > outdated > never-reported > ok) so the status chip here never
-    disagrees with the tile that linked to this page -- returns the status
-    key plus its already-rendered label/next-step text (both from
-    `fleet.ui_house`'s own dicts, the single source of truth for this
-    wording)."""
+    """Status key plus its already-rendered label/next-step text (all from
+    `fleet.ui_house`, the single source of truth for ranking and wording),
+    so the chip never disagrees with the tile that linked to this page."""
 
-    if has_open_alarm:
-        status = "alarm"
-    elif thermoctl_unreachable:
-        status = "unreachable"
-    elif open_fault_count:
-        status = "fault"
-    elif outdated:
-        status = "outdated"
-    elif never_reported:
-        status = "never_reported"
-    else:
-        status = "ok"
+    status = status_key(
+        has_open_alarm=has_open_alarm,
+        never_reported=never_reported,
+        thermoctl_unreachable=thermoctl_unreachable,
+        open_fault_count=open_fault_count,
+        outdated=outdated,
+    )
     return status, STATUS_LABELS[status], NEXT_STEP_TEXT[status]
 
 

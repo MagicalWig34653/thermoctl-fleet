@@ -1,6 +1,6 @@
 # Konzept: Wohnungs-Gateway (Hardware)
 
-Stand 4.12.2026 (Fassung 4.2: Antworten zu Netzteil, Kühler und Thread eingearbeitet), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
+Stand 13.12.2026 (Fassung 4.3: Abschnitt 14, Netzwerkbuchse für den Dongle, Karte 5EEFBAB1; Fassung 4.2 vom 4.12.: Antworten zu Netzteil, Kühler und Thread eingearbeitet), Karte 4366C90C. Reines Konzept: Dieses Dokument löst nichts aus,
 keinen Bau, keine Bestellung, keine Messung. Die Zahlen zu Strom, Datenvolumen und Speicher sind Planwerte, bis die
 Pilotkarten sie am Muster messen.
 
@@ -35,7 +35,8 @@ die Lino am 2.12. für das Muster bestellt hat, nur das LTE-Modul fehlt noch.
 **Anschluss des Dongle Max seit 5.12.2026:** Ethernet trägt Zigbee und das Panel-Netz, USB-C
 liefert Strom und ist der Rückfall für Zigbee. Maßgeblich ist Spezifikation 19.3; „per USB“ in
 diesem Dokument beschreibt den Stand davor, ebenso „Ethernet nimmt nichts an“ für die Strecke zum
-Dongle (dort sollen MQTT, Kiosk und DNS erreichbar sein, im Image noch nicht umgesetzt).
+Dongle (dort sind MQTT und Kiosk erreichbar). Die Firewall dafür steht seit 13.12.2026 im Image
+(Abschnitt 14, Karte 5EEFBAB1); Adresse von `eth0`, lokaler DNS und Docker-Adresspool noch nicht.
 
 Rund **350 € je Wohnung** ohne Raumgeräte und SIM-Tarif (Abschnitt 4). Dazu je Raum ein
 W100 (39,99 €). Das Gerät sitzt auf der Hutschiene im Sicherungs- oder Heizungskasten
@@ -98,9 +99,9 @@ Warum diese Wahl:
   (Link-Management, `thermoctl/docs/konzept-fleet.md`) ist noch nicht gebaut; der Agent
   wechselt heute nur zwischen zwei Fleet-Adressen. Ohne beides regelt das Gateway weiter
   und holt den Heartbeat nach (bis 8 Stunden, Spezifikation 5).
-- **Techniker-Zugang** nur über USB-C (Netz und Konsole als USB-Gadget), der
-  Ethernet-Port nimmt nichts an. Entschieden am 1.12., im
-  System-Image umgesetzt.
+- **Techniker-Zugang** nur über USB-C (Netz und Konsole als USB-Gadget). Der
+  Ethernet-Port nimmt nichts an, mit einer Ausnahme seit 5.12.: die Strecke zum Dongle
+  (Abschnitt 14). Entschieden am 1.12., im System-Image umgesetzt.
 - **Antennen nach außen.** Das ABS-Gehäuse des IO-WIRELESS-BASE hat keine
   Antennenlöcher. Zwei Löcher mit 6,5 mm an einer Schmalseite, ca. 25 mm Abstand. Im
   Metallkasten schirmt das Gehäuse ab: Antenne durch die Kastenwand oder mit Magnetfuß
@@ -363,7 +364,7 @@ Diese Punkte weichen ab oder sind durch spätere Entscheidungen offen:
 | 13 und 19.3: das Gerät installiert Sicherheitsupdates selbst | Mit schreibgeschütztem System kommen Systemupdates als fertiges, geprüftes Paket; Fleet nennt nur Version und Prüfsumme, die Bezugsquelle ist im Gerät fest hinterlegt. Das Gerät installiert keine Einzelpakete mehr | Folge aus `konzept-gateway-updates.md`, dort noch nicht ausgesprochen |
 | 19.1: ein Rezept für „pi“ und „x86“ | Der A/B-Rückfall nutzt eine Startfunktion, die es nur beim Raspberry Pi gibt; „x86“ bleibt beim alten Modell, die beiden Images laufen auseinander | Folge aus `konzept-gateway-updates.md` |
 | 23.1–23.3: Status-LEDs an GPIO 23/24 der 40-Pin-Leiste | Ungeklärt, ob das IO-WIRELESS-BASE die Leiste herausführt und ob LEDs im geschlossenen Gehäuse sichtbar sind | am Muster prüfen (Karte BAC55EB3) |
-| 23.4: Ethernet bleibt frei | Ethernet nimmt nichts an, Techniker nur über USB-C (kein „Ethernet-Servicezugang“ mehr wie im alten Konzept) | Lino 1.12., im System-Image umgesetzt |
+| 23.4: Ethernet bleibt frei | Ethernet nimmt nichts an, Techniker nur über USB-C (kein „Ethernet-Servicezugang“ mehr wie im alten Konzept); einzige Ausnahme seit 5.12.: die Strecke zum Dongle auf zwei Ports (Abschnitt 14) | Lino 1.12. und 5.12., im System-Image umgesetzt |
 
 **Widerspruch im eigenen Stand:** Lokales Matter über das Mieter-WLAN (Abschnitt 3) geht
 mit der heutigen Firewall nicht. Sie verwirft jede eingehende Verbindung außer über
@@ -424,8 +425,8 @@ Host-Netz. Ein Docker-Bridge-Netz leitet mDNS-Multicast nicht weiter
 
 `tenant_local4` umfasst 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 und 169.254.0.0/16,
 `tenant_local6` umfasst fe80::/10 (Link-Local) und fc00::/7 (ULA). Alles andere bleibt wie
-bisher verworfen: Ethernet, LTE, TCP (auch TCP 5540), SSH außerhalb von USB-C und jeder
-weitere Port. Die forward-Kette bleibt unverändert, neue Verbindungen von `wl*` werden
+bisher verworfen: Ethernet (bis auf die Strecke zum Dongle, Abschnitt 14), LTE, TCP (auch
+TCP 5540 und jedes TCP auf `wl*`), SSH außerhalb von USB-C und jeder weitere Port. Die forward-Kette bleibt unverändert, neue Verbindungen von `wl*` werden
 dort weiter verworfen. IGMP und MLD kamen erst im Kreuzreview dazu, als Voraussetzung für
 die Gerätesuche. Viele WLAN-Zugangspunkte leiten Multicast nur an Geräte weiter, die auf
 die Abfragen des Routers antworten (Multicast-Snooping). Ohne diese Antworten fiele das
@@ -440,7 +441,7 @@ die Absicherung gegen Zugangspunkte, die sich nicht daran halten. Enger ginge nu
 **Nachweis.** `tests/test_firewall_e2e.py` lädt die ausgelieferte Datei mit dem echten
 `nft` in einen eigenen Netz-Namespace (Debian 13, privilegierter Container; CI-Job
 `firewall-e2e`). Von `wlan0`, `eth0` und `wwan0` aus schickt der Test je Quelle, Ziel und
-Port ein echtes Paket, insgesamt 204 Proben. Darunter ist je Anschluss eine IGMP- und eine
+Port ein echtes Paket, insgesamt 382 Proben (seit Abschnitt 14 mit der Strecke zum Dongle). Darunter ist je Anschluss eine IGMP- und eine
 MLD-Abfrage, auf die das Gateway für die mDNS-Gruppe antworten muss. Jeder der beiden
 Durchgänge läuft in frischen Namespaces. Jede Probe läuft zuerst ohne Regelwerk und
 muss dort ankommen. Ein „verworfen“ mit Regelwerk liegt damit an der Firewall und nicht am
@@ -454,7 +455,8 @@ weiter nicht. Pythons `is_private` reicht dafür nicht, es nennt zum Beispiel 20
 | --- | --- | --- |
 | Internet über Portweiterleitung oder DMZ des Mieter-Routers (IPv4) | Quelle ist öffentlich, also verworfen, auch auf `wl*` | E2E, Quelle 198.51.100.x |
 | Internet über eine offene IPv6-Firewall des Mieter-Routers | Globale Quelle, also verworfen | E2E, Quelle 2001:db8::/32 |
-| Ethernet-Port im Kasten, LTE-Netz des Anbieters | Keine Ausnahme, alles verworfen wie bisher | E2E `eth0`, `wwan0` |
+| LTE-Netz des Anbieters | Keine Ausnahme, alles verworfen wie bisher | E2E `wwan0` |
+| Ethernet-Port im Kasten | Nur die Strecke zum Dongle, siehe Abschnitt 14; jede andere Quelle, jedes andere Ziel und jeder andere Port verworfen | E2E `eth0`, Abschnitt 14 |
 | Gerät im Mieter-WLAN auf anderen Ports (thermoctl 8000, SSH 22, TCP 5540) | Verworfen. Mit Host-Netz hängt auch thermoctls Port 8000 am WLAN; die Firewall hält ihn zu | E2E, Port 8000, TCP 22/5540 |
 | Broadcast oder Multicast an den Matter-Port | Verworfen: die Ziel-IP muss eine Adresse des Gateways sein, auch wenn der Rahmen an dessen MAC geht (Rücklesen 6.12.) | E2E, Ziele `l2uni-*` |
 | Quelle, die der Mieter-Router selbst auf eine lokale Adresse umschreibt (VPN ins Heimnetz, Portweiterleitung mit Quell-NAT) | Kommt durch, wie jedes Gerät im WLAN | Entscheidung der Mietpartei über ihr eigenes Netz |
@@ -504,6 +506,71 @@ sich dann genau dort.
    als zweite Sicherung neben der Firewall. Das gehört auf eine eigene Karte. Die
    Abnahme am Gerät (Kopplung aus Apple Home im WLAN, Portscan von Ethernet und LTE ohne
    Treffer) folgt danach.
+
+## 14. Sicherheitsprüfung: Netzwerkbuchse für den Dongle (Karte 5EEFBAB1)
+
+Stand 13.12.2026. Mit Linos Wahl vom 5.12. (Variante e, Zigbee über Ethernet) ist die
+Netzwerkbuchse des Gateways die Strecke zum Sonoff Dongle Max. Die Entscheidung vom 1.12.
+(„Ethernet nimmt nichts an“) hat damit genau eine Ausnahme. **Ergebnis: vertretbar,
+wenn die Ausnahme so eng bleibt, wie sie in `image/common/technician/nftables.conf` steht.**
+
+**Was die Regel öffnet.** Eine einzige Regel in der input-Kette: TCP 8883 (MQTT-Listener
+für die Panels, TLS) und TCP 8443 (Kiosk), nur an die Adresse `172.16.0.1` des Gateways auf der
+Strecke, nur von `172.16.0.2` (der Dongle, bei Adressumsetzung auch die Quelle aller Panels) und
+von `172.20.0.0/28` (das Panel-Netz, nur wenn der Dongle routet, Messung M4). Nur IPv4,
+nur TCP, nur die Schnittstelle `eth0` (nicht `eth*`: ein zweiter USB-Ethernet-Adapter
+öffnet dieselbe Tür nicht). Zigbee (TCP 6638 zum Dongle) geht vom Gateway aus und braucht keine
+Regel; die Antworten laufen über `ct state established`.
+
+**Was zu bleibt.** Jede andere Quelle auf dem Kabel, auch ein Laptop mit einer Adresse im
+Strecken-Bereich `172.16.0.0/16`; jedes andere Ziel, etwa die zweite Adresse des Gateways auf
+`eth0`; jeder andere Port (SSH, 8000, 5540); UDP; IPv6 bis auf Nachbarn-Erkennung. Die
+forward-Kette bleibt zu: Panels erreichen weder LTE noch das Mieter-WLAN
+(„Weiterleitung nach außen je Wohnung“ bleibt später eine eigene Entscheidung mit eigener
+Prüfung). Das Gateway vergibt auf der Strecke keine Adressen (kein DHCP-Server), die
+Adressen sind fest.
+
+**Restrisiko.** Eine Quelladresse prüft die Regel, kein Gerät. Zwei Wege führen über sie:
+(1) Wer am Kasten das Kabel zum Dongle abzieht und die Adresse `172.16.0.2` annimmt (auch per
+ARP-Spoofing), und (2) alles, was der Dongle per Funk annimmt: ein kompromittierter Dongle oder
+ein Panel-Client trägt bei Adressumsetzung genau die Quelle `172.16.0.2`. Die Regel schützt also
+nicht gegen den Funkweg, sondern engt nur das Kabel ein. Gegen beides schützen allein TLS und ein
+eigenes Konto je Panel bzw. das Kiosk-Token (Spezifikation, Wand-Panel-Konzept); ohne beides
+gibt es auf den zwei Listenern nichts zu holen. **Diese Schutzschichten gibt es noch nicht**
+(siehe „Offen“, Punkt 3): Die Listener müssen mit TLS und Konten gebaut werden, bevor das Image
+sie freigibt. Der Kabelweg (1) setzt Zugang zum verschlossenen Hutschienenkasten voraus.
+
+Der Zigbee-Pfad (TCP 6638, vom Gateway aus) hat dieselbe Schwäche: Wer die Dongle-Adresse auf dem
+Kabel übernimmt, spricht als Dongle mit dem Gateway und kann Funkdaten einspeisen. Die Strecke ist
+unverschlüsselt; das ändert diese Regel nicht und ist eine Eigenschaft der Zigbee-over-Ethernet-
+Wahl (Variante e), kein neues Risiko dieser Regel. Wer das nicht will, fährt den Dongle über
+USB-C (die Rückfallebene). Ebenfalls nicht neu: Antworten der Nachbarn-Erkennung, RA und
+DHCP-Antworten (`udp sport 67`/`547`) stehen vor der Regel und gelten auf jedem Link; solange
+`eth0` kein festes NetworkManager-Profil hat (Punkt 1), könnte ein DHCP-Server im Kabel die
+Route setzen. Das Profil gehört deshalb zu den ersten offenen Punkten. Reverse-Path-Filter
+und die Route `172.20.0.0/28` sind in der Probe nicht abgebildet; auf dem Gerät gilt der
+Debian-Standard (loose), eine gefälschte Panel-Quelle aus dem Kabel kommt durch die Regel, ihre
+Antwort ginge über die Default-Route, nicht zurück ins Kabel: ein Dienst antwortet dem
+Fälscher nicht. Eine Bindung an die MAC-Adresse des Dongles wurde nicht gewählt: sie
+schützt nicht gegen jemanden mit Zugang zum Kasten und erschwert den Gerätetausch
+(Fleet kennt die Dongle-MAC nicht).
+
+**Nachweis.** `tests/test_firewall_e2e.py` schickt echte Pakete von Dongle, Panel und einem
+Fremden auf dem Kabel (jeweils TCP und UDP, alle Ports, beide Gateway-Adressen). Ohne
+Regelwerk kommt jedes an; mit Regelwerk nur Dongle und Panel auf 8883 und 8443 an `172.16.0.1`.
+`tests/test_image_technician_access.py` hält die Form der Regel fest (eine Regel, zwei Ports,
+Quellmenge nicht weiter als die beiden Bereiche, kein IPv6, kein `en*`, kein `eth*`). Die
+Probe prüft die Ränder des Panel-Netzes (`.15` drin, `.16` und `172.20.1.5` draußen).
+
+**Offen, bewusst nicht in diesem Schritt.**
+1. `eth0` mit `172.16.0.1/16` fest einrichten (NetworkManager-Profil) und Dockers Adresspool aus
+   `172.16.0.0/12` herausnehmen; ohne das steht die Regel, aber die Buchse hat keine Adresse.
+2. Lokaler DNS auf der Strecke (Spezifikation 19.3). Die Regel für UDP/TCP 53 kommt mit diesem
+   Dienst und seiner eigenen Prüfung, nicht vorher.
+3. Die zwei Listener selbst (MQTT mit TLS, Kiosk) gibt es in thermoctl noch nicht; solange hört
+   auf 8883 und 8443 nichts, und die Regel öffnet damit nichts.
+4. Auf x86-Geräten heißt die Buchse `enp…`: die Regel gilt nur für `eth0`, dort bleibt die
+   Strecke zu (sicherer Ausfall). Das Image ist zunächst nur für den Pi gedacht.
 
 ## Quellen
 

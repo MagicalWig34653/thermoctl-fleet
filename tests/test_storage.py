@@ -26,6 +26,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import inspect, select, text
+from sqlalchemy.exc import IntegrityError
 
 import fleet.storage as storage_module
 from fleet.alarms import AlarmKind, Urgency
@@ -55,7 +56,7 @@ from protocol import CommandResult, Event, FaultKind, Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
 from tests import server_database
-from tests.conftest import ensure_admin_role
+from tests.conftest import assign_device, ensure_admin_role, set_apartment_token
 
 
 def _database_url(tmp_path: object) -> str:
@@ -609,8 +610,8 @@ def test_apartment_token_hash_lookup_by_hash_finds_the_right_apartment(
 
     token_a = f"agent_house7-a03_{secrets.token_urlsafe(32)}"
     token_b = f"agent_house7-a04_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token("house7-a03", token_a)
-    storage.set_apartment_token("house7-a04", token_b)
+    set_apartment_token(storage, "house7-a03", token_a)
+    set_apartment_token(storage, "house7-a04", token_b)
 
     assert storage.get_apartment_id_by_token_hash(hash_token(token_a)) == "house7-a03"
     assert storage.get_apartment_id_by_token_hash(hash_token(token_b)) == "house7-a04"
@@ -631,9 +632,9 @@ def test_apartment_token_hash_lookup_follows_rotation(storage: Storage) -> None:
     apartment = "house7-a03"
     old_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
     new_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, old_token)
+    set_apartment_token(storage, apartment, old_token)
 
-    storage.set_apartment_token(apartment, new_token)
+    set_apartment_token(storage, apartment, new_token)
 
     assert storage.get_apartment_id_by_token_hash(hash_token(old_token)) is None
     assert storage.get_apartment_id_by_token_hash(hash_token(new_token)) == apartment
@@ -643,53 +644,13 @@ def test_apartment_token_hash_can_be_set_and_looked_up(storage: Storage) -> None
     apartment = "house7-a03"
     token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
 
-    storage.set_apartment_token(apartment, token)
+    set_apartment_token(storage, apartment, token)
 
     assert storage.get_apartment_token_hash(apartment) == hash_token(token)
 
 
 def test_unknown_apartment_token_lookup_returns_none(storage: Storage) -> None:
     assert storage.get_apartment_token_hash("no-such-apartment") is None
-
-
-def test_replacing_the_apartment_token_invalidates_the_old_hash(storage: Storage) -> None:
-    apartment = "house7-a03"
-    old_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    new_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-
-    storage.set_apartment_token(apartment, old_token)
-    old_hash = storage.get_apartment_token_hash(apartment)
-
-    storage.set_apartment_token(apartment, new_token)
-    new_hash = storage.get_apartment_token_hash(apartment)
-
-    assert new_hash == hash_token(new_token)
-    assert new_hash != old_hash
-
-
-def test_no_raw_token_is_stored_in_the_apartments_table(storage: Storage) -> None:
-    """Section 4: 'the cloud stores only its hash' -- inspects the actual
-    stored row via a raw SQL query, not through `Storage`'s own accessor, so
-    a bug in `get_apartment_token_hash` could not hide a raw token."""
-
-    apartment = "house7-a03"
-    token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, token)
-
-    with storage.engine.connect() as connection:
-        from sqlalchemy import text
-
-        row = connection.execute(
-            text("SELECT id, token_hash FROM apartments WHERE id = :id"),
-            {"id": apartment},
-        ).one()
-
-    assert row.token_hash == hash_token(token)
-    assert row.token_hash != token
-    assert token not in row.token_hash
-    # A SHA-256 hex digest is always 64 characters -- also demonstrates that
-    # what is stored is a hash, not the (much longer) raw token itself.
-    assert len(row.token_hash) == 64
 
 
 def test_naive_received_at_is_stored_and_read_back_unchanged(storage: Storage) -> None:
@@ -752,8 +713,8 @@ def test_get_storage_reads_the_environment_variable_and_caches_the_instance(
 
 
 def test_list_apartment_ids_returns_all_registered_apartments(storage: Storage) -> None:
-    storage.set_apartment_token("house7-a03", secrets.token_urlsafe(32))
-    storage.set_apartment_token("house7-a04", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "house7-a03", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "house7-a04", secrets.token_urlsafe(32))
 
     assert set(storage.list_apartment_ids()) == {"house7-a03", "house7-a04"}
 
@@ -1614,35 +1575,6 @@ def test_get_apartment_label_returns_the_label_for_a_token_less_apartment(
     assert storage.get_apartment_label("house7-a04") == "4. OG rechts"
 
 
-def test_list_apartments_by_property(storage: Storage) -> None:
-    property_a = storage.create_property("A", "Street A")
-    property_b = storage.create_property("B", "Street B")
-    storage.create_apartment(
-        "a1",
-        property_id=property_a.id,
-        label="A1",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
-    storage.create_apartment(
-        "b1",
-        property_id=property_b.id,
-        label="B1",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
-
-    result = storage.list_apartments_by_property(property_a.id)
-
-    assert [a.id for a in result] == ["a1"]
-
-
 def test_update_apartment_requires_a_non_empty_reason(storage: Storage) -> None:
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(
@@ -1845,7 +1777,7 @@ def test_list_devices_orders_by_id(storage: Storage) -> None:
     assert [d.id for d in devices] == ["sn-1", "sn-2"]
 
 
-def test_create_assignment_and_get_current_device_for_apartment(storage: Storage) -> None:
+def test_a_confirmed_device_is_the_current_device_for_its_apartment(storage: Storage) -> None:
 
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(
@@ -1863,9 +1795,7 @@ def test_create_assignment_and_get_current_device_for_apartment(storage: Storage
         image_version="2026.1", watchdog_version="0.1.0",
     )
 
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", "landlord"
-    )
+    assign_device(storage, "sn-1", "house7-a03")
 
     current = storage.get_current_device_for_apartment("house7-a03")
     assert current is not None
@@ -1894,13 +1824,6 @@ def test_get_current_device_for_apartment_is_none_without_an_assignment(
     assert storage.get_current_device_for_apartment("house7-a03") is None
 
 
-def test_create_assignment_requires_a_non_empty_reason(storage: Storage) -> None:
-    with pytest.raises(ValueError, match="reason"):
-        storage.create_assignment(
-            "sn-1", "house7-a03", datetime.now(UTC), "  ", "landlord"
-        )
-
-
 def test_partial_unique_index_rejects_a_second_open_assignment_for_the_same_apartment(
     storage: Storage,
 ) -> None:
@@ -1918,14 +1841,10 @@ def test_partial_unique_index_rejects_a_second_open_assignment_for_the_same_apar
         "sn-2", model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erst", "landlord"
-    )
+    _insert_open_assignment(storage, "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC))
 
-    with pytest.raises(ValueError, match="open assignment"):
-        storage.create_assignment(
-            "sn-2", "house7-a03", datetime(2026, 1, 2, tzinfo=UTC), "Zweit", "landlord"
-        )
+    with pytest.raises(IntegrityError):
+        _insert_open_assignment(storage, "sn-2", "house7-a03", datetime(2026, 1, 2, tzinfo=UTC))
 
 
 def test_partial_unique_index_rejects_a_second_open_assignment_for_the_same_device(
@@ -1939,14 +1858,10 @@ def test_partial_unique_index_rejects_a_second_open_assignment_for_the_same_devi
         "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erst", "landlord"
-    )
+    _insert_open_assignment(storage, "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC))
 
-    with pytest.raises(ValueError, match="open assignment"):
-        storage.create_assignment(
-            "sn-1", "house7-a04", datetime(2026, 1, 2, tzinfo=UTC), "Zweit", "landlord"
-        )
+    with pytest.raises(IntegrityError):
+        _insert_open_assignment(storage, "sn-1", "house7-a04", datetime(2026, 1, 2, tzinfo=UTC))
 
 
 def test_partial_unique_index_for_assignments_is_safe_under_concurrent_calls(
@@ -1954,7 +1869,7 @@ def test_partial_unique_index_for_assignments_is_safe_under_concurrent_calls(
 ) -> None:
     """Same class of race `test_raise_alarm_is_safe_under_concurrent_calls`
     guards against, here for `assignments`: 5 concurrent
-    `create_assignment` calls for the same apartment must leave exactly one
+    direct inserts for the same apartment must leave exactly one
     open assignment, with exactly one thread's call succeeding."""
 
 
@@ -1972,15 +1887,11 @@ def test_partial_unique_index_for_assignments_is_safe_under_concurrent_calls(
 
     def _assign(device_id: str) -> None:
         try:
-            storage.create_assignment(
-                device_id,
-                "house7-a03",
-                datetime(2026, 1, 1, tzinfo=UTC),
-                "Concurrent test",
-                "landlord",
+            _insert_open_assignment(
+                storage, device_id, "house7-a03", datetime(2026, 1, 1, tzinfo=UTC)
             )
             results.append(device_id)
-        except ValueError as exc:
+        except IntegrityError as exc:
             errors.append(exc)
 
     threads = [threading.Thread(target=_assign, args=(f"sn-{i}",)) for i in range(5)]
@@ -2037,6 +1948,25 @@ def test_list_audit_log_for_entity_orders_newest_first(storage: Storage) -> None
 _CHANGE_STATE_NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
+def _insert_open_assignment(
+    storage: Storage, device_id: str, apartment_id: str, started_at: datetime
+) -> None:
+    """Writes an open assignment row directly, past `confirm_device`: only
+    for the tests of the partial unique indexes, which have to see the
+    database refuse a second open row (section 20.3, rules 1 and 2)."""
+
+    with storage.session() as session:
+        session.add(
+            AssignmentRecord(
+                device_id=device_id,
+                apartment_id=apartment_id,
+                started_at=started_at.replace(tzinfo=None),
+                ended_at=None,
+                reason="Index-Test",
+            )
+        )
+
+
 def _make_apartment_with_device(
     storage: Storage,
     apartment_id: str = "house7-a03",
@@ -2065,18 +1995,12 @@ def _make_apartment_with_device(
         heating_circuits=1,
         pilot_mode=False,
     )
-    storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
     storage.register_device(
         device_id, model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    with storage.session() as session:
-        record = session.get(DeviceRecord, device_id)
-        assert record is not None
-        record.state = "in_service"
-    storage.create_assignment(
-        device_id, apartment_id, assigned_at, "Erstinbetriebnahme", "landlord"
-    )
+    assign_device(storage, device_id, apartment_id, now=assigned_at)
 
 
 def test_change_device_state_faulty_to_in_storage(storage: Storage) -> None:
@@ -2264,12 +2188,14 @@ def test_remove_device_writes_audit_rows_for_assignment_device_and_token(
     apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
 
     # Two rows for the assignment entity: the "assigned" one from
-    # `_make_apartment_with_device`'s own `create_assignment` call, plus
+    # `_make_apartment_with_device`'s own `assign_device` call, plus
     # this call's own "closed" one.
     assert len(assignment_log) == 2
     assert {entry.action for entry in assignment_log} == {"assigned", "closed"}
     closed_entry = next(entry for entry in assignment_log if entry.action == "closed")
-    assert len(device_log) == 1
+    # Newest first: this call's own state change, then the setup's two rows
+    # (`prepared`, `reported` -> `in_service`).
+    assert len(device_log) == 3
     assert device_log[0].action == "state_changed"
     assert any(entry.action == "token_revoked" for entry in apartment_log)
     for entry in (closed_entry, device_log[0]):
@@ -2327,13 +2253,7 @@ def test_remove_device_token_revoked_audit_row_before_json_reflects_no_token(
         "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    with storage.session() as session:
-        record = session.get(DeviceRecord, "sn-1")
-        assert record is not None
-        record.state = "in_service"
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", "landlord"
-    )
+    assign_device(storage, "sn-1", "house7-a03")
     assert storage.get_apartment_token_hash("house7-a03") is None
     current_assignment = storage.get_current_assignment("house7-a03")
     assert current_assignment is not None
@@ -2434,11 +2354,12 @@ def test_remove_device_rolls_back_everything_if_a_step_fails(
     the token is still present."""
 
     _make_apartment_with_device(storage)
-    # Only `create_assignment`'s own "assigned" row exists so far --
+    # Only the confirmation's own "assigned" row exists so far --
     # `register_device` writes no audit row (see its own docstring).
     assignment_log_before = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
     assert len(assignment_log_before) == 1
     assert assignment_log_before[0].action == "assigned"
+    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
 
     call_count = {"n": 0}
     original = Storage._write_inventory_audit_log
@@ -2469,10 +2390,12 @@ def test_remove_device_rolls_back_everything_if_a_step_fails(
     assert device.state == "in_service"
     assert storage.get_apartment_token_hash("house7-a03") is not None
     # Still exactly the one pre-existing "assigned" row -- no "closed" row
-    # was committed, and no device audit row exists at all.
+    # was committed, and no device audit row came on top of the setup's.
     assignment_log_after = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
     assert [entry.action for entry in assignment_log_after] == ["assigned"]
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+        e.id for e in device_log_before
+    ]
 
 
 def test_remove_device_concurrent_double_removal_only_one_wins(
@@ -2523,7 +2446,7 @@ def test_remove_device_concurrent_double_removal_only_one_wins(
     # a second "closed" row from a losing thread that still wrote one.
     assert len(assignment_log) == 2
     assert sorted(entry.action for entry in assignment_log) == ["assigned", "closed"]
-    assert len(device_log) == 1
+    assert len(device_log) == 3  # the setup's two rows plus the single winner's
     assert storage.get_current_assignment("house7-a03") is None
     device = storage.get_device("sn-1")
     assert device is not None
@@ -2554,15 +2477,14 @@ def test_remove_device_rejects_a_stale_expected_assignment_id(storage: Storage) 
         image_version="2026.1", watchdog_version="0.1.0",
     )
     with storage.session() as session:
-        record = session.get(DeviceRecord, "sn-2")
-        assert record is not None
-        record.state = "in_service"
         old = session.get(AssignmentRecord, stale_assignment.id)
         assert old is not None
         old.ended_at = datetime(2026, 1, 15, tzinfo=UTC)
-    storage.create_assignment(
-        "sn-2", "house7-a03", datetime(2026, 1, 15, tzinfo=UTC), "Tausch", "landlord"
+    assign_device(
+        storage, "sn-2", "house7-a03", now=datetime(2026, 1, 15, tzinfo=UTC), reason="Tausch"
     )
+
+    device_log_before = storage.list_audit_log_for_entity("device", "sn-2")
 
     with pytest.raises(ValueError, match="Zuordnung hat sich inzwischen geändert"):
         storage.remove_device(
@@ -2585,7 +2507,7 @@ def test_remove_device_rejects_a_stale_expected_assignment_id(storage: Storage) 
     assert current_assignment.device_id == "sn-2"
     assert storage.get_apartment_token_hash("house7-a03") is not None
     device_log = storage.list_audit_log_for_entity("device", "sn-2")
-    assert device_log == []
+    assert [e.id for e in device_log] == [e.id for e in device_log_before]
 
 
 def test_remove_device_rejects_an_expected_assignment_id_already_closed(

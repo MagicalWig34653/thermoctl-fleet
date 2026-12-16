@@ -3,11 +3,11 @@
 
 {% block title %}{{ "Rolle bearbeiten" if role_id else "Neue Rolle" }} – thermoctl-fleet{% endblock %}
 {% block main_class %}{% endblock %}
-{% block crumb %}Nutzer und Rollen{% endblock %}
+{% block crumb %}Benutzer und Rollen{% endblock %}
 
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>{{ "Rolle bearbeiten." if role_id else "Neue Rolle." }}</h1><p class="subtitle">Wählen Sie aus, was Personen mit dieser Rolle tun dürfen.</p></div></div>
-<p class="back"><a class="text-button" href="/ui/users">&larr; Zurück zu Nutzer und Rollen</a></p>
+<p class="back"><a class="text-button" href="/ui/users">&larr; Zurück zu Benutzer und Rollen</a></p>
 
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 

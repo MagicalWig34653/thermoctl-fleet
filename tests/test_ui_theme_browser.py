@@ -27,12 +27,15 @@ from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
 from protocol.maintenance import MaintenanceGrant, SignedGrant
 from protocol.zigbee_topology import ZigbeeTopology
+from tests.conftest import assign_device
 from tests.test_ui_signal import _heartbeat as signal_heartbeat
 from tests.test_zigbee_topology_e2e import snapshot
 from tools import docs_screenshots as demo
 
 pytest.importorskip("playwright.sync_api")
-from playwright.sync_api import Locator, Route, expect, sync_playwright  # noqa: E402
+from playwright.sync_api import Locator, expect, sync_playwright  # noqa: E402
+
+from tests.conftest import set_apartment_token
 
 MAIN_PAGES = (
     *demo._REBUILT_PAGES,
@@ -112,8 +115,9 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
             device_id, model="Pi 5", acquisition_date=date.today(),
             image_version="1.0", watchdog_version="1.0",
         )
-    storage.create_assignment(
-        "demo-assigned", "lindenstr12-w06", now, "Einrichtung im Test", "demo",
+    assign_device(
+        storage, "demo-assigned", "lindenstr12-w06", now=now,
+        reason="Einrichtung im Test", ui_user="demo",
     )
     audit = MaintenanceStore(storage)
     for command, status, code in _MAINTENANCE_AUDIT:
@@ -187,18 +191,6 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
         page.wait_for_url("**/ui/")
 
-        shell = page.request.get(base + "/ui/api/v1/shell")
-        assert shell.status == 200
-        assert shell.headers["cache-control"] == "no-store"
-        assert shell.json()["counts"]["properties"] == 3
-        assert shell.json()["metrics"]["apartment_count"] == 16
-
-        apartments = page.request.get(base + "/ui/api/v1/apartments", params={"state": "fault"})
-        assert apartments.status == 200
-        assert apartments.headers["cache-control"] == "no-store"
-        assert len(apartments.json()["rows"]) == 1
-        assert apartments.json()["rows"][0]["apartment_id"] == "lindenstr12-w06"
-
         for width, theme in (
             (1440, "light"), (1440, "dark"), (390, "light"), (390, "dark"),
         ):
@@ -208,14 +200,14 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 response = page.goto(base + path)
                 assert response is not None and response.ok, (label, response)
                 expect(page.locator("main h1").first).to_be_visible()
-                expect(page.locator("[data-fleet-navigation]"), label).to_be_attached(timeout=10000)
+                expect(page.locator("#nav a.nav-link svg").first, label).to_be_attached()
                 assert page.evaluate("document.documentElement.scrollWidth") == width, label
                 actual_theme = page.evaluate(
                     "getComputedStyle(document.documentElement).colorScheme"
                 )
                 assert actual_theme == theme
                 if path == "/ui/":
-                    expect(page.locator("[data-fleet-metrics]")).to_contain_text("16")
+                    expect(page.locator(".metric-cards")).to_contain_text("16")
                 if label == "funk":
                     # The demo base stations report without a Zigbee map: since round 5
                     # (card 1E9E3185) they are not graded and no table row, only listed
@@ -231,10 +223,10 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     for tone, surface in (("--red", "--redbg"), ("--amber", "--amberbg")):
                         assert contrast(page, tone, surface) >= 4.5, (theme, tone)
                 if label == "wohnungen":
-                    enhance = page.locator("[data-fleet-apartments]")
+                    enhance = page.locator("#fleet-apartments")
                     expect(enhance.locator("tbody tr")).to_have_count(16)
                     assert contrast(
-                        page, "color", "backgroundColor", "[data-fleet-apartments] button",
+                        page, "color", "backgroundColor", "#fleet-apartments button",
                     ) >= 4.5
                     enhance.get_by_label("Zustand filtern").select_option("fault")
                     page.wait_for_url("**/ui/apartments?*state=fault")
@@ -268,7 +260,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 menu = page.get_by_role("link", name="Menü öffnen")
                 menu.click()
                 nav = page.get_by_role("navigation", name="Hauptnavigation")
-                expect(nav.get_by_role("link", name="Nutzer und Rollen")).to_be_visible()
+                expect(nav.get_by_role("link", name="Benutzer und Rollen")).to_be_visible()
                 expect(page.locator("a.skip")).to_have_attribute("inert", "")
                 page.keyboard.press("Escape")
                 expect(menu).to_be_focused()
@@ -282,7 +274,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                 assert login.evaluate(
                     "getComputedStyle(document.documentElement).colorScheme"
                 ) == theme
-                denied = public.request.get(base + "/ui/api/v1/shell", max_redirects=0)
+                denied = public.request.get(base + "/ui/apartments", max_redirects=0)
                 assert denied.status in (302, 303, 401, 403)
 
                 for path, status in (
@@ -294,25 +286,17 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
                     expect(login.locator("main h1")).to_be_visible()
                     assert login.evaluate("document.documentElement.scrollWidth") == width
 
+        # One view: with JavaScript the page stays what the server sent, without any
+        # further read (card 64AEE63E).
         fetched: list[str] = []
         page.on("request", lambda request: fetched.append(request.url)
-                if "/ui/api/v1/" in request.url else None)
+                if request.resource_type in ("fetch", "xhr") else None)
         page.goto(base + "/ui/apartments")
-        expect(page.locator("[data-fleet-apartments]")).to_be_visible()
+        page.wait_for_load_state("networkidle")
+        expect(page.get_by_role("button", name="Darstellung ändern")).to_be_visible()
         assert fetched == []
-
-        # A separate frontend can use the same components with the HTTP view contracts.
-        def without_initial_views(route: Route) -> None:
-            response = route.fetch()
-            html = re.sub(r' data-ui-view="[^"]*"', '', response.text())
-            route.fulfill(response=response, body=html)
-
-        page.route(base + "/ui/apartments", without_initial_views)
-        page.reload()
-        expect(page.locator("[data-fleet-apartments]")).to_be_visible()
-        expect(page.locator("[data-fleet-navigation]")).to_be_attached()
-        assert set(fetched) == {base + "/ui/api/v1/shell", base + "/ui/api/v1/apartments"}
-        page.unroute(base + "/ui/apartments", without_initial_views)
+        with_script = (page.locator("#nav").inner_html(),
+                       page.locator("#fleet-apartments tbody").text_content())
 
         with browser.new_context(
             java_script_enabled=False,
@@ -324,9 +308,11 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
             plain.goto(base + "/ui/apartments")
             expect(plain.get_by_role("heading", level=1)).to_have_text("Wohnungen")
             expect(plain.locator("tbody tr")).to_have_count(16)
+            assert (plain.locator("#nav").inner_html(),
+                    plain.locator("#fleet-apartments tbody").text_content()) == with_script
             plain.get_by_role("link", name="Menü öffnen").click()
             expect(plain.get_by_role("navigation").get_by_role(
-                "link", name="Nutzer und Rollen"
+                "link", name="Benutzer und Rollen"
             )).to_be_visible()
 
         appearance = page.get_by_role("button", name="Darstellung ändern")
@@ -340,10 +326,10 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
 
 
 def nav_symbol_offsets(page: Any) -> list[tuple[str, bool, float]]:
-    """Per sidebar entry after the Svelte navigation took over: label, whether a
+    """Per sidebar entry of the server navigation: label, whether a
     symbol with a drawn path exists, and the symbol's left edge."""
 
-    expect(page.locator("[data-fleet-navigation]")).to_be_attached(timeout=10000)
+    expect(page.locator("#nav a.nav-link").first).to_be_attached()
     return [
         (entry[0], bool(entry[1]), float(entry[2]))
         for entry in page.locator("#nav a.nav-link").evaluate_all(
@@ -703,17 +689,17 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
     token = secrets.token_urlsafe(32)
     stale_token = secrets.token_urlsafe(32)
     storage = create_storage(database)
-    storage.set_apartment_token("gateway-eins", token)
-    storage.set_apartment_token("gateway-zwei", stale_token)
-    storage.set_apartment_token("gateway-drei", secrets.token_urlsafe(32))  # nie gemeldet
+    set_apartment_token(storage, "gateway-eins", token)
+    set_apartment_token(storage, "gateway-zwei", stale_token)
+    set_apartment_token(storage, "gateway-drei", secrets.token_urlsafe(32))  # nie gemeldet
     # Meldet sich (Statusmeldung), schickt aber keine Netzkarte.
-    storage.set_apartment_token("gateway-vier", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "gateway-vier", secrets.token_urlsafe(32))
     storage.save_heartbeat(
         "gateway-vier", signal_heartbeat("gateway-vier", 80), datetime.now(UTC),
     )
     # Runde 5, Befund 2: je eine Wohnung mit Netzkarte und gutem bzw. mittlerem Empfang.
     for apartment, lqi in (("gateway-fuenf", 190), ("gateway-sechs", 100)):
-        storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+        set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
         storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate({
             "taken_at": datetime.now(UTC).isoformat(),
             "nodes": [
@@ -776,7 +762,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                         url = base + path
                         response = page.reload() if page.url == url else page.goto(url)
                         assert response is not None and response.ok
-                        expect(page.locator("[data-fleet-navigation]")).to_be_attached(
+                        expect(page.locator("#nav a.nav-link").first).to_be_attached(
                             timeout=10000
                         )
                         if prepare:
@@ -1091,7 +1077,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                         ) as zoom:
                             centre_page = zoom.new_page()
                             centre_page.goto(base + chart_url)
-                            expect(centre_page.locator("[data-fleet-navigation]")).to_be_attached(
+                            expect(centre_page.locator("#nav a.nav-link").first).to_be_attached(
                                 timeout=10000
                             )
                             theme = "hell" if mode == "light" else "dunkel"
@@ -1158,7 +1144,7 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
             # Zahlen behält.
             later = create_storage(database)
             for apartment, branches in WEAK_FANS.items():
-                later.set_apartment_token(apartment, secrets.token_urlsafe(32))
+                set_apartment_token(later, apartment, secrets.token_urlsafe(32))
                 later.save_zigbee_topology(apartment, weak_fan_report(branches))
             later.engine.dispose()
             for apartment in WEAK_FANS:
@@ -1312,4 +1298,52 @@ def test_the_new_grant_row_is_marked_as_a_whole_card(demo_server: BrowserDemo, w
             }"""
         )
         assert colours["row"] == colours["mint"] == colours["cell"], colours
+        browser.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_active_menu_entry_is_readable_and_the_sidebar_fills_a_long_page(
+    demo_server: BrowserDemo, theme: str
+) -> None:
+    # Acceptance f-a8295936 (B5, B6): a dark screenshot showed a light pill and a short sidebar;
+    # both came from the shot, not the page. This keeps the page honest.
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 700})
+        page.goto(demo_server.base + "/ui/login")
+        page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+        page.evaluate(f"document.documentElement.dataset.theme = '{theme}'")
+        # The menu fades its colours over .15 s: a reading taken at once sees the old theme (the
+        # "unreadable" finding was such a screenshot, taken in the middle of the fade).
+        page.wait_for_timeout(400)
+        active = page.locator("#nav a.nav-link.active")
+        expect(active).to_have_count(1)
+        ratio = page.evaluate(
+            """() => {
+                const link = document.querySelector('#nav a.nav-link.active');
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                const lum = (css) => {
+                    ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+                    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).map(v => v / 255)
+                        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+                        .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+                };
+                const style = getComputedStyle(link);
+                const pair = [lum(style.color), lum(style.backgroundColor)].sort((a, b) => b - a);
+                return (pair[0] + 0.05) / (pair[1] + 0.05);
+            }"""
+        )
+        assert ratio >= 4.5, (theme, ratio)
+        sidebar = page.locator(".sidebar").bounding_box()
+        assert sidebar is not None
+        assert sidebar["height"] >= 700
+        page.evaluate("document.body.style.minHeight = '2400px'; window.scrollTo(0, 1500)")
+        scrolled = page.locator(".sidebar").bounding_box()
+        assert scrolled is not None and scrolled["y"] == 0
         browser.close()

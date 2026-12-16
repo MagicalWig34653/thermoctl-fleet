@@ -136,7 +136,13 @@ async def _not_found_handler(request: Request, exc: Exception) -> Response:
         # F11: a missing UI permission is a plain-language page, not JSON.
         from fleet.ui_routes import templates
 
-        return templates.TemplateResponse(request, "forbidden.html", {}, status_code=403)
+        # `require_ui_user` stored the session before the permission check
+        # failed, so the page keeps the app frame (sidebar, account menu).
+        session = getattr(request.state, "ui_session", None)
+        context = (
+            {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
+        )
+        return templates.TemplateResponse(request, "forbidden.html", context, status_code=403)
     if exc.status_code == 404 and exc.detail == "Not Found" and is_ui and wants_html:
         # Imported here: `fleet.ui_routes` imports a lot, and this module
         # must stay importable on its own.

@@ -37,6 +37,7 @@ fleet = [
     # server-rendered templates, and form parsing for FastAPI.
     "argon2-cffi>=23.1",
     "pyotp>=2.9",
+    "segno>=1.6,<2",  # Same-origin PNG for Authenticator enrollment.
     # Passkeys / WebAuthn as a second factor alternative to TOTP (P6.2,
     # `docs/specification.md` section 12 "Decided afterward") -- a
     # maintained library (`py_webauthn`, PyPI name `webauthn`) does the

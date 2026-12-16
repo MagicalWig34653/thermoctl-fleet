@@ -53,7 +53,7 @@ def _backup(
     ).backup_id
 
 
-def test_create_list_get_and_path_are_scoped_to_the_instance(storage: Storage) -> None:
+def test_create_list_and_path_are_scoped_to_the_instance(storage: Storage) -> None:
     first, second = _paired(storage, "1"), _paired(storage, "2")
     older = _backup(storage, first, at=NOW - timedelta(days=1), path="first/old.bin")
     newer = _backup(storage, first, path="first/new.bin")
@@ -64,10 +64,8 @@ def test_create_list_get_and_path_are_scoped_to_the_instance(storage: Storage) -
     assert listed[0].kind == BackupKind.OPERATIONAL_DATA.value
     assert listed[0].size_bytes == 12 and listed[0].created_at.tzinfo is not None
 
-    assert storage.get_external_backup(first, newer) is not None
-    assert storage.get_external_backup(first, foreign) is None  # not another instance's
     assert storage.get_external_backup_storage_path(first, newer) == "first/new.bin"
-    assert storage.get_external_backup_storage_path(first, foreign) is None
+    assert storage.get_external_backup_storage_path(first, foreign) is None  # not another's
     assert storage.get_external_backup_storage_path(first, "nope") is None
 
 
@@ -151,9 +149,7 @@ def test_migration_0022_adds_table_and_column_and_downgrades(tmp_path: Path) -> 
     upgrade(url)
 
 
-def test_build_row_shows_missing_fresh_overdue_and_requested(
-    storage: Storage, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_build_row_shows_missing_fresh_overdue_and_requested(storage: Storage) -> None:
     instance_id = _paired(storage)
     record = storage.get_external_instance(instance_id)
     assert record is not None
@@ -165,8 +161,11 @@ def test_build_row_shows_missing_fresh_overdue_and_requested(
     overdue = build_row(record, NOW, latest_backup_at=NOW - timedelta(hours=40))
     assert "Backup überfällig" in overdue.backup and overdue.backup_badge == "warn"
 
-    monkeypatch.setenv("FLEET_EXTERNAL_BACKUP_STALE_AFTER_S", str(72 * 3600))
-    assert build_row(record, NOW, latest_backup_at=NOW - timedelta(hours=40)).backup_badge == ""
+    lenient = build_row(
+        record, NOW, latest_backup_at=NOW - timedelta(hours=40),
+        backup_stale_after=timedelta(hours=72),
+    )
+    assert lenient.backup_badge == ""
 
     storage.request_external_backup(instance_id, NOW)
     requested = storage.get_external_instance(instance_id)

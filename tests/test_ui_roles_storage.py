@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -11,6 +11,7 @@ from sqlalchemy import inspect, text
 
 from fleet.permissions import ALL_PERMISSIONS, Permission, parse_permissions
 from fleet.storage import (
+    AdminOutcome,
     Storage,
     UiRolePermissionRecord,
     _alembic_config,
@@ -19,7 +20,7 @@ from fleet.storage import (
     downgrade,
     upgrade,
 )
-from tests.conftest import ensure_admin_role
+from tests.conftest import ensure_admin_role, set_role_permissions
 
 
 @pytest.fixture
@@ -37,20 +38,35 @@ def test_parse_permissions_ignores_unknown_names() -> None:
 def test_role_always_contains_view(storage: Storage) -> None:
     role = storage.create_ui_role("Nur lesen", {Permission.COMMANDS_SEND})
     assert Permission.VIEW in storage.get_ui_role_permissions(role.id)
-    storage.set_ui_role_permissions(role.id, set())
+    set_role_permissions(storage, role.id, set())
     assert storage.get_ui_role_permissions(role.id) == {Permission.VIEW}
 
 
 def test_role_in_use_cannot_be_deleted(storage: Storage) -> None:
     role = storage.create_ui_role("R", set())
     storage.create_ui_user("u", "h", "", datetime.now(UTC), role_id=role.id)
-    assert storage.delete_ui_role(role.id) is False
+    assert storage.delete_ui_role_checked(role.id) is AdminOutcome.ROLE_IN_USE
+    assert storage.get_ui_role(role.id) is not None
+
+
+def test_role_with_an_open_invitation_cannot_be_deleted(storage: Storage) -> None:
+    role = storage.create_ui_role("R", set())
+    now = datetime.now(UTC)
+    storage.create_ui_invitation(
+        username="x",
+        role_id=role.id,
+        token_hash="a" * 64,
+        created_by=None,
+        created_at=now,
+        expires_at=now + timedelta(hours=24),
+    )
+    assert storage.delete_ui_role_checked(role.id) is AdminOutcome.ROLE_IN_USE
     assert storage.get_ui_role(role.id) is not None
 
 
 def test_unused_role_is_deleted_with_its_permissions(storage: Storage) -> None:
     role = storage.create_ui_role("R", {Permission.BACKUPS_MANAGE})
-    assert storage.delete_ui_role(role.id) is True
+    assert storage.delete_ui_role_checked(role.id) is AdminOutcome.OK
     assert storage.get_ui_role(role.id) is None
     assert storage.get_ui_role_permissions(role.id) == frozenset()
 
@@ -74,12 +90,12 @@ def test_count_users_with_permission(storage: Storage) -> None:
     )
 
 
-def test_set_ui_user_role_and_lookup_helpers(storage: Storage) -> None:
+def test_change_ui_user_role_and_lookup_helpers(storage: Storage) -> None:
     role = storage.create_ui_role("Hausmeister", set())
-    user = storage.create_ui_user(
-        "u", "h", "", datetime.now(UTC), role_id=ensure_admin_role(storage)
-    )
-    storage.set_ui_user_role(user.id, role.id)
+    admin = ensure_admin_role(storage)
+    user = storage.create_ui_user("u", "h", "", datetime.now(UTC), role_id=admin)
+    storage.create_ui_user("zweiter", "h", "", datetime.now(UTC), role_id=admin)
+    assert storage.change_ui_user_role(user.id, role.id, datetime.now(UTC)) is AdminOutcome.OK
     refreshed = storage.get_ui_user_by_id(user.id)
     assert refreshed is not None and refreshed.role_id == role.id
     assert storage.get_ui_role_by_name("Hausmeister") is not None

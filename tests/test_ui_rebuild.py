@@ -24,7 +24,11 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_nav import NavCounts, build_nav_counts, nav_counts_from_overview
 from fleet.ui_overview import build_overview
 from protocol.backups import BackupKind
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import (
+    create_ui_user_with_totp,
+    ensure_admin_role,
+    store_encrypted_totp_secret,
+)
 from tests.test_ui_overview import (
     APARTMENT_A,
     APARTMENT_B,
@@ -275,7 +279,7 @@ def test_shell_has_sidebar_nav_badges_account_and_logout(
     # Active page is marked.
     assert re.search(r'class="nav-link active" href="/ui/" aria-current="page"', html)
     # Account block links to Konto, logout is a CSRF-protected POST form.
-    assert 'class="account" href="/ui/account/webauthn"' in html
+    assert 'href="/ui/account"' in html
     assert re.search(
         r'<form class="logout-form" method="post" action="/ui/logout">\s*'
         r'<input type="hidden" name="csrf_token" value="[^"]+">',
@@ -310,8 +314,13 @@ def test_mobile_menu_works_as_a_plain_link_without_javascript(
 @pytest.mark.parametrize(
     "path",
     [
-        "/ui/", "/ui/apartments", "/ui/tasks", "/ui/inventory",
-        "/ui/rollouts", "/ui/rollouts/new", "/ui/account/webauthn",
+        "/ui/",
+        "/ui/apartments",
+        "/ui/tasks",
+        "/ui/inventory",
+        "/ui/rollouts",
+        "/ui/rollouts/new",
+        "/ui/account/webauthn",
     ],
 )
 def test_pages_satisfy_the_csp_no_inline_style_script_or_handler(
@@ -417,10 +426,10 @@ def test_overview_renders_metrics_cards_buildings_feed_and_rollout(
     assert re.search(r'class="button primary" href="/ui/inventory"', html)
     # Four metric cards with real numbers.
     assert re.search(r'Wohnungen .*?<div class="metric-number">2</div>', html, re.S)
-    assert re.search(r'Erreichbar .*?<div class="metric-number">1 <small>/ 2</small>', html, re.S)
+    assert re.search(r'Erreichbar .*?<div class="metric-number">1<small>/ 2</small>', html, re.S)
     assert "50 % verbunden" in html
     assert re.search(
-        r'Letzte Sicherungen .*?<div class="metric-number">1 <small>/ 2</small>', html, re.S
+        r'Letzte Sicherungen .*?<div class="metric-number">1<small>/ 2</small>', html, re.S
     )
     # "Hier braucht es Sie": real inbox items, link to all tasks.
     assert '<a class="text-button" href="/ui/tasks">Alle Aufgaben' in html
@@ -503,7 +512,7 @@ def test_apartments_page_has_the_draft_toolbar_table_and_keeps_filters(
     assert re.search(r'<form class="toolbar" method="get" action="/ui/apartments"', page)
     for field in ('name="q"', 'name="property"', 'name="state"'):
         assert field in page
-    assert '<button class="button primary" type="submit">Filtern</button>' in page
+    assert 'type="submit">Filtern</button>' in page
     assert "<small>EG</small>" in page  # floor under the apartment name
     assert "2 von 2 Wohnungen" in page
 
@@ -551,7 +560,7 @@ def test_tasks_page_lists_every_inbox_item_with_the_side_panel(
     assert f'href="/ui/rollouts/{rollout_id}"' in html
     assert "Priorität hat Erreichbarkeit." in html
     assert "Verbindung &amp; Störungen" in html
-    assert re.search(r'badge error">1 offen', html)  # the never-reported apartment
+    assert re.search(r'badge error" data-count="1">1 offen', html)  # the never-reported apartment
     assert "Wartet" in html  # rollout waits for a decision
     assert re.search(r'class="nav-link active" href="/ui/tasks" aria-current="page"', html)
 
@@ -661,8 +670,16 @@ def test_confirmation_pages_are_rebuilt_cards_with_csrf_and_a_cancel_link(
 
 
 def test_login_is_one_form_with_both_steps_and_the_unchanged_field_names(
-    client: TestClient,
+    client: TestClient, storage: Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Without passkeys configured the page has the one password form; the
+    # separate nameless passkey form only exists when they are (it has its
+    # own tests in test_ui_webauthn_routes.py).
+    for name in ("FLEET_PUBLIC_URL", "FLEET_WEBAUTHN_ORIGIN", "FLEET_WEBAUTHN_RP_ID"):
+        monkeypatch.delenv(name, raising=False)
+    # An installation with at least one account (without one the page says where to start).
+    ensure_admin_role(storage)
+    create_ui_user_with_totp(storage, "vorhanden", "x", "JBSWY3DPEHPK3PXP", datetime.now(UTC))
     html = client.get("/ui/login").text
 
     assert html.count("<form") == 1
@@ -677,7 +694,7 @@ def test_login_is_one_form_with_both_steps_and_the_unchanged_field_names(
     assert 'autocomplete="one-time-code"' in html
     assert 'inputmode="numeric"' in html
     assert 'autocomplete="current-password"' in html
-    # Required password outside a passwordless network; one plain submit without JS.
+    # The password is always required; one plain submit without JS.
     assert re.search(r'name="password"[^>]*required', html)
     assert re.search(r'<button class="button primary has-arrow no-js-only" type="submit"', html)
     # Six decorative boxes mirror one real input.
@@ -709,29 +726,31 @@ def test_login_script_does_not_talk_to_the_server_before_step_two() -> None:
     assert "requestSubmit" in js  # auto-submit of the one real form
 
 
-def test_passwordless_login_keeps_the_hint_and_makes_the_password_optional(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_login_with_passkeys_has_the_nameless_passkey_button_and_a_required_password(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(ui_routes, "is_passwordless_network", lambda ip: True)
-    monkeypatch.setattr(webauthn_auth, "is_configured", lambda: True)
+    monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: True)
 
     html = client.get("/ui/login").text
 
-    assert 'id="passwordless-hint"' in html
-    assert "Sie sind in einem bekannten Netz" in html
-    assert not re.search(r'name="password"[^>]*required', html)
-    assert "nur ohne Passkey nötig" in html
-    # Passkey button keeps the id webauthn.js addresses, and the script is loaded.
+    # "Mit Passkey anmelden": its own small form, nothing to fill in, from anywhere.
+    assert 'action="/ui/login/passkey"' in html
+    assert 'id="passkey-login-button"' in html
+    assert "Mit Passkey anmelden" in html
+    assert "passwordless-hint" not in html and "bekannten Netz" not in html
+    assert "oder mit Passwort anmelden" in html
+    # The password form stays whole: password required, passkey only as step-2 confirmation.
+    assert re.search(r'name="password"[^>]*required', html)
     assert 'id="webauthn-login-button"' in html
     assert 'id="webauthn-error"' in html
+    assert "Mit Passkey bestätigen" in html
     assert '<script src="/ui/static/webauthn.js"></script>' in html
-    assert "Mit Passkey anmelden" in html and "Mit Passkey bestätigen" in html
 
 
 def test_login_without_passkey_support_has_no_passkey_button(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(webauthn_auth, "is_configured", lambda: False)
+    monkeypatch.setattr(webauthn_auth, "is_configured", lambda _storage: False)
 
     html = client.get("/ui/login").text
 

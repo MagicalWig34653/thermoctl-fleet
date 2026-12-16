@@ -140,12 +140,15 @@ class SoftAuthenticator:
         *,
         sign_count_override: int | None = None,
         user_verified: bool = True,
+        user_handle: bytes | None = None,
     ) -> str:
         """Builds an `AuthenticationCredential`-shaped JSON string for an
         already-`create_credential`-d credential. `sign_count_override` lets
         a test force a specific (e.g. non-increasing, for the clone-
         detection test) counter value instead of the authenticator's own
-        auto-incrementing one."""
+        auto-incrementing one. `user_handle` is what a discoverable
+        (resident) credential reports back as `response.userHandle`; left
+        `None` it is omitted, like a non-discoverable credential does."""
 
         credential = self._credentials[credential_id]
         if sign_count_override is None:
@@ -165,16 +168,19 @@ class SoftAuthenticator:
         signed_data = auth_data + hashlib.sha256(client_data_json).digest()
         signature = credential.private_key.sign(signed_data, ec.ECDSA(hashes.SHA256()))
 
+        response = {
+            "clientDataJSON": bytes_to_base64url(client_data_json),
+            "authenticatorData": bytes_to_base64url(auth_data),
+            "signature": bytes_to_base64url(signature),
+        }
+        if user_handle is not None:
+            response["userHandle"] = bytes_to_base64url(user_handle)
         return json.dumps(
             {
                 "id": bytes_to_base64url(credential_id),
                 "rawId": bytes_to_base64url(credential_id),
                 "type": "public-key",
-                "response": {
-                    "clientDataJSON": bytes_to_base64url(client_data_json),
-                    "authenticatorData": bytes_to_base64url(auth_data),
-                    "signature": bytes_to_base64url(signature),
-                },
+                "response": response,
                 "clientExtensionResults": {},
             }
         )

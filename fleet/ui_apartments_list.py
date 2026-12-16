@@ -19,9 +19,9 @@ brief) -- none exists yet in this change, so none is claimed here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import quote
 
 from fleet.ui_house import ApartmentTile, status_tone
+from fleet.ui_inventory import apartment_href
 
 _STORAGE_FILTER = "storage"
 _STORAGE_FINDING_TONES = ("warn", "error")
@@ -92,7 +92,7 @@ def _row(tile: ApartmentTile) -> ApartmentRow:
     storage_finding = tile.status == "ok" and tile.storage_tone in _STORAGE_FINDING_TONES
     return ApartmentRow(
         apartment_id=tile.apartment_id,
-        href=f"/ui/apartments/{quote(tile.apartment_id, safe='')}",
+        href=apartment_href(tile.apartment_id),
         label=tile.label,
         status=tile.status,
         status_label="Datenträger prüfen" if storage_finding else tile.status_label,

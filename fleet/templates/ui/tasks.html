@@ -14,6 +14,10 @@
 {% set counts = overview.kind_counts %}
 {% set connectivity = counts.get("alarm", 0) + counts.get("unreachable", 0) + counts.get("fault", 0) + counts.get("never_reported", 0) %}
 {% set batteries = counts.get("battery", 0) %}
+{% set storage_wear = counts.get("storage_wear", 0) %}
+{# Everything else (weak signal, updates, rollouts, future kinds) lands in one
+   rest row, so the rows always add up to the number in the heading. #}
+{% set others = overview.inbox | length - connectivity - batteries - storage_wear %}
 <div class="page-heading">
     <div>
         <div class="eyebrow">Betrieb</div>
@@ -36,8 +40,10 @@
         <div class="eyebrow mb-10">Gut zu wissen</div>
         <h2 id="know-heading">Priorität hat Erreichbarkeit.</h2>
         <p class="subtitle">Prüfen Sie zuerst die Basisstation ohne Kontakt. Eine ausbleibende Meldung sagt noch nichts über den lokalen Heizbetrieb aus.</p>
-        <div class="list-row"><span>Verbindung &amp; Störungen</span><span class="badge{% if connectivity %} error{% else %} gray{% endif %}">{{ connectivity }} offen</span></div>
-        <div class="list-row"><span>Batterien</span><span class="badge{% if batteries %} warn{% else %} gray{% endif %}">{% if batteries %}{{ batteries }} einplanen{% else %}nichts offen{% endif %}</span></div>
+        <div class="list-row"><span>Verbindung &amp; Störungen</span><span class="badge{% if connectivity %} error{% else %} gray{% endif %}" data-count="{{ connectivity }}">{{ connectivity }} offen</span></div>
+        <div class="list-row"><span>Batterien</span><span class="badge{% if batteries %} warn{% else %} gray{% endif %}" data-count="{{ batteries }}">{% if batteries %}{{ batteries }} einplanen{% else %}nichts offen{% endif %}</span></div>
+        <div class="list-row"><span>Speicher</span><span class="badge{% if storage_wear %} warn{% else %} gray{% endif %}" data-count="{{ storage_wear }}">{% if storage_wear %}{{ storage_wear }} prüfen{% else %}nichts offen{% endif %}</span></div>
+        <div class="list-row"><span>Weitere Aufgaben</span><span class="badge{% if others %} warn{% else %} gray{% endif %}" data-count="{{ others }}">{% if others %}{{ others }} offen{% else %}nichts offen{% endif %}</span></div>
         <div class="list-row"><span>Softwareverteilung</span><a class="text-button" href="{{ overview.rollout.href if overview.rollout else '/ui/rollouts' }}">{% if overview.rollout %}{{ "Wartet" if overview.rollout.waiting else "Läuft" }}{% else %}Keine laufende{% endif %} {{ icons.icon("arrow") }}</a></div>
     </aside>
 </div>

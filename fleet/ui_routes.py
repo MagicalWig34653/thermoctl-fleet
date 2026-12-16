@@ -18,29 +18,43 @@ import logging
 import os
 import re
 import secrets
-from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from datetime import time as time_of_day
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pydantic
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Form, HTTPException, Request
-from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
 
 from fleet import ui_z2m_form, webauthn_auth
 from fleet.age_key_block import AgeKeyBlockError, validate_single_x25519_stanza
-from fleet.alarms import Notifier, NotifierConfigError, load_notifiers_from_env
+from fleet.alarms import (
+    LogNotifier,
+    Notifier,
+    load_notifiers_from_env,
+)
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.desired_state_sources import DISPLAY_SOURCES
 from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
-from fleet.storage import COMMAND_EXPIRY, Storage, get_storage
+from fleet.server_settings import (
+    CERT_FINGERPRINT,
+    DISPLAY_TIMEZONE,
+    PUBLIC_URL,
+    TRUSTED_PROXIES,
+    notification_channels,
+    read_settings,
+)
+from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, UiUserRecord, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
@@ -53,13 +67,14 @@ from fleet.ui_apartment import (
     DesiredStateServiceDisplay,
     build_apartment_detail,
 )
-from fleet.ui_apartments_list import ApartmentsListView, build_apartments_list_view
+from fleet.ui_apartments_list import build_apartments_list_view
 from fleet.ui_auth import (
     MIN_PASSWORD_LENGTH,
     PRE_SESSION_CSRF_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     AuthenticatedUiSession,
     authenticate,
+    authenticate_with_passkey,
     check_csrf,
     create_session,
     delete_session,
@@ -68,8 +83,6 @@ from fleet.ui_auth import (
     ip_throttle_duration_s,
     ip_throttle_threshold,
     ip_throttle_window_s,
-    is_passwordless_network,
-    normalize_username,
     require_permission,
     require_ui_user,
     resolve_client_ip,
@@ -80,12 +93,13 @@ from fleet.ui_auth import (
     webauthn_begin_throttle_key,
     webauthn_begin_throttle_threshold,
 )
-from fleet.ui_format import format_local_datetime
+from fleet.ui_format import display_timezone, format_local_datetime
 from fleet.ui_house import build_house_overview, place_text, status_tone
 from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,
     DEFAULT_APARTMENT_STATE,
+    DEVICE_LIFECYCLE_LABELS,
     MAX_APARTMENT_ID_LENGTH,
     MAX_DEVICE_ID_LENGTH,
     MAX_DEVICE_MODEL_LENGTH,
@@ -96,20 +110,17 @@ from fleet.ui_inventory import (
     MAX_PROPERTY_NAME_LENGTH,
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
+    UNKNOWN_VERSION,
+    apartment_href,
     build_confirm_view,
     build_inventory_view,
     build_replace_device_view,
 )
 from fleet.ui_nav import (
-    NavCounts,
-    NavLink,
     nav_context,
-    nav_counts_from_overview,
-    nav_links,
     remember_overview,
 )
 from fleet.ui_overview import build_overview
-from fleet.ui_portfolio import PortfolioMetrics
 from fleet.ui_rollout import (
     ROLLOUT_SERVICE_LABELS,
     build_rollout_detail,
@@ -151,7 +162,6 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates" / "ui"
 # `nav_context` (fleet.ui_nav) provides the lazy `nav_counts()` the base
 # template's sidebar badges read -- on every page, without each route passing it.
 templates = Jinja2Templates(directory=str(_TEMPLATES_DIR), context_processors=[nav_context])
-templates.env.filters["ui_view"] = jsonable_encoder
 # P3.2 review of P3.1's tile link: `urllib.parse.quote(value, safe="")`
 # as a Jinja filter, not Jinja's own built-in `urlencode` (which leaves "/"
 # unescaped -- fine for a query string, wrong for a path *segment* that may
@@ -159,6 +169,9 @@ templates.env.filters["ui_view"] = jsonable_encoder
 # split into two path segments at the routing layer). Used for every link
 # to `/ui/apartments/{id}` -- `index.html` (P3.1) and nowhere yet in
 # `apartment.html` itself, which only ever links relatively (`?days=...`).
+templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
+    state, state
+)
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
@@ -225,31 +238,28 @@ def _set_pre_csrf_cookie(response: Response, value: str) -> None:
     )
 
 
-def get_ui_notifiers() -> list[Notifier]:
-    """FastAPI dependency: the same P2.2 alert channels
-    (`fleet.alarms.load_notifiers_from_env`) used for absence alarms, now
-    also used to fire the "UI account locked" notification (P3.0 round 3).
-    Loaded fresh from `FLEET_ALERT_*` env vars on every call -- deliberately
-    **not** cached the way `fleet.storage.get_storage` caches its `Storage`
-    singleton: a login attempt is not a hot path the way heartbeat
-    ingestion is, and a test that monkeypatches these env vars per test
-    must see the change take effect immediately, not after resetting a
-    shared cache in between.
-
-    **A broken `FLEET_ALERT_*` configuration must not also break login
-    itself** -- unlike `fleet/app.py`'s lifespan (which parses this once,
-    loudly, at process startup, exactly so a bad config is caught before
-    anything else runs), this dependency runs on *every* login POST; a
-    `NotifierConfigError` here is logged and treated as "no notifier
-    configured" (an empty list -- `notify_ui_account_locked` then simply
-    has nothing to call) rather than turned into a 500 for a login attempt
-    that has nothing to do with alerting configuration.
-    """
+def _alert_channel_configured(storage: Storage) -> bool:
+    """True when a real channel is set up (database values, environment first).
+    A broken configuration counts as "no channel": startup refuses it loudly,
+    this only keeps the overview honest."""
 
     try:
+        return any(not isinstance(n, LogNotifier) for n in notification_channels(storage))
+    except (ValueError, SQLAlchemyError):
+        return False
+
+
+def get_ui_notifiers(
+    storage: Annotated[Storage | None, Depends(get_storage)] = None,
+) -> list[Notifier]:
+    """Reads live notifier settings. Bad alert configuration never prevents login."""
+
+    try:
+        if storage is not None:
+            return notification_channels(storage)
         return load_notifiers_from_env(os.environ)
-    except NotifierConfigError:
-        logger.exception(
+    except (ValueError, SQLAlchemyError):
+        logger.error(
             "FLEET_ALERT_* configuration is invalid -- UI account-lock "
             "notifications are disabled until it is fixed (login itself is "
             "unaffected)."
@@ -258,7 +268,12 @@ def get_ui_notifiers() -> list[Notifier]:
 
 
 @router.get("/login", response_class=HTMLResponse)
-def login_form(request: Request, invited: str | None = None) -> HTMLResponse:
+def login_form(
+    request: Request,
+    invited: str | None = None,
+    changed: str | None = None,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> HTMLResponse:
     """Renders the login form with a fresh pre-session CSRF cookie/field
     pair (P3.0 requirement: "SameSite plus a pre-session CSRF cookie/token
     pair" -- there is no session yet at this point for a server-side CSRF
@@ -266,39 +281,50 @@ def login_form(request: Request, invited: str | None = None) -> HTMLResponse:
     pattern instead)."""
 
     pre_csrf = secrets.token_urlsafe(32)
+    webauthn_enabled = webauthn_auth.is_configured(storage)
+    notice = _INVITE_DONE_NOTICE if invited == "1" else None
+    if changed == "password":
+        notice = (
+            "Passwort geändert. Sie sind auf allen Geräten abgemeldet. Melden Sie sich "
+            "mit dem neuen Passwort an. Den Code liefert weiterhin Ihre Authenticator-App "
+            "(warten Sie auf den nächsten), oder nutzen Sie Ihren Passkey."
+        )
     response = templates.TemplateResponse(
         request,
         "login.html",
         {
             "pre_csrf": pre_csrf,
             "error": None,
-            "notice": _INVITE_DONE_NOTICE if invited == "1" else None,
-            "webauthn_enabled": webauthn_auth.is_configured(),
-            "passwordless_available": webauthn_auth.is_configured()
-            and is_passwordless_network(resolve_client_ip(request)),
+            "notice": notice,
+            "first_start": storage.count_ui_users() == 0,
+            "webauthn_enabled": webauthn_enabled,
         },
     )
     _set_pre_csrf_cookie(response, pre_csrf)
     return response
 
 
-def _generic_login_failure_response(request: Request) -> Response:
+def _generic_login_failure_response(
+    request: Request, storage: Storage, *, passkey_failed: bool = False
+) -> Response:
     # Same generic response for every failure reason (P3.0 requirement) --
+    # (the passkey form only adds a hint on how to renew an old passkey; it
+    # is the same text whatever the reason, so it reveals nothing) --
     # a fresh pre-session CSRF pair, same as the GET form, so the form the
     # user is looking at keeps working for a retry. Shared between the
     # "IP blocked" short-circuit and an ordinary `authenticate` failure
     # below -- both must be indistinguishable from each other too, not
     # just from each other's individual failure reasons.
     new_pre_csrf = secrets.token_urlsafe(32)
+    webauthn_enabled = webauthn_auth.is_configured(storage)
     response: Response = templates.TemplateResponse(
         request,
         "login.html",
         {
             "pre_csrf": new_pre_csrf,
             "error": _GENERIC_LOGIN_ERROR,
-            "webauthn_enabled": webauthn_auth.is_configured(),
-            "passwordless_available": webauthn_auth.is_configured()
-            and is_passwordless_network(resolve_client_ip(request)),
+            "passkey_failed": passkey_failed,
+            "webauthn_enabled": webauthn_enabled,
         },
         status_code=401,
     )
@@ -306,32 +332,52 @@ def _generic_login_failure_response(request: Request) -> Response:
     return response
 
 
+def _reserve_webauthn_begin(
+    request: Request, storage: Storage, pre_csrf: str, pre_csrf_cookie: str | None
+) -> datetime:
+    """What both `begin` endpoints check before they create a challenge row:
+    the pre-session CSRF pair, passkeys configured, and the separate per-IP
+    budget described on `login_webauthn_begin`. Returns the time used."""
+
+    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
+        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+    if not webauthn_auth.is_configured(storage):
+        raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
+
+    now = datetime.now(UTC)
+    client_ip = resolve_client_ip(
+        request, trusted_proxies=read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    )
+    if not storage.reserve_ip_login_attempt(
+        webauthn_begin_throttle_key(client_ip),
+        now,
+        webauthn_begin_throttle_threshold(),
+        ip_throttle_window_s(),
+        ip_throttle_duration_s(),
+    ):
+        raise HTTPException(status_code=429, detail="Too many requests.")
+    return now
+
+
 @router.post("/login/webauthn/begin")
 def login_webauthn_begin(
     request: Request,
-    username: str = Form(...),
     pre_csrf: str = Form(...),
     pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
-    """Starts a passkey authentication ceremony for the login form's
-    "sign in with a passkey" button (P6.2) -- called by `fleet/static/ui
-    /webauthn.js` before `navigator.credentials.get()`, so the browser can
-    be offered exactly this username's own registered credentials (an
-    authenticator/browser filters its UI by `allowCredentials`).
+    """Starts the passkey ceremony for the password form's "Mit Passkey
+    bestätigen" button (the second factor), called by `fleet/static/ui
+    /webauthn.js` before `navigator.credentials.get()`.
 
-    **Deliberately does not check the password or touch the account
-    lock** -- unlike `login_submit`, which performs the actual, throttled,
-    lockout-relevant authentication decision. A WebAuthn credential id is
-    not a secret (it identifies a public key; standard practice, mirrored
-    by every major WebAuthn relying party, is to resolve `allowCredentials`
-    from the username alone). What *is* kept generic here is exactly what
-    the task and P3.0 both already require of a login-adjacent endpoint: an
-    unknown username and a known username with zero registered passkeys
-    produce the identical response shape (`allowCredentials: []`), so this
-    endpoint cannot be used to test "does this username exist" any more
-    precisely than it could already be tested by how a submitted TOTP code
-    behaves.
+    **Names no passkey and takes no username** (card 272FEDB8): this runs
+    before anything is proven, so an `allowCredentials` list for a typed name
+    would hand out real credential ids and tell that the account exists. The
+    list is always empty; the browser offers the discoverable passkeys it
+    holds, and `verify_login_assertion` still refuses one that belongs to a
+    different account than the password. A passkey registered without a
+    resident key (possible only before 2026-12-13) cannot be offered this
+    way -- the code from the authenticator app remains.
 
     **Throttled under its own, separate budget** (2026-10-03 fix, main-
     session review of an earlier version of this fix): each call creates a
@@ -360,25 +406,88 @@ def login_webauthn_begin(
     `login_submit`'s budget, and `login_submit` never spends this one.
     """
 
+    now = _reserve_webauthn_begin(request, storage, pre_csrf, pre_csrf_cookie)
+    options_json = webauthn_auth.begin_login_authentication(storage, None, pre_csrf, now)
+    return JSONResponse(content=json.loads(options_json))
+
+
+@router.post("/login/passkey/begin")
+def login_passkey_begin(
+    request: Request,
+    pre_csrf: str = Form(...),
+    pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> Response:
+    """Starts "Mit Passkey anmelden" (card 9F48F785): no username, an empty
+    `allowCredentials` list, user verification required. Because nothing is
+    asked and nothing about an account is looked up, the answer is the same
+    for everybody -- there is nothing here that could tell whether an account
+    exists. Same pre-session CSRF binding and the same separate per-IP budget
+    as `login_webauthn_begin` (every call writes a challenge row)."""
+
+    now = _reserve_webauthn_begin(request, storage, pre_csrf, pre_csrf_cookie)
+    options_json = webauthn_auth.begin_passkey_login(storage, pre_csrf, now)
+    return JSONResponse(content=json.loads(options_json))
+
+
+@router.post("/login/passkey")
+def login_passkey_submit(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    pre_csrf: str = Form(...),
+    webauthn_assertion: str = Form(default=""),
+    webauthn_challenge_id: str = Form(default=""),
+    pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
+    storage: Storage = Depends(get_storage),  # noqa: B008
+    notifiers: list[Notifier] = Depends(get_ui_notifiers),  # noqa: B008
+) -> Response:
+    """Completes "Mit Passkey anmelden": the passkey alone logs in (a
+    user-verifying passkey is possession plus PIN/biometrics), from any
+    address. It spends the *same* per-IP budget as the password form
+    (`reserve_ip_login_attempt` under the plain client address, released on
+    success), runs before any passkey work, and ends in the same generic
+    failure page -- plus one fixed hint on renewing an old passkey, shown for
+    every failure reason alike."""
+
     if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured():
-        raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
     now = datetime.now(UTC)
-    client_ip = resolve_client_ip(request)
+    proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    client_ip = resolve_client_ip(request, trusted_proxies=proxies)
     if not storage.reserve_ip_login_attempt(
-        webauthn_begin_throttle_key(client_ip),
+        client_ip,
         now,
-        webauthn_begin_throttle_threshold(),
+        ip_throttle_threshold(),
         ip_throttle_window_s(),
         ip_throttle_duration_s(),
     ):
-        raise HTTPException(status_code=429, detail="Too many requests.")
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
 
-    user = storage.get_ui_user_by_username(normalize_username(username))
-    options_json = webauthn_auth.begin_login_authentication(storage, user, pre_csrf, now)
-    return JSONResponse(content=json.loads(options_json))
+    # A challenge id is a small database row number: anything else (or a
+    # number too large for the database) is just another failed attempt.
+    if not webauthn_assertion or not (
+        webauthn_challenge_id.isascii()
+        and webauthn_challenge_id.isdecimal()
+        and len(webauthn_challenge_id) <= 18
+    ):
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+    if not webauthn_auth.is_configured(storage):
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+    user = authenticate_with_passkey(
+        storage,
+        webauthn_assertion,
+        int(webauthn_challenge_id),
+        pre_csrf,
+        now,
+        notifiers,
+        background_tasks,
+    )
+    if user is None:
+        return _generic_login_failure_response(request, storage, passkey_failed=True)
+
+    storage.release_ip_login_attempt(client_ip, now)
+    return _start_session_response(request, storage, user, now)
 
 
 @router.post("/login")
@@ -399,10 +508,11 @@ def login_submit(
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     now = datetime.now(UTC)
-    client_ip = resolve_client_ip(request)
+    proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
+    client_ip = resolve_client_ip(request, trusted_proxies=proxies)
 
     # Per-IP throttle (P3.0 round 4: **reserve-then-verify**, replacing
-    # round 3's check-then-act "is_ip_login_blocked, then record a failure
+    # round 3's check-then-act "read the block, then record a failure
     # afterward" -- that left a race a single IP with enough concurrent
     # connections could exploit to force the account-level lock (30
     # concurrent requests at threshold 5 all passed the read before any of
@@ -421,7 +531,7 @@ def login_submit(
         ip_throttle_window_s(),
         ip_throttle_duration_s(),
     ):
-        return _generic_login_failure_response(request)
+        return _generic_login_failure_response(request, storage)
 
     # P6.2: a non-empty `webauthn_assertion` selects the passkey second
     # factor instead of `totp_code` -- never both (a malformed/missing
@@ -436,7 +546,7 @@ def login_submit(
         except ValueError:
             parsed_challenge_id = None
         if parsed_challenge_id is None:
-            return _generic_login_failure_response(request)
+            return _generic_login_failure_response(request, storage)
         user = authenticate(
             storage,
             username,
@@ -448,10 +558,6 @@ def login_submit(
             webauthn_assertion=webauthn_assertion,
             webauthn_challenge_id=parsed_challenge_id,
             webauthn_pre_csrf=pre_csrf,
-            # Owner decision 2026-10-03: from a configured external network,
-            # a passkey alone suffices -- but only when no password was
-            # typed at all; a typed password is always verified as usual.
-            passwordless=password == "" and is_passwordless_network(client_ip),
         )
     else:
         user = authenticate(
@@ -459,14 +565,29 @@ def login_submit(
         )
 
     if user is None:
-        return _generic_login_failure_response(request)
+        return _generic_login_failure_response(request, storage)
 
     # Give this request's reservation back -- a legitimate, successful
     # login must not spend down the IP's failure budget (P3.0 round 4:
     # "a legitimate user is not penalised for their successful attempt").
     storage.release_ip_login_attempt(client_ip, now)
 
-    new_session = create_session(storage, user.id, now)
+    return _start_session_response(request, storage, user, now)
+
+
+def _start_session_response(
+    request: Request, storage: Storage, user: UiUserRecord, now: datetime
+) -> Response:
+    """The tail every successful login shares (password + code, password +
+    passkey, passkey alone): mint the session, set its cookie, drop the
+    pre-session pair."""
+
+    new_session = create_session(
+        storage, user.id, now, user_agent=request.headers.get("user-agent"),
+        expected_credentials=(user.password_hash, user.totp_secret),
+    )
+    if new_session is None:
+        return _generic_login_failure_response(request, storage)
     response: Response = RedirectResponse(url="/ui/", status_code=303)
     _set_session_cookie(response, new_session.token)
     # The pre-session pair authorized nothing beyond this one POST; clearing
@@ -672,36 +793,11 @@ def logout(
 # -- passkeys / WebAuthn account management (P6.2) -----------------------------------
 
 
-@router.get("/account/webauthn", response_class=HTMLResponse)
-def webauthn_account_page(
-    request: Request,
-    authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
-    storage: Storage = Depends(get_storage),  # noqa: B008
-) -> HTMLResponse:
-    """Lists the logged-in user's registered passkeys and offers the
-    "register a new one" / "remove" actions (task requirement: "credentials
-    listable and removable in the UI")."""
-
-    credentials = storage.list_webauthn_credentials(authenticated.user.id)
-    response = templates.TemplateResponse(
-        request,
-        "webauthn_account.html",
-        {
-            "ui_session": authenticated,
-            "csrf_token": authenticated.session.csrf_token,
-            "credentials": credentials,
-            "webauthn_enabled": webauthn_auth.is_configured(),
-        },
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
 @router.post("/account/webauthn/register/begin")
 def webauthn_register_begin(
     request: Request,
     csrf_token: str = Form(...),
-    totp_code: str = Form(...),
+    totp_code: str = Form(default=""),
     authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
@@ -722,20 +818,24 @@ def webauthn_register_begin(
     del request
     if not check_csrf(authenticated.session.csrf_token, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured():
+    if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
+
+    from fleet.ui_account import recently_confirmed
 
     now = datetime.now(UTC)
     user = authenticated.user
-    try:
-        totp_secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
-    except (TotpKeyError, TotpDecryptionError):
-        logger.exception("Could not decrypt TOTP secret for user %r during re-auth.", user.username)
-        raise HTTPException(status_code=403, detail="Re-authentication failed.") from None
-
-    matched_step = verify_totp(totp_secret, totp_code, now, user.last_totp_step)
-    if matched_step is None or not storage.record_ui_login_success(user.id, matched_step):
-        raise HTTPException(status_code=403, detail="Re-authentication failed.")
+    if not recently_confirmed(authenticated, now):
+        # Keep the original account's fresh TOTP re-check for direct callers.
+        try:
+            totp_secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
+        except (TotpKeyError, TotpDecryptionError):
+            raise HTTPException(status_code=403, detail="Re-authentication failed.") from None
+        matched_step = verify_totp(totp_secret, totp_code, now, user.last_totp_step)
+        if matched_step is None or not storage.record_ui_login_success(
+            user.id, matched_step, expected_secret=user.totp_secret,
+        ):
+            raise HTTPException(status_code=403, detail="Re-authentication failed.")
 
     options_json = webauthn_auth.begin_registration(
         storage, user, authenticated.session.token_hash, now
@@ -756,7 +856,7 @@ def webauthn_register_complete(
     del request
     if not check_csrf(authenticated.session.csrf_token, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-    if not webauthn_auth.is_configured():
+    if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
     stripped_label = label.strip()[:255] or "Passkey"
@@ -806,33 +906,17 @@ def webauthn_delete_credential(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid credential id.") from None
 
+    from fleet.ui_account import recently_confirmed
+
+    if not recently_confirmed(authenticated, datetime.now(UTC)):
+        return RedirectResponse("/ui/account?confirm=1#sicherheit", status_code=303)
+
     deleted = storage.delete_webauthn_credential(raw_credential_id, authenticated.user.id)
     if deleted:
         storage.write_webauthn_credential_audit_log(
             authenticated.user.username, "deleted", raw_credential_id, ""
         )
-    return RedirectResponse(url="/ui/account/webauthn", status_code=303)
-
-
-@dataclass(frozen=True)
-class ShellView:
-    links: list[NavLink]
-    counts: NavCounts
-    metrics: PortfolioMetrics
-
-
-@router.get("/api/v1/shell")
-def shell_view(
-    response: Response,
-    authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
-    storage: Storage = Depends(get_storage),  # noqa: B008
-) -> ShellView:
-    """Read-only display contract for the Fleet navigation and overview."""
-    now = datetime.now(UTC)
-    overview = build_overview(storage, now)
-    counts = nav_counts_from_overview(overview, now)
-    response.headers["Cache-Control"] = "no-store"
-    return ShellView(nav_links(authenticated.permissions, counts), counts, overview.metrics)
+    return RedirectResponse(url="/ui/account?saved=passkey_removed#passkeys", status_code=303)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -870,6 +954,8 @@ def index(
             "csrf_token": authenticated.session.csrf_token,
             "overview": overview,
             "list_view": list_view,
+            "alerts_nowhere": not _alert_channel_configured(storage),
+            "can_manage_settings": Permission.SETTINGS_MANAGE in authenticated.permissions,
         },
     )
     response.headers["Cache-Control"] = "no-store"
@@ -928,29 +1014,6 @@ def signal_page(
     return response
 
 
-def _apartments_view(
-    storage: Storage, q: str, property_filter: str, state: str,
-) -> ApartmentsListView:
-    tiles = build_house_overview(storage, datetime.now(UTC))
-    return build_apartments_list_view(
-        tiles, query=q, property_filter=property_filter, state_filter=state,
-    )
-
-
-@router.get("/api/v1/apartments")
-def apartments_view(
-    response: Response,
-    q: str = "",
-    property: str = "",  # noqa: A002 -- same query as the HTML view
-    state: str = "",
-    authenticated: AuthenticatedUiSession = _NEEDS_VIEW,
-    storage: Storage = Depends(get_storage),  # noqa: B008
-) -> ApartmentsListView:
-    """The same sorted, filtered apartment list used by the HTML view."""
-    response.headers["Cache-Control"] = "no-store"
-    return _apartments_view(storage, q, property, state)
-
-
 @router.get("/apartments", response_class=HTMLResponse)
 def apartments_list(
     request: Request,
@@ -968,7 +1031,8 @@ def apartments_list(
     without JavaScript, a plain `<form method="get">` round-trips exactly
     these three parameters."""
 
-    view = _apartments_view(storage, q, property, state)
+    tiles = build_house_overview(storage, datetime.now(UTC))
+    view = build_apartments_list_view(tiles, query=q, property_filter=property, state_filter=state)
     response = templates.TemplateResponse(
         request,
         "apartments_list.html",
@@ -1035,10 +1099,15 @@ def _inventory_response(
             bereich = "basisstationen"
         else:
             bereich = "objekte"
+    # The success line after "Bestätigen und zuweisen" comes from the stored
+    # assignment, never from the query string itself.
+    assigned_id = request.query_params.get("zugeordnet")
+    assigned = storage.get_current_assignment_for_device(assigned_id) if assigned_id else None
     response = templates.TemplateResponse(
         request,
         "inventory.html",
         {
+            "assigned": assigned,
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "view": view,
@@ -1209,8 +1278,8 @@ def register_device_submit(
     id: str = Form(...),
     model: str = Form(...),
     acquisition_date: str = Form(...),
-    image_version: str = Form(...),
-    watchdog_version: str = Form(...),
+    image_version: str = Form(""),
+    watchdog_version: str = Form(""),
     csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
@@ -1224,14 +1293,16 @@ def register_device_submit(
     if not check_csrf(authenticated.session.csrf_token, csrf_token):
         raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
-    required_fields = (id, model, image_version, watchdog_version)
+    required_fields = (id, model)
+    image_version = image_version.strip() or UNKNOWN_VERSION
+    watchdog_version = watchdog_version.strip() or UNKNOWN_VERSION
     if any(not field.strip() for field in required_fields):
         return _inventory_response(
             request,
             storage,
             authenticated,
             device_filter=None,
-            error="Alle Felder außer dem Anschaffungsdatum sind Pflichtfelder.",
+            error="Hardware-ID und Modell sind Pflichtfelder.",
             status_code=400,
         )
 
@@ -1266,6 +1337,13 @@ def register_device_submit(
             acquisition_date=parsed_date,
             image_version=image_version.strip(),
             watchdog_version=watchdog_version.strip(),
+        )
+    except DeviceExistsError:
+        return _inventory_response(
+            request, storage, authenticated, device_filter=None,
+            error=f"Diese Hardware-ID ist schon registriert: {id.strip()}. "
+            "Jede Basisstation hat eine eigene.",
+            status_code=400,
         )
     except ValueError as exc:
         return _inventory_response(
@@ -1425,7 +1503,6 @@ def apartment_edit_submit(
 # unset, the result page shows a clear hint instead of inventing one.
 # -----------------------------------------------------------------------------
 
-FLEET_PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
 # Format (fixed by P5.0, docs/STATUS.md's own P5.0 section):
 # `sha256:<64 lowercase hex characters>` -- the SHA-256 digest of the fleet
 # server's own leaf certificate's raw DER bytes. This value is passed
@@ -1433,7 +1510,6 @@ FLEET_PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
 # it is the *agent*'s pin to check, not this service's own), but must match
 # what `agent.transport.parse_certificate_fingerprint` accepts, or a
 # correctly-configured device would reject its own cloud.
-_FLEET_CERT_FINGERPRINT_ENV = "FLEET_CERT_FINGERPRINT"
 
 
 @router.get("/inventory/devices/{device_id}/prepare", response_class=HTMLResponse)
@@ -1506,15 +1582,20 @@ def device_prepare_submit(
                 "ui_session": authenticated,
                 "csrf_token": authenticated.session.csrf_token,
                 "device": device,
-                "error": str(exc),
+                # the storage message names the stored state; the page shows the German label
+                "error": str(exc).replace(
+                    f"{device.state!r}",
+                    f"„{DEVICE_LIFECYCLE_LABELS.get(device.state, device.state)}“",
+                ),
             },
             status_code=400,
         )
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    fleet_address = os.environ.get(FLEET_PUBLIC_URL_ENV)
-    certificate_fingerprint = os.environ.get(_FLEET_CERT_FINGERPRINT_ENV)
+    settings = read_settings(storage, PUBLIC_URL, CERT_FINGERPRINT)
+    fleet_address = settings.get(PUBLIC_URL)
+    certificate_fingerprint = settings.get(CERT_FINGERPRINT)
     registration_file_json: str | None = None
     if fleet_address and certificate_fingerprint:
         registration_file_json = AgentRegistrationFile(
@@ -1640,7 +1721,10 @@ def device_confirm_submit(
             request, storage, authenticated, error=str(exc), status_code=400
         )
 
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&zugeordnet={quote(device_id, safe='')}",
+        status_code=303,
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -2046,8 +2130,8 @@ def command_confirm_submit(
     # when rendered, so nothing arbitrary is ever echoed.
     return RedirectResponse(
         url=(
-            f"/ui/apartments/{quote(apartment_id, safe='')}"
-            f"?ansicht=wartung&befehl_gesendet={quote(command_type.value, safe='')}"
+            apartment_href(apartment_id)
+            + f"?ansicht=wartung&befehl_gesendet={quote(command_type.value, safe='')}"
         ),
         status_code=303,
     )
@@ -2461,7 +2545,7 @@ def desired_state_confirm_submit(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
+        url=apartment_href(apartment_id), status_code=303
     )
 
 
@@ -2820,17 +2904,9 @@ def rollout_cancel_submit(
     )
 
 
-# P5.5b, owner decision 2026-09-28: "expiry (15 min, configurable)". Env
-# var, not hard-coded, per CLAUDE.md's own "nothing hard-coded" rule
-# applied throughout this codebase to every timing/threshold constant.
-_RESTORE_KEY_BLOCK_TTL_S_ENV = "FLEET_RESTORE_KEY_BLOCK_TTL_S"  # noqa: S105
-_DEFAULT_RESTORE_KEY_BLOCK_TTL_S = 15 * 60.0
-
-
-def _restore_key_block_ttl_s() -> float:
-    return float(
-        os.environ.get(_RESTORE_KEY_BLOCK_TTL_S_ENV, _DEFAULT_RESTORE_KEY_BLOCK_TTL_S)
-    )
+# P5.5b, owner decision 2026-09-28: expiry 15 min. A constant (card AC4045E5): the
+# project rule "nothing hard-coded" means identifiers, addresses and credentials.
+RESTORE_KEY_BLOCK_TTL_S = 15 * 60.0
 
 
 @router.post("/apartments/{apartment_id:path}/restore")
@@ -2899,13 +2975,13 @@ def apartment_restore_create(
             key_block,
             ui_username=authenticated.user.username,
             now=datetime.now(UTC),
-            ttl_s=_restore_key_block_ttl_s(),
+            ttl_s=RESTORE_KEY_BLOCK_TTL_S,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
+        url=apartment_href(apartment_id), status_code=303
     )
 
 
@@ -3143,7 +3219,7 @@ def tenant_change_confirm_submit(
             )
             bundle_cleanup_failed = True
 
-    redirect_url = f"/ui/apartments/{quote(apartment_id, safe='')}"
+    redirect_url = apartment_href(apartment_id)
     if bundle_cleanup_failed:
         redirect_url += "?bundle_cleanup_failed=1"
     return RedirectResponse(url=redirect_url, status_code=303)
@@ -3229,7 +3305,7 @@ def fault_acknowledge_submit(
     )
 
     return RedirectResponse(
-        url=f"/ui/apartments/{quote(apartment_id, safe='')}", status_code=303
+        url=apartment_href(apartment_id), status_code=303
     )
 
 
@@ -3370,6 +3446,11 @@ def apartment_detail(
     return response
 
 
+def _request_timezone(request: Request) -> ZoneInfo:
+    provider = request.app.dependency_overrides.get(get_storage, get_storage)
+    return ZoneInfo(read_settings(provider(), DISPLAY_TIMEZONE)[DISPLAY_TIMEZONE])
+
+
 def install_security_headers(app: object) -> None:
     """Registers the `/ui`-scoped security-header middleware on `app`
     (a `fastapi.FastAPI` instance -- typed `object` here only to avoid a
@@ -3389,10 +3470,22 @@ def install_security_headers(app: object) -> None:
 
     @app.middleware("http")  # type: ignore[attr-defined,untyped-decorator]
     async def _security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
-        response = await call_next(request)
+        path = request.url.path
+        zone_token = None
+        if path.startswith("/ui/") and SESSION_COOKIE_NAME in request.cookies:
+            if not path.startswith("/ui/static/"):
+                try:
+                    zone = await run_in_threadpool(_request_timezone, request)
+                    zone_token = display_timezone.set(zone)
+                except (SQLAlchemyError, ZoneInfoNotFoundError, ValueError):
+                    logger.error("Fleet display time zone unavailable. Using Europe/Berlin.")
+        try:
+            response = await call_next(request)
+        finally:
+            if zone_token is not None:
+                display_timezone.reset(zone_token)
         # Every response, API and UI alike (sim findings 20/21).
         response.headers["X-Content-Type-Options"] = "nosniff"
-        path = request.url.path
         if path == "/healthz" or path.startswith("/v1/"):
             # JSON only, never framed or rendered: the strictest policy.
             response.headers["Content-Security-Policy"] = "default-src 'none'"
@@ -3416,8 +3509,10 @@ def install_security_headers(app: object) -> None:
         return response
 
 
-# The "Nutzer und Rollen" pages (F11) register on this router. Imported last
+# The "Benutzer und Rollen" pages (F11) register on this router. Imported last
 # because that module imports `router` and `templates` from here.
+import fleet.ui_account  # noqa: E402,F401
 import fleet.ui_external  # noqa: E402,F401
 import fleet.ui_maintenance  # noqa: E402,F401
+import fleet.ui_settings  # noqa: E402,F401
 import fleet.ui_users_routes  # noqa: E402,F401

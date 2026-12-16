@@ -13,7 +13,14 @@ there is no env file in `deploy/compose/` any more.
    (without the release tag's `v` prefix) or the published `sha-…` tag. The
    script creates `./.env` from the compose block of
    [`.env.example`](../.env.example) with mode 0600 and a locally generated
-   `FLEET_TOTP_KEY`.
+   `FLEET_TOTP_KEY`. At a terminal it also asks for an external MariaDB and
+   the mail server; passwords are typed hidden and nothing has to be edited in
+   by hand. Change a secret later with
+   `./deploy/compose/settings.sh --secret DB_PASSWORD` (or
+   `FLEET_ALERT_SMTP_PASSWORD`, `FLEET_ALERT_WEBHOOK_URLS`), then `update.sh`.
+   A new database password has to be set in MariaDB as well before `update.sh`
+   (`ALTER USER 'fleet'@'%' IDENTIFIED BY '<new password>';`), otherwise the
+   start fails.
 2. Edit that file to set `FLEET_PUBLIC_URL` to the public HTTPS base URL and
    `FLEET_CERT_FINGERPRINT` to the public leaf certificate fingerprint in
    `sha256:<64 lowercase hex characters>` format when issuing station
@@ -23,7 +30,10 @@ there is no env file in `deploy/compose/` any more.
    [the env example](../.env.example). Keep secret values in
    the local file and protect its recovery copy. `./deploy/compose/settings.sh`
    opens the file with the executable in `VISUAL` or `EDITOR` and checks Compose
-   syntax. Use `--check` to validate without editing.
+   syntax. Use `--check` to validate without editing. The public
+   address, proxies, fingerprint, passkey name and alert channels can also be
+   changed in the web UI (Einstellungen); a non-empty value in the file takes
+   precedence and locks the field there.
 3. Run `./deploy/compose/update.sh`. The script initializes the data volume
    permissions, applies migrations from the selected image and waits for
    Fleet's `/healthz`.
@@ -36,7 +46,10 @@ there is no env file in `deploy/compose/` any more.
 
 ## Database: SQLite (default) or external MariaDB
 
-SQLite in the data volume is the default and needs no further setup. Fleet
+With Docker Compose, SQLite in the data volume is the default and needs no
+further setup. With Docker Swarm, `setup.sh` asks for an external MariaDB
+first (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, password as Docker secret,
+no TLS; [SWARM.md](SWARM.md), "Externe MariaDB"). Fleet
 also runs on an external MariaDB server (10.6 or newer; tested with 11.4
 LTS). PostgreSQL is tested in CI as well, but the image ships only the
 MariaDB driver (`psycopg` is the `postgresql` extra). Plain MySQL is refused
@@ -49,9 +62,8 @@ CREATE USER 'fleet'@'%' IDENTIFIED BY '<password>';
 GRANT ALL PRIVILEGES ON fleet.* TO 'fleet'@'%';
 ```
 
-After `setup.sh`, replace `FLEET_DATABASE_URL` in `./.env` with
-`mysql+pymysql://` followed by `fleet:PASSWORD@HOST:3306/fleet?charset=utf8mb4`
-(URL-encode special characters in the password). `update.sh` then applies the
+With Docker Compose, `setup.sh` asks for this server and builds
+`FLEET_DATABASE_URL` itself (the password URL-encoded). `update.sh` then applies the
 migrations to MariaDB. Fleet sets strict mode, UTC and the binary
 `utf8mb4_nopad_bin` comparison on every connection itself, see
 `fleet/db_dialect.py`. Keep the data volume: apartment backups and diagnostic
@@ -181,7 +193,9 @@ control probe of thermoctl-fleet-mcp should work on this gateway (thermoctl with
 -- and nothing else, put it into
 `<data-dir>/thermoctl-token` (mode 0600), or set `--thermoctl-token-file`; the address is
 `--thermoctl-url` / `THERMOCTL_URL`. Without it the heartbeat still arrives and says
-"thermoctl erreichbar: Nein". The container recipe does not provide this yet (STATUS.md).
+"thermoctl erreichbar: Nein". The prepared base station image issues and renews this
+token itself (`thermoctl-agent-token.timer`, after thermoctl's own first setup); the
+manual step is only needed for self-built devices.
 
 ## TLS reverse proxy
 
@@ -190,8 +204,7 @@ Forward HTTPS traffic from a host-side reverse proxy to
 `X-Forwarded-Proto: https`. Set `X-Forwarded-For` from the actual client
 address at the outer proxy, replacing client-supplied values. Set
 `FLEET_UI_TRUSTED_PROXIES` to the immediate proxy peer addresses as seen inside
-Fleet (which may be the Docker bridge gateway). Keep passwordless networks
-unset unless that mode is deliberately configured. Disable proxy buffering
+Fleet (which may be the Docker bridge gateway). Disable proxy buffering
 for `/v1/commands` and give its SSE connection a read timeout longer than the
 configured ping interval. Keep the public certificate fingerprint current for
 new registration files if the certificate changes.

@@ -45,7 +45,7 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_inventory import MAX_REASON_LENGTH
 from protocol import CommandResult, LogExcerpt
 from protocol.commands import CommandType
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -892,7 +892,7 @@ def test_confirm_page_has_no_offline_warning_when_station_reports(
     from tests.test_ui_faults import _make_heartbeat
 
     _make_apartment(storage)
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     now = datetime.now(UTC)
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=now), now)
     _login(client, password, totp_secret)

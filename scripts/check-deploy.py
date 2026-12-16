@@ -16,6 +16,8 @@ BASE_FILES = {
     "LICENSE",
     "docs/BETRIEB.md",
     "docs/SWARM.md",
+    "docs/EINRICHTUNG.md",
+    "docs/PROXY.md",
     str(TEMPLATE),
     "deploy/compose/compose.yaml",
     "deploy/compose/setup.sh",
@@ -24,7 +26,7 @@ BASE_FILES = {
     "scripts/backup-db.sh",
     "scripts/restore-db.sh",
     "scripts/db-common.sh",
-    "scripts/changes.sh",
+    "deploy/swarm/changes.sh",
     "scripts/check-deploy.py",
     *RENAMED,
 }
@@ -46,6 +48,10 @@ SECRET_ASSIGNMENT = re.compile(
     r"""(?im)^[ \t]*#?[ \t]*["']?(?:[A-Z0-9_]*_)?"""
     r"""(?:TOTP_KEY(?:_NEW)?|PASSWORD|SECRET|API_KEY|PRIVATE_KEY|TOKEN|WEBHOOK_URLS?)"""
     r"""["']?[ \t]*[=:][ \t]*([^\r\n]+)"""
+)
+# A stack's secret entry names an existing Swarm secret by a variable, it holds no value.
+SECRET_REFERENCE = re.compile(
+    r'''\{ external: true, name: "\$\{[A-Z_]+(:-[a-z_]+)?\}" \}( # mariadb)?'''
 )
 SECRET_PATTERNS = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"
@@ -80,6 +86,16 @@ def export_mapping(root: Path) -> dict[str, str]:
                 raise ValueError("The export needs a literal mapping of unique source paths.")
             return mapping
     raise ValueError("Cannot locate the export allowlist.")
+
+
+def push_paths(root: Path) -> list[str]:
+    block = re.search(r"^    paths:\n((?:      - .*\n)+)", (root / WORKFLOW).read_text(), re.M)
+    if block is None:
+        raise ValueError("Cannot locate the push paths in the workflow.")
+    paths = [line.strip()[2:].strip("\"'") for line in block[1].splitlines()]
+    if any(path.startswith("!") for path in paths):
+        raise ValueError("Exclusions in the push paths are not supported.")
+    return paths
 
 
 def fleet_env_names(root: Path) -> set[str]:
@@ -126,7 +142,8 @@ def secret_line(contents: str) -> int | None:
         return contents.count("\n", 0, match.start()) + 1
     for match in SECRET_ASSIGNMENT.finditer(contents):
         value = match[1].strip().strip("\"'")
-        if value and not re.fullmatch(r"<[A-Z_]+>", value):
+        placeholder = re.fullmatch(r"<[A-Z_]+>", value) or SECRET_REFERENCE.fullmatch(value)
+        if value and not placeholder:
             return contents.count("\n", 0, match.start(1)) + 1
     return None
 
@@ -140,6 +157,17 @@ def check(root: Path) -> list[str]:
         if path.is_file() or path.is_symlink()
     }
     errors = [f"Missing from allowlist: {path}" for path in sorted(expected - files.keys())]
+    # A shipped file outside `paths` would change on main without ever reaching `deploy`.
+    # Only literal paths and `directory/**` count, anything else is reported as uncovered.
+    paths = push_paths(root)
+    errors += [
+        f"Missing from workflow paths: {name}"
+        for name in files
+        if not any(
+            name == pattern or (pattern.endswith("/**") and name.startswith(pattern[:-2]))
+            for pattern in paths
+        )
+    ]
     for name, target in files.items():
         relative = Path(name)
         path = root / relative

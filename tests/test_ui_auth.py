@@ -51,7 +51,7 @@ from fleet.ui_auth import (
     totp_provisioning_uri,
     verify_totp,
 )
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 
@@ -128,6 +128,8 @@ def test_migration_0005_creates_and_removes_ui_tables(tmp_path: object) -> None:
         "failure_window_started_at",
         "created_at",
         "role_id",  # migration 0020
+        "display_name",
+        "email",
     }
     ui_session_columns = {col["name"] for col in inspect(engine).get_columns("ui_sessions")}
     assert ui_session_columns == {
@@ -138,6 +140,9 @@ def test_migration_0005_creates_and_removes_ui_tables(tmp_path: object) -> None:
         "created_at",
         "expires_at",
         "last_seen_at",
+        "user_agent",
+        "reauthenticated_at",
+        "pending_totp_secret",
     }
     ui_login_throttle_columns = {
         col["name"] for col in inspect(engine).get_columns("ui_login_throttle")
@@ -452,10 +457,10 @@ def test_authenticate_accepts_a_naive_utc_now(
 def test_get_valid_session_rejects_when_the_user_was_deleted(
     storage: Storage, user_id: int
 ) -> None:
-    """`Storage.delete_ui_user` cascades to that user's sessions (see its
-    own docstring) -- to exercise `get_valid_session`'s own "the session
-    still exists but the user behind it does not" branch, the user row is
-    removed directly here, without going through that cascade."""
+    """`Storage.remove_ui_user` also deletes that user's sessions -- to
+    exercise `get_valid_session`'s own "the session still exists but the
+    user behind it does not" branch, the user row is removed directly here,
+    without going through that path."""
 
     now = datetime.now(UTC)
     new_session = create_session(storage, user_id, now)
@@ -1105,7 +1110,7 @@ def test_protected_page_reflects_idle_session_expiry(
 def test_agent_token_cannot_access_protected_ui_page(client: TestClient, storage: Storage) -> None:
     apartment = "house7-a03"
     agent_token = f"agent_{apartment}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(apartment, agent_token)
+    set_apartment_token(storage, apartment, agent_token)
 
     response = client.get(
         "/ui/", headers={"Authorization": f"Bearer {agent_token}"}, follow_redirects=False
@@ -1469,67 +1474,23 @@ def test_authenticate_two_concurrent_webauthn_assertions_allow_exactly_one_succe
     assert final_credential.sign_count == 7
 
 
-# --- FLEET_UI_PASSWORDLESS_NETWORKS (owner decision 2026-10-03) ---
+# -- First start: no account exists yet (card F7C96276, M6) -----------------------
 
 
-def test_passwordless_networks_is_empty_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fleet.ui_auth import is_passwordless_network, passwordless_networks
+def test_login_of_a_fresh_installation_says_there_is_no_account_yet(client: TestClient) -> None:
+    _, page = _get_login_form(client)
+    assert "Es gibt noch kein Konto" in page
+    assert "create-user" in page
+    assert "Willkommen zurück" not in page
 
-    monkeypatch.delenv("FLEET_UI_PASSWORDLESS_NETWORKS", raising=False)
-    assert passwordless_networks() == []
-    assert is_passwordless_network("8.8.8.8") is False
 
-
-def test_passwordless_networks_keeps_global_and_drops_private_loopback_and_malformed(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_login_with_an_account_does_not_show_the_first_start_hint(
+    client: TestClient, user_id: int
 ) -> None:
-    from fleet.ui_auth import is_passwordless_network, passwordless_networks
-
-    monkeypatch.setenv(
-        "FLEET_UI_PASSWORDLESS_NETWORKS",
-        "8.8.8.0/24, 10.0.0.0/8,127.0.0.1, fe80::/64, not-an-ip, 2001:4860::/32",
-    )
-    assert [str(n) for n in passwordless_networks()] == ["8.8.8.0/24", "2001:4860::/32"]
-    assert is_passwordless_network("8.8.8.42") is True
-    assert is_passwordless_network("2001:4860::1") is True
-    # A private address -- e.g. a reverse proxy's own, when
-    # FLEET_UI_TRUSTED_PROXIES is not configured -- must never match.
-    assert is_passwordless_network("10.1.2.3") is False
-    assert is_passwordless_network("127.0.0.1") is False
-    assert is_passwordless_network("not-an-ip") is False
-    assert "non-global" in caplog.text
+    _, page = _get_login_form(client)
+    assert "Es gibt noch kein Konto" not in page
+    assert "Willkommen zurück" in page
 
 
-def test_authenticate_passwordless_flag_never_waives_the_password_for_totp(
-    storage: Storage, user_id: int, totp_secret: str
-) -> None:
-    """`passwordless=True` only ever applies together with a passkey
-    assertion -- on the TOTP path an empty password stays a failure."""
-
-    now = datetime.now(UTC)
-    user = authenticate(
-        storage, USERNAME, "", _totp_now(totp_secret, now), now, passwordless=True
-    )
-    assert user is None
-
-
-def test_passwordless_networks_refuses_overly_broad_entries(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    from fleet.ui_auth import passwordless_networks
-
-    monkeypatch.setenv(
-        "FLEET_UI_PASSWORDLESS_NETWORKS", "0.0.0.0/0, ::/0, 8.0.0.0/8, 8.8.0.0/16, 2001:4860::/31"
-    )
-    assert [str(n) for n in passwordless_networks()] == ["8.8.0.0/16"]
-    assert "overly broad" in caplog.text
-
-
-def test_is_passwordless_network_matches_an_ipv4_mapped_ipv6_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from fleet.ui_auth import is_passwordless_network
-
-    monkeypatch.setenv("FLEET_UI_PASSWORDLESS_NETWORKS", "8.8.8.0/24")
-    assert is_passwordless_network("::ffff:8.8.8.8") is True
-    assert is_passwordless_network("::ffff:9.9.9.9") is False
+def test_count_ui_users(storage: Storage, user_id: int) -> None:
+    assert storage.count_ui_users() == 1

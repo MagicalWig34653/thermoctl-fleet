@@ -2,19 +2,19 @@
 
 Fleet lässt sich mit Docker Compose oder Docker Swarm betreiben. Beide
 Wege verwenden das veröffentlichte Image
-`ghcr.io/magicalwig34653/thermoctl-fleet` und SQLite. Die Wohnungsagenten
-laufen separat auf den Basisstationen.
+`ghcr.io/magicalwig34653/thermoctl-fleet`. Im Swarm ist eine externe MariaDB
+der Standard, mit Compose SQLite. Die Wohnungsagenten laufen separat auf den
+Basisstationen.
 
 ## Installation im Docker Swarm
 
 Klone den Deploy-Branch auf dem Swarm-Daten-Manager wie unter
-„Betriebsdateien beziehen“ beschrieben. Verwende als Image einen
-veröffentlichten `sha-…`-Tag oder einen Digest.
+„Betriebsdateien beziehen“ beschrieben.
 
 ```bash
-./deploy/swarm/setup.sh      # Menü; ohne Menü: setup.sh '<IMAGE_REF>' thermoctl-fleet
-./deploy/swarm/update.sh     # entfällt, wenn schon im Menü bestätigt
-./deploy/swarm/healthcheck.sh
+./deploy/swarm/setup.sh      # fragt alles ab, startet Fleet und prüft /healthz
+./deploy/swarm/update.sh     # später: neuester Stand, mit Datenbank-Migration
+./deploy/swarm/settings.sh   # später: Einstellungen ändern
 ```
 
 Wie bei Timetrack und Todolino veröffentlicht der Stack einen Port über das
@@ -125,8 +125,7 @@ Erhalte den ursprünglichen `Host`, setze `X-Forwarded-Proto: https` und
 ersetze am äußeren Proxy eingehendes `X-Forwarded-For` durch die tatsächliche
 Clientadresse. Setze `FLEET_UI_TRUSTED_PROXIES` auf die unmittelbaren
 Proxy-Adressen aus Sicht von Fleet als CIDRs. Das kann das Docker-Bridge-Gateway
-sein. Lasse `FLEET_UI_PASSWORDLESS_NETWORKS` für die Anmeldung mit Passwort
-und zweitem Faktor ungesetzt.
+sein.
 
 Schalte die Proxy-Pufferung für den SSE-Stream `/v1/commands` aus. Der
 Lese-Timeout muss länger als das Ping-Intervall

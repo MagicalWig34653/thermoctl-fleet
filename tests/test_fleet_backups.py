@@ -20,6 +20,7 @@ from fleet.app import app
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.backups import MAX_BACKUP_UPLOAD_BYTES
+from tests.conftest import set_apartment_token
 
 APARTMENT = "house7-a03"
 
@@ -50,7 +51,7 @@ def client(storage: Storage, blob_storage: BackupBlobStorage) -> Iterator[TestCl
 @pytest.fixture
 def token(storage: Storage) -> str:
     token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(storage, APARTMENT, token)
     return token
 
 

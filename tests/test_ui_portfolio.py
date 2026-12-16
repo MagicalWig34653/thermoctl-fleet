@@ -34,6 +34,7 @@ from protocol import Heartbeat
 from protocol.backups import BackupKind
 from protocol.events import Event
 from protocol.version import PROTOCOL_VERSION
+from tests.conftest import set_apartment_token
 
 NOW = datetime(2026, 10, 5, 12, 30, tzinfo=UTC)
 
@@ -86,7 +87,7 @@ def _add_apartment(
 ) -> None:
     if property_id is None:
         # The pre-inventory shape: an apartment known only by its token.
-        storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+        set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
     else:
         storage.create_apartment(
             apartment_id,
@@ -264,7 +265,7 @@ def test_metrics_all_good_and_empty_fleet_wording(storage: Storage) -> None:
 
     empty = build_metrics([], [], {}, {}, NOW)
     assert empty.apartment_count == 0
-    assert empty.reachable_foot == "0 % verbunden"
+    assert empty.reachable_foot == "Noch keine Wohnung"
     assert empty.reachable_ok is False
     assert empty.backup_foot == "Noch keine Wohnung"
 
@@ -472,7 +473,7 @@ def test_place_name_prefers_property_and_label_over_the_technical_id(storage: St
         pilot_mode=False,
     )
     _add_apartment(storage, "bare", None, None, heartbeat=False)
-    storage.set_apartment_token("bare", "t" * 40)
+    set_apartment_token(storage, "bare", "t" * 40)
     tiles = {t.apartment_id: t for t in _tiles(storage)}
 
     from fleet.ui_house import place_name

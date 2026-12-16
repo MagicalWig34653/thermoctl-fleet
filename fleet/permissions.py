@@ -26,6 +26,7 @@ class Permission(StrEnum):
     INVENTORY_MANAGE = "inventory.manage"
     ROLLOUTS_MANAGE = "rollouts.manage"
     USERS_MANAGE = "users.manage"
+    SETTINGS_MANAGE = "settings.manage"
     # thermoctl-fleet-mcp (section 7, "Maintenance access"): issue and revoke
     # grants, hold a personal MCP token. The agent still checks every call itself.
     MAINTENANCE_MCP = "maintenance.mcp"

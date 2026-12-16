@@ -1,4 +1,4 @@
-"""The "Nutzer und Rollen" pages (F11, plan task 6)."""
+"""The "Benutzer und Rollen" pages (F11, plan task 6)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from fleet.storage import (
     hash_token,
     upgrade,
 )
-from tests.conftest import login_with_role
+from tests.conftest import login_with_role, set_apartment_token, set_role_permissions
 
 NOW = datetime.now(UTC)
 
@@ -74,7 +74,7 @@ def post(client: TestClient, path: str, **data: object) -> object:
 def test_page_lists_users_roles_and_nav_link(client: TestClient, me: UiUserRecord) -> None:
     response = client.get("/ui/users")
     assert response.status_code == 200
-    assert "Nutzer und Rollen" in response.text
+    assert "Benutzer und Rollen" in response.text
     assert me.username in response.text
     assert "Verwalter" in response.text
     assert response.headers["cache-control"] == "no-store"
@@ -390,13 +390,13 @@ def test_rollout_detail_hides_actions_without_permission(
     login_with_role(client, storage, role.id)
     assert f"/ui/rollouts/{rollout.id}/cancel" not in client.get(f"/ui/rollouts/{rollout.id}").text
 
-    storage.set_ui_role_permissions(role.id, {Permission.ROLLOUTS_MANAGE})
+    set_role_permissions(storage, role.id, {Permission.ROLLOUTS_MANAGE})
     assert f"/ui/rollouts/{rollout.id}/cancel" in client.get(f"/ui/rollouts/{rollout.id}").text
 
 
 def test_apartment_page_hides_controls_the_role_lacks(client: TestClient, storage: Storage) -> None:
     apartment_id = "house7-a03"
-    storage.set_apartment_token(apartment_id, "tok")
+    set_apartment_token(storage, apartment_id, "tok")
     reader = storage.create_ui_role("Leser", set())
     login_with_role(client, storage, reader.id)
     page = client.get(f"/ui/apartments/{apartment_id}?ansicht=wartung")
@@ -406,7 +406,8 @@ def test_apartment_page_hides_controls_the_role_lacks(client: TestClient, storag
     assert "/tenant-change/confirm" not in page.text
     assert "/restore" not in page.text
 
-    storage.set_ui_role_permissions(
+    set_role_permissions(
+        storage,
         reader.id,
         {Permission.COMMANDS_SEND, Permission.TENANT_CHANGE, Permission.DESIRED_STATE_EDIT},
     )

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
+# Maintenance of a Swarm installation: exec, stop, backup, restore. Not part of Todolino's template: Fleet keeps
+# SQLite and files in a local volume and creates users on the command line, so these commands stay.
+# `migrate` is only kept with a hint: update.sh migrates itself.
 set -Eeuo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -17,7 +20,7 @@ maintenance_image() {
   if image=$(service_image 2>/dev/null); then
     docker image inspect "$image" >/dev/null || image=$(resolve_image "$image")
   else
-    image=$(resolve_image "$FLEET_IMAGE_REF")
+    image=$(resolve_image "${FLEET_IMAGE_TAG:-${FLEET_IMAGE_REF:-latest}}")
   fi
 }
 
@@ -72,18 +75,17 @@ case "$mode" in
     echo 'DB wiederhergestellt. Fleet bleibt gestoppt. Erst Dateien zurückspielen, dann update.sh.'
     ;;
   migrate)
-    require_sqlite 'admin.sh migrate'
-    [[ $# == 2 && ! -e "$2" && ! -L "$2" ]] ||
-      fail 'Aufruf: admin.sh migrate IMAGE_REF NEUE_SNAPSHOT_DATEI'
-    [[ "$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$service")" == 0 &&
-       -z "$(local_task)" ]] || fail 'Vor der Migration Fleet mit admin.sh stop anhalten.'
-    new_image=$(resolve_image "$1")
-    # Snapshot first, with the image that matches the current schema; a
-    # failed snapshot (set -e) stops before anything is migrated.
-    maintenance_image
-    save_snapshot "$2"
-    migrate "$new_image"
-    echo 'Migration abgeschlossen. Fleet bleibt bis update.sh gestoppt.'
+    echo 'Hinweis: admin.sh migrate ist nicht mehr nötig, update.sh migriert selbst; es übernimmt jetzt.' >&2
+    if ! external_database; then
+      [[ $# == 2 && ! -e "$2" && ! -L "$2" ]] ||
+        fail 'Aufruf: admin.sh migrate IMAGE_REF NEUE_SNAPSHOT_DATEI (neu: update.sh)'
+      # Snapshot first, as before, with the image that matches the current schema.
+      maintenance_image
+      save_snapshot "$2"
+    else
+      [[ $# == 1 ]] || fail 'Aufruf bei MariaDB: admin.sh migrate IMAGE_REF (neu: update.sh)'
+    fi
+    exec "$swarm_dir/update.sh" "$1"
     ;;
   *)
     fail 'Aufruf: admin.sh exec|stop|backup|restore|migrate ...'

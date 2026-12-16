@@ -61,7 +61,7 @@ import os
 import re
 import secrets
 import uuid
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -120,7 +120,7 @@ from fleet.device_lifecycle import (
 )
 from fleet.permissions import Permission, parse_permissions
 from fleet.storage_wear import WearDay, written_delta
-from fleet.totp_crypto import encrypt_totp_secret
+from fleet.totp_crypto import encrypt_totp_secret, same_totp_secret
 from protocol import Event, Heartbeat, LogExcerpt, fault_kind_from_key
 from protocol.backups import BackupKind
 from protocol.commands import Command, CommandResult, CommandType
@@ -249,6 +249,12 @@ class HeartbeatRecord(Base):
     # (section 18.2: "a field may only ever be added") does not require a
     # migration to become readable again via `Heartbeat.model_validate_json`.
     payload_json: Mapped[str] = mapped_column(Text(), nullable=False)
+
+
+class DeviceExistsError(ValueError):
+    """`register_device` for a hardware id that is already registered. A
+    `ValueError` still, so older callers keep working; the UI turns it into
+    a German sentence."""
 
 
 class StorageWearDayRecord(Base):
@@ -427,6 +433,8 @@ class UiUserRecord(Base):
     # side door into the agent API or vice versa).
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     username: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     # Argon2 encoded hash (`argon2.PasswordHasher().hash(...)`) -- carries its
     # own salt and parameters, nothing else is stored alongside it.
     password_hash: Mapped[str] = mapped_column(Text(), nullable=False)
@@ -448,7 +456,7 @@ class UiUserRecord(Base):
     # Account-level lockout, round 3 (project owner decision, 2026-09-25):
     # when the current failure-counting window began. `failed_attempts`
     # counts failures *within* this window; once `now` is more than
-    # `FLEET_UI_LOCKOUT_WINDOW_S` past this timestamp, the next failure
+    # `fleet.ui_auth.LOCKOUT_WINDOW_S` past this timestamp, the next failure
     # starts a **fresh** window (failed_attempts reset to 1) rather than
     # accumulating forever -- see `Storage.record_ui_login_failure`'s
     # docstring for the full reasoning and `docs/STATUS.md`.
@@ -582,6 +590,16 @@ class UiSessionRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reauthenticated_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    pending_totp_secret: Mapped[str | None] = mapped_column(Text(), nullable=True)
+
+
+class FleetSettingRecord(Base):
+    __tablename__ = "fleet_settings"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text(), nullable=False)
 
 
 class WebauthnCredentialRecord(Base):
@@ -1325,8 +1343,8 @@ class PendingRestoreRecord(Base):
     -- belt and braces, the same reasoning applied throughout this
     codebase's registration/assignment code).
 
-    **Expiry, not permanence** (`expires_at`, 15 minutes by default,
-    `fleet.ui_routes.RESTORE_KEY_BLOCK_TTL_S_ENV`) and **single-fetch**
+    **Expiry, not permanence** (`expires_at`, 15 minutes,
+    `fleet.ui_routes.RESTORE_KEY_BLOCK_TTL_S`) and **single-fetch**
     (`fetch_and_delete_pending_restore` deletes the row in the same
     transaction it reads it in, so a second fetch -- retry, replay, a
     second device racing the first -- always finds nothing) are this
@@ -1554,7 +1572,7 @@ class ApartmentOverview:
     # `fleet.ui_house` does not need a second query per apartment).
     # `property_name`/`property_address` are `None` for an apartment with
     # no `property_id` (the pre-P4.1 shape every P1.1-P3.x test still
-    # produces via `set_apartment_token` alone) -- `fleet.ui_house` falls
+    # produces: an apartment with a token only) -- `fleet.ui_house` falls
     # back to a plain, ungrouped list for those, never draws a building.
     floor: str | None = None
     orientation: str | None = None
@@ -1772,42 +1790,6 @@ class Storage:
 
     # -- apartments / token hash -------------------------------------------------
 
-    def set_apartment_token(self, apartment_id: str, token: str) -> None:
-        """Sets or replaces the stored token hash for `apartment_id`.
-
-        Hashes internally (see `hash_token`) so that a caller cannot
-        accidentally persist the raw token by calling the wrong function --
-        there is no sibling function that stores a token unhashed.
-
-        **P4.1:** if this creates a brand-new apartment row (no prior
-        `create_apartment` call -- the shape every P1.1-P3.x test still
-        uses, registering only a token without going through the inventory
-        UI), the new, now-`NOT NULL` inventory columns are filled with the
-        same defaults `0006_inventory.py`'s data migration applies to a
-        legacy row (see that migration's own docstring): `label` defaults
-        to the apartment id itself, `state` to `ApartmentState.OCCUPIED`,
-        `heating_circuits` to `0`, `pilot_mode` to `False`, no property.
-        An apartment created *through* `create_apartment` first is
-        unaffected -- this only ever fills in a row that did not exist yet.
-        """
-
-        digest = hash_token(token)
-        with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
-            if record is None:
-                session.add(
-                    ApartmentRecord(
-                        id=apartment_id,
-                        token_hash=digest,
-                        label=apartment_id,
-                        state="occupied",
-                        heating_circuits=0,
-                        pilot_mode=False,
-                    )
-                )
-            else:
-                record.token_hash = digest
-
     def get_apartment_token_hash(self, apartment_id: str) -> str | None:
         """Looks up the stored token hash, or `None` for an unknown apartment."""
 
@@ -1833,7 +1815,7 @@ class Storage:
     def get_apartment_label(self, apartment_id: str) -> str | None:
         """The apartment's `label`, or `None` if the apartment does not
         exist (P4.1). `label` is `NOT NULL` for every row that exists (see
-        `create_apartment`/`set_apartment_token`/`0006_inventory.py`'s
+        `create_apartment`/`0006_inventory.py`'s
         backfill) -- `None` from this method is therefore unambiguous
         "unknown apartment", used by `fleet/ui_apartment.py::
         build_apartment_detail` for its own existence check now that
@@ -4769,23 +4751,6 @@ class Storage:
                 )
             ) or 0
 
-    def has_open_alarm_for_apartment(self, apartment_id: str) -> bool:
-        """Whether any alarm of `apartment_id` is still open -- independent of
-        which page of the alarm list is on screen."""
-
-        with self.session() as session:
-            return (
-                session.scalar(
-                    select(AlarmRecord.id)
-                    .where(
-                        AlarmRecord.apartment_id == apartment_id,
-                        AlarmRecord.cleared_at.is_(None),
-                    )
-                    .limit(1)
-                )
-                is not None
-            )
-
     def count_alarms_for_apartment(self, apartment_id: str) -> int:
         """Total of the rows `list_alarms_for_apartment` pages through."""
 
@@ -5140,18 +5105,6 @@ class Storage:
             session.expunge_all()
             return rows
 
-    def list_apartments_by_property(self, property_id: int) -> list[ApartmentRecord]:
-        with self.session() as session:
-            rows = list(
-                session.scalars(
-                    select(ApartmentRecord)
-                    .where(ApartmentRecord.property_id == property_id)
-                    .order_by(ApartmentRecord.id)
-                ).all()
-            )
-            session.expunge_all()
-            return rows
-
     def update_apartment(
         self,
         apartment_id: str,
@@ -5257,7 +5210,7 @@ class Storage:
 
         with self.session() as session:
             if session.get(DeviceRecord, device_id) is not None:
-                raise ValueError(f"Device {device_id!r} already exists.")
+                raise DeviceExistsError(f"Device {device_id!r} already exists.")
             record = DeviceRecord(
                 id=device_id,
                 model=model,
@@ -5316,63 +5269,6 @@ class Storage:
         if assignment is None:
             return None
         return self.get_device(assignment.device_id)
-
-    def create_assignment(
-        self,
-        device_id: str,
-        apartment_id: str,
-        started_at: datetime,
-        reason: str,
-        ui_username: str,
-    ) -> AssignmentRecord:
-        """Opens a new assignment (section 20.1/20.2) -- **not otherwise
-        used by any P4.1 route** (assigning a device is P4.2's "confirm
-        device registration" flow, "no release without a confirmed
-        verification code", section 20.3); provided here so the partial
-        unique indexes from `0006_inventory.py` (at most one open
-        assignment per apartment, at most one per device) have a Storage
-        entry point to be tested against directly, including under
-        concurrent/overlapping calls (see `tests/test_storage.py`).
-
-        A violation of either partial unique index (the apartment or the
-        device already has an open assignment) raises `ValueError`, not an
-        uncaught `IntegrityError` -- the caller (a future P4.2 route) can
-        turn that into its own "already assigned" response.
-        """
-
-        if not reason.strip():
-            raise ValueError("A reason is required to open an assignment.")
-
-        with self.session() as session:
-            record = AssignmentRecord(
-                device_id=device_id,
-                apartment_id=apartment_id,
-                started_at=naive_utc(started_at),
-                ended_at=None,
-                reason=reason,
-            )
-            session.add(record)
-            try:
-                session.flush()
-            except IntegrityError as error:
-                session.rollback()
-                raise ValueError(
-                    f"Apartment {apartment_id!r} or device {device_id!r} already has an "
-                    "open assignment."
-                ) from error
-            self._write_inventory_audit_log(
-                session,
-                ui_username=ui_username,
-                entity_type="assignment",
-                entity_id=f"{apartment_id}:{device_id}",
-                action="assigned",
-                reason=reason,
-                before=None,
-                after={"device_id": device_id, "apartment_id": apartment_id},
-            )
-            session.refresh(record)
-            session.expunge(record)
-            return record
 
     def list_audit_log_for_entity(
         self, entity_type: str, entity_id: str
@@ -6198,68 +6094,14 @@ class Storage:
         applies unchanged here, only the table and its key differ.
         """
 
-        normalized_now = naive_utc(now)
-        window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
-        new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
-        fresh_window_over_threshold = 1 > throttle_threshold
-
-        with self.session() as session:
-            insert_values: dict[str, object] = {
-                "ip": ip,
-                "purpose": purpose,
-                "failures": 0,
-                "window_started_at": normalized_now,
-                "blocked_until": None,
-            }
-            insert_skip_duplicates(
-                session, DeviceRegistrationThrottleRecord, insert_values, ["ip", "purpose"]
-            )
-
-            currently_blocked = and_(
-                DeviceRegistrationThrottleRecord.blocked_until.is_not(None),
-                DeviceRegistrationThrottleRecord.blocked_until > normalized_now,
-            )
-            window_lapsed = DeviceRegistrationThrottleRecord.window_started_at < window_deadline
-            crosses_threshold_in_place = (
-                DeviceRegistrationThrottleRecord.failures + 1
-            ) > throttle_threshold
-
-            new_failures = case(
-                (currently_blocked, DeviceRegistrationThrottleRecord.failures),
-                (window_lapsed, 1),
-                else_=DeviceRegistrationThrottleRecord.failures + 1,
-            )
-            new_window_started_at = case(
-                (currently_blocked, DeviceRegistrationThrottleRecord.window_started_at),
-                (window_lapsed, normalized_now),
-                else_=DeviceRegistrationThrottleRecord.window_started_at,
-            )
-            window_lapsed_blocks = new_blocked_until if fresh_window_over_threshold else None
-            new_blocked_until_expr = case(
-                (currently_blocked, DeviceRegistrationThrottleRecord.blocked_until),
-                (window_lapsed, window_lapsed_blocks),
-                (crosses_threshold_in_place, new_blocked_until),
-                else_=DeviceRegistrationThrottleRecord.blocked_until,
-            )
-
-            row = guarded_update(
-                session,
-                DeviceRegistrationThrottleRecord,
-                [
-                    DeviceRegistrationThrottleRecord.ip == ip,
-                    DeviceRegistrationThrottleRecord.purpose == purpose,
-                ],
-                dict(
-                    failures=new_failures,
-                    window_started_at=new_window_started_at,
-                    blocked_until=new_blocked_until_expr,
-                ),
-                [DeviceRegistrationThrottleRecord.failures],
-            )
-            if row is None:  # pragma: no cover -- the insert above guarantees a row
-                return True
-            resulting_failures = row[0]
-            return bool(resulting_failures <= throttle_threshold)
+        return self._reserve_throttle(
+            DeviceRegistrationThrottleRecord,
+            {"ip": ip, "purpose": purpose},
+            now,
+            throttle_threshold,
+            throttle_window_s,
+            throttle_duration_s,
+        )
 
     def release_registration_throttle(self, ip: str, purpose: str, now: datetime) -> None:
         """Gives back one reserved attempt slot for `(ip, purpose)` after a
@@ -6275,26 +6117,9 @@ class Storage:
         docstring.
         """
 
-        del now
-        with self.session() as session:
-            session.execute(
-                update(DeviceRegistrationThrottleRecord)
-                .where(
-                    DeviceRegistrationThrottleRecord.ip == ip,
-                    DeviceRegistrationThrottleRecord.purpose == purpose,
-                )
-                .values(
-                    # Portable "max(failures - 1, 0)": a two-argument `max()` is
-                    # scalar only on SQLite (PostgreSQL/MariaDB: aggregate).
-                    failures=case(
-                        (
-                            DeviceRegistrationThrottleRecord.failures > 0,
-                            DeviceRegistrationThrottleRecord.failures - 1,
-                        ),
-                        else_=0,
-                    )
-                )
-            )
+        self._release_throttle(
+            DeviceRegistrationThrottleRecord, {"ip": ip, "purpose": purpose}, now
+        )
 
     def assign_registration_external_id(
         self, device_id: str, now: datetime
@@ -7256,8 +7081,19 @@ class Storage:
             )
             session.add(record)
             session.flush()
+            self._drop_stale_passkeys(session, record.id)
             session.expunge(record)
             return record
+
+    @staticmethod
+    def _drop_stale_passkeys(session: Session, user_id: int) -> None:
+        """A new account never inherits passkeys: rows left behind by an
+        account deleted before `remove_ui_user` cleaned up after itself would
+        otherwise log in the next holder of the (reused) account id."""
+
+        session.execute(
+            delete(WebauthnCredentialRecord).where(WebauthnCredentialRecord.user_id == user_id)
+        )
 
     # -- ui roles and permissions (F11) --------------------------------------
 
@@ -7307,48 +7143,6 @@ class Storage:
                 )
             ).all()
         return parse_permissions(names) | {Permission.VIEW}
-
-    def set_ui_role_permissions(self, role_id: int, permissions: Iterable[Permission]) -> None:
-        with self.session() as session:
-            session.execute(
-                delete(UiRolePermissionRecord).where(UiRolePermissionRecord.role_id == role_id)
-            )
-            for permission in {*permissions, Permission.VIEW}:
-                session.add(UiRolePermissionRecord(role_id=role_id, permission=permission.value))
-
-    def delete_ui_role(self, role_id: int) -> bool:
-        """Deletes a role unless an account or an open invitation still uses
-        it (returns `False` then). Permission rows are removed explicitly:
-        SQLite does not enforce `ON DELETE CASCADE` without a pragma."""
-
-        with self.session() as session:
-            in_use = session.scalar(
-                select(func.count())
-                .select_from(UiUserRecord)
-                .where(UiUserRecord.role_id == role_id)
-            )
-            pending = session.scalar(
-                select(func.count())
-                .select_from(UiInvitationRecord)
-                .where(UiInvitationRecord.role_id == role_id, UiInvitationRecord.used_at.is_(None))
-            )
-            if in_use or pending:
-                return False
-            session.execute(
-                delete(UiRolePermissionRecord).where(UiRolePermissionRecord.role_id == role_id)
-            )
-            session.execute(delete(UiInvitationRecord).where(UiInvitationRecord.role_id == role_id))
-            result = cast(
-                CursorResult[Any],
-                session.execute(delete(UiRoleRecord).where(UiRoleRecord.id == role_id)),
-            )
-            return result.rowcount == 1
-
-    def set_ui_user_role(self, user_id: int, role_id: int) -> None:
-        with self.session() as session:
-            session.execute(
-                update(UiUserRecord).where(UiUserRecord.id == user_id).values(role_id=role_id)
-            )
 
     # -- ui administration with transactional lock-out protection (F11) ------
     #
@@ -7443,8 +7237,11 @@ class Storage:
 
     @_busy_outcome
     def remove_ui_user(self, user_id: int, now: datetime) -> AdminOutcome:
-        """Deletes an account and its sessions, unless it is the last usable
-        `users.manage` holder."""
+        """Deletes an account, its sessions and its passkeys, unless it is the
+        last usable `users.manage` holder. The passkeys must go with it: the
+        credential table has no foreign key, and since the passkey login
+        (card 9F48F785) finds the account *from* the passkey, a leftover
+        passkey would log in whoever later receives the same account id."""
 
         moment = naive_utc(now)
         with self.session() as session:
@@ -7453,6 +7250,9 @@ class Storage:
                 return AdminOutcome.USER_NOT_FOUND
             before = self._usable_manager_count(session, moment)
             session.execute(delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id))
+            session.execute(
+                delete(WebauthnCredentialRecord).where(WebauthnCredentialRecord.user_id == user_id)
+            )
             session.execute(delete(UiUserRecord).where(UiUserRecord.id == user_id))
             session.flush()
             if before > 0 and self._usable_manager_count(session, moment) == 0:
@@ -7528,7 +7328,9 @@ class Storage:
     def delete_ui_role_checked(self, role_id: int) -> AdminOutcome:
         """Deletes an unused role; `ROLE_IN_USE` while an account or an open
         invitation still has it. Checked and deleted in one transaction, so
-        a concurrent assignment cannot slip in between."""
+        a concurrent assignment cannot slip in between. Permission rows are
+        removed explicitly: SQLite does not enforce `ON DELETE CASCADE`
+        without a pragma."""
 
         with self.session() as session:
             self._begin_exclusive(session)
@@ -7626,16 +7428,12 @@ class Storage:
                 session.expunge(record)
             return record
 
-    def mark_ui_invitation_used(self, invitation_id: int, now: datetime) -> bool:
+    @staticmethod
+    def _consume_invitation(session: Session, invitation_id: int, now: datetime) -> bool:
         """Atomically consumes an invitation: `True` for exactly one caller
         (`UPDATE ... WHERE used_at IS NULL`, rowcount 1), `False` for every
         concurrent or later one."""
 
-        with self.session() as session:
-            return self._consume_invitation(session, invitation_id, now)
-
-    @staticmethod
-    def _consume_invitation(session: Session, invitation_id: int, now: datetime) -> bool:
         result = cast(
             CursorResult[Any],
             session.execute(
@@ -7686,6 +7484,7 @@ class Storage:
                 session.flush()
                 record.totp_secret = encrypt_totp_secret(totp_secret, record.id, key)
                 session.flush()
+                self._drop_stale_passkeys(session, record.id)
                 session.expunge(record)
                 return record
         except IntegrityError:
@@ -7726,6 +7525,14 @@ class Storage:
             if record is not None:
                 session.expunge(record)
             return record
+
+    def count_ui_users(self) -> int:
+        """Number of UI accounts. Zero only on a fresh installation: the
+        login page then says that the first account still has to be created
+        on the server instead of greeting somebody who cannot exist."""
+
+        with self.session() as session:
+            return session.scalar(select(func.count()).select_from(UiUserRecord)) or 0
 
     def get_ui_user_by_id(self, user_id: int) -> UiUserRecord | None:
         with self.session() as session:
@@ -7862,7 +7669,9 @@ class Storage:
             )
             return True
 
-    def record_ui_login_success(self, user_id: int, totp_step: int) -> bool:
+    def record_ui_login_success(
+        self, user_id: int, totp_step: int, *, expected_secret: str | None = None,
+    ) -> bool:
         """Atomically resets the failure counter and any lock, and records
         `totp_step` as the new TOTP replay watermark -- but **only** if
         `totp_step` is strictly newer than whatever is already stored
@@ -7911,8 +7720,25 @@ class Storage:
             # (no `rowcount`) even for a Core UPDATE, which always actually
             # returns a `CursorResult` at runtime -- narrowed explicitly
             # rather than silencing the check.
-            result = cast(CursorResult[Any], session.execute(statement))
-            return bool(result.rowcount and result.rowcount > 0)
+            def write(secret: str | None) -> bool:
+                checked = statement
+                if secret is not None:
+                    checked = statement.where(UiUserRecord.totp_secret == secret)
+                result = cast(CursorResult[Any], session.execute(checked))
+                return bool(result.rowcount and result.rowcount > 0)
+
+            if write(expected_secret):
+                return True
+            if expected_secret is None:
+                return False
+            # The same secret under the new key (`rotate-totp-key` in between) still counts.
+            current = session.scalar(
+                select(UiUserRecord.totp_secret).where(UiUserRecord.id == user_id)
+            )
+            return (
+                current is not None and current != expected_secret
+                and same_totp_secret(current, expected_secret, user_id) and write(current)
+            )
 
     def set_ui_user_totp_secret(self, user_id: int, totp_secret: str) -> None:
         """`fleet.admin reset-totp` -- also clears `last_totp_step` (a step
@@ -7928,6 +7754,19 @@ class Storage:
                 record.locked_until = None
                 record.failure_window_started_at = None
 
+    def replace_ui_user_totp_ciphertext(self, user_id: int, old: str, new: str) -> bool:
+        """`rotate-totp-key`: the same secret under another key. Replaces only
+        the ciphertext it read (a change made meanwhile by the running service
+        wins) and leaves lock, failure count and replay protection alone."""
+
+        with self.session() as session:
+            result = session.execute(
+                update(UiUserRecord)
+                .where(UiUserRecord.id == user_id, UiUserRecord.totp_secret == old)
+                .values(totp_secret=new)
+            )
+            return bool(cast("CursorResult[Any]", result).rowcount)
+
     def unlock_ui_user(self, user_id: int) -> None:
         """`fleet.admin unlock` -- also resets the failure counter and
         window start, not only `locked_until`, so the account is not one
@@ -7940,28 +7779,7 @@ class Storage:
                 record.failed_attempts = 0
                 record.failure_window_started_at = None
 
-    def delete_ui_user(self, user_id: int) -> None:
-        with self.session() as session:
-            record = session.get(UiUserRecord, user_id)
-            if record is not None:
-                session.delete(record)
-            session.execute(delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id))
-
     # -- per-IP login throttle (P3.0 round 3) -------------------------------------
-
-    def is_ip_login_blocked(self, ip: str, now: datetime) -> bool:
-        """Read-only status check for the per-client-IP throttle (P3.0
-        round 3) -- **not** part of the request path any more (round 4:
-        see `reserve_ip_login_attempt` for why a separate check-then-act
-        read was itself a race). Kept as a plain read for inspection/tests
-        and any future admin/status view; never call this to decide
-        whether a login attempt may proceed."""
-
-        with self.session() as session:
-            record = session.get(UiLoginThrottleRecord, ip)
-            if record is None or record.blocked_until is None:
-                return False
-            return naive_utc(now) < record.blocked_until
 
     def reserve_ip_login_attempt(
         self,
@@ -7979,7 +7797,7 @@ class Storage:
         `throttle_threshold`, i.e. whether *this* request is allowed to
         proceed at all.
 
-        **The bug this replaces:** round 3's `is_ip_login_blocked` (a
+        **The bug this replaces:** round 3's status read (a
         read) followed by `record_ip_login_failure` (a write, only *after*
         `authenticate` had already failed) left a wide-open check-then-act
         window -- any number of concurrent requests could all read "not
@@ -8024,67 +7842,14 @@ class Storage:
         way "your account got locked" does.
         """
 
-        normalized_now = naive_utc(now)
-        window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
-        new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
-        # A threshold of 0 (degenerate, "block everything") means even a
-        # fresh window's first attempt (failures=1) is already over it --
-        # a plain Python `bool`, not a SQL comparison, since `throttle_
-        # threshold` is a fixed argument to this call, never a column value
-        # that could itself be raced.
-        fresh_window_over_threshold = 1 > throttle_threshold
-
-        with self.session() as session:
-            insert_values: dict[str, object] = {
-                "ip": ip,
-                "failures": 0,
-                "window_started_at": normalized_now,
-                "blocked_until": None,
-            }
-            insert_skip_duplicates(session, UiLoginThrottleRecord, insert_values, ["ip"])
-
-            currently_blocked = and_(
-                UiLoginThrottleRecord.blocked_until.is_not(None),
-                UiLoginThrottleRecord.blocked_until > normalized_now,
-            )
-            window_lapsed = UiLoginThrottleRecord.window_started_at < window_deadline
-            crosses_threshold_in_place = (
-                UiLoginThrottleRecord.failures + 1
-            ) > throttle_threshold
-
-            new_failures = case(
-                (currently_blocked, UiLoginThrottleRecord.failures),
-                (window_lapsed, 1),
-                else_=UiLoginThrottleRecord.failures + 1,
-            )
-            new_window_started_at = case(
-                (currently_blocked, UiLoginThrottleRecord.window_started_at),
-                (window_lapsed, normalized_now),
-                else_=UiLoginThrottleRecord.window_started_at,
-            )
-            window_lapsed_blocks = new_blocked_until if fresh_window_over_threshold else None
-            new_blocked_until_expr = case(
-                (currently_blocked, UiLoginThrottleRecord.blocked_until),
-                (window_lapsed, window_lapsed_blocks),
-                (crosses_threshold_in_place, new_blocked_until),
-                else_=UiLoginThrottleRecord.blocked_until,
-            )
-
-            row = guarded_update(
-                session,
-                UiLoginThrottleRecord,
-                [UiLoginThrottleRecord.ip == ip],
-                dict(
-                    failures=new_failures,
-                    window_started_at=new_window_started_at,
-                    blocked_until=new_blocked_until_expr,
-                ),
-                [UiLoginThrottleRecord.failures],
-            )
-            if row is None:  # pragma: no cover -- the insert above guarantees a row
-                return True
-            resulting_failures = row[0]
-            return bool(resulting_failures <= throttle_threshold)
+        return self._reserve_throttle(
+            UiLoginThrottleRecord,
+            {"ip": ip},
+            now,
+            throttle_threshold,
+            throttle_window_s,
+            throttle_duration_s,
+        )
 
     def release_ip_login_attempt(self, ip: str, now: datetime) -> None:
         """Gives back one reserved attempt slot after a request that went
@@ -8113,20 +7878,248 @@ class Storage:
         in the computation itself -- the decrement is unconditional.
         """
 
+        self._release_throttle(UiLoginThrottleRecord, {"ip": ip}, now)
+
+    # -- the one implementation behind both per-IP throttles -----------------------
+
+    def _reserve_throttle(
+        self,
+        model: type[UiLoginThrottleRecord] | type[DeviceRegistrationThrottleRecord],
+        key: dict[str, str],
+        now: datetime,
+        throttle_threshold: int,
+        throttle_window_s: float,
+        throttle_duration_s: float,
+    ) -> bool:
+        """Shared body of `reserve_ip_login_attempt` and
+        `reserve_registration_throttle`: only the table (`model`) and its
+        primary key (`key`, column name -> value) differ. See
+        `reserve_ip_login_attempt` for the reasoning.
+        """
+
+        normalized_now = naive_utc(now)
+        window_deadline = normalized_now - timedelta(seconds=throttle_window_s)
+        new_blocked_until = normalized_now + timedelta(seconds=throttle_duration_s)
+        # A threshold of 0 (degenerate, "block everything") means even a
+        # fresh window's first attempt (failures=1) is already over it --
+        # a plain Python `bool`, not a SQL comparison, since `throttle_
+        # threshold` is a fixed argument to this call, never a column value
+        # that could itself be raced.
+        fresh_window_over_threshold = 1 > throttle_threshold
+
+        with self.session() as session:
+            insert_values: dict[str, object] = {
+                **key,
+                "failures": 0,
+                "window_started_at": normalized_now,
+                "blocked_until": None,
+            }
+            insert_skip_duplicates(session, model, insert_values, list(key))
+
+            currently_blocked = and_(
+                model.blocked_until.is_not(None),
+                model.blocked_until > normalized_now,
+            )
+            window_lapsed = model.window_started_at < window_deadline
+            crosses_threshold_in_place = (model.failures + 1) > throttle_threshold
+
+            new_failures = case(
+                (currently_blocked, model.failures),
+                (window_lapsed, 1),
+                else_=model.failures + 1,
+            )
+            new_window_started_at = case(
+                (currently_blocked, model.window_started_at),
+                (window_lapsed, normalized_now),
+                else_=model.window_started_at,
+            )
+            window_lapsed_blocks = new_blocked_until if fresh_window_over_threshold else None
+            new_blocked_until_expr = case(
+                (currently_blocked, model.blocked_until),
+                (window_lapsed, window_lapsed_blocks),
+                (crosses_threshold_in_place, new_blocked_until),
+                else_=model.blocked_until,
+            )
+
+            row = guarded_update(
+                session,
+                model,
+                [getattr(model, column) == value for column, value in key.items()],
+                dict(
+                    failures=new_failures,
+                    window_started_at=new_window_started_at,
+                    blocked_until=new_blocked_until_expr,
+                ),
+                [model.failures],
+            )
+            if row is None:  # pragma: no cover -- the insert above guarantees a row
+                return True
+            resulting_failures = row[0]
+            return bool(resulting_failures <= throttle_threshold)
+
+    def _release_throttle(
+        self,
+        model: type[UiLoginThrottleRecord] | type[DeviceRegistrationThrottleRecord],
+        key: dict[str, str],
+        now: datetime,
+    ) -> None:
+        """Shared body of `release_ip_login_attempt` and
+        `release_registration_throttle`; see the former for the semantics
+        (floored at 0, leaves window and block untouched, safe on a missing row).
+        """
+
         del now
         with self.session() as session:
             session.execute(
-                update(UiLoginThrottleRecord)
-                .where(UiLoginThrottleRecord.ip == ip)
+                update(model)
+                .where(*[getattr(model, column) == value for column, value in key.items()])
                 .values(
                     # Portable "max(failures - 1, 0)": a two-argument `max()` is
                     # scalar only on SQLite (PostgreSQL/MariaDB: aggregate).
-                    failures=case(
-                        (UiLoginThrottleRecord.failures > 0, UiLoginThrottleRecord.failures - 1),
-                        else_=0,
-                    )
+                    failures=case((model.failures > 0, model.failures - 1), else_=0)
                 )
             )
+
+    # -- server settings -------------------------------------------------------
+
+    def fleet_settings(self, names: Collection[str]) -> dict[str, str]:
+        with self.session() as session:
+            rows = session.scalars(
+                select(FleetSettingRecord).where(FleetSettingRecord.name.in_(names))
+            )
+            return {row.name: row.value for row in rows}
+
+    def change_fleet_settings(
+        self, changes: dict[str, str | None],
+        validate: Callable[[dict[str, str], dict[str, str]], None] | None = None,
+    ) -> None:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            values = {row.name: row for row in session.scalars(select(FleetSettingRecord))}
+            previous = {name: row.value for name, row in values.items()}
+            candidate = previous.copy()
+            for name, value in changes.items():
+                if value is None:
+                    candidate.pop(name, None)
+                else:
+                    candidate[name] = value
+            if validate is not None:
+                validate(previous, candidate)
+            for name, value in changes.items():
+                row = values.get(name)
+                if value is None:
+                    if row is not None:
+                        session.delete(row)
+                elif row is None:
+                    session.add(FleetSettingRecord(name=name, value=value))
+                else:
+                    row.value = value
+
+    # -- own account -----------------------------------------------------------
+
+    def update_ui_profile(self, user_id: int, display_name: str, email: str) -> None:
+        with self.session() as session:
+            user = session.get(UiUserRecord, user_id)
+            if user is not None:
+                user.display_name = display_name or None
+                user.email = email or None
+
+    def change_ui_password(
+        self, user_id: int, session_id: int, previous_hash: str, new_hash: str
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            user = session.get(UiUserRecord, user_id)
+            current = session.get(UiSessionRecord, session_id)
+            if (
+                user is None or user.password_hash != previous_hash
+                or current is None or current.user_id != user_id
+            ):
+                return False
+            user.password_hash = new_hash
+            session.execute(delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id))
+            return True
+
+    def mark_ui_reauthenticated(
+        self, user_id: int, session_id: int, now: datetime, expected_secret: str
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            record = session.get(UiSessionRecord, session_id)
+            user = session.get(UiUserRecord, user_id)
+            if (
+                record is None or record.user_id != user_id
+                or user is None or not same_totp_secret(user.totp_secret, expected_secret, user_id)
+            ):
+                return False
+            record.reauthenticated_at = naive_utc(now)
+            record.pending_totp_secret = None
+            return True
+
+    def stage_ui_totp(
+        self, user_id: int, session_id: int, encrypted: str | None, fresh_since: datetime
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            current = session.get(UiSessionRecord, session_id)
+            if (
+                current is None or current.user_id != user_id
+                or current.reauthenticated_at is None
+                or current.reauthenticated_at < fresh_since
+            ):
+                return False
+            if encrypted is None or current.pending_totp_secret is None:
+                current.pending_totp_secret = encrypted
+            return True
+
+    def replace_ui_totp(
+        self, user_id: int, session_id: int, pending: str, fresh_since: datetime,
+        encrypted: str, step: int,
+    ) -> bool:
+        with self.session() as session:
+            self._begin_exclusive(session)
+            current = session.get(UiSessionRecord, session_id)
+            user = session.get(UiUserRecord, user_id)
+            if (
+                user is None or current is None or current.user_id != user_id
+                or current.pending_totp_secret != pending
+                or current.reauthenticated_at is None
+                or current.reauthenticated_at < fresh_since
+            ):
+                return False
+            user.totp_secret = encrypted
+            user.last_totp_step = step
+            session.execute(
+                update(UiSessionRecord)
+                .where(UiSessionRecord.user_id == user_id)
+                .values(pending_totp_secret=None, reauthenticated_at=None)
+            )
+            return True
+
+    def list_active_ui_sessions(
+        self, user_id: int, now: datetime, idle_timeout_s: float
+    ) -> list[UiSessionRecord]:
+        at = naive_utc(now)
+        with self.session() as session:
+            rows = list(session.scalars(
+                select(UiSessionRecord)
+                .where(
+                    UiSessionRecord.user_id == user_id, UiSessionRecord.expires_at >= at,
+                    UiSessionRecord.last_seen_at >= at - timedelta(seconds=idle_timeout_s),
+                )
+                .order_by(UiSessionRecord.last_seen_at.desc(), UiSessionRecord.id.desc())
+            ))
+            session.expunge_all()
+            return rows
+
+    def revoke_ui_sessions(self, user_id: int, *, session_id: int, others: bool = False) -> int:
+        target = UiSessionRecord.id != session_id if others else UiSessionRecord.id == session_id
+        with self.session() as session:
+            self._begin_exclusive(session)
+            result = cast(CursorResult[Any], session.execute(
+                delete(UiSessionRecord).where(UiSessionRecord.user_id == user_id, target)
+            ))
+            return result.rowcount
 
     # -- ui sessions (P3.0) -------------------------------------------------------
 
@@ -8137,9 +8130,21 @@ class Storage:
         csrf_token: str,
         now: datetime,
         absolute_lifetime_s: float,
-    ) -> None:
+        *,
+        user_agent: str | None = None,
+        expected_credentials: tuple[str, str] | None = None,
+    ) -> bool:
         normalized_now = naive_utc(now)
         with self.session() as session:
+            if expected_credentials is not None:
+                self._begin_exclusive(session)
+                user = session.get(UiUserRecord, user_id)
+                if (
+                    user is None or user.password_hash != expected_credentials[0]
+                    or not same_totp_secret(user.totp_secret, expected_credentials[1], user_id)
+                    or (user.locked_until is not None and user.locked_until >= MANUAL_LOCK_UNTIL)
+                ):
+                    return False
             session.add(
                 UiSessionRecord(
                     token_hash=token_hash,
@@ -8148,8 +8153,10 @@ class Storage:
                     created_at=normalized_now,
                     expires_at=normalized_now + timedelta(seconds=absolute_lifetime_s),
                     last_seen_at=normalized_now,
+                    user_agent=user_agent,
                 )
             )
+            return True
 
     def get_ui_session_by_token_hash(self, token_hash: str) -> UiSessionRecord | None:
         with self.session() as session:
@@ -8639,18 +8646,6 @@ class Storage:
                 .order_by(ExternalBackupRecord.created_at.desc(), ExternalBackupRecord.id.desc())
             ).all()
             return [self._external_backup_summary(row) for row in rows]
-
-    def get_external_backup(self, instance_id: int, backup_id: str) -> BackupSummary | None:
-        """`None` for an unknown id *and* for one of another instance."""
-
-        with self.session() as session:
-            row = session.scalar(
-                select(ExternalBackupRecord).where(
-                    ExternalBackupRecord.instance_id == instance_id,
-                    ExternalBackupRecord.backup_id == backup_id,
-                )
-            )
-            return None if row is None else self._external_backup_summary(row)
 
     def get_external_backup_storage_path(self, instance_id: int, backup_id: str) -> str | None:
         with self.session() as session:

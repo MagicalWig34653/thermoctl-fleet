@@ -32,7 +32,12 @@ from fleet.ui_inventory import (
     build_inventory_view,
 )
 from protocol.inventory import ApartmentState, DeviceLifecycle
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import (
+    assign_device,
+    ensure_admin_role,
+    set_apartment_token,
+    store_encrypted_totp_secret,
+)
 
 USERNAME = "landlord"
 
@@ -111,7 +116,7 @@ def test_build_inventory_view_lists_an_apartment_without_a_property_separately(
     # Simulates a legacy row (0006_inventory.py's own backfill: property_id
     # stays NULL for a pre-P4.1 apartment) via the same helper P1.1-P3.x
     # tests already use.
-    storage.set_apartment_token("house7-a04", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "house7-a04", secrets.token_urlsafe(32))
 
     view = build_inventory_view(storage, None)
 
@@ -140,9 +145,7 @@ def test_build_inventory_view_shows_the_current_device_for_an_apartment(
         image_version="2026.1",
         watchdog_version="0.1.0",
     )
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-1", "house7-a03")
 
     view = build_inventory_view(storage, None)
 
@@ -1349,29 +1352,20 @@ def _make_apartment_with_device(
 ) -> None:
     """Mirrors `tests/test_storage.py::_make_apartment_with_device` --
     a fully commissioned apartment with an `in_service` device and an open
-    assignment (P4.2/P4.2b are not built yet, so this package's own tests
-    reach into `DeviceRecord.state` directly for a state P4.1 has no route
-    to set, the same way this file's own filter tests already do)."""
-
-    from fleet.storage import DeviceRecord
+    assignment, reached over the real path (`assign_device`: prepare,
+    report, confirm)."""
 
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(
         apartment_id, property_id=property_.id, label="A", floor=None, orientation=None,
         state="occupied", heating_circuits=1, pilot_mode=False,
     )
-    storage.set_apartment_token(apartment_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment_id, secrets.token_urlsafe(32))
     storage.register_device(
         device_id, model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    with storage.session() as session:
-        record = session.get(DeviceRecord, device_id)
-        assert record is not None
-        record.state = "in_service"
-    storage.create_assignment(
-        device_id, apartment_id, datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, device_id, apartment_id)
 
 
 def test_replace_device_form_unauthenticated_redirects_to_login(client: TestClient) -> None:
@@ -1587,20 +1581,12 @@ def test_replace_device_submit_old_token_gets_403_on_a_real_heartbeat(
         "house7-a03", property_id=property_.id, label="A", floor=None, orientation=None,
         state="occupied", heating_circuits=1, pilot_mode=False,
     )
-    storage.set_apartment_token("house7-a03", old_token)
+    set_apartment_token(storage, "house7-a03", old_token)
     storage.register_device(
         "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
         image_version="2026.1", watchdog_version="0.1.0",
     )
-    from fleet.storage import DeviceRecord
-
-    with storage.session() as session:
-        record = session.get(DeviceRecord, "sn-1")
-        assert record is not None
-        record.state = "in_service"
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-1", "house7-a03")
     assert storage.get_apartment_token_hash("house7-a03") == hash_token(old_token)
 
     csrf_token = _login_and_get_csrf(
@@ -1775,6 +1761,7 @@ def test_replace_device_submit_missing_expected_assignment_id_rerenders_with_a_m
     docstring)."""
 
     _make_apartment_with_device(storage)
+    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/apartments/house7-a03/replace-device"
     )
@@ -1790,7 +1777,9 @@ def test_replace_device_submit_missing_expected_assignment_id_rerenders_with_a_m
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+        e.id for e in device_log_before
+    ]
 
 
 def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with_a_message(
@@ -1800,6 +1789,7 @@ def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with
     integer -- e.g. a tampered hidden field."""
 
     _make_apartment_with_device(storage)
+    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/apartments/house7-a03/replace-device"
     )
@@ -1820,7 +1810,9 @@ def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+        e.id for e in device_log_before
+    ]
 
 
 def test_device_state_submit_wrong_csrf_is_403(
@@ -2054,3 +2046,98 @@ def test_replace_device_templates_have_no_inline_style_or_script() -> None:
     assert "<style" not in text
     assert "<script" not in text
     assert "style=" not in text
+
+
+# -- Registering a base station needs less typing (card F7C96276, M10) ------------
+
+
+def _register_form(client: TestClient) -> str:
+    return client.get("/ui/inventory?bereich=basisstationen").text
+
+
+def test_register_form_has_a_date_field_set_to_today(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = _register_form(client)
+    today = date.today().isoformat()
+    field = 'type="date" id="device_acquisition_date" name="acquisition_date" required'
+    assert f'{field} value="{today}"' in page
+    assert "JJJJ-MM-TT" not in page
+
+
+def test_register_form_starts_with_the_values_of_the_newest_device(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    for number, version in ((1, "2026.1"), (2, "2026.3")):
+        storage.register_device(
+            f"sn-{number}",
+            model="Pi 5",
+            acquisition_date=date(2026, number, 1),
+            image_version=version,
+            watchdog_version=f"0.{number}.0",
+        )
+    _login_and_get_csrf(client, password, totp_secret)
+    page = _register_form(client)
+    assert 'name="model" required value="Pi 5"' in page
+    assert re.search(r'name="image_version"[^>]* value="2026\.3"', page)
+    assert re.search(r'name="watchdog_version"[^>]* value="0\.2\.0"', page)
+
+
+def test_empty_setup_page_says_where_to_start(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory?bereich=objekte").text
+    assert "Gut eingerichtet." not in page
+    assert "Hier fängt die Einrichtung an." in page
+    assert "Legen Sie zuerst eine Liegenschaft an" in page
+
+
+def test_setup_page_with_a_property_keeps_its_heading(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.create_property("P", "x")
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory?bereich=objekte").text
+    assert "Gut eingerichtet." in page
+    assert "Hier fängt die Einrichtung an." not in page
+
+
+def test_register_form_is_empty_for_the_first_device(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _login_and_get_csrf(client, password, totp_secret)
+    page = _register_form(client)
+    assert 'name="model" required value=""' in page
+
+
+def test_registering_a_known_id_again_explains_it_in_german(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.register_device(
+        "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
+        image_version="2026.1", watchdog_version="0.1.0",
+    )
+    csrf_token = _login_and_get_csrf(client, password, totp_secret)
+    response = client.post(
+        "/ui/inventory/devices",
+        data={"id": "sn-1", "model": "Pi 5", "acquisition_date": "2026-01-15",
+              "image_version": "2026.1", "watchdog_version": "0.1.0", "csrf_token": csrf_token},
+    )
+    assert response.status_code == 400
+    assert "Diese Hardware-ID ist schon registriert" in response.text
+    assert "already exists" not in response.text
+
+
+def test_prepare_page_shows_the_state_in_german(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    storage.register_device(
+        "sn-1", model="Pi 5", acquisition_date=date(2026, 1, 1),
+        image_version="2026.1", watchdog_version="0.1.0",
+    )
+    _login_and_get_csrf(client, password, totp_secret)
+    page = client.get("/ui/inventory/devices/sn-1/prepare").text
+    assert f"Zustand: {DEVICE_LIFECYCLE_LABELS['registered']}" in page
+    assert "Zustand: registered" not in page

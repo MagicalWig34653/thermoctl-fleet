@@ -133,7 +133,7 @@ class FaultDisplay:
 
 # UI-redesign stage 1 (see docs/ui-redesign-plan.md): one plain-language
 # status per tile, replacing the old binary `quiet`/`trouble` split with
-# the five categories `_category` already computes below -- `quiet`
+# the categories `status_key` computes below -- `quiet`
 # itself stays on `ApartmentTile` unchanged (existing callers/tests read
 # it), `status` is additive. Every status also carries its own German
 # label and, where there is something to do, a plain-language next step
@@ -259,35 +259,54 @@ def _fault_display(fault: OpenFault) -> FaultDisplay:
     return FaultDisplay(kind_label=FAULT_KIND_LABELS[fault.kind], zone=fault.zone)
 
 
-def _category(overview: ApartmentOverview) -> int:
-    """The six ordering categories from this module's own docstring, as an
-    integer sort key (lower sorts first) -- 0 is the worst trouble, 5 is
-    "fine"."""
-
-    if overview.open_alarm is not None:
-        return 0
-    if overview.latest is None:
-        return 4
-    if not overview.latest.heartbeat.thermoctl.reachable:
-        return 1
-    if overview.latest.heartbeat.open_faults:
-        return 2
-    if overview.latest.outdated:
-        return 3
-    return 5
-
-
-# `_category`'s integer sort key, named for use in `ApartmentTile.status`
-# and the two lookup dicts above -- one name per category, kept in the
-# same 0=worst..5=fine order.
-_CATEGORY_STATUS = {
-    0: "alarm",
-    1: "unreachable",
-    2: "fault",
-    3: "outdated",
-    4: "never_reported",
-    5: "ok",
+# The six statuses, worst first: the position is the sort key of the house
+# overview (0 = worst trouble, 5 = "fine") and the one place that fixes the
+# order. `ui_apartment`'s status chip uses `status_key` as well, so tile and
+# detail page cannot disagree.
+STATUS_RANK = {
+    "alarm": 0,
+    "unreachable": 1,
+    "fault": 2,
+    "outdated": 3,
+    "never_reported": 4,
+    "ok": 5,
 }
+
+
+def status_key(
+    *,
+    has_open_alarm: bool,
+    never_reported: bool,
+    thermoctl_unreachable: bool,
+    open_fault_count: int,
+    outdated: bool,
+) -> str:
+    """The status of one apartment, one of `STATUS_RANK`'s keys. A device
+    that never reported has no heartbeat, so it can be neither unreachable
+    nor faulty nor outdated; callers pass `False`/`0` for those."""
+
+    if has_open_alarm:
+        return "alarm"
+    if thermoctl_unreachable:
+        return "unreachable"
+    if open_fault_count:
+        return "fault"
+    if outdated:
+        return "outdated"
+    if never_reported:
+        return "never_reported"
+    return "ok"
+
+
+def _status(overview: ApartmentOverview) -> str:
+    latest = overview.latest
+    return status_key(
+        has_open_alarm=overview.open_alarm is not None,
+        never_reported=latest is None,
+        thermoctl_unreachable=latest is not None and not latest.heartbeat.thermoctl.reachable,
+        open_fault_count=len(latest.heartbeat.open_faults) if latest is not None else 0,
+        outdated=latest is not None and latest.outdated,
+    )
 
 
 def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
@@ -297,7 +316,7 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
         if overview.open_alarm is not None
         else None
     )
-    status = _CATEGORY_STATUS[_category(overview)]
+    status = _status(overview)
     short_label = _short_label(overview.apartment_id, overview.label)
 
     if latest is None:
@@ -366,7 +385,7 @@ def build_house_overview(storage: Storage, now: datetime) -> list[ApartmentTile]
     overviews_sorted = sorted(
         overviews,
         key=lambda overview: (
-            _category(overview),
+            STATUS_RANK[_status(overview)],
             -len(overview.latest.heartbeat.open_faults) if overview.latest is not None else 0,
             overview.apartment_id,
         ),
@@ -470,6 +489,7 @@ __all__ = [
     "FAULT_NEXT_STEP_TEXT",
     "NEXT_STEP_TEXT",
     "STATUS_LABELS",
+    "STATUS_RANK",
     "ApartmentTile",
     "FaultDisplay",
     "FloorGroup",
@@ -477,5 +497,6 @@ __all__ = [
     "build_house_overview",
     "group_tiles_by_property",
     "place_name",
+    "status_key",
     "status_tone",
 ]

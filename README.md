@@ -182,7 +182,7 @@ Required for operation:
 
 Many further optional variables (alarm interval, retention periods, session
 and lockout behaviour, registration throttling, SMTP/webhook alerts,
-`FLEET_UI_PASSWORDLESS_NETWORKS`, ...) are described, derived from the source,
+`FLEET_UI_TRUSTED_PROXIES`, ...) are described, derived from the source,
 in the
 [documentation chapter on running the service](https://magicalwig34653.github.io/thermoctl-fleet/docs.html#server).
 TLS cannot be switched off; usually a reverse proxy terminates it.

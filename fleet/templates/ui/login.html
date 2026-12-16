@@ -8,13 +8,16 @@
     Login and second factor in ONE form, posted once to POST /ui/login with
     exactly the fields the server already reads (username, password,
     totp_code, pre_csrf, webauthn_assertion, webauthn_challenge_id) -- the
-    server-side auth flow (fleet/ui_auth.py, CSRF, passkeys, the passwordless
-    variant) is untouched. The draft's two screens ("1 Anmelden", "2
+    server-side auth flow (fleet/ui_auth.py, CSRF, passkeys) is untouched. The draft's two screens ("1 Anmelden", "2
     Bestätigen") are two panes of that form: auth.js flips `data-step` on
     #auth-flow client-side and never inspects the password (no oracle: the
     server alone decides, after step 2, with one generic failure message).
     Without JavaScript every field is visible and one "Anmelden" button
     submits the form.
+
+    "Mit Passkey anmelden" (card 9F48F785) is its own small form above the
+    password form: it asks for nothing, posts to POST /ui/login/passkey and
+    needs JavaScript (WebAuthn), so it only shows with scripts on.
 
     CSP: external stylesheet/script only, no inline style or handler.
     #}
@@ -64,21 +67,44 @@
                 </div>
 
                 <span class="factor-icon js-only" data-step-only="2">{{ icons.icon("phone") }}</span>
+                {% if first_start %}
+                <h1 data-step-only="1">Fleet läuft.</h1>
+                {% else %}
                 <h1 data-step-only="1">Willkommen zurück.</h1>
+                {% endif %}
                 <h1 class="js-only" data-step-only="2">Noch ein sicherer Schritt.</h1>
+                {% if first_start %}
+                <p class="intro" data-step-only="1">Es gibt noch kein Konto. Das erste legt <code>deploy/swarm/setup.sh</code> auf dem Server an, von Hand mit <code>deploy/swarm/admin.sh exec python -m fleet.admin create-user NAME</code> (siehe docs/SWARM.md).</p>
+                {% else %}
                 <p class="intro" data-step-only="1">Melden Sie sich an, um Ihre Liegenschaften<br>im Blick zu behalten.</p>
+                {% endif %}
                 <p class="intro js-only" data-step-only="2">Öffnen Sie Ihre Authenticator-App und geben Sie<br>den sechsstelligen Bestätigungscode ein.</p>
+
+                {% if webauthn_enabled %}
+                <form method="post" action="/ui/login/passkey" id="passkey-form" class="auth-form js-only" data-step-only="1">
+                    <input type="hidden" name="pre_csrf" value="{{ pre_csrf }}">
+                    <input type="hidden" name="webauthn_assertion" id="passkey-assertion" value="">
+                    <input type="hidden" name="webauthn_challenge_id" id="passkey-challenge-id" value="">
+                    <button class="button primary" type="button" id="passkey-login-button">
+                        {{ icons.icon("key") }}<span>Mit Passkey anmelden</span>
+                    </button>
+                    <p class="passkey-hint">Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Ohne Benutzername, ohne Passwort.</p>
+                    <p id="passkey-error" class="error" role="alert">{% if passkey_failed %}Anmeldung fehlgeschlagen. Dieser Passkey wurde nicht erkannt.{% endif %}</p>
+                    <p class="field-note" id="passkey-renew-hint"{% if not passkey_failed %} hidden{% endif %}>Passkey nicht gefunden? Ältere Passkeys gehen ohne Benutzernamen manchmal nicht. Melden Sie sich mit Passwort an, öffnen Sie Konto, Passkeys, bestätigen Sie Ihre Identität und wählen Sie „Passkey hinzufügen“. Danach entfernen Sie den alten.</p>
+                    <div class="separator"><span>oder mit Passwort anmelden</span></div>
+                </form>
+                {% endif %}
 
                 <form method="post" action="/ui/login" id="login-form" class="auth-form">
                     <input type="hidden" name="pre_csrf" value="{{ pre_csrf }}">
                     <input type="hidden" name="webauthn_assertion" id="webauthn-assertion" value="">
                     <input type="hidden" name="webauthn_challenge_id" id="webauthn-challenge-id" value="">
 
-                    {% if error %}
+                    {% if error and not passkey_failed %}
                     <p class="error" role="alert" data-step-only="1">{{ error }}</p>
                     {% endif %}
                     {% if notice %}
-                    <p class="field-note" role="status" data-step-only="1">{{ notice }}</p>
+                    <p class="notice-success" role="status" data-step-only="1">{{ notice }}</p>
                     {% endif %}
 
                     <div class="step-pane" data-pane="1">
@@ -89,25 +115,18 @@
                                 <input id="username" name="username" type="text" autocomplete="username" required autofocus spellcheck="false" autocapitalize="none">
                             </div>
                         </label>
-                        {% if passwordless_available %}
-                        {# Owner decision 2026-10-03: from a network listed in
-                           FLEET_UI_PASSWORDLESS_NETWORKS a passkey alone suffices --
-                           the password stays available for the code path, but is
-                           no longer required. #}
-                        <p class="field-note" id="passwordless-hint">Sie sind in einem bekannten Netz: Mit Passkey brauchen Sie weder Passwort noch Bestätigungscode. Benutzername eingeben und „Mit Passkey anmelden“ wählen.</p>
-                        {% endif %}
                         <label class="field" for="password">
-                            <span class="field-label">Passwort{% if passwordless_available %} <span class="field-optional">(nur ohne Passkey nötig)</span>{% endif %}</span>
+                            <span class="field-label">Passwort</span>
                             <div class="input-wrap">
                                 {{ icons.icon("lock") }}
-                                <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Ihr Passwort" {% if not passwordless_available %}required{% endif %}>
+                                <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Ihr Passwort" required>
                                 <button class="reveal js-only" type="button" id="reveal" aria-label="Passwort anzeigen" aria-pressed="false">{{ icons.icon("eye") }}</button>
                             </div>
                         </label>
                     </div>
 
                     <div class="step-pane" data-pane="2">
-                        <label class="code-label" for="totp_code">Bestätigungscode <span class="code-input-optional">(Authenticator-App{% if passwordless_available %}, mit Passkey nicht nötig{% endif %})</span></label>
+                        <label class="code-label" for="totp_code">Bestätigungscode <span class="code-input-optional">(Authenticator-App)</span></label>
                         <div class="code-area" id="code-area">
                             <input id="totp_code" name="totp_code" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="code-help" aria-label="Sechsstelliger Bestätigungscode" spellcheck="false">
                             <div class="code-boxes" aria-hidden="true">
@@ -128,16 +147,14 @@
                     </button>
 
                     {% if webauthn_enabled %}
-                    {# P6.2: a passkey is an alternative to the password + code, not an
-                       extra field -- `webauthn.js` fills the two hidden fields above
-                       and submits this same form, leaving `totp_code` empty. One
-                       button for both steps (webauthn.js addresses it by id). #}
-                    <div class="separator"><span data-step-only="1">oder ohne Passwort</span><span class="js-only" data-step-only="2">oder anders bestätigen</span></div>
-                    <button class="button" type="button" id="webauthn-login-button">
-                        {{ icons.icon("key") }}<span data-step-only="1">Mit Passkey anmelden</span><span class="js-only" data-step-only="2">Mit Passkey bestätigen</span>
-                    </button>
-                    <p class="passkey-hint"><span data-step-only="1">Touch ID, Face ID oder Sicherheitsschlüssel</span><span class="js-only" data-step-only="2">Mit einem bereits eingerichteten Passkey fortfahren.</span></p>
-                    <p id="webauthn-error" class="error" role="alert"></p>
+                    <div class="js-only" data-step-only="2">
+                        <div class="separator"><span>oder anders bestätigen</span></div>
+                        <button class="button" type="button" id="webauthn-login-button">
+                            {{ icons.icon("key") }}<span>Mit Passkey bestätigen</span>
+                        </button>
+                        <p class="passkey-hint">Mit einem bereits eingerichteten Passkey fortfahren.</p>
+                        <p id="webauthn-error" class="error" role="alert"></p>
+                    </div>
                     {% endif %}
 
                     <button class="back-link js-only" type="button" id="step-back" data-step-only="2">{{ icons.icon("back") }}Zurück zur Anmeldung</button>

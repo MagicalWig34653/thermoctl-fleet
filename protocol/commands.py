@@ -48,6 +48,16 @@ class CommandType(StrEnum):
     DIAGNOSTIC_BUNDLE = "diagnostic_bundle"
 
 
+# `fetch_logs` (section 7: "the last n lines ... capped at 500 lines"): one
+# home for the numbers. The request side (`Command.lines`, the fleet's
+# confirmation form, the agent's fallback) and the answer side
+# (`LogExcerpt.lines`) all read these.
+MIN_FETCH_LOGS_LINES = 1
+MAX_FETCH_LOGS_LINES = 500
+DEFAULT_FETCH_LOGS_LINES = 200
+MAX_LOG_EXCERPT_LINES = MAX_FETCH_LOGS_LINES
+
+
 class Command(BaseModel):
     """A single command as the cloud sends it over the SSE stream.
 
@@ -75,7 +85,7 @@ class Command(BaseModel):
     expires_at: datetime
     # Only relevant for fetch_logs: "the last n lines ... capped at 500 lines"
     # (section 7). Stays empty for every other command.
-    lines: int | None = Field(default=None, ge=1, le=500)
+    lines: int | None = Field(default=None, ge=MIN_FETCH_LOGS_LINES, le=MAX_FETCH_LOGS_LINES)
     protocol_version: int = Field(ge=1)
 
 
@@ -99,10 +109,6 @@ class CommandResult(BaseModel):
 # again and fall back to the 60 s polling -- keep the override below that.
 COMMANDS_SSE_PING_INTERVAL_S = 15.0
 
-# Section 7: "the last n lines ... capped at 500 lines" -- reused here (not
-# re-derived as a second number) for `LogExcerpt.lines`'s own upper bound,
-# the same cap `Command.lines` already enforces on the *request* side.
-MAX_LOG_EXCERPT_LINES = 500
 # A generous, defensive cap on a single line's length -- thermoctl's own
 # `TextFormatter` appends every `extra=` field to one line (never wraps), so
 # a legitimate line with several fields can run a few hundred characters;

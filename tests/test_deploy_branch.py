@@ -1,5 +1,6 @@
 """Deployment checks that run without a registry, server or Docker daemon."""
 
+import ast
 import base64
 import os
 import re
@@ -38,16 +39,28 @@ def export_python():
     return step.split("python3 - <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
 
 
+def export_mapping():
+    tree = ast.parse(export_python())
+    return next(
+        ast.literal_eval(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "files"
+    )
+
+
 def operation_files():
     return {
         "LICENSE",
         str(TEMPLATE),
         "docs/BETRIEB.md",
         "docs/SWARM.md",
+        "docs/EINRICHTUNG.md",
+        "docs/PROXY.md",
+        "scripts/swarm-deploy.sh",
         "scripts/backup-db.sh",
         "scripts/restore-db.sh",
         "scripts/db-common.sh",
-        "scripts/changes.sh",
+        "deploy/swarm/changes.sh",
         "scripts/image-changes.sh",
         str(CHECKER),
         *(str(path.relative_to(ROOT)) for path in (ROOT / "deploy").rglob("*") if path.is_file()),
@@ -81,6 +94,62 @@ def test_checker_passes_on_this_checkout():
     # The workflow runs exactly this first. The other tests build their own file
     # list, so a new script missing from the allowlist only turned main red.
     run(sys.executable, str(CHECKER))
+
+
+def test_every_export_source_is_in_the_push_paths():
+    """A change to a shipped file that is missing in `paths` never reaches `deploy`."""
+    triggers = yaml_file(ROOT / WORKFLOW)
+    paths = triggers.get("on", triggers.get(True))["push"]["paths"]
+    uncovered = [
+        source
+        for source in export_mapping()
+        if not any(
+            source == pattern or (pattern.endswith("/**") and source.startswith(pattern[:-2]))
+            for pattern in paths
+        )
+    ]
+    assert uncovered == []
+
+
+@pytest.mark.parametrize("pattern", ["docs/EINRICHTUNG.md", "docs/PROXY.md", "deploy/**"])
+def test_checker_rejects_an_export_source_outside_the_push_paths(tmp_path, pattern):
+    for part in ("deploy", "scripts", "fleet", "docs", ".github"):
+        shutil.copytree(ROOT / part, tmp_path / part)
+    for name in ("LICENSE", str(TEMPLATE)):
+        shutil.copy2(ROOT / name, tmp_path / name)
+    workflow = tmp_path / WORKFLOW
+    text = workflow.read_text()
+    assert f"      - {pattern}\n" in text
+    workflow.write_text(text.replace(f"      - {pattern}\n", ""))
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        run(sys.executable, str(CHECKER), cwd=tmp_path)
+    assert "Missing from workflow paths: " in failure.value.stderr
+
+
+def test_checker_rejects_an_exclusion_in_the_push_paths(tmp_path):
+    for part in ("deploy", "scripts", "fleet", "docs", ".github"):
+        shutil.copytree(ROOT / part, tmp_path / part)
+    for name in ("LICENSE", str(TEMPLATE)):
+        shutil.copy2(ROOT / name, tmp_path / name)
+    workflow = tmp_path / WORKFLOW
+    excluded = "      - deploy/**\n      - '!deploy/branch/**'\n"
+    workflow.write_text(workflow.read_text().replace("      - deploy/**\n", excluded))
+    with pytest.raises(subprocess.CalledProcessError):
+        run(sys.executable, str(CHECKER), cwd=tmp_path)
+
+
+def test_compose_smoke_runs_on_both_architectures_before_publishing():
+    jobs = yaml_file(ROOT / ".github/workflows/docker.yml")["jobs"]
+    matrix = jobs["compose"]["strategy"]["matrix"]["include"]
+    assert {(entry["arch"], entry["runner"]) for entry in matrix} == {
+        ("amd64", "ubuntu-24.04"),
+        ("arm64", "ubuntu-24.04-arm"),
+    }
+    assert any(
+        step.get("run") == "tools/compose-check.sh ${{ matrix.arch }}"
+        for step in jobs["compose"]["steps"]
+    )
+    assert "compose" in jobs["build"]["needs"]
 
 
 def test_export_contents_in_temporary_git_repo(tmp_path):
@@ -440,7 +509,7 @@ def test_settings_checks_without_opening_editor(configured_compose):
         cwd=directory,
         env=env | {"EDITOR": "false"},
     )
-    assert "Compose configuration is valid." in output.stdout
+    assert "Compose-Konfiguration ist gültig" in output.stdout
 
 
 @pytest.fixture
@@ -594,3 +663,18 @@ def test_update_failure_inside_compose_function_reports_error_trap(local_deploym
         )
     assert failure.value.stderr.count("Fleet update failed. Check docker compose ps") == 1
     assert log.read_text().splitlines()[-1] == failing_step
+
+
+def test_every_document_the_deploy_branch_points_to_is_shipped():
+    """The operator clones `deploy`: a `docs/X.md` named by a shipped file must be there."""
+    exported = {target: source for source, target in export_mapping().items()}
+    missing = []
+    for target, source in exported.items():
+        if source.startswith("scripts/check-deploy"):
+            continue
+        text = (ROOT / source).read_text()
+        named = set(re.findall(r"docs/[A-Za-z0-9_-]+\.md", text))
+        if target.startswith("docs/"):
+            named |= {f"docs/{name}" for name in re.findall(r"\]\(([A-Za-z0-9_-]+\.md)", text)}
+        missing += [f"{target} -> {name}" for name in sorted(named - exported.keys())]
+    assert missing == []

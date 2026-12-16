@@ -17,6 +17,7 @@ from fleet import hardening
 from fleet.app import app
 from fleet.storage import HeartbeatRecord, Storage, create_storage, get_storage, upgrade
 from protocol import Heartbeat
+from tests.conftest import set_apartment_token
 from tests.test_fleet import APARTMENT, HEARTBEAT_EXAMPLE
 
 
@@ -39,7 +40,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 @pytest.fixture
 def auth(storage: Storage) -> dict[str, str]:
     token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(storage, APARTMENT, token)
     return {"Authorization": f"Bearer {token}"}
 
 

@@ -1,5 +1,191 @@
 # Entscheidungen
 
+Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+
+Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.md); ein Ordner docs/adr/ wäre eine zweite Ablage.
+
+Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
+
+## 2026-12-15: Beim Wechsel des TOTP-Schlüssels liest Fleet kurz auch den alten (Karte 32781EA5)
+
+- Entscheidung: `settings.sh --rotate FLEET_TOTP_KEY` führt den Wechsel in drei Schritten: Rollout mit neuem und altem
+  Schlüssel (`FLEET_TOTP_KEY_PREVIOUS`, nur lesend), `rotate-totp-key` im laufenden Dienst, Rollout nur mit dem neuen.
+  Der Stand steht allein in `./.env` (`FLEET_TOTP_PREVIOUS_SECRET`), derselbe Aufruf setzt nach einem Fehler fort.
+- Grund: Ein Dienst mit nur einem Schlüssel kann zwischen Umschlüsseln und Rollout die Codes nicht prüfen, in keiner
+  Reihenfolge. Fleet vorher zu stoppen wäre der ganze Ausfall statt nur der Anmeldung. Zwei Schlüssel machen jeden
+  Zwischenstand lesbar, auch nach einem automatischen Rollback von Swarm.
+- Folge: Die Zeile `VORLAGE-SECRET[settings_key_previous]` heißt hier `totp_previous` und hängt nur während eines
+  Wechsels am Dienst (löst den Eintrag 05092D65 für diesen Punkt ab). Tests: `tests/test_totp_key_rotation.py`,
+  `tests/test_swarm_secrets.py`, `tools/swarm-e2e.sh`.
+
+## 2026-12-15: Fehlende Vorlagen-Teile werden begründet, nicht nachgebaut (Karte 05092D65)
+
+- Entscheidung: Zu den 21 Soll-Abweichungen gegen Todolinos `deploy` entsteht keine neue Datei und kein neues Secret.
+  Jede steht als Zeile `Abweichung REGEL[punkt]: Grund` in `deploy/swarm/stack.yaml` (ADR und GitHub-App-Anleitung:
+  oben in dieser Datei, weil `stack.yaml` im Branch `deploy` keine fehlenden Dokumente nennen darf);
+  `tests/test_swarm_vorlage.py` hält die Liste. Kommt eine der Funktionen dazu, fällt die Zeile mit ihr weg.
+- Grund: KI, GitHub-App, Apple-Push, S3 und ein zweiter Dienst gibt es in Fleet nicht. Mail-Passwort und
+  Geheimnis-Schlüssel gibt es schon (`alert_secrets`, `totp`); eigene Overlays wären ein zweiter Weg und verlangten
+  von Bestandsinstallationen neue Secrets.
+
+## 2026-12-15: Eine IP-Drosselung für Anmeldung und Geräte-Registrierung (Karte 9117E886)
+
+- Entscheidung: `Storage._reserve_throttle` und `_release_throttle` sind die einzige Umsetzung der Reserve-then-verify-Drosselung; Modell und Schlüssel (`{"ip"}` bzw. `{"ip", "purpose"}`) sind Parameter. `reserve_ip_login_attempt`, `release_ip_login_attempt`, `reserve_registration_throttle` und `release_registration_throttle` bleiben die öffentlichen Wege und rufen nur den Helfer.
+- Grund: Zwei fast gleiche Blöcke von je rund 70 Zeilen driften auseinander; eine Korrektur der Drossel (Sicherheitsfunktion) muss an einer Stelle greifen.
+- Folge: Tabellen und Verhalten unverändert, keine Migration. `tests/test_ip_throttle_both_ways.py` prüft beide Wege mit denselben Fällen.
+
+## 2026-12-14: `/ui/login/webauthn/begin` nennt keine Passkey-Kennungen mehr (Karte 272FEDB8)
+- Entscheidung: Der Weg Passwort plus Passkey bekommt immer leere `allowCredentials`; der Endpunkt nimmt keinen Benutzernamen mehr an. Die Identitätsbestätigung angemeldeter Personen (Konto-Seite) nennt die eigenen Kennungen weiter.
+- Grund: Vor der Anmeldung war die Liste ein Konto-Orakel. Erfundene Kennungen oder eine Passwortprüfung in `begin` wären eine zweite Lösung neben der namenlosen Anmeldung (9F48F785).
+- Folge: Ein vor dem 13.12. ohne „resident key“ angelegter Passkey (praktisch nur Sicherheitsschlüssel) taugt nicht mehr als zweiter Faktor beim Anmelden. Dann Code aus der Authenticator-App, danach Passkey neu hinzufügen; die Meldung sagt das.
+- Folge: Liegen auf einem Gerät Passkeys für zwei Konten, kann der Browser den falschen anbieten; das scheitert und zählt als Fehlversuch des eingetippten Kontos.
+
+## 2026-12-14: Interne Takte und Drosselungen sind Konstanten, Aufbewahrungsfristen Server-Einstellungen (Karte AC4045E5)
+
+- Entscheidung: Eine Umgebungsvariable bleibt nur, wenn ein Test, `tools/sim` oder Smoke sie setzt oder ein Betreiber sie
+  braucht (Adresse, Zugangsdaten, Ablage, Alarmkanal). Zehn Variablen wurden Konstanten (Befehlskanal-Takt und -Retry,
+  Restore-Frist und -Aufräumtakt, Token- und Rotations-Drosselung). Die vier Aufbewahrungsfristen sind Felder in
+  `fleet/server_settings.py` (Oberfläche, Umgebung hat Vorrang wie bei EAB78E5A) und werden bei jedem Lauf gelesen. Die
+  Variablen für Tests und Simulation stehen im Block `# --- test ---` am Ende von `.env.example`.
+- Grund: Compose las die Werte aus `.env`, Swarm reichte sie nie durch: zwei Wege, zwei Verhalten. „Nichts fest
+  einprogrammiert“ in der Projekt-CLAUDE.md meint Kennungen, Adressen und Zugangsdaten, nicht Takte. Die Fristen ändern
+  sich im Betrieb (Speicherplatz, Datenschutz) und gehören deshalb in die Oberfläche, nicht in eine Datei, die ein
+  Rollout braucht. Ändert jemand eine Frist nach unten, löscht der nächste Lauf ältere Daten; die Hilfe am Feld sagt das.
+- Nachtrag nach der Abnahme: Auch die drei Fenster der Anmeldedrosselung (`LOCKOUT_WINDOW_S`, `IP_THROTTLE_WINDOW_S`,
+  `IP_THROTTLE_DURATION_S`) sind Konstanten, weil nichts sie setzt. `stack.yaml` reicht die vier Fristen durch, damit
+  ein Wert in `.env` mit Compose und Swarm gleich wirkt. Die Hilfe aller vier Felder nennt das endgültige Löschen und
+  den Bereich 1 bis 3650 jetzt wirklich (vorher nur bei Herzschlägen).
+
+## 2026-12-14: Eine Zuordnung entsteht nur durch die Bestätigung der Geräte-Anmeldung (Karte 0DE1BB96)
+
+- Entscheidung: `Storage.create_assignment` ist gelöscht, nicht als Testhilfe behalten. Tests ordnen über
+  `assign_device` (`tests/conftest.py`) zu: vorbereiten, Meldung, `confirm_device`. Nur die Index-Tests und der
+  Grenzfall „Gerät hat schon eine offene Zuordnung anderswo“ legen Zeilen direkt an.
+- Grund: Der Zweitweg hatte weder Gerätezustand noch Prüfcode noch Token-Behandlung; ein Test, der darüber
+  zuordnet, prüft nicht das, was im Betrieb läuft. Kein toter Pfad im Produktivcode.
+
+## 2026-12-14: Drei Doppelwege entfernt statt behalten (Karte 42AEB2BF, Pflege-Befund 3)
+
+- Entscheidung: Ein Upload-Leser im Agent (`_read_upload_chunks`); `build_row` nimmt Grenzwerte als Parameter mit den Konstanten aus `server_settings` als Vorgabe und liest die Umgebung nicht; `foreign_crossings` lebt im Test.
+- Grund: Die zwei Leser waren gleich und „nicht koppeln“ war nur Vorsorge; die Umgebung neben den Einstellungen (`_status_limits`) war eine zweite Quelle, die nur Tests nutzten; `foreign_crossings` hatte keinen Produktaufrufer. `tests/test_doppelwege.py` wacht darüber.
+
+## 2026-12-14: CI-Artefakte höchstens 3 Tage, ungeladene Uploads entfallen (Brain 9.12., Pflege-Runde f-67e74584)
+
+- Entscheidung: `retention-days: 3` in `image.yml`; die Uploads in `go.yml` sind gelöscht statt mit
+  `continue-on-error` behalten.
+- Grund: GitHub-Actions-Speicher war voll. Niemand lädt die Binaries aus `go.yml`; das Abbild baut seine eigenen.
+
+## 2026-12-13: „Mit Passkey anmelden“ ohne Name und Passwort, von überall; die Netz-Einschränkung entfällt (Karte 9F48F785)
+- Entscheidung: Lino (13.12., „ja“) ersetzt seine Entscheidung vom 3.10. („Passkey allein nur aus bekannten Netzen“). Eigener Knopf auf der Anmeldeseite, `POST /ui/login/passkey/begin` und `/ui/login/passkey`: leere `allowCredentials`, das Konto kommt aus dem Passkey (Credential-ID, `userHandle` muss denselben Besitzer nennen), `userVerification` zwingend und am Server geprüft. Neue Passkeys werden als `resident_key=REQUIRED` angelegt; die Konto-Seite und die Fehlseite sagen bei älteren „Passkey hinzufügen“ (neuen hinzufügen, alten entfernen). Passwort mit Code (oder Passkey als zweitem Faktor) bleibt. `FLEET_UI_PASSWORDLESS_NETWORKS` ist samt Code (`passwordless_networks`, `is_passwordless_network`, `passwordless_client_ip`, Parameter `passwordless`), Vorlage-Hinweis und Doku gelöscht, nicht wirkungslos behalten; ein noch gesetzter Wert wird ignoriert (Wächtertest in `tests/test_ui_webauthn_routes.py`).
+- Grund: Linos Frage „Warum muss man für Passkey einen Benutzernamen eingeben?“. Ein Passkey mit Bestätigung der Person (Fingerabdruck, Gesicht, PIN) ist Besitz plus Wissen/Merkmal; eine Netzgrenze brächte nur die Gefahr, über einen Proxy-Fehler offen zu sein (siehe der alte Sonderfall mit `FLEET_UI_TRUSTED_PROXIES`). Sperre, Drosselung (dasselbe Konto je IP wie das Passwortformular), Sperr-Benachrichtigung und Klon-Erkennung gelten unverändert; jeder Fehler endet auf derselben Seite, so verrät nichts, ob ein Konto existiert.
+- Gefunden beim Bau: `remove_ui_user` ließ die Passkeys des Kontos stehen (die Tabelle hat keinen Fremdschlüssel). Bisher harmlos, weil man den Benutzernamen brauchte; mit der Anmeldung aus dem Passkey hätte ein liegengebliebener Passkey den nächsten Inhaber derselben Konto-Nummer angemeldet. Löschen des Kontos löscht jetzt seine Passkeys; ein verwaister Passkey meldet niemanden an.
+- Security-Review (unabhängig, 13.12.): zwei Befunde behoben. (1) Eine für die Bibliothek unlesbare Assertion (`InvalidJSONStructure`) mit bekannter Credential-ID und passendem Handle war ein 500 statt der einheitlichen Fehlseite und zählte nicht als Fehlversuch; jetzt fängt `_verify_assertion` jede `WebAuthnException`. (2) Passkeys von Konten, die vor dem Aufräumen gelöscht wurden, blieben in der Tabelle; neue Konten (Anlegen und Einladung) löschen vorhandene Passkeys ihrer Konto-Nummer. Abnahme Runde 1 (13.12.): Der Weg „neuen Passkey hinzufügen, alten entfernen“ scheiterte auf dem Gerät mit dem alten Passkey, weil der Server alle vorhandenen als `excludeCredentials` schickte. Das entfällt jetzt (`begin_registration`): ein doppelter Passkey auf einem Gerät ist harmlos und in der Liste entfernbar, ein blockiertes Erneuern nicht. Die Fehlermeldungen beim Hinzufügen nennen Grund und nächsten Schritt. Abnahme Runde 2 (13.12.): Die Bezeichnung ist mit „Passkey“ vorbelegt, alter und neuer Passkey heißen dann gleich. Statt die Bezeichnung zu erzwingen (neue Pflichtfelder, Migration), zeigt jede Zeile in der Liste „Hinzugefügt <Datum, Uhrzeit>“ und „Zuletzt benutzt <Datum, Uhrzeit | noch nie>“ aus den ohnehin gespeicherten Spalten `created_at` und `last_used_at`. Ein 403 beim Start des Hinzufügens bedeutet abgelaufene Identitätsbestätigung; die Meldung sagt das und verlinkt auf den Bestätigungsdialog.
+
+Erledigt mit Karte 272FEDB8 (14.12., oben): `/ui/login/webauthn/begin` nannte zu einem Benutzernamen die echten Credential-IDs.
+
+## 2026-12-14: Abbilder kommen an die Aufbau-Anleitung über das Release, nicht über ein Lauf-Artefakt (Karte 33FBA42E)
+
+- Entscheidung: Die Anleitung lädt das Pi-Abbild mit `gh release download <Tag>` (Datei `*lite.img.xz` und `SHA256SUMS`) und
+  checkt das Flash-Programm am selben Tag aus. Jetzt v0.5.0 (Prüfsumme `40c358db…`, Agent-Digest `sha256:3d24d907`, Stand der
+  Digest aus dem Tag-Lauf 48976256299). Ein neues Abbild heißt ein neuer Tag; Anleitung, Tag, Prüfsumme und Digest ändern sich
+  zusammen mit `tests/test_aufbau_anleitung.py`. Kein Handstart von `image.yml` mehr als Quelle für die Anleitung.
+  Ersetzt „Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590“ (2026-12-08). Der Eintrag zum Lauf bleibt als Verlauf stehen.
+- Alle `upload-artifact`-Schritte: `retention-days` 1–3 (`image.yml`: 3); `go.yml` lädt nichts mehr hoch (f-67e74584 hat die ungeladenen
+  Binär-Uploads entfernt); die Abbilder in `image.yml` bleiben Zwischenstand für `publish-release` im selben Lauf. Wächter: `tests/test_workflows.py`,
+  `regelwerk_pruefen.py --artefakte`.
+- Grund: Actions-Speicher bei 100 % (Pflege-Runde 13.12.). Ein Lauf-Artefakt mit 1–3 Tagen Aufbewahrung ist für eine Anleitung,
+  die Wochen gültig bleibt, keine Quelle; ein Release-Anhang ist es (die Tag-Läufe v0.4.1 und v0.5.0 haben Abbilder angehängt).
+
+## 2026-12-14: Die Port-Firewall ist nie weniger zu als vorher (Karte 1F47DB01)
+
+- Entscheidung: `firewall.sh apply` baut eine zweite Kette und tauscht erst, wenn sie für IPv4 und IPv6 vollständig
+  ist; das installierte Skript wird erst nach Erfolg ersetzt. Bei geändertem `PUBLISHED_PORT` sperrt
+  `scripts/swarm-deploy.sh` vor dem Rollout alten und neuen Port, `update.sh` nimmt den alten erst nach gutem Rollout
+  heraus. `setup.sh` entfernt eine Regel
+  aus einem früheren Lauf nie; lehnt die öffentliche Adresse den neuen Proxy-Wert ab, gilt die vorige wieder.
+- Grund: Ein Tippfehler leerte die Kette ohne neues DROP, ein Portwechsel ließ den neuen Port offen (Klartext-HTTP,
+  `X-Forwarded-For` fälschbar). Keine zweite Adressprüfung in Bash: was `iptables` ablehnt, ändert nichts.
+
+## 2026-12-13: Die Netzwerkbuchse ist die Strecke zum Dongle, mit genau einer Firewall-Regel (Karte 5EEFBAB1)
+- Entscheidung: `nftables.conf` erlaubt auf `eth0` (nicht `eth*`) nur TCP 8883 und 8443 an `172.16.0.1`, nur von `172.16.0.2` und `172.20.0.0/28`. Keine DNS-Regel, kein IPv6, keine MAC-Bindung; ein Formtest und eine E2E-Prüfung halten die Regel eng.
+- Grund: Linos Wahl vom 5.12. (Zigbee und Panel-Netz über Ethernet) macht die Buchse zur Strecke; „Ethernet nimmt nichts an“ (1.12.) bleibt für alles andere. DNS kommt mit dem Dienst, der antwortet, sonst wäre die Regel ein toter Pfad. Eine MAC-Bindung schützt nicht gegen jemanden mit Zugang zum Kasten und erschwert den Dongle-Tausch. Rückfall: Regel streichen, die Strecke ist dann zu.
+
+## 2026-12-13: Verwaiste CSS-Zeilen und `.inline-form` gelöscht statt repariert (Karte BDA89D2F)
+- Entscheidung: Die Deklarationen ohne Selektor in `legacy.css` und die Klasse `.inline-form` (in beiden Stylesheets) sind weg; keine Regel wurde wiederhergestellt. `tests/test_ui_css_orphans.py` meldet neue Reste.
+- Grund: Die Reste verschluckten `.inline-form` in `legacy.css`; dieselbe Regel stand zusätzlich in `fleet-ui.css`, und keine Vorlage und kein Skript benutzt die Klasse. 96 Seitenvergleiche in Chromium (24 Seiten, 390/1280, hell/dunkel) sind pixelgleich.
+
+## 2026-12-12: Versionen beim Registrieren eines Geräts sind freiwillig (Karte F7C96276, Abnahme f-1528f8be B21)
+
+Das Gerät wird angelegt, bevor die Speicherkarte beschrieben ist; Image- und Watchdog-Version kennt dann niemand.
+Leer gelassen wird „unbekannt“ gespeichert. Keine Migration, das Protokollfeld bleibt Pflicht.
+
+## 2026-12-12: Die Port-Firewall setzt `setup.sh` selbst, mit Rückfrage (Karte F7C96276, Abnahme f-e9e7b23f S3/S12)
+
+Eigenes `deploy/swarm/firewall.sh` (Kette `FLEET-FIREWALL` in `DOCKER-USER` und `INPUT`, nur der veröffentlichte
+Port, systemd-Dienst gegen Neustarts). Durchgelassen: die genannte Proxy-Adresse, lo und die Docker-Brücken.
+Antwortet die öffentliche Adresse nach dem Setzen nicht mehr, nimmt `setup.sh` die Regel zurück. „Von außen
+geprüft“ gilt nur, wenn die Regel nach dem Versuch des Betreibers Pakete abgewiesen hat. Grund: Die Regel
+berührt SSH nicht, ein Aussperren vom Server ist damit ausgeschlossen; ersetzt „setup.sh setzt keine Regeln“.
+Die Todolino-Vorlage (Karte 7F49288E) hat keine `${VAR:?}` ohne Text mehr (`deploy` 14725c9d), dort nichts zu tun.
+
+## 2026-12-11: In einer unvollständigen `.env` schlägt die Vorgabe den leeren Vorlagenwert (Karte F7C96276)
+
+Fehlen Kernwerte, gilt die Datei als Kopie der Vorlage oder abgebrochener Lauf: setup.sh fragt alles neu, und ein leerer
+Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im Wegwerf-Swarm (Mitschrift
+`docs/einrichtung-mitschrift-2026-12-11.md`). Grund: sonst blieb die Frage ohne Vorschlag und ohne gültige Eingabe hängen.
+
+## 2026-12-12: Server-Menü und Oberfläche teilen sich 14 Werte, Umgebung hat Vorrang (Lino, Karte EAB78E5A)
+- Entscheidung: „Oberfläche darf sie ändern, Umgebung hat Vorrang; Server-Menü-Text wird angepasst.“ Kein Verhalten geändert. Die 14 Werte bleiben im Menü; `config-extra.tsv` markiert sie in der Spalte `apply` mit `ui` (12) oder `derived` (2: Passkey-Adresse und -Domain, in der Oberfläche nur abgeleitet angezeigt), `settings.sh` sagt das bei Hinweisen und `--info`. Zeitzone und die zwei Grenzwerte gibt es nur in Oberfläche und `.env`, nicht im Menü.
+- Grund: Menü-Text und Eintrag AEB5B1E5 behaupteten, die Oberfläche ändere keinen dieser Werte (Stand vor DE463E28). `tests/test_swarm_scripts.py` gleicht die Markierung mit `fleet/server_settings.py` ab.
+
+## 2026-12-12: Fleet-Ansichten nur noch einmal, auf dem Server (Lino, Karte 64AEE63E)
+- Entscheidung: „Löschen, Server-Seite bleibt die einzige Ansicht.“ Die Svelte-Fassungen von Navigation, Portfolio-Zahlen und Wohnungsliste und die zwei Lesewege `/ui/api/v1/shell` und `/ui/api/v1/apartments` sind gelöscht. Die Server-Vorlagen übernehmen das Aussehen der Svelte-Fassung (Lucide-Symbole in `_lucide.html`, thermoctl-Klassen für Karten, Suchfeld, Knopf); Svelte bleibt für den Darstellungs-Umschalter und das gemeinsame CSS.
+- Grund: Jede Änderung musste zweimal gebaut werden. Der frühere Plan, die JSON-Wege als Vertrag für ein getrenntes Frontend zu halten (PR #1), ist damit verworfen.
+
+## 2026-12-12: Eine Quelle für Statusrang, Log-Grenzen, Wohnungslink (Karte 6C38545E, Pflege-Befund 3 und 4)
+- Entscheidung: `ui_house.status_key` und `STATUS_RANK` sind die einzige Rangfolge (Kachel und Wohnungsseite); 1/500/200 der Logabfrage stehen in `protocol/commands.py` (Befehlsliste unverändert); alle Python-Wohnungslinks laufen über `ui_inventory.apartment_href`; `MAX_ID` (ui_users_routes) und `CONTENT_HASH_PATTERN` (external_api) je einmal.
+- Grund: Zwei Kopien hielten dieselbe Reihenfolge nur per Docstring und prüften schon in verschiedener Reihenfolge; Tabellentest `tests/test_status_rang.py` sichert beide Wege. Keine sichtbare Änderung.
+
+## 2026-12-11: Grenzwerte in Minuten und Stunden, Kontomenü nennt Person und Rolle (Karte DE463E28, Abnahme)
+- Entscheidung: Die Einstellungsseite zeigt und nimmt „Externe Instanz überfällig“ in Minuten und „Sicherung überfällig“ in Stunden (Dezimalzahlen erlaubt); gespeichert wird weiter in Sekunden, die `.env`-Namen bleiben. Der Alarm-Hinweis der Übersicht verweist auf Einstellungen, Benachrichtigungen statt auf `settings.sh`. Die 403-Seite behält den App-Rahmen. Nicht umgesetzt (Nit): SMTP-Benutzer bleibt ein Geheimnis.
+- Grund: Abnahme f-fee1fb81 (Lino liest keine rohen Sekunden, kein Ausweichen auf ein Server-Skript).
+
+## 2026-12-10: Server-Einstellungen und Mein Konto in Fleet (Karte DE463E28)
+
+- Entscheidung: Fleet speichert die über die Oberfläche änderbaren Werte in der Fleet-Datenbank. Ein nicht leerer Wert der Serverumgebung hat Vorrang und sperrt das Feld. Dieser Vorrang gilt auch für die aus der öffentlichen Adresse abgeleiteten Passkey-Werte. Reine Start- und Infrastrukturwerte (Image, Port, Datenbank, Secrets-Namen) bleiben beim Server-Menü; für die gemeinsamen Werte siehe EAB78E5A oben.
+- Benachrichtigungszugänge werden mit dem vorhandenen Installationsschlüssel verschlüsselt, je Feld gebunden und bei `rotate-totp-key` mit umgestellt. SMTP und Webhooks übernehmen die Einstellung für den nächsten Alarmlauf. Die Zeitzone betrifft die Anzeige. Die einstellbaren Grenzwerte betreffen ausbleibende Meldungen externer Instanzen und veraltete Sicherungen.
+- Die Passwortlos-Freigabe verwendet die Proxy- und Netzkonfiguration des Servers. Mit ausschließlich in der Oberfläche eingetragenen Proxys ist ein Passwort erforderlich. Die Adresse eines Proxys zählt ohne bestätigte Client-Adresse nie als bekanntes Client-Netz. Die Proxy-Einstellungen der Oberfläche gelten für das Anmeldelimit.
+- Für „Mein Konto“ bestätigt Fleet die Identität für fünf Minuten pro Sitzung. Ein Passwortwechsel erfordert immer das alte Passwort und einen zweiten Faktor und meldet alle Sitzungen ab. Ein neuer Authenticator-Schlüssel bleibt bis zur erfolgreichen Prüfung des ersten neuen Codes verschlüsselt in der aktuellen Sitzung.
+- Grund: Der Avatar gibt Zugriff auf das eigene Konto und, je nach Rolle, auf Benutzer und Server-Einstellungen. Die Eingaben greifen in die bestehenden Funktionen ein, während Betreiber-Vorgaben und vorhandene Installationen Vorrang behalten.
+
+
+## 2026-12-11: Halb fertige `.env` ergänzt setup.sh, es rät kein SQLite (Karte F7C96276)
+
+Leere Werte und `<PLATZHALTER>` aus `.env.example` zählen in `setup.sh` als nicht beantwortet; das Skript nennt sie
+auf Deutsch (Ort, Name, nächster Schritt) und ergänzt sie aus Antworten, Fragen und Vorgaben. Fehlt `DB_HOST` ganz,
+gilt das nur dann als SQLite, wenn das Datenvolumen des Stacks schon existiert; sonst fragt `setup.sh` nach der
+MariaDB. Grund: eine abgebrochene Einrichtung darf nicht stumm eine neue SQLite-Datenbank neben der echten anlegen.
+`GET /` leitet schon seit AEB5B1E5 auf `/ui/`, dafür kein zweiter Weg.
+
+## 2026-12-11: Rollen, Konten, Einladungen ändert `Storage` nur über die geschützten Wege (Karte B67449CE)
+- Entscheidung: Es gibt nur `update_ui_role`, `change_ui_user_role`, `delete_ui_role_checked`, `remove_ui_user` und `redeem_ui_invitation`. Die kurzen Zweitwege sind gelöscht; Tests ändern Rechte über dieselben Methoden wie der Dienst (`tests/conftest.py: set_role_permissions`).
+- Grund: Den Zweitwegen fehlten Schutz des letzten Verwalters, Schreibsperre vor dem Prüfen bzw. das Anlegen des Kontos. Wer sie später aufruft, kann den letzten Verwalter aussperren.
+
+## 2026-12-10: Fehlende Angaben meldet lib.sh, nicht die Shell; keine „live“-Einstellungen (Karte AEB5B1E5)
+- Entscheidung: In `deploy/swarm` gibt es keine `${VAR:?}` mehr. `lib.sh` (`require_setting`, `need_value`, `missing_env_file`) nennt Angabe, Ort und nächsten Schritt und gibt nie einen Wert aus der Datei aus. In `stack.yaml` und `override.example.yaml` stehen die Variablen ohne Pflicht-Syntax; geprüft wird vorher in den Skripten.
+- Die Wirkungsarten „live“ und „Neustart“ aus Todolinos Vorlage sind aus `settings.sh` entfernt: Werte aus der Datei wirken erst nach einem Rollout. (Die Aussage „Fleets Oberfläche ändert keine dieser Werte“ ist durch EAB78E5A ersetzt.)
+- `GET /` leitet auf `/ui/` weiter (relativ, damit der TLS-Proxy Schema und Host behält).
+- Grund: Linos Rundgang vom 9.12. („/“ gab 404, falscher Text, „parameter null or not set“ ohne Hilfe).
+
+## 2026-12-08: Swarm-Skripte sind Todolinos Deploy-Vorlage (Karte CE966788)
+- Entscheidung: `deploy/swarm/*` und `scripts/swarm-deploy.sh` folgen Todolino `deploy` 213b64de mit denselben Optionen. Jede Abweichung steht mit Grund im Dateikopf. Lino 8.12.: „Erst an die Vorlage angleichen, #68 bleibt bis dahin Entwurf“.
+- Ersetzt: das gemeinsame Menü `menu.sh` (jetzt `settings.sh` mit `config-*.tsv`), das Overlay `stack.mariadb.yaml` (jetzt in `stack.yaml`, Zeilen `# mariadb` entfallen bei SQLite), „update.sh migriert nicht“ (jetzt Migrationsdienst vor jedem Rollout, SQLite mit Sicherung `<db>.vor-<Stand>`), die Verbindungsprüfung mit dem Fleet-Abbild (jetzt `mariadb:12.3`, `select 1`) und `FLEET_IMAGE_REF` (jetzt `FLEET_IMAGE_TAG`, `update.sh` benennt um).
+- Beibehalten, weil der Bestand darauf läuft: SQLite bei leerem `DB_HOST`, eine Replik auf einem festen Manager (lokales Volume), `admin.sh`, `override.yaml`. Alte Aufrufe laufen mit Hinweis weiter.
+- Datenbank (Lino 8.12. „Denk an die Database URL Sache“): MariaDB ist Standard, SQLite nur ausdrücklich oder für Bestand; Passwort-Secret `thermoctl_fleet_db_password`; ein URL-Secret wird beim nächsten `update.sh` immer übernommen, `swarm-deploy.sh` startet einen solchen Bestand nie ohne Übernahme (sonst leeres SQLite). `entrypoint.sh` liest die alte URL-Datei nur noch für den Rückweg eines vorher ausgerollten Dienstes.
+- Vor einer Migration bekommt ein Dienst aus älteren Skripten zuerst den neuen Entrypoint, sonst startet die vorige Version beim Rollback nicht.
+- Abgleich mit der Vorlage: `tests/test_swarm_vorlage.py` (in CI gegen die hinterlegte Liste, mit `TODOLINO_DIR` gegen die echte Vorlage).
+- Ein Abbild, das älter als die Datenbank ist, startet (N-1) und migriert nicht; ist die Datenbank älter als das Abbild, startet `serve` nicht.
+
 ## 2026-12-07: Abbild-Bau nimmt den Agent-Digest des gebauten Commits (Karte 7027B5AC)
 - Entscheidung: `image.yml` ermittelt den Digest vorab im Job `agent-digest`: Eingabe `agent_digest`, sonst Repo-Variable, sonst `thermoctl-agent:sha-<kurz>` desselben Commits. Nie `latest`; ohne Image bricht der Lauf in Sekunden ab. Ersetzt „Tag-Bau ohne Variable scheitert absichtlich" (STATUS, 16.10.).
 - Grund: Handstart und v0.3.0-Tag liefen ohne Wert in die Bau-Skripte und waren rot. Eine fest hinterlegte Variable veraltet und würde neue Abbilder mit altem Agent vorbelegen.
@@ -24,7 +210,17 @@ getippter Bestätigung. Grund: `rpiboot` braucht root und kommt aus einem selbst
 das Werkzeug soll nichts Fremdes als root starten. Der USB-Name der eMMC ist nicht belegt, darum
 kein Namensvergleich. Die CLI bekommt keinen eigenen Befehl, `list-disks` reicht dort.
 
-Kurze Entscheidungen (ADR-Stil), neueste oben. Je Eintrag: Datum, Entscheidung, Grund.
+## 2026-12-08: Swarm nimmt DB_HOST/PORT/NAME/USER, nur das Passwort als Secret, ohne TLS (Karte E92F438A)
+
+Entscheidung: Wie bei Todolino stehen Server, Port, Datenbank und Benutzer in `./.env`, nur das
+Passwort ist ein Docker-Secret; keine TLS-Einstellungen. MariaDB ist bei `setup.sh` der Standard,
+SQLite (`DB_HOST` leer) bleibt auf ausdrückliche Wahl. `entrypoint.sh` baut daraus
+`FLEET_DATABASE_URL`, die Anwendung bleibt unverändert und braucht kein neues Image.
+`setup.sh`/`settings.sh` prüfen die Verbindung mit dem Fleet-Image und legen in einer leeren
+Datenbank die Tabellen an; `update.sh` übernimmt ein altes `FLEET_DATABASE_SECRET` (ganze URL)
+selbst und lässt das Secret für den Rückweg stehen. Ersetzt „vollständige URL als Secret".
+Grund: Lino (8.12.) installiert den Server nur mit MariaDB und will dieselbe Bedienung wie bei
+Todolino; eine von Hand prozentkodierte URL und eine getrennte Migration waren die Fehlerquellen.
 
 ## 2026-12-08: Aufbau-Anleitung nutzt das Abbild aus Lauf 47948935590 (Karte 2F1E76D0)
 
@@ -470,6 +666,32 @@ die Alarmgrenze liegt bei 60 s.
 ## 2026-12-06: Image-Build-Jobs auf ubuntu-24.04 gepinnt
 Entscheidung: `build-pi-image` und `build-x86-image` in `image.yml` laufen auf `ubuntu-24.04` statt `ubuntu-latest`.
 Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-user-static` keinen Installationskandidaten und `systemd-repart` fehlt; beide Abbilder scheiterten im Release v0.2.0 (Karte 55B19ABA). Beide Builds brauchen exakte apt-Pakete, deshalb ein fester Runner (wie `docker.yml`). Test: `tests/test_workflows.py`.
+
+## 2026-12-08: Rollout-Werte wie in der Vorlage, leere Adresse ist nur ein Hinweis (Karte CE966788)
+- Entscheidung: Healthcheck, Überwachung, Rollback, Neustartregel und Netz `internal` in `deploy/swarm/stack.yaml` wie bei Todolino (einzige Abweichung `order: stop-first`). Leere `FLEET_PUBLIC_URL`/`FLEET_UI_TRUSTED_PROXIES` meldet `settings.sh --check` als Warnung, nicht als Fehler.
+- Grund: Abweichungen nur mit Grund; `setup.sh` erlaubt „später", ein Fehler hätte jedes „Anwenden" gesperrt.
+- Folge: Ein Rollout dauert gut 1 Minute statt 40 Sekunden; der Swarm-Smoke in `docker.yml` darf 40 statt 25 Minuten laufen.
+
+## 2026-12-14: Compose-Rauchtest geht den Betreiberweg, `paths` deckt den Export (Karte 1394B529)
+- Entscheidung: `tools/compose-check.sh` (Job `compose` in `docker.yml`, amd64 und arm64) kopiert genau die Dateien des deploy-Branches, ruft `setup.sh` und dann `update.sh` ohne Handänderung auf und fragt `/healthz` ab. Ersetzt werden nur Registry-Pull und Registry-Digest (`docker`-Shim), weil das Image lokal gebaut ist. `check-deploy.py` verlangt jede Exportquelle in `paths` von `deploy-branch.yml` (wörtlich oder `verzeichnis/**`).
+- Grund: Ein nacktes `docker compose up` ist kein Betreiberweg: ein neues Volume gehört root, erst `update.sh` (`prepare_volume`) macht es beschreibbar. `docs/EINRICHTUNG.md` und `docs/PROXY.md` fehlten in `paths`, Änderungen daran erreichten `deploy` nicht.
+
+## 2026-12-14: Geheimnisse werden eingegeben oder erzeugt, Rotation per versioniertem Namen (Karte 0429CCCE)
+- Entscheidung: `deploy/swarm/secrets.sh` (Muster Todolino) legt Swarm-Secrets selbst an; `settings.sh --secret` fragt verdeckt, neuer Name `_vN`, `update.sh` entfernt das alte erst nach erfolgreichem Rollout. Das Alarm-Secret bleibt ein Bündel (SMTP-Benutzer, Passwort, Webhooks), alle drei werden zusammen neu eingegeben. Compose: dieselben Werte in `./.env` (0600), geschrieben von `setup.sh`/`settings.sh`. `.env.example` hat nur Startwerte als Zeilen, den Rest als Kommentar, den `setup.sh` füllt.
+- Grund: REGELN §12; ein Bündel braucht keine Umstellung bestehender Installationen, ein Swarm-Secret lässt sich nicht zurücklesen. Der TOTP-Schlüssel wird nie über die Skripte ersetzt (sonst gilt keine Anmeldung mit Code; seit 32781EA5 gibt es den geführten Wechsel `--rotate`, oben).
+- Nachtrag (Abnahme): `--secret-file KEY=PFAD` ist wie in der Vorlage gestrichen, `--secret` ist der einzige Weg (stdin geht weiter). Nach einem neuen Datenbank-Passwort nennen die Skripte das nötige `ALTER USER`; sie ändern MariaDB nicht selbst.
+
+## 2026-12-15: Testabkürzungen stehen in `tests/conftest.py`, nicht in `Storage` (Karte 2602650B)
+- Entscheidung: Methoden, die nur Tests aufrufen (Token setzen, Sperre lesen, Wohnungen je Haus), sind Hilfen in `tests/conftest.py`. Ein Apartment-Token entsteht im Betrieb nur über die Geräte-Anmeldung.
+- Grund: ein Weg je Aufgabe; `set_apartment_token` war ein zweiter Weg zum Token am Anmeldeverfahren vorbei.
+
+## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
+- Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.
+- Grund: Die Summe der Zeilen stimmt so immer mit der Überschrift überein; eine Liste aller Arten in der Vorlage wäre ein zweiter Weg, der beim nächsten neuen Typ wieder auseinanderläuft.
+
+## 2026-12-15: Kein `uv.lock` im Repo (Karte CDD82D39)
+- Entscheidung: `uv.lock` ist entfernt. Das Projekt installiert mit `pip install -e ".[…]"` (CI, Dockerfiles), nichts liest die Lock-Datei.
+- Grund: Sie kam mit PR #96 ungefragt auf main und wäre ein zweiter, ungepflegter Abhängigkeitsstand neben `pyproject.toml`.
 
 ## 2026-12-08: „Was läuft gerade?“ kommt in Compose aus dem Container (Karte D47F8528)
 Entscheidung: `deploy/compose/update.sh` liest die laufende Revision vor dem Pull aus dem Image des

@@ -62,8 +62,15 @@ def nav_links(permissions: frozenset[Permission], counts: NavCounts | None) -> l
     ]
     if Permission.MAINTENANCE_MCP in permissions:
         links.append(NavLink("wartung", "/ui/maintenance", "key", "Wartungszugang"))
+    return links + account_links(permissions)
+
+
+def account_links(permissions: frozenset[Permission]) -> list[NavLink]:
+    links = []
     if Permission.USERS_MANAGE in permissions:
-        links.append(NavLink("nutzer", "/ui/users", "key", "Nutzer und Rollen"))
+        links.append(NavLink("nutzer", "/ui/users", "users", "Benutzer und Rollen"))
+    if Permission.SETTINGS_MANAGE in permissions:
+        links.append(NavLink("einstellungen", "/ui/settings", "settings", "Einstellungen"))
     return links
 
 
@@ -116,7 +123,11 @@ def nav_context(request: Request) -> dict[str, Callable[..., object]]:
     only done for pages that actually render the sidebar (a logged-in
     session) -- the login page never calls it."""
 
-    return {"nav_counts": lambda: _resolve(request), "nav_links": nav_links}
+    return {
+        "nav_counts": lambda: _resolve(request),
+        "nav_links": nav_links,
+        "account_links": account_links,
+    }
 
 
 __all__ = [

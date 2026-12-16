@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import text
 
 from fleet.permissions import ALL_PERMISSIONS, Permission
-from fleet.storage import Storage, create_storage, hash_token, upgrade
+from fleet.storage import AdminOutcome, Storage, create_storage, hash_token, upgrade
 from fleet.totp_crypto import decrypt_totp_secret
 from fleet.ui_auth import MIN_PASSWORD_LENGTH, generate_totp_secret, totp_key
 from fleet.ui_users import (
@@ -125,12 +125,18 @@ def test_short_password_rejected_without_consuming(storage: Storage, role_id: in
     assert get_open_invitation(storage, token, NOW) is not None
 
 
-def test_mark_used_is_single_winner(storage: Storage, role_id: int) -> None:
+def test_redeemed_invitation_cannot_be_redeemed_again(storage: Storage, role_id: int) -> None:
     create_invitation(storage, "neu", role_id, None, NOW)
     with storage.session() as session:
         invitation_id = session.execute(text("SELECT id FROM ui_invitations")).scalar_one()
-    assert storage.mark_ui_invitation_used(invitation_id, NOW) is True
-    assert storage.mark_ui_invitation_used(invitation_id, NOW) is False
+    secret = generate_totp_secret()
+    first = storage.redeem_ui_invitation(invitation_id, "hash", secret, totp_key(), NOW, 5)
+    assert first is not None
+    # Free the username again: only the invitation's own `used_at` may refuse now.
+    assert storage.remove_ui_user(first.id, NOW) is AdminOutcome.OK
+
+    assert storage.redeem_ui_invitation(invitation_id, "hash", secret, totp_key(), NOW, 6) is None
+    assert storage.get_ui_user_by_username("neu") is None
 
 
 def test_created_user_totp_secret_is_encrypted_and_decrypts(storage: Storage, role_id: int) -> None:

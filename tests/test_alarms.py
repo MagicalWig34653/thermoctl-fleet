@@ -50,6 +50,7 @@ from fleet.alarms import (
 )
 from fleet.storage import Storage, create_storage, upgrade
 from protocol import Heartbeat
+from tests.conftest import set_apartment_token
 
 APARTMENT = "house7-a03"
 OTHER_APARTMENT = "house7-a04"
@@ -137,7 +138,7 @@ class _FailingNotifier:
 
 
 def _register_and_heartbeat(storage: Storage, apartment: str, received_at: datetime) -> None:
-    storage.set_apartment_token(apartment, f"agent_{apartment}_{secrets.token_urlsafe(32)}")
+    set_apartment_token(storage, apartment, f"agent_{apartment}_{secrets.token_urlsafe(32)}")
     storage.save_heartbeat(apartment, _make_heartbeat(apartment), received_at)
 
 
@@ -396,7 +397,7 @@ def test_one_channel_failing_means_the_notification_is_not_marked_sent(storage: 
 
 
 def test_apartments_that_have_never_sent_a_heartbeat_are_not_alarmed(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}")
+    set_apartment_token(storage, APARTMENT, f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}")
     notifier = _RecordingNotifier()
 
     check_absence_alarms(storage, BASE_TIME + timedelta(days=1), [notifier])

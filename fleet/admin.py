@@ -37,9 +37,11 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 
 from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS
+from fleet.server_settings import rotate_setting_secrets
 from fleet.storage import AdminOutcome, create_storage
 from fleet.totp_crypto import (
     TOTP_KEY_ENV,
+    TOTP_KEY_PREVIOUS_ENV,
     TotpDecryptionError,
     TotpKeyError,
     decrypt_totp_secret,
@@ -60,7 +62,7 @@ _TOTP_KEY_NEW_ENV = "FLEET_TOTP_KEY_NEW"
 
 def _require_totp_key(env_var: str) -> bytes:
     try:
-        return load_totp_key(os.environ.get(env_var))
+        return load_totp_key(os.environ.get(env_var), env_var)
     except TotpKeyError as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(2) from None
@@ -69,7 +71,7 @@ def _require_totp_key(env_var: str) -> bytes:
 def _require_database_url() -> str:
     url = os.environ.get(_DATABASE_URL_ENV)
     if not url:
-        print(f"{_DATABASE_URL_ENV} is not set.", file=sys.stderr)
+        print(f"{_DATABASE_URL_ENV} ist nicht gesetzt.", file=sys.stderr)
         raise SystemExit(2)
     return url
 
@@ -88,13 +90,13 @@ def _read_new_password() -> str:
     for a floor to guard there instead.
     """
 
-    first = getpass.getpass("Password: ")
-    second = getpass.getpass("Confirm password: ")
+    first = getpass.getpass("Passwort: ")
+    second = getpass.getpass("Passwort wiederholen: ")
     if first != second:
-        print("Passwords did not match.", file=sys.stderr)
+        print("Die beiden Passwörter sind nicht gleich.", file=sys.stderr)
         raise SystemExit(1)
     if len(first) < MIN_PASSWORD_LENGTH:
-        print(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.", file=sys.stderr)
+        print(f"Das Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen.", file=sys.stderr)
         raise SystemExit(1)
     return first
 
@@ -117,7 +119,7 @@ def create_user(username: str, role_name: str | None = None) -> int:
     normalized_username = normalize_username(username)
     storage = create_storage(_require_database_url())
     if storage.get_ui_user_by_username(normalized_username) is not None:
-        print(f"User {username!r} already exists.", file=sys.stderr)
+        print(f"Das Konto {username!r} gibt es schon.", file=sys.stderr)
         return 1
 
     # F11: the role is resolved before anything is prompted. Default (and
@@ -157,15 +159,24 @@ def create_user(username: str, role_name: str | None = None) -> int:
             role_id=role.id,
         )
     except IntegrityError:
-        print(f"User {username!r} already exists.", file=sys.stderr)
+        print(f"Das Konto {username!r} gibt es schon.", file=sys.stderr)
         return 1
     storage.set_ui_user_totp_secret(record.id, encrypt_totp_secret(totp_secret, record.id, key))
     # Printed exactly once, here, and never stored anywhere else -- the
     # operator scans this into an authenticator app now or it is gone; only
     # the encrypted form is ever persisted (P6.2).
-    print(f"User {username!r} created.")
-    print("Add this account to an authenticator app (shown once):")
+    print(f"Konto {username!r} angelegt.")
+    print("In die Authenticator-App eintragen (wird nur jetzt angezeigt):")
     print(totp_provisioning_uri(normalized_username, totp_secret))
+    print(f"Schlüssel zum Abtippen: {totp_secret}")
+    return 0
+
+
+def count_users() -> int:
+    """`count-users` -- how many UI accounts exist. `deploy/swarm/setup.sh`
+    asks this before it offers to create the first one."""
+
+    print(create_storage(_require_database_url()).count_ui_users())
     return 0
 
 
@@ -180,7 +191,7 @@ def reset_totp(username: str) -> int:
     totp_secret = generate_totp_secret()
     storage.set_ui_user_totp_secret(user.id, encrypt_totp_secret(totp_secret, user.id, key))
     print(f"TOTP secret for {username!r} reset.")
-    print("Add this account to an authenticator app (shown once):")
+    print("In die Authenticator-App eintragen (wird nur jetzt angezeigt):")
     print(totp_provisioning_uri(user.username, totp_secret))
     return 0
 
@@ -211,8 +222,14 @@ def rotate_totp_key() -> int:
     this maintenance command is.
     """
 
-    old_key = _require_totp_key(TOTP_KEY_ENV)
-    new_key = _require_totp_key(_TOTP_KEY_NEW_ENV)
+    # During a change on a running service (`totp_crypto` module docstring)
+    # FLEET_TOTP_KEY is already the new key.
+    running = not os.environ.get(_TOTP_KEY_NEW_ENV) and os.environ.get(TOTP_KEY_PREVIOUS_ENV)
+    old_env, new_env = (
+        (TOTP_KEY_PREVIOUS_ENV, TOTP_KEY_ENV) if running else (TOTP_KEY_ENV, _TOTP_KEY_NEW_ENV)
+    )
+    old_key = _require_totp_key(old_env)
+    new_key = _require_totp_key(new_env)
     storage = create_storage(_require_database_url())
     rotated = 0
     already_rotated = 0
@@ -228,7 +245,7 @@ def rotate_totp_key() -> int:
             except TotpDecryptionError as exc:
                 print(
                     f"Could not decrypt TOTP secret for user {user.username!r} with "
-                    f"either {TOTP_KEY_ENV} or {_TOTP_KEY_NEW_ENV}: {exc} Rotated "
+                    f"either {old_env} or {new_env}: {exc} Rotated "
                     f"{rotated} user(s) before this failure ({already_rotated} more "
                     "were already on the new key) -- fix the key(s) and re-run with "
                     "the same, unchanged pair to resume from here.",
@@ -237,13 +254,28 @@ def rotate_totp_key() -> int:
                 return 1
             already_rotated += 1
             continue
-        storage.set_ui_user_totp_secret(user.id, encrypt_totp_secret(plaintext, user.id, new_key))
-        rotated += 1
+        # Not replaced: the running service rewrote the row, with the new key.
+        if storage.replace_ui_user_totp_ciphertext(
+            user.id, user.totp_secret, encrypt_totp_secret(plaintext, user.id, new_key)
+        ):
+            rotated += 1
+    try:
+        rotate_setting_secrets(storage, old_key, new_key)
+    except TotpDecryptionError:
+        print(
+            "Could not decrypt saved notification credentials with either key. "
+            "Fix the key pair and repeat before switching the deployment key.",
+            file=sys.stderr,
+        )
+        return 1
     print(
         f"Rotated {rotated} user(s) to the new TOTP key"
         + (f" ({already_rotated} already on it, skipped)." if already_rotated else ".")
     )
-    print(f"Now set {TOTP_KEY_ENV} to the value of {_TOTP_KEY_NEW_ENV} and restart the service.")
+    if not running:
+        print(
+            f"Now set {TOTP_KEY_ENV} to the value of {_TOTP_KEY_NEW_ENV} and restart the service."
+        )
     return 0
 
 
@@ -329,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Role of the new account (default: Administrator, created if missing).",
     )
 
+    subparsers.add_parser("count-users", help="Print how many UI accounts exist.")
+
     reset_totp_parser = subparsers.add_parser(
         "reset-totp", help="Generate a new TOTP secret for an existing account."
     )
@@ -364,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "create-user":
         return create_user(args.username, args.role)
+    if args.command == "count-users":
+        return count_users()
     if args.command == "reset-totp":
         return reset_totp(args.username)
     if args.command == "unlock":

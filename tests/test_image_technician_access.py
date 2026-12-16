@@ -207,6 +207,8 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
             continue
         if rule.startswith('iifname "wl*" '):
             continue  # Matter/mDNS, pinned by the test below and tests/test_firewall_e2e.py
+        if rule.startswith('iifname "eth0" '):
+            continue  # the dongle link, pinned by test_ethernet_exception_* below
         # Neighbour discovery and DHCP replies keep the gateway's own
         # *outgoing* connectivity working on Ethernet/Wi-Fi; they open no
         # service. Anything else must be bound to the gadget.
@@ -222,7 +224,9 @@ def test_firewall_drops_everything_inbound_except_the_usb_gadget(installed: Path
     ]
     ssh_rules = [rule for rule in accepts if "dport 22" in rule]
     assert ssh_rules == [f'iifname "{GADGET_IFACE}" tcp dport 22 accept']
-    assert not any(re.search(r'"(eth|en)', rule) for rule in accepts)
+    # `en*` (and any other wired name) stays closed; `eth0` only has the
+    # dongle-link exception, pinned by test_ethernet_exception_* below.
+    assert not any(re.search(r'"(en|ww|ppp)', rule) for rule in accepts)
     # Link-local only where the owner allowed it: Wi-Fi MLD queries (card 79C4B820).
     assert not any("fe80" in rule for rule in accepts if not rule.startswith('iifname "wl*" '))
 
@@ -315,6 +319,40 @@ def test_wifi_exception_is_only_matter_and_mdns_from_the_local_network(installed
     assert all(ipaddress.ip_network(net).version == 4 for net in local4)
     assert all(ipaddress.ip_network(net).version == 6 for net in local6)
     assert "fe80::/10" in local6 and "fc00::/7" in local6
+
+
+DONGLE_LINK_SOURCES = [ipaddress.ip_network("172.16.0.2/32"), ipaddress.ip_network("172.20.0.0/28")]
+DONGLE_LINK_PORTS = {"8883", "8443"}
+
+
+def test_ethernet_exception_is_only_the_dongle_link_to_the_two_panel_ports(
+    installed: Path,
+) -> None:
+    # Owner choice 2026-12-05 (specification 19.3, card 5EEFBAB1): the Ethernet
+    # socket carries the dongle link and nothing else. It is the one door the
+    # decision of 2026-12-01 ("Ethernet accepts nothing") gives up, so this
+    # pins everything a later edit must not widen: one rule, TCP only, the two
+    # ports, destination the gateway's address on the link, sources only the
+    # dongle and the panel network behind it, no IPv6, no other interface.
+    ruleset = (installed / RULESET).read_text()
+    input_rules = _rules(_chain(ruleset, "input"))
+    eth = [rule for rule in input_rules if re.search(r'"eth', rule)]
+    assert len(eth) == 1, eth
+    rule = eth[0]
+    match = re.fullmatch(
+        r'iifname "eth0" ip saddr @dongle_link_sources ip daddr 172\.16\.0\.1 '
+        r"tcp dport \{ ?(\d+), (\d+) ?\} accept",
+        rule,
+    )
+    assert match, rule
+    assert set(match.groups()) == DONGLE_LINK_PORTS
+    sources = [ipaddress.ip_network(net) for net in _named_set(ruleset, "dongle_link_sources")]
+    assert sources
+    for net in sources:
+        assert any(net.subnet_of(allowed) for allowed in DONGLE_LINK_SOURCES), net  # type: ignore[arg-type]
+    # Only `eth0`, no wildcard (a second adapter is not the dongle), no IPv6.
+    assert not any("eth" in rule and "ip6" in rule for rule in input_rules)
+    assert not any(re.search(r'"en\*?"', rule) for rule in input_rules)
 
 
 def test_firewall_blocks_new_inbound_forwarding_from_every_uplink(installed: Path) -> None:

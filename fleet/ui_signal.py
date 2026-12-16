@@ -15,9 +15,9 @@ from datetime import datetime
 
 from fleet.storage import ApartmentOverview
 from fleet.ui_format import relative_duration
+from fleet.ui_inventory import apartment_href
 from fleet.ui_tasks import (
     SIGNAL_WEAK_BELOW,
-    _apartment_href,
     _stale_hint,
 )
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
@@ -106,7 +106,7 @@ def _row(overview: ApartmentOverview, now: datetime) -> SignalRow | None:
     level = "weak" if summary.no_path else classify_lqi(lqi if lqi is not None else 0)
     return SignalRow(
         apartment_id=overview.apartment_id,
-        href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
+        href=apartment_href(overview.apartment_id) + "#zigbee-netz",
         label=overview.label,
         property_name=overview.property_name,
         floor=overview.floor,
@@ -131,7 +131,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
     for overview in overviews:
         entry = UnknownRow(
             apartment_id=overview.apartment_id,
-            href=_apartment_href(overview.apartment_id),
+            href=apartment_href(overview.apartment_id),
             label=overview.label,
             property_name=overview.property_name,
             floor=overview.floor,

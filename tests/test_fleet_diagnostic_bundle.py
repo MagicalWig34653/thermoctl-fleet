@@ -25,6 +25,7 @@ from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.commands import CommandType
 from protocol.diagnostics import MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES
+from tests.conftest import set_apartment_token
 
 APARTMENT = "house7-a03"
 OTHER_APARTMENT = "house7-a04"
@@ -58,14 +59,14 @@ def client(
 @pytest.fixture
 def token(storage: Storage) -> str:
     token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(storage, APARTMENT, token)
     return token
 
 
 @pytest.fixture
 def other_token(storage: Storage) -> str:
     token = f"agent_{OTHER_APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(OTHER_APARTMENT, token)
+    set_apartment_token(storage, OTHER_APARTMENT, token)
     return token
 
 

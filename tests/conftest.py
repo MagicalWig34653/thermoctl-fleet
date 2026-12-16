@@ -26,8 +26,16 @@ from typing import Any
 import pyotp
 import pytest
 
-from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS
-from fleet.storage import Storage, UiUserRecord
+from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS, Permission
+from fleet.storage import (
+    AdminOutcome,
+    ApartmentRecord,
+    Storage,
+    UiLoginThrottleRecord,
+    UiUserRecord,
+    hash_token,
+    naive_utc,
+)
 from fleet.totp_crypto import encrypt_totp_secret
 from fleet.ui_auth import generate_totp_secret, hash_password
 from tests import server_database
@@ -60,6 +68,49 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     server_database.drop_all()
+
+
+# Runs in every page of a browser test: a mailto:/tel:/sms: link would open a real app on the
+# machine running it.
+_SYSTEM_LINK_GUARD = """
+addEventListener('click', event => {
+  const link = event.target.closest && event.target.closest('a[href]');
+  const href = link && link.getAttribute('href');
+  if (href && /^(mailto|tel|sms):/i.test(href)) {
+    event.preventDefault();
+    console.error('SYSTEM-LINK ' + href);
+  }
+}, true);
+"""
+
+
+@pytest.fixture(autouse=True)
+def system_links(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Blocks system links in every Playwright context and fails the test that clicks one."""
+    opened: list[str] = []
+    try:
+        from playwright.sync_api import Browser
+    except ImportError:  # pragma: no cover -- no browser extra, so no browser tests either
+        yield opened
+        return
+
+    def guard(context: Any) -> None:
+        context.add_init_script(_SYSTEM_LINK_GUARD)
+        context.on("console", lambda message: opened.append(message.text)
+                   if message.text.startswith("SYSTEM-LINK ") else None)
+
+    def guarded(name: str, original: Any) -> Any:
+        def call(self: Any, *args: Any, **kwargs: Any) -> Any:
+            result = original(self, *args, **kwargs)
+            guard(result if name == "new_context" else result.context)
+            return result
+
+        return call
+
+    for name in ("new_context", "new_page"):
+        monkeypatch.setattr(Browser, name, guarded(name, getattr(Browser, name)))
+    yield opened
+    assert not opened, f"a browser test clicked a system link: {opened}"
 
 
 @pytest.fixture(autouse=True)
@@ -99,6 +150,75 @@ def running_clock_from(start: datetime) -> Callable[[], datetime]:
     return lambda: start + timedelta(seconds=time.monotonic() - started)
 
 
+def set_apartment_token(storage: Storage, apartment_id: str, token: str) -> None:
+    """Gives `apartment_id` a known bearer token (only its hash is stored),
+    creating a bare apartment row if there is none. In operation a token only
+    arises through device registration (`Storage.issue_device_token`); this is
+    the test shortcut past that."""
+
+    with storage.session() as session:
+        record = session.get(ApartmentRecord, apartment_id)
+        if record is None:
+            record = ApartmentRecord(
+                id=apartment_id,
+                label=apartment_id,
+                state="occupied",
+                heating_circuits=0,
+                pilot_mode=False,
+            )
+            session.add(record)
+        record.token_hash = hash_token(token)
+
+
+def is_ip_login_blocked(storage: Storage, ip: str, now: datetime) -> bool:
+    """Whether the login throttle currently blocks `ip` (read only)."""
+
+    with storage.session() as session:
+        record = session.get(UiLoginThrottleRecord, ip)
+        if record is None or record.blocked_until is None:
+            return False
+        return naive_utc(now) < record.blocked_until
+
+
+def list_apartments_by_property(storage: Storage, property_id: int) -> list[ApartmentRecord]:
+    return [a for a in storage.list_apartments() if a.property_id == property_id]
+
+
+def assign_device(
+    storage: Storage,
+    device_id: str,
+    apartment_id: str,
+    *,
+    now: datetime = datetime(2026, 1, 1, tzinfo=UTC),
+    reason: str = "Erstinbetriebnahme",
+    ui_user: str = "landlord",
+) -> None:
+    """Assigns a registered device to a free apartment the way the service
+    does: prepare, the device's report, then the landlord's confirmation
+    (`Storage.confirm_device`, the only way an assignment arises in
+    operation, section 20.2). The device ends `in_service`, the
+    registration confirmed; there is no second route that skips the
+    verification code (card 0DE1BB96)."""
+
+    raw_code = storage.prepare_device(
+        device_id, ui_username=ui_user, confirmed_reset=False, now=now
+    )
+    verification_code = secrets.token_hex(4)
+    assert storage.record_device_report(
+        raw_code, f"pubkey-{device_id}", verification_code, now
+    )
+    storage.confirm_device(
+        device_id,
+        apartment_id,
+        verification_code,
+        ui_user=ui_user,
+        reason=reason,
+        replace_previous=False,
+        previous_device_target_state=None,
+        now=now + timedelta(minutes=1),
+    )
+
+
 def store_encrypted_totp_secret(storage: Storage, user_id: int, secret: str) -> None:
     """Encrypts `secret` for `user_id` with the session's `FLEET_TOTP_KEY`
     and writes it -- the one extra step every `user_id` fixture across the
@@ -118,6 +238,16 @@ def ensure_admin_role(storage: Storage) -> int:
     if role is None:  # pragma: no cover -- migration 0020 always creates it
         role = storage.create_ui_role(ADMIN_ROLE_NAME, ALL_PERMISSIONS)
     return role.id
+
+
+def set_role_permissions(storage: Storage, role_id: int, permissions: set[Permission]) -> None:
+    """Changes a role's permissions the way the service does
+    (`Storage.update_ui_role`, name unchanged) and fails on a refusal."""
+
+    role = storage.get_ui_role(role_id)
+    assert role is not None
+    outcome = storage.update_ui_role(role_id, role.name, permissions, datetime.now(UTC))
+    assert outcome is AdminOutcome.OK, outcome
 
 
 def create_ui_user_with_totp(

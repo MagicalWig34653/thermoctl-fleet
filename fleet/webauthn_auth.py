@@ -18,7 +18,18 @@ not merely misbehave, it makes every ceremony fail verification (by design:
 failure (`fleet.app.lifespan`), not a silent fallback to something that
 looks plausible for local development.
 
-**Two separate "purposes" of challenge, two separate bindings** (see
+**Passkey login without a username (card 9F48F785, owner decision
+2026-12-13, replacing the 2026-10-03 "known networks" rule):** the login
+page's button "Mit Passkey anmelden" asks for nothing. `begin_passkey_login`
+hands the browser an *empty* `allowCredentials` list, so it offers every
+discoverable passkey it holds for this site; `verify_passkey_login_assertion`
+then finds the account from the passkey itself (credential id -> owner) and
+insists that the authenticator's `userHandle` names that same owner. New
+passkeys are therefore registered as resident keys (`ResidentKeyRequirement
+.REQUIRED`); user verification is required on both ceremonies, so the one
+factor is possession plus PIN/biometrics.
+
+**Purposes of challenge, separate bindings** (see
 `fleet.storage.WebauthnChallengeRecord`'s own docstring):
 
 - `"registration"`: a logged-in user adding a new passkey. Bound to their
@@ -50,8 +61,8 @@ just whether to extract a value).
 from __future__ import annotations
 
 import base64
+import hmac
 import json
-import os
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -64,7 +75,6 @@ from webauthn import (
 )
 from webauthn.helpers import base64url_to_bytes, parse_authenticator_data
 from webauthn.helpers.exceptions import (
-    InvalidAuthenticationResponse,
     InvalidRegistrationResponse,
     WebAuthnException,
 )
@@ -75,11 +85,20 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from fleet.server_settings import (
+    PUBLIC_URL,
+    WEBAUTHN_ORIGIN,
+    WEBAUTHN_RP_ID,
+    WEBAUTHN_RP_NAME,
+    effective_values,
+    passkey_values,
+    read_settings,
+)
 from fleet.storage import Storage, UiUserRecord, WebauthnCredentialRecord
 
-RP_ID_ENV = "FLEET_WEBAUTHN_RP_ID"
-RP_NAME_ENV = "FLEET_WEBAUTHN_RP_NAME"
-ORIGIN_ENV = "FLEET_WEBAUTHN_ORIGIN"
+RP_ID_ENV = WEBAUTHN_RP_ID
+RP_NAME_ENV = WEBAUTHN_RP_NAME
+ORIGIN_ENV = WEBAUTHN_ORIGIN
 _DEFAULT_RP_NAME = "thermoctl-fleet"
 
 # Bounded lifetime (task requirement): generous enough for a human to
@@ -89,6 +108,8 @@ CHALLENGE_LIFETIME_S = 120.0
 
 REGISTRATION_PURPOSE = "registration"
 AUTHENTICATION_PURPOSE = "authentication"
+REAUTHENTICATION_PURPOSE = "reauthentication"
+PASSKEY_LOGIN_PURPOSE = "passkey-login"
 
 
 class WebauthnConfigError(ValueError):
@@ -97,31 +118,48 @@ class WebauthnConfigError(ValueError):
     ceremony anyway (see the module docstring)."""
 
 
+@dataclass(frozen=True)
+class PasskeyConfig:
+    origin: str
+    rp_id: str
+    name: str
+
+
+def _configuration(storage: Storage | None) -> PasskeyConfig:
+    names = (PUBLIC_URL, ORIGIN_ENV, RP_ID_ENV, RP_NAME_ENV)
+    values = read_settings(storage, *names) if storage else effective_values(names, {})
+    address, host = passkey_values(values)
+    return PasskeyConfig(address, host, values.get(RP_NAME_ENV, _DEFAULT_RP_NAME))
+
+
+def _required_configuration(storage: Storage | None) -> PasskeyConfig:
+    config = _configuration(storage)
+    if not config.rp_id or not config.origin:
+        raise WebauthnConfigError(f"{RP_ID_ENV} and {ORIGIN_ENV} are not configured.")
+    return config
+
+
 def rp_id() -> str:
-    value = os.environ.get(RP_ID_ENV)
+    value = _configuration(None).rp_id
     if not value:
         raise WebauthnConfigError(f"{RP_ID_ENV} is not set.")
     return value
 
 
 def rp_name() -> str:
-    return os.environ.get(RP_NAME_ENV) or _DEFAULT_RP_NAME
+    return _configuration(None).name
 
 
 def origin() -> str:
-    value = os.environ.get(ORIGIN_ENV)
+    value = _configuration(None).origin
     if not value:
         raise WebauthnConfigError(f"{ORIGIN_ENV} is not set.")
     return value
 
 
-def is_configured() -> bool:
-    """Whether both required environment variables are set -- used to
-    decide whether to offer the "sign in with a passkey"/"register a
-    passkey" UI at all (task requirement is additive: TOTP alone must keep
-    working on a deployment that has not configured WebAuthn)."""
-
-    return bool(os.environ.get(RP_ID_ENV)) and bool(os.environ.get(ORIGIN_ENV))
+def is_configured(storage: Storage | None = None) -> bool:
+    config = _configuration(storage)
+    return bool(config.rp_id and config.origin)
 
 
 # -- registration (logged-in user adding a passkey) ---------------------------------
@@ -134,24 +172,27 @@ def begin_registration(
     already-re-verified user (the caller, `fleet.ui_routes`, is responsible
     for the "CSRF, re-auth with current second factor" requirement *before*
     calling this). Returns the JSON options string for the page's own
-    `navigator.credentials.create()` call. Excludes the user's existing
-    credentials (`exclude_credentials`) so a browser/authenticator that
-    already holds one of them refuses to create a duplicate."""
+    `navigator.credentials.create()` call.
 
-    existing = storage.list_webauthn_credentials(user.id)
+    The user's existing passkeys are deliberately **not** sent as
+    `excludeCredentials` (card 9F48F785): an old passkey that the nameless
+    login cannot find sits on the very device that has to add its
+    replacement, and a browser told to refuse a second passkey there makes
+    "add the new one, then remove the old one" impossible. A duplicate on one
+    device is harmless (the person removes one in the list); a blocked
+    renewal is not."""
+
+    config = _required_configuration(storage)
     options = generate_registration_options(
-        rp_id=rp_id(),
-        rp_name=rp_name(),
+        rp_id=config.rp_id,
+        rp_name=config.name,
         user_name=user.username,
         user_id=str(user.id).encode("ascii"),
         user_display_name=user.username,
         authenticator_selection=AuthenticatorSelectionCriteria(
-            resident_key=ResidentKeyRequirement.PREFERRED,
+            resident_key=ResidentKeyRequirement.REQUIRED,
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
-        exclude_credentials=[
-            PublicKeyCredentialDescriptor(id=credential.id) for credential in existing
-        ],
     )
     challenge_id = storage.create_webauthn_challenge(
         purpose=REGISTRATION_PURPOSE,
@@ -193,11 +234,12 @@ def complete_registration(
         return RegistrationOutcome(ok=False)
 
     try:
+        config = _required_configuration(storage)
         verified = verify_registration_response(
             credential=credential_json,
             expected_challenge=challenge,
-            expected_rp_id=rp_id(),
-            expected_origin=origin(),
+            expected_rp_id=config.rp_id,
+            expected_origin=config.origin,
             require_user_verification=True,
         )
     except InvalidRegistrationResponse:
@@ -219,19 +261,16 @@ def complete_registration(
 
 
 def begin_login_authentication(
-    storage: Storage, user: UiUserRecord | None, pre_csrf: str, now: datetime
+    storage: Storage, user: UiUserRecord | None, pre_csrf: str, now: datetime,
+    *, purpose: str = AUTHENTICATION_PURPOSE,
 ) -> str:
-    """Starts an authentication ceremony for the login second-factor step.
+    """Starts an authentication ceremony.
 
-    **`user=None` (unknown username, or a password that did not verify) is
-    handled identically in shape to a real user with no registered
-    passkeys** -- `allow_credentials=[]` either way -- so this endpoint's
-    response does not itself reveal whether the submitted username/password
-    pair was correct (the generic-failure requirement from P3.0 extends to
-    this new endpoint: see `fleet/ui_routes.py::login_webauthn_begin`). The
-    challenge is still persisted and bound to `pre_csrf` regardless, so the
-    response shape (and the work this function does) is the same in both
-    cases.
+    `user=None` sends `allow_credentials=[]` and looks nothing up: the only
+    form allowed before login (card 272FEDB8). A `user` is passed only for
+    the identity confirmation of somebody already logged in
+    (`fleet.ui_account`), whose own passkeys are then listed, including old
+    ones the browser could not find by itself.
     """
 
     allow_credentials = (
@@ -243,12 +282,12 @@ def begin_login_authentication(
         else []
     )
     options = generate_authentication_options(
-        rp_id=rp_id(),
+        rp_id=_required_configuration(storage).rp_id,
         allow_credentials=allow_credentials,
         user_verification=UserVerificationRequirement.REQUIRED,
     )
     challenge_id = storage.create_webauthn_challenge(
-        purpose=AUTHENTICATION_PURPOSE,
+        purpose=purpose,
         user_id=user.id if user is not None else None,
         challenge=options.challenge,
         binding=pre_csrf,
@@ -273,6 +312,8 @@ def verify_login_assertion(
     challenge_id: int,
     assertion_json: str,
     now: datetime,
+    *,
+    purpose: str = AUTHENTICATION_PURPOSE,
 ) -> LoginAssertionOutcome:
     """Verifies a login-time passkey assertion. Does **not** itself update
     `sign_count`/`last_used_at` or reset the account lock -- the caller
@@ -292,7 +333,7 @@ def verify_login_assertion(
     """
 
     challenge = storage.consume_webauthn_challenge(
-        challenge_id, AUTHENTICATION_PURPOSE, pre_csrf, now
+        challenge_id, purpose, pre_csrf, now
     )
     if challenge is None:
         return LoginAssertionOutcome(ok=False)
@@ -305,6 +346,75 @@ def verify_login_assertion(
     credential = storage.get_webauthn_credential(raw_credential_id)
     if credential is None or credential.user_id != expected_user_id:
         return LoginAssertionOutcome(ok=False)
+
+    return _verify_assertion(storage, credential, challenge, assertion_json)
+
+
+def begin_passkey_login(storage: Storage, pre_csrf: str, now: datetime) -> str:
+    """Starts the nameless passkey login: no username, no `allowCredentials`
+    (the browser offers its own discoverable passkeys for this site), user
+    verification required. Same pre-session binding and lifetime as the
+    username flow, but its own challenge purpose."""
+
+    return begin_login_authentication(
+        storage, None, pre_csrf, now, purpose=PASSKEY_LOGIN_PURPOSE
+    )
+
+
+def verify_passkey_login_assertion(
+    storage: Storage,
+    pre_csrf: str,
+    challenge_id: int,
+    assertion_json: str,
+    now: datetime,
+) -> LoginAssertionOutcome:
+    """Verifies the nameless passkey login. The account is not given by the
+    caller: it is the owner of the credential the assertion names, and the
+    authenticator's `userHandle` must name that same owner (a passkey that
+    reports no handle, or someone else's, is refused -- the "stored for the
+    wrong account" class of bug, as with `fleet.totp_crypto`'s associated
+    data).
+
+    Returns `ok=False` for everything `verify_login_assertion` refuses, plus
+    an unknown credential and a missing or foreign `userHandle`. `credential`
+    is only set once the passkey is known *and* its handle matches, so a
+    caller counts a failure against an account only when the presented
+    passkey really belongs to it -- nobody can lock an account out by
+    guessing, since it takes one of that account's own credential ids.
+    Replay, clone detection and user verification are exactly those of the
+    username flow (`_verify_assertion`).
+    """
+
+    challenge = storage.consume_webauthn_challenge(
+        challenge_id, PASSKEY_LOGIN_PURPOSE, pre_csrf, now
+    )
+    if challenge is None:
+        return LoginAssertionOutcome(ok=False)
+
+    try:
+        raw_credential_id = _credential_id_from_assertion(assertion_json)
+        handle = _user_handle_from_assertion(assertion_json)
+    except ValueError:
+        return LoginAssertionOutcome(ok=False)
+
+    credential = storage.get_webauthn_credential(raw_credential_id)
+    if credential is None or handle is None:
+        return LoginAssertionOutcome(ok=False)
+    if not hmac.compare_digest(handle, str(credential.user_id).encode("ascii")):
+        return LoginAssertionOutcome(ok=False)
+
+    return _verify_assertion(storage, credential, challenge, assertion_json)
+
+
+def _verify_assertion(
+    storage: Storage,
+    credential: WebauthnCredentialRecord,
+    challenge: bytes,
+    assertion_json: str,
+) -> LoginAssertionOutcome:
+    """Clone check plus the library's full verification for an assertion
+    whose challenge is already consumed and whose credential is already
+    attributed to the right account."""
 
     # **Clone detection is checked ourselves, before calling into the
     # library, not only left to it.** `verify_authentication_response`
@@ -345,17 +455,24 @@ def verify_login_assertion(
         return LoginAssertionOutcome(ok=False, credential=credential, clone_suspected=True)
 
     try:
+        config = _required_configuration(storage)
         verified = verify_authentication_response(
             credential=assertion_json,
             expected_challenge=challenge,
-            expected_rp_id=rp_id(),
-            expected_origin=origin(),
+            expected_rp_id=config.rp_id,
+            expected_origin=config.origin,
             credential_public_key=credential.public_key,
             credential_current_sign_count=credential.sign_count,
             require_user_verification=True,
         )
-    except InvalidAuthenticationResponse:
-        return LoginAssertionOutcome(ok=False)
+    except WebAuthnException:
+        # Not only `InvalidAuthenticationResponse`: a response the library
+        # cannot even parse (`InvalidJSONStructure`, ...) is the same refusal,
+        # not a 500 that tells a caller the credential id exists.
+        # `credential` stays set: the passkey is known, so a caller that
+        # starts from the passkey (`authenticate_with_passkey`) can count
+        # this failure against the account it belongs to.
+        return LoginAssertionOutcome(ok=False, credential=credential)
 
     return LoginAssertionOutcome(
         ok=True, credential=credential, new_sign_count=verified.new_sign_count
@@ -375,6 +492,26 @@ def _credential_id_from_assertion(assertion_json: str) -> bytes:
         return base64.urlsafe_b64decode(padded)
     except (ValueError, TypeError) as exc:
         raise ValueError("Malformed WebAuthn assertion JSON: rawId is not base64url.") from exc
+
+
+def _user_handle_from_assertion(assertion_json: str) -> bytes | None:
+    """`response.userHandle` as bytes; `None` when the authenticator reported
+    none (a non-discoverable credential)."""
+
+    try:
+        value = json.loads(assertion_json)["response"]["userHandle"]
+    except KeyError:
+        return None
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Malformed WebAuthn assertion JSON.") from exc
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Malformed WebAuthn assertion JSON: userHandle is not a string.")
+    try:
+        return base64url_to_bytes(value)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Malformed WebAuthn assertion JSON: userHandle is not base64url.") from exc
 
 
 def _with_challenge_id(options_json: str, challenge_id: int) -> str:
@@ -409,6 +546,7 @@ def challenge_id_from_client_payload(payload_json: str) -> int:
 
 __all__ = [
     "AUTHENTICATION_PURPOSE",
+    "PASSKEY_LOGIN_PURPOSE",
     "CHALLENGE_LIFETIME_S",
     "LoginAssertionOutcome",
     "ORIGIN_ENV",
@@ -417,6 +555,7 @@ __all__ = [
     "RegistrationOutcome",
     "WebauthnConfigError",
     "begin_login_authentication",
+    "begin_passkey_login",
     "begin_registration",
     "challenge_id_from_client_payload",
     "complete_registration",
@@ -425,4 +564,5 @@ __all__ = [
     "rp_id",
     "rp_name",
     "verify_login_assertion",
+    "verify_passkey_login_assertion",
 ]

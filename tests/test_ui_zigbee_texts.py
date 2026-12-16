@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
 from fleet.ui_nav import nav_links
 from protocol.zigbee_topology import ZigbeeTopology
-from tests.conftest import ensure_admin_role
+from tests.conftest import ensure_admin_role, set_apartment_token
 from tests.test_ui_signal import _heartbeat
 
 NOW = datetime(2026, 12, 2, 15, 7, tzinfo=UTC)
@@ -71,7 +71,7 @@ def client(storage: Storage) -> Iterator[TestClient]:
 
 
 def _gateway(storage: Storage, apartment: str, report: ZigbeeTopology | None = None) -> None:
-    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
     if report is not None:
         storage.save_zigbee_topology(apartment, report)
 
@@ -182,12 +182,12 @@ def test_texts_are_neutral_and_free_of_jargon(
 # -- Punkt 5: Symbol der Seitenleiste -----------------------------------------------
 
 
-def test_every_sidebar_icon_exists_in_the_svelte_navigation() -> None:
-    """The Svelte navigation replaces the server-rendered links; an icon name it
-    does not know renders no symbol and shifts the label out of line."""
+def test_every_sidebar_icon_exists_in_the_lucide_set() -> None:
+    """An icon name the set does not know falls back to the grid glyph, so a
+    missing entry would be invisible except as the wrong symbol."""
 
-    source = (ROOT / "frontend/src/Navigation.svelte").read_text()
-    known = set(re.findall(r"\['([a-z]+)',\s*[A-Z]\w*\]", source))
+    source = (ROOT / "fleet/templates/ui/_lucide.html").read_text()
+    known = set(re.findall(r'^    "([a-z]+)":', source, flags=re.MULTILINE))
     from fleet.permissions import Permission
 
     names = {link.icon for link in nav_links(frozenset(Permission), None)}

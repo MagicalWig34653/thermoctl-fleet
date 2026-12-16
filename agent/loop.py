@@ -123,7 +123,7 @@ from agent.storage_wear import read_storage_report
 from agent.zigbee_report import report_loop as report_zigbee_loop
 from protocol import Command, CommandResult, DesiredState, Heartbeat, LogExcerpt
 from protocol.backups import BackupKind, BackupUploadAccepted
-from protocol.commands import CommandType
+from protocol.commands import DEFAULT_FETCH_LOGS_LINES, CommandType
 from protocol.desired_state import (
     DesiredStateEvent,
     DesiredStateOutcomeReport,
@@ -233,12 +233,10 @@ DEFAULT_LOCAL_LOG_MAX_BYTES = 1_000_000
 DEFAULT_THERMOCTL_CONTAINER = "thermoctl"
 DEFAULT_DOCKER_SOCKET = Path("/var/run/docker.sock")
 
-# `fetch_logs` (section 7: "the last n lines ... capped at 500 lines") --
-# used as the request's own upper bound when `Command.lines` is somehow
-# missing (never produced by `fleet.storage.Storage.create_command`, but
-# `protocol.commands.Command.lines` is `Optional` at the model level, see
-# that field's own docstring).
-DEFAULT_FETCH_LOGS_LINES = 200
+# `fetch_logs`: `protocol.commands.DEFAULT_FETCH_LOGS_LINES` is the request's
+# own line count when `Command.lines` is somehow missing (never produced by
+# `fleet.storage.Storage.create_command`, but `Command.lines` is `Optional`
+# at the model level, see that field's own docstring).
 
 # **Cross-review finding, main-session decision:** `protocol.commands
 # .Command.id` carries no charset restriction at the model level
@@ -4469,12 +4467,12 @@ def create_backup(
         db_snapshot_path.unlink(missing_ok=True)
 
 
-def _read_backup_upload_chunks(path: Path, *, chunk_size: int = 1 << 20) -> Iterator[bytes]:
-    """Streams `path` in fixed-size chunks -- `upload_backup`'s own request
-    body, so the encrypted (or plain JSON) artifact is never fully
-    materialized as one `bytes` object in memory before being sent, for the
-    same "a few megabytes should not mean a few megabytes of RAM" reasoning
-    `_sha256_of_file` already applies to hashing."""
+def _read_upload_chunks(path: Path, *, chunk_size: int = 1 << 20) -> Iterator[bytes]:
+    """Streams `path` in fixed-size chunks -- the request body of
+    `upload_backup` and `upload_diagnostic_bundle`, so the encrypted (or plain
+    JSON) artifact is never fully materialized as one `bytes` object in memory
+    before being sent, for the same "a few megabytes should not mean a few
+    megabytes of RAM" reasoning `_sha256_of_file` already applies to hashing."""
 
     with path.open("rb") as handle:
         while True:
@@ -4486,7 +4484,7 @@ def _read_backup_upload_chunks(path: Path, *, chunk_size: int = 1 << 20) -> Iter
 
 def upload_backup(client: httpx.Client, artifact: BackupArtifact) -> BackupUploadAccepted:
     """`POST /v1/backups` (P5.5a) -- streams `artifact.path` as the raw
-    request body (`_read_backup_upload_chunks`), `kind`/`content_hash` as
+    request body (`_read_upload_chunks`), `kind`/`content_hash` as
     query parameters (mirrors `fleet.app.upload_backup`'s own documented
     reasoning for why the metadata is not wrapped around the bytes as
     JSON). Raises `httpx.HTTPError` (via `raise_for_status`) on anything
@@ -4497,7 +4495,7 @@ def upload_backup(client: httpx.Client, artifact: BackupArtifact) -> BackupUploa
     response = client.post(
         "/v1/backups",
         params={"kind": str(artifact.kind), "content_hash": artifact.content_hash},
-        content=_read_backup_upload_chunks(artifact.path),
+        content=_read_upload_chunks(artifact.path),
         headers={"Content-Type": "application/octet-stream"},
     )
     response.raise_for_status()
@@ -4878,22 +4876,6 @@ def create_diagnostic_bundle(
         tar_path.unlink(missing_ok=True)
 
 
-def _read_diagnostic_bundle_upload_chunks(
-    path: Path, *, chunk_size: int = 1 << 20
-) -> Iterator[bytes]:
-    """Streams `path` in fixed-size chunks -- identical shape to
-    `_read_backup_upload_chunks`, kept as its own small function rather
-    than reusing that one directly so a future change to either upload's
-    own chunking need not accidentally couple the two."""
-
-    with path.open("rb") as handle:
-        while True:
-            chunk = handle.read(chunk_size)
-            if not chunk:
-                return
-            yield chunk
-
-
 def upload_diagnostic_bundle(
     client: httpx.Client, command_id: str, artifact: DiagnosticBundleArtifact
 ) -> DiagnosticBundleUploadAccepted:
@@ -4909,7 +4891,7 @@ def upload_diagnostic_bundle(
     response = client.post(
         f"/v1/commands/{command_id}/bundle",
         params={"content_hash": artifact.content_hash},
-        content=_read_diagnostic_bundle_upload_chunks(artifact.path),
+        content=_read_upload_chunks(artifact.path),
         headers={"Content-Type": "application/octet-stream"},
     )
     response.raise_for_status()

@@ -11,8 +11,8 @@ if [[ ! -f "$compose_env" ]]; then
 fi
 trap 'echo "Fleet update failed. Check docker compose ps and docker compose logs fleet." >&2' ERR
 
-# shellcheck source=scripts/changes.sh
-source "$(dirname "$0")/../../scripts/changes.sh"
+# shellcheck source=deploy/swarm/changes.sh
+source "$(dirname "$0")/../swarm/changes.sh"
 image=$(compose config --images)
 # What runs is the image of the existing container (running or stopped), not the one of the tag in .env: that tag may
 # be new and not local yet. Read it before the pull. No container = fresh install.

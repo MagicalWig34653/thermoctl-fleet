@@ -1,6 +1,282 @@
 # Status
 
-Last updated: 2026-12-08.
+## 2026-12-15: TOTP-Schlüssel im Swarm geführt wechseln (Karte 32781EA5)
+
+`deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY` (auch im Menü) legt den neuen Schlüssel an, rollt mit beiden aus,
+schlüsselt um und rollt nur mit dem neuen aus; die Anmeldung mit Code bleibt in jedem Zwischenstand gültig. Fleet liest
+dafür `FLEET_TOTP_KEY_PREVIOUS`. Weg und Grenzen: `docs/SWARM.md`, „TOTP-Schlüssel wechseln“. Damit ist der offene
+Punkt aus 05092D65 erledigt.
+
+## 2026-12-15: Die 21 Soll-Punkte der Server-Vorlage sind begründet (Karte 05092D65)
+
+`regelwerk_pruefen.py` meldet 0 Muss und 0 Soll. Keine neue Datei, kein neues Secret, kein geändertes Verhalten:
+jede Abweichung steht mit Grund in `deploy/swarm/stack.yaml` (ADR und GitHub-App-Anleitung in `docs/entscheidungen.md`), Wächter in
+`tests/test_swarm_vorlage.py`. Offen, nicht Teil der Vorlage-Prüfung: Für den Wechsel des TOTP-Schlüssels beschreibt
+`docs/SWARM.md` nur den Befehl `rotate-totp-key`, nicht den Weg im Swarm (neuer Schlüssel, neues Secret, Rollout).
+
+## 2026-12-15: Aufgaben-Seitenleiste zählt alle Arten (Karte CDD82D39)
+
+„Gut zu wissen“ auf `/ui/tasks` hat neue Zeilen „Speicher“ (Art `storage_wear`) und „Weitere Aufgaben“ (alles übrige:
+Funkqualität, Updates, Rollouts, künftige Arten). Die Zahlen der Zeilen ergeben zusammen die Zahl in der Überschrift;
+`tests/test_ui_tasks.py` prüft das mit den Demodaten (8 Aufgaben). Filter nach Art und „Läuft, ansehen →“ stehen noch aus (Review 4880F2E6).
+
+## 2026-12-15: Test-Zweitwege aus `Storage` entfernt (Karte 2602650B)
+
+`set_apartment_token`, `is_ip_login_blocked` und `list_apartments_by_property` rief nur noch die Testsuite auf.
+Sie stehen jetzt als Hilfen in `tests/conftest.py`; Wächter in `tests/test_doppelwege.py`. Der Nachweis „nur der
+Token-Hash wird gespeichert“ liest die Zeile jetzt im Anmelde-E2E (`tests/test_agent_registration.py`) nach dem
+echten Weg über `issue_device_token`. Ältere Einträge unten nennen die alten Namen. Verhalten unverändert.
+
+## 2026-12-14: Passkey-Start nennt keine Kennungen mehr (Karte 272FEDB8)
+
+`/ui/login/webauthn/begin` (Passwort plus Passkey) nimmt keinen Benutzernamen mehr an und antwortet immer mit
+leerer `allowCredentials`-Liste. Folge für alte Passkeys ohne „resident key“: siehe `docs/entscheidungen.md`.
+Im CI-Job mit Chromium läuft jetzt auch `tests/test_ui_passkey_browser.py`.
+
+## 2026-12-14: Nachbesserung zur Abnahme von AC4045E5
+
+Sechs Befunde der Abnahme. (1) `FLEET_UI_LOCKOUT_WINDOW_S`, `FLEET_UI_IP_THROTTLE_WINDOW_S` und
+`FLEET_UI_IP_THROTTLE_DURATION_S` waren Umgebungsvariablen, obwohl nichts sie setzt (Tests übergeben das Fenster als
+Argument): jetzt Konstanten in `fleet/ui_auth.py` (24 h, 15 min, 15 min). Der Block `# --- test ---` der Vorlage nennt
+nur noch Variablen, die ein Test, `tools/sim` oder Smoke setzt; ein Test prüft das je Name. (2) `deploy/swarm/stack.yaml`
+reicht die vier Aufbewahrungsfristen jetzt durch: ein Wert in `.env` wirkt mit Compose (`env_file`) und mit Swarm
+(`read_env` plus Stack) gleich; ein Test spielt beide Wege durch und prüft, dass der Stack jede Server-Einstellung
+außer den Geheimnissen nennt. (3) Eine ungültige Frist nennt Feld und Bereich („ganze Zahl von 1 bis 3650“), das Feld
+ist markiert (`aria-invalid`, roter Rand, „Ungültig.“ in der Hilfe, Fokus). (4) Die Hilfe aller vier Fristen sagt, dass
+Fleet ältere Daten beim nächsten stündlichen Lauf endgültig löscht, und nennt den Bereich. (5) Die öffentliche Doku
+(`site/assets/js/docs.js`) bietet keine Test-Variablen mehr an; ein Test prüft das. (8) Der Untertitel der Seite nennt
+die Aufbewahrung.
+
+## 2026-12-14: Interne Stellschrauben als Konstanten, Aufbewahrungsfristen in den Einstellungen (Karte AC4045E5, Pflege-Befund 2)
+
+Zehn Umgebungsvariablen sind Konstanten: Poll-Takt (`COMMANDS_POLL_INTERVAL_S`, 1 s) und Wiederverbindungshinweis
+(`COMMANDS_SSE_RETRY_MS`, 5000 ms) des Befehlskanals, Aufräumtakt (60 s) und Lebensdauer (15 min) der Wiederherstellung,
+Drosselung von Token-Ausgabe und Token-Rotation (je 10 Versuche, 15 min Fenster, 15 min Sperre). Compose las sie aus
+`.env`, Swarm reichte sie nie durch. Bleiben, weil Tests, `tools/sim` oder Smoke sie setzen: Takte von Alarm, Aufräumen
+und Rollout, Drosselung von Registrierung, Challenge und Anmeldung, Sitzungsdauer, Größengrenzen der Herzschläge,
+Wartezeiten des Wartungs-MCP, SSE-Ping. Sie stehen nicht mehr in den Betriebsblöcken von `.env.example`, sondern im
+Block `# --- test ---`, den Setup und Server-Menü überspringen. Die vier Aufbewahrungsfristen (Herzschläge 90, Störungen
+365, Logs 14, Diagnosepakete 14 Tage) sind Felder in `fleet/server_settings.py` und stehen in der Oberfläche unter
+Einstellungen, Aufbewahrung (1 bis 3650 Tage). Die Aufräumschleifen lesen sie bei jedem Lauf
+(`server_settings.retention_days`), eine Änderung gilt also ohne Neustart; ein Wert in `.env` hat Vorrang und sperrt das
+Feld. Kein Deploy.
+
+## 2026-12-14: Test-Zweitweg `create_assignment` gelöscht (Karte 0DE1BB96, Pflege-Befund 1)
+
+`Storage.create_assignment` war ein öffentlicher Weg zu einer Zuordnung ohne Gerätezustand, Registrierung und
+Prüfcode; keine Route rief ihn, nur Tests. Methode gelöscht. Die Tests ordnen jetzt über `assign_device` in
+`tests/conftest.py` zu (vorbereiten, Meldung des Geräts, `confirm_device`): das Gerät ist danach `in_service`, das
+Audit-Protokoll hat zwei Gerätezeilen mehr als früher (`prepared`, `reported` -> `in_service`). Die Index-Tests in
+`tests/test_storage.py` legen den offenen Datensatz direkt an und erwarten `IntegrityError`. Kein Deploy.
+
+## 2026-12-14: Drei Doppelwege entfernt (Karte 42AEB2BF, Pflege-Befund 3)
+
+`agent/loop.py`: ein Upload-Leser (`_read_upload_chunks`) für Sicherung und Diagnosepaket statt zwei gleicher.
+`fleet/ui_external.py`: `build_row` hat die Vorgabewerte als Parameter-Vorgabe (`DEFAULT_EXTERNAL_STALE`,
+`DEFAULT_BACKUP_STALE`), liest die Umgebung nicht mehr; die Aufrufer geben die Grenzwerte aus den Einstellungen mit.
+`fleet/ui_zigbee.py`: `foreign_crossings` steht nur noch im Test (`tests/test_ui_zigbee_layout.py`). Kein sichtbarer
+Unterschied; `tests/test_doppelwege.py` hält die drei Punkte fest.
+
+## 2026-12-14: deploy-Branch deckt jede Exportdatei ab, Compose-Rauchtest in der CI (Karte 1394B529)
+
+`deploy-branch.yml` `paths:` nennt jetzt auch `docs/EINRICHTUNG.md` und `docs/PROXY.md`; `scripts/check-deploy.py`
+lehnt eine Exportquelle außerhalb von `paths` ab. `docker.yml` hat den Job `compose` (amd64 und arm64):
+`tools/compose-check.sh` startet den Stack aus den exportierten Dateien mit `setup.sh` und `update.sh` ohne
+Handänderung und fragt `/healthz` ab; das Publizieren wartet darauf. Kein Server-Deploy.
+
+## 2026-12-14: CI-Artefakte laufen nach 3 Tagen ab, Anleitung lädt aus dem Release (Pflege-Runden f-67e74584, Karte 33FBA42E)
+
+`image.yml`: alle drei Uploads mit `retention-days: 3`. `go.yml`: die drei Binär-Uploads samt `sha256sum`-Schritten
+sind entfernt, kein Job und keine Anleitung hat sie geladen. `tests/test_workflows.py` prüft für jeden Upload Frist 1–3 Tage
+und „nur bei rotem Lauf oder von einem späteren Job geladen“. Ein Abbild aus einem Handstart muss innerhalb von 3 Tagen
+heruntergeladen werden; dauerhaft liegt es nur am Release (`v*`-Tag). Ältere Läufe behalten ihre alte Frist.
+Die Aufbau-Anleitung lädt das Abbild deshalb aus dem Release v0.5.0 (`gh release download`), nicht mehr aus einem
+Lauf-Artefakt; Entscheidung in `docs/entscheidungen.md`.
+
+## 2026-12-14: Port-Firewall bleibt nach Portwechsel und Tippfehler zu (Karte 1F47DB01)
+
+`deploy/swarm/firewall.sh apply` tauscht die Kette erst, wenn die neue vollständig ist; scheitert es (z. B. Adresse
+`1.2.3.400`), bleibt die alte Sperre samt DROP, auch nach einem Neustart. Ändert sich `PUBLISHED_PORT`, sperrt der
+Rollout vorher alten und neuen Port und danach nur den neuen. `setup.sh` setzt bei falscher neuer Proxy-Adresse die
+vorige Regel wieder statt sie zu entfernen. Kommt keine neue Regel zustande (Tippfehler, leer, abgelehnt), sagt
+die Schlussliste, dass die bisherige gilt, nicht „für alle offen“ (Abnahme f-8a5c9602 B2). Weitere Swarm-Knoten: Regel dort selbst nachziehen (Hinweis im Lauf).
+Kein Server-Deploy.
+
+## 2026-12-13: Mit Passkey anmelden, ohne Benutzername und Passwort (Karte 9F48F785)
+
+Der Knopf „Mit Passkey anmelden“ auf der Anmeldeseite fragt nach nichts und gilt von überall
+(`POST /ui/login/passkey/begin`, `POST /ui/login/passkey`). Der Server schickt leere `allowCredentials`, findet
+das Konto aus dem Passkey (Credential-ID, `userHandle` muss denselben Besitzer nennen) und verlangt
+`userVerification`. Neue Passkeys sind `resident_key=REQUIRED`; Konto-Seite und Fehlseite sagen bei älteren
+„Passkey hinzufügen“ (neu hinzufügen, alten entfernen). Sperren (manuell und temporär), Drosselung (gleiches Budget je IP wie das Passwortformular),
+Sperr-Benachrichtigung und Klon-Erkennung gelten auch hier; jeder Fehler endet auf derselben Seite.
+Passwort mit Code (oder Passkey als zweitem Faktor) bleibt als zweiter Weg.
+Abnahme Runde 1 (13.12.): Beim Hinzufügen schickt der Server keine `excludeCredentials` mehr, damit ein älterer Passkey auf demselben Gerät
+erneuert werden kann; scheitert das Hinzufügen, nennt die Meldung Grund und nächsten Schritt.
+Runde 2 (13.12.): Die Passkey-Liste nennt je Eintrag „Hinzugefügt …“ und „Zuletzt benutzt …“, damit zwei gleich benannte Passkeys
+unterscheidbar sind; ist die 5-Minuten-Bestätigung abgelaufen (403 beim Start), nennt die Meldung den Grund und verlinkt „Identität noch einmal bestätigen“.
+
+`FLEET_UI_PASSWORDLESS_NETWORKS` und der ganze Code dazu sind gelöscht (Spezifikation, Website-Doku, `.env.example`,
+README, `docs/entscheidungen.md` nachgezogen); ein noch gesetzter Wert wird ignoriert. Beim Bau gefunden und behoben:
+`remove_ui_user` löscht jetzt die Passkeys des Kontos mit (Tabelle ohne Fremdschlüssel; sonst hätte ein liegengebliebener
+Passkey die nächste Person mit derselben Konto-Nummer angemeldet). Server-Deploy macht Lino.
+
+## 2026-12-13: Netzwerkbuchse für den Dongle, Firewall-Regel im Image (Karte 5EEFBAB1)
+
+`nftables.conf` (geladen von `thermoctl-firewall.service`) nimmt auf `eth0` genau eine Verbindungsart an:
+TCP 8883 (MQTT-Listener der Panels) und 8443 (Kiosk) an `172.16.0.1`, nur von `172.16.0.2` (Dongle) und
+`172.20.0.0/28` (Panel-Netz). Alles andere auf dem Kabel bleibt zu, die forward-Kette unverändert.
+E2E mit echten Paketen (382 Proben, Kontrolle ohne Regelwerk) und Formtest; Sicherheitsprüfung im
+Gateway-Konzept, Abschnitt 14. Der Messplan M1 bis M10 steht in thermoctl `docs/konzept-dongle-max.md`;
+Spezifikation 19.3 verweist dorthin.
+Gateway-Konzept Fassung 4.3 (Kopfzeile auf Stand 13.12.2026 nachgezogen).
+
+Offen, nicht im Image: Adresse `172.16.0.1/16` auf `eth0`, lokaler DNS mit eigener Regel, Dockers Adresspool
+außerhalb `172.16.0.0/12`; die beiden Listener in thermoctl gibt es noch nicht (die Regel öffnet bis dahin nichts).
+
+## 2026-12-13: Verwaiste CSS-Deklarationen gelöscht (BDA89D2F)
+
+Die Zeilen ohne Selektor in `legacy.css` verschluckten die Regel `.inline-form` (in Chromium nicht im
+Stylesheet). Beides ist gelöscht, auch die unbenutzte Kopie in `fleet-ui.css`; das Aussehen ist gleich
+(96 Seitenvergleiche pixelgleich). `tests/test_ui_css_orphans.py` findet neue Reste.
+
+## Abnahme f-1528f8be nachgebessert (2026-12-12, Karte F7C96276)
+
+`docs/EINRICHTUNG.md` und `docs/PROXY.md` gehören jetzt zum Branch `deploy` (Test: jedes dort genannte Dokument wird
+mitgeliefert). Image- und Watchdog-Version sind beim Registrieren freiwillig („unbekannt“). Nach „Bestätigen und
+zuweisen“ sagt die Seite, was zugeordnet wurde und was als Nächstes passiert. Der Text zum Bestätigungscode
+widerspricht sich nicht mehr.
+
+## Port-Firewall, Durchlauf bis „Wohnung verbunden“ (2026-12-12, Karte F7C96276)
+
+`setup.sh` setzt die Port-Firewall nach Rückfrage selbst (`deploy/swarm/firewall.sh`, `DOCKER-USER` und `INPUT`,
+systemd-Unit) und prüft von außen am Paketzähler der Regel. Halbe `.env`: auch Datenbank und öffentliche Adresse
+werden benannt. Kein „Vorbereiten“-Knopf mehr an einem schon vorbereiteten Gerät. Durchlauf von null bis zur
+verbundenen Wohnung: `docs/einrichtung-mitschrift-2026-12-12.md`.
+
+Offen: die systemd-Unit ist nicht auf einem echten Debian mit Neustart geprüft; der Weg mit echtem Systemabbild
+(flashen, einschalten) ist nicht geprüft. Aufgefallen (nicht geändert): Die Erreichbarkeits-Leiste streckt die vorhandenen Minuten auf die volle
+Breite, beschriftet sie aber mit „vor 3 Tagen“.
+
+## 2026-12-12: Server-Menü und Oberfläche sagen dasselbe (EAB78E5A)
+
+`settings.sh` (Hinweise, `--info`), `config-extra.tsv`, SWARM/BETRIEB, `.env.example` und `entscheidungen.md`
+nennen jetzt, welche Werte auch die Weboberfläche ändert und dass Datei bzw. Secret Vorrang haben. Kein
+Verhalten und keine Oberfläche geändert.
+
+## 2026-12-12: Aufräumen, eine Quelle (6C38545E)
+
+Statusrang (`ui_house.status_key`), Log-Grenzen (`protocol/commands.py`), Wohnungslink
+(`ui_inventory.apartment_href`), `MAX_ID` und `CONTENT_HASH_PATTERN` haben je eine Quelle. Keine
+sichtbare Änderung. Tabellentest: `tests/test_status_rang.py`.
+
+## 2026-12-12: Tote CSS-Klassen gelöscht (CCF05F29, Pflege-Befund 2)
+
+Aus `legacy.css` und `fleet-ui.css` entfernt: `button--secondary`, `field-hint`, `task-group*`,
+`task-list__stale*`, `apt-icon-gap`, `inventory-form-grid`, `mb-8`, `.site-map .property-group`
+(je Klasse repoweit ohne Nutzer in Vorlagen, Python, JS, Svelte). `tests/test_ui_dead_css.py` hält sie draußen.
+Screenshots der Konto-Seiten hell und dunkel vor/nach: nur Port, Token und Uhrzeit weichen ab.
+## 2026-12-10: Server-Einstellungen und eigenes Konto (DE463E28)
+
+Das Avatar-Menü führt zu „Mein Konto“, „Benutzer und Rollen“, „Einstellungen“ und „Abmelden“.
+Für Server-Einstellungen prüft Fleet `settings.manage`. Vorhandene Administratoren erhalten
+dieses Recht mit Migration 0027. Server-Einstellungen gelten live. Bei Benachrichtigungen gilt
+der nächste Alarmlauf, bei `.env`-Änderungen gilt weiterhin der nächste Prozessstart. Felder mit
+einer nicht leeren Vorgabe aus der Serverumgebung bleiben in der Oberfläche gesperrt.
+
+„Mein Konto“ bündelt Profil, Passkeys, Authenticator-App, Passwort und angemeldete Geräte. Eine
+erneute Bestätigung gilt fünf Minuten pro Gerät. Passwortwechsel beendet alle Sitzungen.
+Bei einem neuen Authenticator-Schlüssel bleibt der alte bis zum erfolgreich bestätigten Code aktiv.
+
+
+Last updated: 2026-12-11.
+
+## 2026-12-12: Svelte-Doppelung und JSON-Lesewege gelöscht (64AEE63E)
+
+Navigation, Portfolio-Zahlen und Wohnungsliste rendert nur noch der Server; `/ui/api/v1/shell` und
+`/ui/api/v1/apartments` sind weg. Aussehen unverändert (Screenshots vor/nach, hell und dunkel, 1440 und
+390 px: es weichen nur die Uhrzeiten ab). `tests/test_ui_one_view.py` hält die Doppelung draußen.
+
+## Walkthrough, backup hint and empty states (2026-12-11, card F7C96276)
+
+Verified on a throwaway swarm (docker-in-docker, SQLite because the Colima disk was full): `setup.sh`
+from zero (public URL, alarm mail, passkeys, certificate pin read from the served certificate, first
+account), then in the browser: property, apartment, device (form pre-filled), "Vorbereiten",
+`python -m agent register` against the HTTPS address with pin, confirmation in the UI, heartbeats:
+the overview shows "100 % verbunden". `setup.sh` now ends with a concrete backup step (MariaDB:
+`mariadb-dump --single-transaction` plus keys and data volume; SQLite: `admin.sh backup`). An
+installation without any property says where to start ("Hier fängt die Einrichtung an.") and the
+overview says "Noch keine Wohnung" instead of "0 % verbunden". Not automated: a scheduled backup
+(cron/timer) -- left to the operator, the step names what to back up.
+
+## setup.sh asks for alarm mail, derives passkeys, creates the first account (2026-12-11, card F7C96276)
+
+`setup.sh` asks for the alarm mail server (host, TLS, port, sender, recipients; empty = "alarms go
+nowhere yet", said out loud) and derives `FLEET_WEBAUTHN_ORIGIN/RP_ID/RP_NAME` from the public
+address (a value set by hand stays). After the health check it asks `fleet.admin count-users` and,
+at a terminal, offers to create the first administrator (password typed by the user, TOTP key shown
+once, now also as text to type in); without a terminal it names the command. The login page of an
+installation without any account says so instead of "Willkommen zurück". The SMTP login (a secret)
+is not asked here: that belongs to card 0429CCCE.
+
+## setup.sh repairs a half-finished env file (2026-12-11, card F7C96276)
+
+`GET /` already redirects to `/ui/` (card AEB5B1E5, test `tests/test_root_redirect.py`). `setup.sh`
+now names what an existing env file lacks (empty or still a `<PLACEHOLDER>` from `.env.example`) in
+German and fills it in (answers, questions, defaults; existing values stay, the old file becomes
+`.bak`). A file without any `DB_HOST` line is no answer for SQLite unless the data volume exists.
+`update.sh`, `healthcheck.sh` and `admin.sh` point at `setup.sh` when more than one value is missing.
+Verified against the `docker` stand-in of the tests, not yet on a real swarm.
+
+## Unprotected second paths and dead code removed from `Storage` (2026-12-11, card B67449CE)
+
+Gone: `set_ui_role_permissions`, `set_ui_user_role`, `delete_ui_role`, `mark_ui_invitation_used`,
+`delete_ui_user`, `get_external_backup`, `has_open_alarm_for_apartment`. Nothing outside the tests
+called them; the rules those tests checked are now checked on the methods the service uses.
+`category_of` had already gone with `deploy/swarm/menu.sh`. Open from the same card: twelve unused
+CSS classes in `fleet/static/ui/`, left for after PR #70, which edits `fleet-ui.css`.
+
+## Three small fixes from the owner's walkthrough (2026-12-10, card AEB5B1E5)
+
+`GET /` redirects to `/ui/` (it was a 404). `settings.sh` no longer says values can be changed in
+the PWA: they are only in the env file. In `deploy/swarm` a missing value, option value, env file
+or proxy network name now gives a German message with what is missing, where, and the next step
+(it was the shell's `parameter null or not set`). Verified against the `docker` stand-in of the
+tests, not on a server.
+
+Follow-up from the acceptance check (2026-12-10): `settings.sh --info` on a secret now says it
+lives in a Docker secret (it claimed the env file right below "never in the file"), and read-only
+values no longer promise that a change applies with the next rollout.
+
+## Swarm scripts follow Todolino's deploy template (2026-12-08, card CE966788, draft PR #68)
+
+`deploy/swarm/*` and `scripts/swarm-deploy.sh` have the template's structure and options; every
+deviation is reasoned in the file header. `update.sh` now runs a migration service before the
+rollout (acceptance finding B3, with the database part: in `stack.yaml`, checked with
+`mariadb:12.3`, `CHECK_NETWORK`). `menu.sh` and `stack.mariadb.yaml` are gone; old calls still work
+and say what to use instead. Verified in a throwaway swarm (SQLite and external MariaDB): fresh
+install, setting change, update, automatic rollback, update with a migration and back, and the
+takeover of an installation made with the previous scripts, including today's kind (`deploy`
+branch, URL secret) with a migration and back. MariaDB is `setup.sh`'s default, the password
+secret is `thermoctl_fleet_db_password`. Not verified: a real server and a
+multi-node swarm. Supersedes the menu/overlay/manual-migration statements below.
+
+## Swarm database as DB_HOST/PORT/NAME/USER (2026-12-08, card E92F438A, draft PR)
+
+Like Todolino: four fields in `./.env`, only the password as a Docker secret, no TLS; MariaDB is
+what `setup.sh` asks for, SQLite only on explicit choice. `setup.sh`/`settings.sh` try the
+connection with the Fleet image and create the tables in an empty database; `update.sh` takes over
+an old `FLEET_DATABASE_SECRET`; `admin.sh migrate IMAGE` works for MariaDB. No application or image
+change. Hidden password prompts keep leading and trailing blanks. Not to be merged before
+acceptance (`deploy/**` goes to the `deploy` branch).
+
+## Swarm smoke runs against a real MariaDB (2026-12-08, card E92F438A)
+
+`tools/swarm-check.sh` runs `swarm-e2e.sh` twice per architecture: SQLite and, with
+`FLEET_E2E_DB=mariadb`, a `mariadb:11.4` container standing in for the external server (setup,
+login over TLS, new password through the `settings.sh` menu, image update, rollback of a broken
+image and of a wrong database password). The proxy reaches Fleet through the node address
+instead of `host-gateway` (that hung in Colima), and the proxy IP is read in a way Docker 29 knows.
 
 ## Compose update shows "Was ist neu" again (2026-12-08, card D47F8528)
 
@@ -1173,11 +1449,8 @@ Apartment maintenance groups hashes and decrypt commands under “Technische Det
 When a heartbeat has aggregate measurements only, the battery panel describes that
 summary without reporting a zero device count.
 
-The Svelte navigation, portfolio metrics and apartment list use versioned read APIs
-under `/ui/api/v1/`. The server renders the same links, metrics and apartment table
-as a fallback. Existing role checks, form submissions and URLs continue to use the
-Fleet backend. The Rust backend can implement the same read contracts as views are
-migrated. See [the frontend build instructions](../frontend/README.md).
+Navigation, portfolio metrics and apartment list are rendered by the server alone
+(since 2026-12-12, see above). See [the frontend build instructions](../frontend/README.md).
 
 
 ## UI roles, review fixes (F11, 2026-10-18)
@@ -11202,10 +11475,10 @@ therefore structurally impossible to violate, not merely validated
 away)/`get_device`/`list_devices`; `get_current_assignment`/
 `get_current_device_for_apartment` (two queries, not a join, mirroring
 `get_house_overview`'s existing "acceptable for a handful of apartments"
-reasoning); `create_assignment` (not used by any P4.1 route -- P4.2's
-"confirm device registration" flow will call it -- provided here so the
-two partial unique indexes have a tested entry point, including under
-concurrency, see above); `list_audit_log_for_entity`.
+reasoning); `list_audit_log_for_entity`. (`create_assignment`, which
+P4.1 provided as a test entry point for the two partial unique indexes,
+is gone since card 0DE1BB96: an assignment arises only through
+`confirm_device`.)
 
 **UI (`fleet/ui_inventory.py`, `fleet/ui_routes.py`, `fleet/templates/ui/
 {inventory,inventory_apartment_edit}.html`, `fleet/static/ui/
@@ -11405,8 +11678,8 @@ Python 3.13.14, SQLAlchemy 2.1.1, mypy 2.3.1) -- both clean.
 **Open points, left for later packages, not invented here:**
 
 - **P4.2/P4.2b/P4.3** (prepare/confirm/replace/state, device-side Ed25519
-  registration) are not built -- `Storage.create_assignment` exists and is
-  tested, but no `/ui` route calls it yet.
+  registration) are not built -- at the time. (Built since; the old
+  `Storage.create_assignment` is gone, card 0DE1BB96.)
 - **No bulk "assign an existing (legacy) apartment to a property" tool.**
   A legacy apartment's `property_id` stays `NULL` until someone edits it
   through a future package -- P4.1's own "edit apartment" form does not
@@ -13824,3 +14097,11 @@ passiert“, Modus und Bridge-Zustand deutsch und ohne Widerspruch zur Störung,
 Handlungsbedarf-Aufschlüsselung vollständig, Zigbee-Hinweis ohne Netzkarte unter den Werten.
 Tests: `tests/test_ui_health_abnahme_r4.py`. Offen: die Alarm-Benachrichtigung wird nicht
 wiederholt (wie bei allen Alarmen).
+
+## 2026-12-14: Deploy-Geheimnisse eingeben statt Datei (Karte 0429CCCE)
+
+`setup.sh`/`settings.sh` (Swarm und Compose) nehmen Geheimnisse verdeckt an, erzeugen Schlüssel
+selbst und rotieren Swarm-Secrets per versioniertem Namen (`deploy/swarm/secrets.sh`).
+Stack-Secrets heißen `alert_secrets` und `db_password`; `.env.example` hat nur noch Startwerte.
+Die begründeten Abweichungen vom Regelwerk stehen oben in `deploy/swarm/stack.yaml`.
+Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.

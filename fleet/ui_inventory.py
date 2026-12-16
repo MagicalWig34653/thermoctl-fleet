@@ -65,7 +65,8 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from urllib.parse import quote
 
 from fleet.device_lifecycle import (
@@ -280,6 +281,27 @@ class ConfirmView:
     apartments: list[ApartmentRecord]
 
 
+#: Stored when a version was left empty at registration (the card is not written yet then).
+UNKNOWN_VERSION = "unbekannt"
+
+
+def _known_version(version: str) -> str:
+    return "" if version == UNKNOWN_VERSION else version
+
+
+@dataclass(frozen=True)
+class RegisterDefaults:
+    """What the "Gerät registrieren" form starts with: today's date and the
+    model and versions of the device registered last, because a landlord
+    registers a batch of the same hardware. Nothing is invented: with no
+    device yet the three text fields stay empty."""
+
+    acquisition_date: str
+    model: str = ""
+    image_version: str = ""
+    watchdog_version: str = ""
+
+
 @dataclass(frozen=True)
 class InventoryView:
     property_groups: list[PropertyGroup]
@@ -290,6 +312,9 @@ class InventoryView:
     # `ApartmentState` member the `<option value="...">` submits, `label`
     # is its German text (see `APARTMENT_STATE_LABELS` above).
     apartment_states: list[tuple[str, str]]
+    register_defaults: RegisterDefaults = field(
+        default_factory=lambda: RegisterDefaults(acquisition_date=date.today().isoformat())
+    )
 
 
 @dataclass(frozen=True)
@@ -466,7 +491,17 @@ def build_inventory_view(storage: Storage, device_filter: str | None) -> Invento
         and (active_filter is None or device.state == active_filter)
     ]
 
+    registered = sorted(storage.list_devices(), key=lambda d: (d.acquisition_date, d.id))
+    newest = registered[-1] if registered else None
+    register_defaults = RegisterDefaults(
+        acquisition_date=date.today().isoformat(),
+        model=newest.model if newest else "",
+        image_version=_known_version(newest.image_version) if newest else "",
+        watchdog_version=_known_version(newest.watchdog_version) if newest else "",
+    )
+
     return InventoryView(
+        register_defaults=register_defaults,
         property_groups=property_groups,
         unassigned_apartments=unassigned_apartments,
         devices_not_in_service=devices_not_in_service,

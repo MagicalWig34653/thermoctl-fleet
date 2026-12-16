@@ -13,6 +13,7 @@ from sqlalchemy import inspect
 from fleet.app import app
 from fleet.storage import Storage, create_storage, downgrade, get_storage, upgrade
 from protocol.zigbee_topology import MAX_REPORT_BYTES
+from tests.conftest import set_apartment_token
 
 
 @pytest.fixture
@@ -21,8 +22,8 @@ def gateway(tmp_path: Path) -> Iterator[tuple[TestClient, Storage, str]]:
     upgrade(url)
     storage = create_storage(url)
     token = token_urlsafe(32)
-    storage.set_apartment_token("wohnung-a", token)
-    storage.set_apartment_token("wohnung-b", token_urlsafe(32))
+    set_apartment_token(storage, "wohnung-a", token)
+    set_apartment_token(storage, "wohnung-b", token_urlsafe(32))
     app.dependency_overrides[get_storage] = lambda: storage
     try:
         yield TestClient(app, base_url="https://testserver"), storage, token
@@ -112,7 +113,7 @@ def test_only_reports_after_tenant_change_are_kept(
         client.post("/v1/zigbee-topology", headers=headers, json=snapshot(now)).status_code == 401
     )
     new_token = token_urlsafe(32)
-    storage.set_apartment_token("wohnung-a", new_token)
+    set_apartment_token(storage, "wohnung-a", new_token)
     headers = {"Authorization": f"Bearer {new_token}"}
     assert (
         client.post("/v1/zigbee-topology", headers=headers, json=snapshot(now)).status_code == 204

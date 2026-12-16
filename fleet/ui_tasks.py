@@ -81,12 +81,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from urllib.parse import quote
 
 from fleet.storage import ApartmentOverview, Storage
 from fleet.storage_wear import WearLight, wear_light
 from fleet.ui_format import naive_utc, relative_duration
 from fleet.ui_house import FAULT_KIND_LABELS
+from fleet.ui_inventory import apartment_href
 from fleet.ui_storage_wear import wear_task_summary, wear_task_title
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 from protocol.heartbeat import OpenFault
@@ -196,14 +196,6 @@ class TaskOverview:
     storage_wear: list[StorageWearTask] = field(default_factory=list)
 
 
-def _apartment_href(apartment_id: str) -> str:
-    """`/ui/apartments/{id}`, `id` URL-encoded as a path segment -- the work
-    package's own requirement, so an apartment id containing `/` or other
-    reserved characters does not corrupt the link. P3.2 builds the route
-    itself; this module only ever builds the link text."""
-
-    return f"/ui/apartments/{quote(apartment_id, safe='')}"
-
 
 def _eligible(overview: ApartmentOverview) -> bool:
     """P3.4a: only "never reported" excludes an apartment now -- an open
@@ -239,7 +231,7 @@ def _battery_task(overview: ApartmentOverview, now: datetime) -> BatteryTask | N
         return None
     return BatteryTask(
         apartment_id=overview.apartment_id,
-        apartment_href=_apartment_href(overview.apartment_id),
+        apartment_href=apartment_href(overview.apartment_id),
         battery_percent=battery_percent,
         last_contact_text=f"vor {relative_duration(now, overview.latest.received_at)}",
         stale=overview.open_alarm is not None,
@@ -258,7 +250,7 @@ def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalT
         stale = now - topology.taken_at > STALE_AFTER
         return WeakSignalTask(
             apartment_id=overview.apartment_id,
-            apartment_href=_apartment_href(overview.apartment_id) + "#zigbee-netz",
+            apartment_href=apartment_href(overview.apartment_id) + "#zigbee-netz",
             worst_signal_quality=round(lqi * 100 / 255) if lqi_weak and lqi is not None else 0,
             last_contact_text=f"vor {relative_duration(now, topology.taken_at)}",
             stale=stale,
@@ -275,7 +267,7 @@ def _weak_signal_task(overview: ApartmentOverview, now: datetime) -> WeakSignalT
         return None
     return WeakSignalTask(
         apartment_id=overview.apartment_id,
-        apartment_href=_apartment_href(overview.apartment_id),
+        apartment_href=apartment_href(overview.apartment_id),
         worst_signal_quality=worst,
         last_contact_text=f"vor {relative_duration(now, overview.latest.received_at)}",
         stale=overview.open_alarm is not None,
@@ -290,7 +282,7 @@ def _update_task(overview: ApartmentOverview, now: datetime) -> UpdateTask | Non
     heartbeat = overview.latest.heartbeat
     return UpdateTask(
         apartment_id=overview.apartment_id,
-        apartment_href=_apartment_href(overview.apartment_id),
+        apartment_href=apartment_href(overview.apartment_id),
         agent_version=heartbeat.agent,
         thermoctl_version=heartbeat.thermoctl.version,
         stale=overview.open_alarm is not None,
@@ -309,7 +301,7 @@ def _storage_wear_task(overview: ApartmentOverview, now: datetime) -> StorageWea
         return None
     return StorageWearTask(
         apartment_id=overview.apartment_id,
-        apartment_href=_apartment_href(overview.apartment_id),
+        apartment_href=apartment_href(overview.apartment_id),
         red=light is WearLight.RED,
         title=wear_task_title(report),
         summary=wear_task_summary(report),
@@ -363,7 +355,7 @@ def _fault_task(overview: ApartmentOverview, fault: OpenFault, now: datetime) ->
     # ("Fault age for a stale row is still measured against `now`").
     return FaultTask(
         apartment_id=overview.apartment_id,
-        apartment_href=_apartment_href(overview.apartment_id),
+        apartment_href=apartment_href(overview.apartment_id),
         kind_label=FAULT_KIND_LABELS[fault.kind],
         zone=fault.zone,
         since_text=f"seit {relative_duration(now, fault.since)}",

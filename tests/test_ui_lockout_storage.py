@@ -21,6 +21,7 @@ from fleet.storage import (
     create_storage,
     upgrade,
 )
+from fleet.ui_auth import totp_key
 
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
 
@@ -146,9 +147,37 @@ def test_revoking_a_used_invitation_returns_false_and_keeps_the_row(storage: Sto
         created_at=NOW,
         expires_at=NOW + timedelta(hours=24),
     )
-    assert storage.mark_ui_invitation_used(invitation.id, NOW) is True
+    assert storage.redeem_ui_invitation(invitation.id, "h", "S", totp_key(), NOW, 5) is not None
     assert storage.revoke_ui_invitation(invitation.id) is False
     assert storage.get_ui_invitation_by_hash("c" * 64) is not None
+
+
+def test_editing_a_role_cannot_strip_the_last_manager(storage: Storage) -> None:
+    manager, _ = _roles(storage)
+    _user(storage, "only", manager)
+    assert storage.update_ui_role(manager, "Neu", set(), NOW) is AdminOutcome.LAST_MANAGER
+    role = storage.get_ui_role(manager)
+    assert role is not None and role.name == "Verwalter"
+    assert Permission.USERS_MANAGE in storage.get_ui_role_permissions(manager)
+
+
+@pytest.mark.sqlite_only("holds SQLite's file lock with a second connection")
+def test_delete_role_takes_the_write_lock_before_it_checks(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path}/lockfirst.db"
+    upgrade(url)
+    setup = create_storage(url)
+    _, reader = _roles(setup)
+    _user(setup, "a", reader)
+
+    blocker = sqlite3.connect(f"{tmp_path}/lockfirst.db", isolation_level=None)
+    blocker.execute("BEGIN IMMEDIATE")  # an external writer holds the lock
+    try:
+        short = Storage(create_engine(url, future=True, connect_args={"timeout": 0.05}))
+        # BUSY, not ROLE_IN_USE: nothing is judged before the lock is held.
+        assert short.delete_ui_role_checked(reader) is AdminOutcome.BUSY
+    finally:
+        blocker.execute("ROLLBACK")
+        blocker.close()
 
 
 @pytest.mark.sqlite_only("holds SQLite's file lock with a second connection")

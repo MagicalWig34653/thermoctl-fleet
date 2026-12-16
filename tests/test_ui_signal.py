@@ -34,7 +34,7 @@ from fleet.ui_tasks import (
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
 from protocol.zigbee_topology import GOOD_FROM, WEAK_BELOW, ZigbeeTopology
-from tests.conftest import ensure_admin_role
+from tests.conftest import ensure_admin_role, set_apartment_token
 
 NOW = datetime(2026, 12, 2, 12, 0, 0, tzinfo=UTC)
 
@@ -89,7 +89,7 @@ def _report(
     per_device: list[dict[str, object]] | None = None,
     base: datetime = NOW,
 ) -> None:
-    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
     storage.save_heartbeat(apartment, _heartbeat(apartment, worst, per_device), base - age)
 
 
@@ -140,7 +140,7 @@ def _map(storage: Storage, apartment: str, worst_lqi: int | None, *,
         links.append({"source": 1, "target": 2, "lqi": worst_lqi})
     if no_path:
         nodes.append({"role": "end_device", "depth": None, "lqi": None})
-    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
     storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate(
         {"taken_at": (base - age).isoformat(), "nodes": nodes, "links": links}
     ))
@@ -203,8 +203,8 @@ def test_without_map_is_ordered_weakest_earlier_value_first(storage: Storage) ->
 
 
 def test_never_reported_and_empty_map_are_no_value_not_without_map(storage: Storage) -> None:
-    storage.set_apartment_token("h-never", secrets.token_urlsafe(32))
-    storage.set_apartment_token("h-empty", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "h-never", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "h-empty", secrets.token_urlsafe(32))
     storage.save_zigbee_topology("h-empty", ZigbeeTopology.model_validate(
         {"taken_at": NOW.isoformat(), "nodes": [], "links": []}
     ))
@@ -330,7 +330,7 @@ def test_every_headline_number_is_found_on_the_page_in_the_same_words(
     _map(storage, "h-mid", 100)
     _map(storage, "h-good", 200)
     _report(storage, "h-quiet", 80)
-    storage.set_apartment_token("h-never", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "h-never", secrets.token_urlsafe(32))
     login_as(role_id=ensure_admin_role(storage))
 
     html = client.get("/ui/funk").text
@@ -493,7 +493,7 @@ def test_intro_says_how_the_table_is_really_sorted(
     _map(storage, "s-path", 200, no_path=True)
     _map(storage, "s-good", 210)
     # Zwei Geräte ohne Pfad, sonst LQI 220: vor der Wohnung mit nur einem.
-    storage.set_apartment_token("s-twopaths", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "s-twopaths", secrets.token_urlsafe(32))
     nodes: list[dict[str, object]] = [
         {"role": "coordinator", "depth": 0, "lqi": None},
         {"role": "end_device", "depth": 1, "lqi": 220},
@@ -554,7 +554,7 @@ def _map_without_values(storage: Storage, apartment: str, *, unconnected: bool) 
     ]
     if unconnected:
         nodes.append({"role": "end_device", "depth": None, "lqi": None})
-    storage.set_apartment_token(apartment, secrets.token_urlsafe(32))
+    set_apartment_token(storage, apartment, secrets.token_urlsafe(32))
     storage.save_zigbee_topology(apartment, ZigbeeTopology.model_validate(
         {"taken_at": datetime.now(UTC).isoformat(), "nodes": nodes, "links": []}
     ))
@@ -569,15 +569,15 @@ def test_intro_names_each_case_in_the_group_it_really_lands_in(
     genau der Satz der Einleitung für diesen Teil ihren Grund nennt."""
 
     # Nie gemeldet: weder Statusmeldung noch Netzkarte.
-    storage.set_apartment_token("c-never", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "c-never", secrets.token_urlsafe(32))
     # Netzkarte ohne Geräte.
-    storage.set_apartment_token("c-empty", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "c-empty", secrets.token_urlsafe(32))
     storage.save_zigbee_topology("c-empty", ZigbeeTopology.model_validate(
         {"taken_at": datetime.now(UTC).isoformat(), "nodes": [], "links": []}
     ))
     # Nur die Basisstation selbst, mit Empfangswert (Kreuzreview Runde 7, Nit 3): der
     # Koordinator zählt nicht als Gerät, also keine Angabe.
-    storage.set_apartment_token("c-coordinator", secrets.token_urlsafe(32))
+    set_apartment_token(storage, "c-coordinator", secrets.token_urlsafe(32))
     storage.save_zigbee_topology("c-coordinator", ZigbeeTopology.model_validate({
         "taken_at": datetime.now(UTC).isoformat(),
         "nodes": [{"role": "coordinator", "depth": 0, "lqi": 255}], "links": [],

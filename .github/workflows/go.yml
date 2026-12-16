@@ -91,27 +91,6 @@ jobs:
           GOARCH: ${{ matrix.arch }}
           CGO_ENABLED: 0
         run: go build -o thermoctl-restore-mover-${{ matrix.arch }} ./cmd/thermoctl-restore-mover
-      - run: sha256sum thermoctl-watchdog-${{ matrix.arch }} > thermoctl-watchdog-${{ matrix.arch }}.sha256
-      - run: sha256sum thermoctl-leds-${{ matrix.arch }} > thermoctl-leds-${{ matrix.arch }}.sha256
-      - run: sha256sum thermoctl-restore-mover-${{ matrix.arch }} > thermoctl-restore-mover-${{ matrix.arch }}.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: thermoctl-watchdog-${{ matrix.arch }}
-          path: |
-            watchdog/thermoctl-watchdog-${{ matrix.arch }}
-            watchdog/thermoctl-watchdog-${{ matrix.arch }}.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: thermoctl-leds-${{ matrix.arch }}
-          path: |
-            watchdog/thermoctl-leds-${{ matrix.arch }}
-            watchdog/thermoctl-leds-${{ matrix.arch }}.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: thermoctl-restore-mover-${{ matrix.arch }}
-          path: |
-            watchdog/thermoctl-restore-mover-${{ matrix.arch }}
-            watchdog/thermoctl-restore-mover-${{ matrix.arch }}.sha256
 
   # The cross-language contract test from section 18.3: Python writes the
   # state file (with the same code that later runs on the device --

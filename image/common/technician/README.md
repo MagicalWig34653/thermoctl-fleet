@@ -3,13 +3,15 @@
 Decision of the project owner (2026-12-01, board question 763F0B77): a
 technician reaches a base station only locally, through the USB-C port or a
 serial console. The Ethernet port accepts nothing inbound, neither IPv4 nor
-IPv6 link-local. Access works without internet, LTE or tenant Wi-Fi.
+IPv6 link-local, with one exception since the owner's choice of 2026-12-05: the point-to-point link
+to the Sonoff Dongle Max (TCP 8883 and 8443 at `172.16.0.1`, only from `172.16.0.2` and `172.20.0.0/28`; card 5EEFBAB1,
+`docs/konzept-wohnungs-gateway.md` section 14). Access works without internet, LTE or tenant Wi-Fi.
 `image/common/install.sh` step 4b installs everything here;
 `tests/test_image_technician_access.py` checks it.
 
 | File | On the device | Purpose |
 |---|---|---|
-| `nftables.conf` + `thermoctl-firewall.service` | `/etc/thermoctl/nftables.conf` | Inbound default drop on every interface; SSH, ping and DHCP only on `tcgadget0`; on Wi-Fi (`wl*`) only mDNS (UDP 5353), Matter (UDP 5540) and the router's IGMP/MLD queries from private/link-local IPv4 and link-local/ULA IPv6 sources (card 79C4B820, security review in `docs/konzept-wohnungs-gateway.md` section 13, packets proven by `tests/test_firewall_e2e.py`); no new forwarded connections from Ethernet, Wi-Fi or LTE (`eth*`, `en*`, `wl*`, `ww*`, `ppp*`). The unit loads only its own table and never unloads it; Debian's `nftables.service`, whose stop/restart empties the whole ruleset including Docker's tables, is masked. |
+| `nftables.conf` + `thermoctl-firewall.service` | `/etc/thermoctl/nftables.conf` | Inbound default drop on every interface; SSH, ping and DHCP only on `tcgadget0`; on Wi-Fi (`wl*`) only mDNS (UDP 5353), Matter (UDP 5540) and the router's IGMP/MLD queries from private/link-local IPv4 and link-local/ULA IPv6 sources (card 79C4B820, security review in `docs/konzept-wohnungs-gateway.md` section 13, packets proven by `tests/test_firewall_e2e.py`); on Ethernet (`eth0` only) that dongle-link rule; no new forwarded connections from Ethernet, Wi-Fi or LTE (`eth*`, `en*`, `wl*`, `ww*`, `ppp*`). The unit loads only its own table and never unloads it; Debian's `nftables.service`, whose stop/restart empties the whole ruleset including Docker's tables, is masked. |
 | `thermoctl-usb-gadget.sh` + `.service` | `/usr/local/bin/thermoctl-usb-gadget` | USB-C as a composite gadget: CDC-NCM network (`tcgadget0`, `172.30.7.1/28`) and CDC-ACM console (`ttyGS0`). The interface name is set in configfs (`ifname`): the kernel's default `usb0` goes to whichever USB network device appears first, so a USB adapter in host mode could otherwise take it from the gadget. Fails without a USB device controller, which keeps sshd off. |
 | `dnsmasq-usb.conf` + `thermoctl-usb-dhcp.service` | `/etc/thermoctl/dnsmasq-usb.conf` | DHCP for the laptop (`172.30.7.2`-`.14`) on `tcgadget0` only, without default gateway and DNS server; `dnsmasq-base` with DNS off. Proven with real packets and a real SSH login by `tests/test_technician_net_e2e.py`. |
 | `serial-getty-ttys0-optional.conf` | `/etc/systemd/system/serial-getty@ttyS0.service.d/` | x86 only. Drops the stock unit's hard binding to `dev-ttyS0.device` and starts the login only if the kernel found a UART behind `ttyS0` (`/sys/class/tty/ttyS0/type` is not `0`); otherwise the unit is skipped, not failed, so the system does not end up `degraded`. |

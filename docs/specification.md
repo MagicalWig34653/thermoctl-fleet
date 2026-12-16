@@ -479,13 +479,20 @@ protocol code.
   Encrypted backups stay, under their own retention.
 - **UI login:** passkeys (WebAuthn) are added as a second factor next to TOTP; TOTP secrets
   are stored encrypted with a key from the environment, never in the database.
-- **Passwordless from known networks (2026-10-03):** from the landlord's own external
-  addresses -- a list of IPs/networks set only in the server environment
-  (`FLEET_UI_PASSWORDLESS_NETWORKS`), never editable in the UI -- a user-verifying passkey
-  alone is enough to log in, without password and without TOTP. Everywhere else the rules
-  above stay; entries broader than /16 (IPv4) or /32 (IPv6) are refused. A typed password is always checked; a TOTP code alone is never enough;
-  lockout and throttling apply unchanged. Only globally routable networks are accepted, so
-  a reverse proxy's private address can never switch the feature on for everyone.
+- **Passkey login without username and password (2026-12-13, replaces "Passwordless from
+  known networks" of 2026-10-03):** the login page's button "Mit Passkey anmelden" needs no
+  input and works from any address. The browser offers its discoverable passkeys (empty
+  `allowCredentials`); the server finds the account from the passkey (credential id, and the
+  authenticator's `userHandle` must name the same owner) and requires user verification
+  (fingerprint, face or PIN) on the assertion. New passkeys are registered as resident keys;
+  older ones may not be usable without a name and are renewed in the account page. Password
+  plus TOTP (or plus passkey as second factor) stays as the second way in. Lockout, manual
+  lock, per-IP throttling (the same budget as the password form), the lock notification and
+  clone detection apply unchanged; every failure -- unknown or foreign passkey, locked
+  account, missing user verification, replayed challenge -- ends in the same generic page,
+  so nothing reveals whether an account exists. **`FLEET_UI_PASSWORDLESS_NETWORKS` no longer
+  exists:** the code ignores it, the deployment files do not pass it on, a leftover value is
+  harmless. Removing an account removes its passkeys.
 - **Faults can be acknowledged** in the UI; an acknowledgement applies to the current
   occurrence only -- if the same fault recurs, it shows again.
 - **Retention reading (2026-10-02):** "faults 365 days" refers to the stored event
@@ -1145,8 +1152,10 @@ apartment first.
   The gateway image configures `eth0` with `172.16.0.1/16`, answers DNS on it locally and only
   accepts the panel MQTT listener and the kiosk port from the dongle. This is an exception to
   "the Ethernet port accepts nothing inbound" (owner, 2026-12-01) that follows from the owner's
-  choice of 2026-12-05; the image does not do it yet, and the firewall change gets its own
-  security read-back. It moves Docker's
+  choice of 2026-12-05. The firewall rule is in the image (`nftables.conf`, one rule: TCP 8883 and
+  8443 at `172.16.0.1` from `172.16.0.2` and `172.20.0.0/28`; security read-back in
+  `docs/konzept-wohnungs-gateway.md` section 14, card 5EEFBAB1); the address of `eth0`, the
+  local DNS answer (with its own firewall rule) and Docker's address pool are not in the image yet. It moves Docker's
   address pool (`default-address-pools`, `bip`) out of `172.16.0.0/12`, because Docker's
   default pool `172.17.0.0`-`172.31.0.0` would collide with the dongle networks; the agent
   reports an overlap of the tenant network with either range at setup. Whether the dongle's AP
@@ -1189,8 +1198,8 @@ apartment first.
   over Wi-Fi) is a precondition only for the first Matter Wi-Fi device, M10 (technician access
   to the dongle networks) only for enabling that access. thermoctl `docs/konzept-wandtablet.md`
   lists the measurements that concern the panels; a
-  full measurement plan (setup, duration, place) is not on a `main` branch yet (thermoctl card
-  71B7A377).
+  full measurement plan M1 to M10 (setup, duration, place) is in thermoctl
+  `docs/konzept-dongle-max.md` (card 71B7A377, on `main` since 2026-12-13).
 - WireGuard installed but not configured
 - **ModemManager and the firmware packages for LTE add-ons**, disabled and preconfigured --
   so a device with mobile connectivity starts without further installation and one without

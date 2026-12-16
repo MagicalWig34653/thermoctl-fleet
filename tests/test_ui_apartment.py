@@ -28,6 +28,7 @@ from fleet.storage import DesiredStateOutcomeRecord, Storage, create_storage, ge
 from fleet.ui_apartment import (
     DEFAULT_HISTORY_DAYS,
     MAX_HISTORY_DAYS,
+    _absence_alarm_open,
     build_apartment_detail,
     build_desired_state_outcome_display,
     clamp_history_days,
@@ -35,7 +36,7 @@ from fleet.ui_apartment import (
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -165,7 +166,7 @@ def test_today_in_the_write_history_is_the_day_in_berlin(
 
     from protocol.heartbeat import StorageMedium, StorageReport
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     for sent, counter in (
         (before_midnight - timedelta(minutes=10), 1_000_000_000),
         (before_midnight, 1_400_000_000),
@@ -187,7 +188,7 @@ def test_today_in_the_write_history_is_the_day_in_berlin(
 
 
 def test_never_reported_apartment_has_no_data_but_is_not_none(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     detail = build_apartment_detail(storage, APARTMENT, BASE_TIME, None)
 
@@ -201,7 +202,7 @@ def test_never_reported_apartment_has_no_data_but_is_not_none(storage: Storage) 
 
 
 def test_gap_detection_no_gap_at_exactly_the_absence_threshold(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     first = BASE_TIME
     second = first + ABSENCE_THRESHOLD
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=first), first)
@@ -218,7 +219,7 @@ def test_gap_detection_no_gap_at_exactly_the_absence_threshold(storage: Storage)
 
 
 def test_gap_detection_gap_just_above_the_absence_threshold(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     first = BASE_TIME
     second = first + ABSENCE_THRESHOLD + timedelta(seconds=1)
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=first), first)
@@ -239,7 +240,7 @@ def test_gap_detection_ignores_data_outside_the_requested_window(storage: Storag
     smoothed over using data the caller never asked for. A real gap that is
     entirely inside the window must still be detected."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     now = BASE_TIME
     outside_window = now - timedelta(hours=25)  # excluded once days=1 (24h)
     just_inside = now - timedelta(hours=23)  # included, real 22h gap follows
@@ -271,7 +272,7 @@ def test_a_stale_last_heartbeat_is_not_rendered_as_a_trailing_gap(storage: Stora
     docstring). Only a *closed* gap between two heartbeats that both
     arrived gets its own row."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     last_heartbeat = BASE_TIME
     storage.save_heartbeat(
         APARTMENT, _make_heartbeat(APARTMENT, sent_at=last_heartbeat), last_heartbeat
@@ -288,7 +289,7 @@ def test_a_stale_last_heartbeat_is_not_rendered_as_a_trailing_gap(storage: Stora
 
 
 def test_caught_up_heartbeat_is_marked(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     sent_at = BASE_TIME
     received_at = sent_at + ABSENCE_THRESHOLD + timedelta(minutes=1)
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), received_at)
@@ -301,7 +302,7 @@ def test_caught_up_heartbeat_is_marked(storage: Storage) -> None:
 
 
 def test_a_live_heartbeat_is_not_marked_caught_up(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     sent_at = BASE_TIME
     received_at = sent_at + timedelta(seconds=2)
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), received_at)
@@ -317,7 +318,7 @@ def test_a_long_run_of_heartbeats_collapses_into_one_row(storage: Storage) -> No
     reachable heartbeats must render as exactly one timeline row, not one
     `<li>` per heartbeat -- otherwise a 14-day window can mean ~10,000 rows."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     count = 25
     for i in range(count):
         sent_at = BASE_TIME + timedelta(minutes=2 * i)  # every 120s, no gaps
@@ -335,7 +336,7 @@ def test_a_long_run_of_heartbeats_collapses_into_one_row(storage: Storage) -> No
 
 
 def test_two_runs_separated_by_a_gap_produce_run_gap_run(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     first_run_start = BASE_TIME
     for i in range(3):
@@ -373,7 +374,7 @@ def test_timeline_bar_width_percent_is_proportional_to_elapsed_time_and_sums_to_
     lasted, which would misrepresent a two-week gap as the same width as
     a five-minute one."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     # First run: 3 heartbeats, 2 min apart -- spans 4 min.
     first_run_start = BASE_TIME
@@ -415,7 +416,7 @@ def test_timeline_bar_width_percent_never_collapses_a_single_heartbeat_run_to_ze
     own "a single point in time, not a zero-length range" case) -- its bar
     segment must still be visible, not divide-by-zero away to nothing."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME), BASE_TIME)
 
     detail = build_apartment_detail(storage, APARTMENT, BASE_TIME + timedelta(minutes=1), 1)
@@ -430,7 +431,7 @@ def test_caught_up_count_is_per_run_not_global(storage: Storage) -> None:
     heartbeats -- `caught_up_count` must be scoped to the run it belongs
     to, not a single running total across the whole timeline."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     # First run: two heartbeats, one delivered late (caught up).
     first_run_start = BASE_TIME
@@ -467,7 +468,7 @@ def test_caught_up_count_is_per_run_not_global(storage: Storage) -> None:
 
 
 def test_days_parameter_is_used_and_clamped_in_the_detail(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME), BASE_TIME)
 
     detail = build_apartment_detail(storage, APARTMENT, BASE_TIME, 999)
@@ -477,7 +478,7 @@ def test_days_parameter_is_used_and_clamped_in_the_detail(storage: Storage) -> N
 
 
 def test_open_faults_come_from_the_latest_heartbeat(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT,
         _make_heartbeat(
@@ -503,7 +504,7 @@ def test_open_faults_come_from_the_latest_heartbeat(storage: Storage) -> None:
 
 
 def test_an_acknowledged_open_fault_carries_who_when_and_the_note(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT,
         _make_heartbeat(
@@ -541,7 +542,7 @@ def test_an_acknowledgement_for_a_different_since_does_not_apply(storage: Storag
     stale acknowledgement of the previous occurrence (section 12: "if the
     same fault recurs, it shows again")."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.acknowledge_fault(
         APARTMENT,
         "sensor_fault",
@@ -574,7 +575,7 @@ def test_an_acknowledgement_for_a_different_since_does_not_apply(storage: Storag
 
 
 def test_per_device_values_are_shown_with_no_inventory_label(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT,
         _make_heartbeat(
@@ -621,7 +622,7 @@ def test_format_zigbee_bridge_marks_an_unrecognized_value_as_technical() -> None
 
 
 def test_per_device_is_empty_when_the_agent_does_not_send_it(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME), BASE_TIME
     )
@@ -633,7 +634,7 @@ def test_per_device_is_empty_when_the_agent_does_not_send_it(storage: Storage) -
 
 
 def test_battery_signal_version_system_and_control_fields(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT,
         _make_heartbeat(APARTMENT, sent_at=BASE_TIME, agent_version="0.2.1"),
@@ -669,7 +670,7 @@ def test_outdated_protocol_version_is_flagged(
     storage: Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(storage_module, "PROTOCOL_VERSION", 2)
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME, protocol_version=1), BASE_TIME
     )
@@ -681,7 +682,7 @@ def test_outdated_protocol_version_is_flagged(
 
 
 def test_alarms_open_and_cleared_are_both_shown(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME), BASE_TIME)
     open_alarm = storage.raise_alarm(
         APARTMENT, "not_reporting", "high", BASE_TIME + timedelta(minutes=6)
@@ -711,7 +712,7 @@ def test_alarms_open_and_cleared_are_both_shown(storage: Storage) -> None:
 def test_get_heartbeat_history_is_ordered_ascending_and_bounded_by_since(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     early = BASE_TIME
     late = BASE_TIME + timedelta(hours=1)
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=early), early)
@@ -728,8 +729,8 @@ def test_get_heartbeat_history_is_ordered_ascending_and_bounded_by_since(
 
 
 def test_get_heartbeat_history_is_scoped_to_the_apartment(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
-    storage.set_apartment_token("other", secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, "other", secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME), BASE_TIME)
     storage.save_heartbeat("other", _make_heartbeat("other", sent_at=BASE_TIME), BASE_TIME)
 
@@ -741,7 +742,7 @@ def test_get_heartbeat_history_is_scoped_to_the_apartment(storage: Storage) -> N
 def test_list_events_for_apartment_is_ordered_newest_first_and_bounded_by_since(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     from protocol import Event
 
     early = BASE_TIME
@@ -770,8 +771,8 @@ def test_list_events_for_apartment_is_ordered_newest_first_and_bounded_by_since(
 
 
 def test_list_alarms_for_apartment_is_ordered_newest_first_and_scoped(storage: Storage) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
-    storage.set_apartment_token("other", secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, "other", secrets.token_urlsafe(32))
     older = storage.raise_alarm(APARTMENT, "not_reporting", "high", BASE_TIME)
     assert older is not None
     storage.clear_alarm(older.id, BASE_TIME + timedelta(minutes=5))
@@ -900,7 +901,7 @@ def test_apartment_created_via_inventory_without_a_token_is_200_not_404(
 def test_every_section_renders_from_real_stored_data(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT,
         _make_heartbeat(
@@ -990,9 +991,9 @@ def test_events_never_show_titel_or_text_even_with_no_prefix_match(
     `titel`/`text` -- "sonstige Meldung" is shown instead of guessing a kind,
     and the two forbidden fields never reach the page regardless."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     token = f"agent_{APARTMENT}_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(storage, APARTMENT, token)
 
     response = client.post(
         f"/v1/events/{APARTMENT}",
@@ -1019,7 +1020,7 @@ def test_events_never_show_titel_or_text_even_with_no_prefix_match(
 def test_days_query_parameter_is_capped(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
 
     _login(client, password, totp_secret)
@@ -1044,7 +1045,7 @@ def test_days_query_parameter_non_numeric_is_not_a_422(
     at the route; a malformed value degrades to the default (3), same as an
     out-of-range one."""
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get(f"/ui/apartments/{APARTMENT}?days=abc")
@@ -1056,7 +1057,7 @@ def test_days_query_parameter_non_numeric_is_not_a_422(
 def test_days_query_parameter_a_float_string_is_not_a_422(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get(f"/ui/apartments/{APARTMENT}?days=3.5")
@@ -1068,7 +1069,7 @@ def test_days_query_parameter_a_float_string_is_not_a_422(
 def test_days_query_parameter_scientific_notation_is_not_a_422(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get(f"/ui/apartments/{APARTMENT}?days=1e400")
@@ -1081,7 +1082,7 @@ def test_xss_escaping_of_id_zone_mode_and_key(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     dangerous_id = "<script>alert('id')</script>"
-    storage.set_apartment_token(dangerous_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, dangerous_id, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         dangerous_id,
         _make_heartbeat(
@@ -1099,7 +1100,7 @@ def test_xss_escaping_of_id_zone_mode_and_key(
         RECENT_TIME,
     )
     token = f"agent_x_{secrets.token_urlsafe(32)}"
-    storage.set_apartment_token(dangerous_id, token)
+    set_apartment_token(storage, dangerous_id, token)
 
     from protocol import Event
 
@@ -1128,7 +1129,7 @@ def test_encoded_id_link_from_the_house_view_resolves_to_this_page(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     dangerous_id = "house/7 a<03>"
-    storage.set_apartment_token(dangerous_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, dangerous_id, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     house_response = client.get("/ui/")
@@ -1147,7 +1148,7 @@ def test_encoded_id_link_from_the_house_view_resolves_to_this_page(
 def test_no_section_6_data_anywhere_on_the_page(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT,
         _make_heartbeat(
@@ -1172,7 +1173,7 @@ def test_no_section_6_data_anywhere_on_the_page(
 def test_apartment_view_carries_the_security_headers(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get(f"/ui/apartments/{APARTMENT}")
@@ -1248,7 +1249,7 @@ def test_build_desired_state_outcome_display_known_service_maps_to_its_label() -
 def test_default_tab_is_ueberblick(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     _login(client, password, totp_secret)
 
     response = client.get(f"/ui/apartments/{APARTMENT}")
@@ -1263,7 +1264,7 @@ def test_default_tab_is_ueberblick(
 def test_wartung_tab_shows_commands_and_hides_overview_sections(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     _login(client, password, totp_secret)
 
     response = client.get(f"/ui/apartments/{APARTMENT}?ansicht=wartung")
@@ -1279,7 +1280,7 @@ def test_wartung_tab_shows_commands_and_hides_overview_sections(
 def test_technik_tab_shows_version_and_hides_commands(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     _login(client, password, totp_secret)
 
     response = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik")
@@ -1295,7 +1296,7 @@ def test_technik_tab_shows_version_and_hides_commands(
 def test_unknown_ansicht_value_falls_back_to_ueberblick(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     _login(client, password, totp_secret)
 
     response = client.get(f"/ui/apartments/{APARTMENT}?ansicht=does-not-exist")
@@ -1307,7 +1308,7 @@ def test_unknown_ansicht_value_falls_back_to_ueberblick(
 def test_tenant_change_is_a_marked_destructive_link_to_its_confirmation_page(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     _login(client, password, totp_secret)
 
     response = client.get(f"/ui/apartments/{APARTMENT}?ansicht=wartung")
@@ -1334,7 +1335,7 @@ def test_severity_labels_cover_the_known_severities_and_keep_unknown_ones() -> N
 def test_single_heartbeat_is_not_pluralised(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME
     )
@@ -1364,7 +1365,7 @@ def _with_fleet_path(
 
 
 def _detail_for(storage: Storage, heartbeat: Heartbeat | None):  # type: ignore[no-untyped-def]
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     if heartbeat is not None:
         storage.save_heartbeat(APARTMENT, heartbeat, BASE_TIME)
     detail = build_apartment_detail(storage, APARTMENT, BASE_TIME + timedelta(minutes=1), None)
@@ -1408,7 +1409,7 @@ def test_connection_path_labels(
 def test_technik_tab_shows_the_active_fallback_path(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     heartbeat = _with_fleet_path("fallback", "failing", "ok")
     storage.save_heartbeat(
         APARTMENT, heartbeat.model_copy(update={"sent_at": RECENT_TIME}), RECENT_TIME
@@ -1428,7 +1429,7 @@ def test_technik_tab_shows_the_active_fallback_path(
 def test_technik_tab_without_a_report_has_no_connection_path_row(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(
         APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME
     )
@@ -1447,7 +1448,7 @@ def test_the_connection_path_report_survives_the_heartbeat_endpoint(
     from fleet.app import app
 
     token = secrets.token_urlsafe(32)
-    storage.set_apartment_token(APARTMENT, token)
+    set_apartment_token(storage, APARTMENT, token)
     app.dependency_overrides[get_storage] = lambda: storage
     try:
         api = TestClient(app, base_url="https://testserver")
@@ -1499,8 +1500,8 @@ def _section(html: str, heading_id: str) -> str:
 def test_list_alarms_and_events_for_apartment_page_with_limit_offset_and_count(
     storage: Storage,
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
-    storage.set_apartment_token("other", secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, "other", secrets.token_urlsafe(32))
     _seed_alarms(storage, 5)
     _seed_events(storage, 5)
     storage.raise_alarm("other", "not_reporting", "high", BASE_TIME)
@@ -1521,7 +1522,7 @@ def test_list_alarms_and_events_for_apartment_page_with_limit_offset_and_count(
 def test_long_alarm_and_fault_lists_show_a_hint_and_page_to_older_entries(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
     _seed_alarms(storage, 75)
     _seed_events(storage, 60)
@@ -1565,7 +1566,7 @@ def test_long_alarm_and_fault_lists_show_a_hint_and_page_to_older_entries(
 def test_short_and_empty_lists_have_no_paging_hint_and_keep_the_empty_state(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
     _login(client, password, totp_secret)
 
@@ -1583,7 +1584,7 @@ def test_short_and_empty_lists_have_no_paging_hint_and_keep_the_empty_state(
 def test_garbage_page_parameters_degrade_to_the_first_or_last_page(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=RECENT_TIME), RECENT_TIME)
     _seed_alarms(storage, 60)
     _login(client, password, totp_secret)
@@ -1620,18 +1621,17 @@ def test_build_list_paging_hint_and_links() -> None:
     assert (last.hint, last.older_page, last.newer_page) == ("Zeige 101–120 von 120", None, 2)
 
 
-def test_has_open_alarm_for_apartment_ignores_cleared_and_other_apartments(
-    storage: Storage,
-) -> None:
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
-    storage.set_apartment_token("other", secrets.token_urlsafe(32))
-    assert storage.has_open_alarm_for_apartment(APARTMENT) is False
+def test_absence_alarm_open_ignores_cleared_and_other_apartments(storage: Storage) -> None:
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, "other", secrets.token_urlsafe(32))
+    assert _absence_alarm_open(storage, APARTMENT) is False
     storage.raise_alarm("other", "not_reporting", "high", BASE_TIME)
+    assert _absence_alarm_open(storage, APARTMENT) is False
     alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", BASE_TIME)
     assert alarm is not None
-    assert storage.has_open_alarm_for_apartment(APARTMENT) is True
+    assert _absence_alarm_open(storage, APARTMENT) is True
     storage.clear_alarm(alarm.id, BASE_TIME + timedelta(minutes=1))
-    assert storage.has_open_alarm_for_apartment(APARTMENT) is False
+    assert _absence_alarm_open(storage, APARTMENT) is False
 
 
 # -- eMMC wear panel (card 027AE586) -------------------------------------------
@@ -1677,7 +1677,7 @@ def test_technik_tab_shows_the_storage_wear_panel(
 ) -> None:
     from protocol.heartbeat import StorageReport
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport.model_validate(storage_field) if storage_field else None
     # Without a storage report this is an agent from before protocol 14.
     version = PROTOCOL_VERSION if report else 13
@@ -1723,7 +1723,7 @@ def test_disk_free_row_only_without_the_data_area(
 
     from protocol.heartbeat import StorageMedium, StorageReport
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=data_free)
     # Without a storage report this is an agent from before protocol 14.
     version = PROTOCOL_VERSION if report else 13
@@ -1751,7 +1751,7 @@ def test_daily_write_values_are_readable_without_hovering(
 
     from protocol.heartbeat import StorageMedium, StorageReport
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     for days_ago, counter in ((2, 1_000_000_000), (1, 2_500_000_000), (0, 3_000_000_000)):
         report = StorageReport(medium=StorageMedium.SD, written_bytes_since_boot=counter)
         sent = RECENT_TIME - timedelta(days=days_ago)
@@ -1783,7 +1783,7 @@ def test_apartments_list_shows_the_storage_light_in_its_own_cell(
 
     from protocol.heartbeat import StorageMedium, StorageReport
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(medium=StorageMedium.EMMC, life_time_a=10, life_time_b=1, pre_eol=1)
     # Without a storage report this is an agent from before protocol 14.
     version = PROTOCOL_VERSION if report else 13
@@ -1820,7 +1820,7 @@ def test_panel_marks_the_rows_of_its_findings_and_an_old_state(
 
     from protocol.heartbeat import StorageMedium, StorageReport
 
-    storage.set_apartment_token(APARTMENT, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     report = StorageReport(
         medium=StorageMedium.EMMC, life_time_a=1, data_free_percent=3, fs_errors=2
     )

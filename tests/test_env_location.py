@@ -88,16 +88,21 @@ def test_script_names_match_todolino_and_timetrack() -> None:
 
 
 def test_swarm_block_contains_only_keys_the_swarm_scripts_accept() -> None:
-    lib = (ROOT / "deploy/swarm/lib.sh").read_text()
-    accepted = set(re.findall(r"\b(?:FLEET_[A-Z0-9_]+|PUBLISHED_PORT)\b", lib))
+    table = (ROOT / "deploy/swarm/config-extra.tsv").read_text()
+    accepted = {line.split("\t", 1)[0] for line in table.splitlines() if not line.startswith("#")}
     keys = {line.split("=", 1)[0] for line in _block("swarm")}
-    assert {"FLEET_IMAGE_REF", "FLEET_STACK", "PUBLISHED_PORT"} <= keys <= accepted
+    assert {"FLEET_IMAGE_TAG", "FLEET_STACK", "PUBLISHED_PORT"} <= keys <= accepted
 
 
 def test_compose_block_feeds_the_container() -> None:
-    keys = {line.split("=", 1)[0] for line in _block("compose")}
-    assert {"FLEET_IMAGE_TAG", "FLEET_DATABASE_URL", "FLEET_TOTP_KEY"} <= keys
-    assert "FLEET_STACK" not in keys
+    """Only the start value is an active line; setup.sh fills the commented ones."""
+    active = {line.split("=", 1)[0] for line in _block("compose")}
+    assert active == {"FLEET_IMAGE_TAG"}
+    text = (ROOT / ".env.example").read_text().split("# --- compose ---", 1)[1]
+    text = text.split("# --- test ---", 1)[0]
+    for key in ("FLEET_DATABASE_URL", "FLEET_TOTP_KEY"):
+        assert f"\n# {key}=" in text
+    assert "FLEET_STACK=" not in text
 
 
 def test_compose_file_reads_the_root_env() -> None:
@@ -136,6 +141,7 @@ def swarm_env(tmp_path: Path) -> dict[str, str]:
         "STUB": str(state),
         "STUB_OLD_REVISION": "old",
         "FLEET_SWARM_LOCAL_IMAGES": "1",
+        "SETUP_DB_HOST": "",
     }
 
 
@@ -168,7 +174,7 @@ def test_swarm_setup_writes_the_root_env(checkout: Path, swarm_env: dict[str, st
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     text = env.read_text()
     assert "FLEET_STACK=t\n" in text
-    assert "FLEET_IMAGE_TAG" not in text  # only the swarm block
+    assert "FLEET_DATABASE_URL" not in text  # only the swarm block
     assert not (checkout / "deploy/swarm/stack.env").exists()
     assert str(env) in result.stdout
 
@@ -254,6 +260,8 @@ def test_compose_setup_writes_the_root_env(checkout: Path, compose_env: dict[str
     assert result.returncode == 0, result.stderr
     text = (checkout / ".env").read_text()
     assert "FLEET_IMAGE_TAG=1.2.3\n" in text
+    assert "\nFLEET_DATABASE_URL=sqlite:////data/fleet.sqlite3\n" in text
+    assert "\nFLEET_TOTP_KEY=" in text
     assert "FLEET_STACK" not in text  # only the compose block
     assert not (checkout / "deploy/compose/.env").exists()
 

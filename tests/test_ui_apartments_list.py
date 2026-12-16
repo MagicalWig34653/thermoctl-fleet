@@ -20,7 +20,7 @@ from fleet.ui_apartments_list import build_apartments_list_view
 from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_house import ApartmentTile, build_house_overview
 from protocol import Heartbeat
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT_A = "house7-a03"
@@ -85,8 +85,8 @@ def _two_properties(storage: Storage) -> tuple[int, int]:
 
 def test_no_filter_returns_every_apartment(storage: Storage) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(tiles, query="", property_filter="", state_filter="")
@@ -97,8 +97,8 @@ def test_no_filter_returns_every_apartment(storage: Storage) -> None:
 
 def test_query_matches_apartment_id_case_insensitively(storage: Storage) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(tiles, query="A03", property_filter="", state_filter="")
@@ -108,8 +108,8 @@ def test_query_matches_apartment_id_case_insensitively(storage: Storage) -> None
 
 def test_query_matches_property_name(storage: Storage) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
@@ -121,8 +121,8 @@ def test_query_matches_property_name(storage: Storage) -> None:
 
 def test_property_filter_narrows_to_one_property(storage: Storage) -> None:
     property_a_id, _property_b_id = _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
@@ -134,9 +134,9 @@ def test_property_filter_narrows_to_one_property(storage: Storage) -> None:
 
 def test_state_filter_narrows_to_matching_status(storage: Storage) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))  # never reported
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))  # never reported
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
@@ -147,7 +147,7 @@ def test_state_filter_narrows_to_matching_status(storage: Storage) -> None:
 
 
 def _tile_with(storage: Storage, *, status: str, storage_tone: str) -> ApartmentTile:
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
     (tile,) = build_house_overview(storage, BASE_TIME)
     return replace(
@@ -221,7 +221,7 @@ def test_state_filter_finds_every_storage_finding_whatever_the_status(storage: S
 
 def test_unknown_filter_value_yields_an_empty_result_not_an_error(storage: Storage) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
@@ -233,8 +233,8 @@ def test_unknown_filter_value_yields_an_empty_result_not_an_error(storage: Stora
 
 def test_property_options_list_every_property_once(storage: Storage) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(tiles, query="", property_filter="", state_filter="")
@@ -328,8 +328,8 @@ def test_apartments_list_renders_every_stored_apartment(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get("/ui/apartments")
@@ -346,8 +346,8 @@ def test_apartments_list_query_param_filters_via_get(
     result, round-trippable by a plain `<form method="get">`."""
 
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
-    storage.set_apartment_token(APARTMENT_B, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get("/ui/apartments", params={"q": "a03"})
@@ -361,7 +361,7 @@ def test_apartments_list_no_match_shows_an_inviting_empty_state(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     _two_properties(storage)
-    storage.set_apartment_token(APARTMENT_A, secrets.token_urlsafe(32))
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get("/ui/apartments", params={"q": "does-not-exist"})
@@ -375,7 +375,7 @@ def test_apartments_list_escapes_an_apartment_id_with_html_special_characters(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     dangerous_id = "<script>alert(1)</script>"
-    storage.set_apartment_token(dangerous_id, secrets.token_urlsafe(32))
+    set_apartment_token(storage, dangerous_id, secrets.token_urlsafe(32))
 
     _login(client, password, totp_secret)
     response = client.get("/ui/apartments")

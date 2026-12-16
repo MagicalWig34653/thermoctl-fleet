@@ -15,12 +15,10 @@ revision and checksum together in `prepare-thermoctl.mjs`, rebuild, and commit
 the three generated `fleet/static/ui/thermoctl-ui*` files. CI checks the bundle
 against a fresh build.
 
-The Svelte components consume the authenticated read-only JSON endpoints at
-`/ui/api/v1/shell` and `/ui/api/v1/apartments`. Each endpoint returns the same
-view data as the server-rendered page. The templates pass their existing data to
-Svelte on first render, avoiding a second read of the Fleet database. Templates and ordinary HTML form actions
-support browsers with JavaScript disabled and keep the original URLs and
-permission checks.
+Svelte draws only the appearance switch (`Appearance.svelte`), which has no
+server version. Navigation, portfolio numbers and the apartment list are Jinja
+templates alone; utilities only they use are listed in `src/app.css`
+(`@source inline`).
 
 To run the Chromium check locally, install the `docs` extra alongside the usual
 development extras, run `playwright install chromium`, then run

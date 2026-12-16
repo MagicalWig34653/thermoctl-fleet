@@ -44,16 +44,16 @@ independent layers, not one.
 
 1. **Per-client-IP throttle (primary defence).** `Storage
    .record_ip_login_failure` blocks one IP address for
-   `FLEET_UI_IP_THROTTLE_DURATION_S` after `FLEET_UI_IP_THROTTLE_THRESHOLD`
-   failures within `FLEET_UI_IP_THROTTLE_WINDOW_S` -- checked (`Storage
-   .is_ip_login_blocked`) **before** `authenticate` (and therefore any
+   `IP_THROTTLE_DURATION_S` after `FLEET_UI_IP_THROTTLE_THRESHOLD`
+   failures within `IP_THROTTLE_WINDOW_S` -- checked (`Storage
+   .reserve_ip_login_attempt`) **before** `authenticate` (and therefore any
    Argon2 work) ever runs, by the caller (`fleet/ui_routes.py`), not inside
    this function. A blocked IP's attempts are never passed to `authenticate`
    at all, so they are never counted against the account either.
 2. **Account-level lock (backstop, much higher threshold).** `Storage
    .record_ui_login_failure` locks the account for
    `FLEET_UI_LOCKOUT_DURATION_S` after `FLEET_UI_LOCKOUT_THRESHOLD` failures
-   within `FLEET_UI_LOCKOUT_WINDOW_S` -- unlike the IP throttle, this exists
+   within `LOCKOUT_WINDOW_S` -- unlike the IP throttle, this exists
    because a *distributed* attacker (more source addresses than the IP
    throttle alone can absorb) can still force it; see `docs/STATUS.md` for
    that trade-off stated plainly, not hidden. `notify_ui_account_locked`
@@ -99,6 +99,7 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from typing import overload
 
 import pyotp
 from argon2 import PasswordHasher
@@ -135,8 +136,9 @@ _LOCKOUT_THRESHOLD_ENV = "FLEET_UI_LOCKOUT_THRESHOLD"
 # below is). See the module docstring and docs/STATUS.md.
 _DEFAULT_LOCKOUT_THRESHOLD = 50
 
-_LOCKOUT_WINDOW_S_ENV = "FLEET_UI_LOCKOUT_WINDOW_S"
-_DEFAULT_LOCKOUT_WINDOW_S = 24 * 60 * 60.0
+# Fixed values, no environment variable (card AC4045E5): neither a test nor the
+# simulation changes them, tests pass the window as an argument.
+LOCKOUT_WINDOW_S = 24 * 60 * 60.0
 
 _LOCKOUT_DURATION_S_ENV = "FLEET_UI_LOCKOUT_DURATION_S"
 _DEFAULT_LOCKOUT_DURATION_S = 60 * 60.0
@@ -144,11 +146,9 @@ _DEFAULT_LOCKOUT_DURATION_S = 60 * 60.0
 _IP_THROTTLE_THRESHOLD_ENV = "FLEET_UI_IP_THROTTLE_THRESHOLD"
 _DEFAULT_IP_THROTTLE_THRESHOLD = 5
 
-_IP_THROTTLE_WINDOW_S_ENV = "FLEET_UI_IP_THROTTLE_WINDOW_S"
-_DEFAULT_IP_THROTTLE_WINDOW_S = 15 * 60.0
+IP_THROTTLE_WINDOW_S = 15 * 60.0
 
-_IP_THROTTLE_DURATION_S_ENV = "FLEET_UI_IP_THROTTLE_DURATION_S"
-_DEFAULT_IP_THROTTLE_DURATION_S = 15 * 60.0
+IP_THROTTLE_DURATION_S = 15 * 60.0
 
 # `/ui/login/webauthn/begin`'s own, separate budget (2026-10-03 fix, main
 # session review): sharing `login_submit`'s per-IP throttle counter was a
@@ -160,7 +160,7 @@ _DEFAULT_IP_THROTTLE_DURATION_S = 15 * 60.0
 # its own reservation back) -- an office NAT's shared IP could hit the
 # shared budget after two or three ordinary passkey logins plus a single
 # mistyped password, locking out *password* logins from that IP for a full
-# `_DEFAULT_IP_THROTTLE_DURATION_S`, not just passkey ones. Same mechanism
+# `IP_THROTTLE_DURATION_S`, not just passkey ones. Same mechanism
 # (`Storage.reserve_ip_login_attempt`), but keyed under a distinct string
 # (`webauthn_begin_throttle_key`) so it is a genuinely separate counter row
 # -- `begin` calls never spend `login_submit`'s budget and vice versa. A
@@ -173,17 +173,6 @@ _WEBAUTHN_BEGIN_THROTTLE_THRESHOLD_ENV = "FLEET_UI_WEBAUTHN_BEGIN_THRESHOLD"
 _DEFAULT_WEBAUTHN_BEGIN_THROTTLE_THRESHOLD = 30
 
 _TRUSTED_PROXIES_ENV = "FLEET_UI_TRUSTED_PROXIES"
-
-# Owner decision 2026-10-03 (docs/specification.md section 12, "Decided
-# afterward"): from these networks -- the landlord's own *external*
-# addresses, comma-separated IPs/CIDRs -- a passkey alone is enough to log
-# in, without password and without TOTP. Empty (the default) switches the
-# feature off entirely. Only configurable on the server, never in the UI:
-# a stolen session must not be able to whitelist its own network.
-_PASSWORDLESS_NETWORKS_ENV = "FLEET_UI_PASSWORDLESS_NETWORKS"
-# Narrowest sensible bound for "the landlord's own external address(es)":
-# anything broader (up to `0.0.0.0/0`, which `is_global` accepts) is refused.
-_PASSWORDLESS_MIN_PREFIX = {4: 16, 6: 32}
 
 _SESSION_ABSOLUTE_LIFETIME_S_ENV = "FLEET_UI_SESSION_ABSOLUTE_LIFETIME_S"
 _DEFAULT_SESSION_ABSOLUTE_LIFETIME_S = 12 * 60 * 60.0
@@ -226,7 +215,7 @@ def lockout_threshold() -> int:
 
 
 def lockout_window_s() -> float:
-    return float(os.environ.get(_LOCKOUT_WINDOW_S_ENV, _DEFAULT_LOCKOUT_WINDOW_S))
+    return LOCKOUT_WINDOW_S
 
 
 def lockout_duration_s() -> float:
@@ -238,11 +227,11 @@ def ip_throttle_threshold() -> int:
 
 
 def ip_throttle_window_s() -> float:
-    return float(os.environ.get(_IP_THROTTLE_WINDOW_S_ENV, _DEFAULT_IP_THROTTLE_WINDOW_S))
+    return IP_THROTTLE_WINDOW_S
 
 
 def ip_throttle_duration_s() -> float:
-    return float(os.environ.get(_IP_THROTTLE_DURATION_S_ENV, _DEFAULT_IP_THROTTLE_DURATION_S))
+    return IP_THROTTLE_DURATION_S
 
 
 def webauthn_begin_throttle_threshold() -> int:
@@ -283,64 +272,6 @@ def _parse_trusted_proxies(
     return networks
 
 
-def _network_is_global(network: ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
-    """Seam for tests: the only addresses a repository may use in tests are
-    the RFC 5737/3849 documentation ranges, which `ipaddress` itself counts
-    as non-global."""
-
-    return network.is_global
-
-
-def passwordless_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
-    """Parses `FLEET_UI_PASSWORDLESS_NETWORKS` (same syntax as
-    `FLEET_UI_TRUSTED_PROXIES`) and keeps **only globally routable**
-    networks. A private, loopback, link-local or otherwise non-global entry
-    is dropped with a warning: behind a reverse proxy without
-    `FLEET_UI_TRUSTED_PROXIES`, every request appears to come from the
-    proxy's own (typically private) address -- a `10.0.0.0/8` entry here
-    would then turn passwordless login on for the whole internet. The
-    feature is meant for the landlord's external address, so refusing
-    non-global entries costs nothing legitimate and fails closed."""
-
-    accepted: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    for network in _parse_trusted_proxies(os.environ.get(_PASSWORDLESS_NETWORKS_ENV, "")):
-        if network.prefixlen < _PASSWORDLESS_MIN_PREFIX[network.version]:
-            logger.warning(
-                "Ignoring overly broad entry in %s: %s -- at most /%d (IPv4) or /%d (IPv6).",
-                _PASSWORDLESS_NETWORKS_ENV,
-                network,
-                _PASSWORDLESS_MIN_PREFIX[4],
-                _PASSWORDLESS_MIN_PREFIX[6],
-            )
-        elif _network_is_global(network):
-            accepted.append(network)
-        else:
-            logger.warning(
-                "Ignoring non-global entry in %s: %s -- only external addresses are allowed.",
-                _PASSWORDLESS_NETWORKS_ENV,
-                network,
-            )
-    return accepted
-
-
-def is_passwordless_network(client_ip: str) -> bool:
-    """`True` iff `client_ip` (already resolved by `resolve_client_ip`) lies
-    in one of `passwordless_networks()`. Empty configuration -> `False`."""
-
-    networks = passwordless_networks()
-    if not networks:
-        return False
-    # A dual-stack listener reports an IPv4 client as `::ffff:a.b.c.d`;
-    # compare it as the IPv4 address it is, so an IPv4 entry still matches.
-    try:
-        mapped = ipaddress.ip_address(client_ip)
-    except ValueError:
-        return False
-    if isinstance(mapped, ipaddress.IPv6Address) and mapped.ipv4_mapped is not None:
-        client_ip = str(mapped.ipv4_mapped)
-    return _ip_in_networks(client_ip, networks)
-
-
 def _ip_in_networks(
     ip_str: str, networks: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network]
 ) -> bool:
@@ -348,7 +279,10 @@ def _ip_in_networks(
         address = ipaddress.ip_address(ip_str)
     except ValueError:
         return False
-    return any(address in network for network in networks)
+    mapped = address.ipv4_mapped if isinstance(address, ipaddress.IPv6Address) else None
+    return any(
+        address in network or (mapped is not None and mapped in network) for network in networks
+    )
 
 
 def _strip_port(candidate: str) -> str:
@@ -373,7 +307,7 @@ def _strip_port(candidate: str) -> str:
     return candidate
 
 
-def resolve_client_ip(request: Request) -> str:
+def resolve_client_ip(request: Request, *, trusted_proxies: str | None = None) -> str:
     """The address a login attempt is throttled by (P3.0 round 3): `request
     .client.host` by default. `X-Forwarded-For` is honoured **only** when
     the direct TCP peer itself is inside `FLEET_UI_TRUSTED_PROXIES`
@@ -403,8 +337,16 @@ def resolve_client_ip(request: Request) -> str:
     throttle key.
     """
 
+    if trusted_proxies is None:
+        trusted_proxies = os.environ.get(_TRUSTED_PROXIES_ENV, "")
+    return _resolve_client_ip(request, _parse_trusted_proxies(trusted_proxies))
+
+
+def _resolve_client_ip(
+    request: Request,
+    networks: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network],
+) -> str:
     direct_peer = request.client.host if request.client is not None else "unknown"
-    networks = _parse_trusted_proxies(os.environ.get(_TRUSTED_PROXIES_ENV, ""))
 
     resolved = direct_peer
     if networks and _ip_in_networks(direct_peer, networks):
@@ -526,7 +468,6 @@ def authenticate(
     webauthn_assertion: str | None = None,
     webauthn_challenge_id: int | None = None,
     webauthn_pre_csrf: str | None = None,
-    passwordless: bool = False,
 ) -> UiUserRecord | None:
     """The single entry point for a login attempt (P3.0, extended by P6.2).
     Returns the authenticated `UiUserRecord` on success, `None` on **any**
@@ -546,14 +487,6 @@ def authenticate(
     failure -- applies identically to both second-factor kinds, per the
     task requirement "throttling/lockout from P3.0 must apply equally to
     passkey attempts."
-
-    **Passwordless, owner decision 2026-10-03:** `passwordless=True`
-    (set by `fleet/ui_routes.py` only for an empty password from a client
-    inside `FLEET_UI_PASSWORDLESS_NETWORKS`) waives the password -- but only
-    together with a passkey assertion, which then is the sole factor (a
-    user-verifying passkey is itself possession plus PIN/biometrics). On the
-    TOTP path the flag is ignored: a TOTP code alone is never enough.
-    Lockout, failure counting and the generic `None` apply unchanged.
 
     **The Argon2 verify always runs, unconditionally, before any decision
     is made** -- including for a locked account (cross-review: an earlier
@@ -614,18 +547,8 @@ def authenticate(
 
     using_webauthn = webauthn_assertion is not None
 
-    # Passwordless (owner decision 2026-10-03): only together with a passkey
-    # -- never "TOTP alone" and never "nothing". The caller
-    # (`fleet/ui_routes.py`) only sets this for a client inside
-    # `FLEET_UI_PASSWORDLESS_NETWORKS` that submitted no password. The
-    # Argon2 verify still runs (against the dummy hash) so this path costs
-    # the same wall-clock time as every other one.
-    if passwordless and using_webauthn:
-        _verify_password(_DUMMY_PASSWORD_HASH, password)
-        password_ok = True
-    else:
-        password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
-        password_ok = _verify_password(password_hash, password)
+    password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+    password_ok = _verify_password(password_hash, password)
     second_factor_ok = False
     matched_totp_step: int | None = None
     webauthn_outcome: webauthn_auth.LoginAssertionOutcome | None = None
@@ -667,40 +590,108 @@ def authenticate(
         return None
 
     if using_webauthn:
-        assert webauthn_outcome is not None and webauthn_outcome.credential is not None
-        assert webauthn_outcome.new_sign_count is not None
-        # Atomic compare-and-swap (`Storage.update_webauthn_sign_count`'s own
-        # docstring) -- closes the TOCTOU between `verify_login_assertion`'s
-        # read of `sign_count` and this write: a concurrent request that
-        # already advanced the counter for this credential makes this CAS
-        # lose, and a lost CAS is treated exactly like a clone-suspected
-        # rejection (counted toward the lockout), never as "login succeeded,
-        # side effect skipped."
-        if not storage.update_webauthn_sign_count(
-            webauthn_outcome.credential.id, webauthn_outcome.new_sign_count, now
-        ):
-            logger.warning(
-                "WebAuthn sign-count update lost a concurrency race for user %r, "
-                "credential %r -- treating as clone-suspected, login refused.",
-                user.username,
-                webauthn_outcome.credential.id,
-            )
-            _record_failure_and_maybe_notify(storage, user, now, notifiers, background_tasks)
-            return None
-        if not storage.record_ui_login_success_webauthn(user.id):
-            # Manually locked in the meantime: no login.
-            _record_failure_and_maybe_notify(storage, user, now, notifiers, background_tasks)
-            return None
-        return user
+        assert webauthn_outcome is not None
+        return _finish_webauthn_login(
+            storage, user, webauthn_outcome, now, notifiers, background_tasks
+        )
 
     assert matched_totp_step is not None
-    if not storage.record_ui_login_success(user.id, matched_totp_step):
+    if not storage.record_ui_login_success(
+        user.id, matched_totp_step, expected_secret=user.totp_secret,
+    ):
         # Lost the replay race to a concurrent request presenting the same
         # code -- same outcome as any other failure, including being
         # counted toward the lockout threshold.
         _record_failure_and_maybe_notify(storage, user, now, notifiers, background_tasks)
         return None
     return user
+
+
+def _finish_webauthn_login(
+    storage: Storage,
+    user: UiUserRecord,
+    outcome: webauthn_auth.LoginAssertionOutcome,
+    now: datetime,
+    notifiers: Sequence[Notifier] | None,
+    background_tasks: BackgroundTasks | None,
+) -> UiUserRecord | None:
+    """The part every successful passkey assertion shares, with a password
+    (second factor) or without one (`authenticate_with_passkey`): persist the
+    new sign count, then reset the failure counter."""
+
+    assert outcome.credential is not None and outcome.new_sign_count is not None
+    # Atomic compare-and-swap (`Storage.update_webauthn_sign_count`'s own
+    # docstring) -- closes the TOCTOU between `verify_login_assertion`'s
+    # read of `sign_count` and this write: a concurrent request that
+    # already advanced the counter for this credential makes this CAS
+    # lose, and a lost CAS is treated exactly like a clone-suspected
+    # rejection (counted toward the lockout), never as "login succeeded,
+    # side effect skipped."
+    if not storage.update_webauthn_sign_count(
+        outcome.credential.id, outcome.new_sign_count, now
+    ):
+        logger.warning(
+            "WebAuthn sign-count update lost a concurrency race for user %r, "
+            "credential %r -- treating as clone-suspected, login refused.",
+            user.username,
+            outcome.credential.id,
+        )
+        _record_failure_and_maybe_notify(storage, user, now, notifiers, background_tasks)
+        return None
+    if not storage.record_ui_login_success_webauthn(user.id):
+        # Manually locked in the meantime: no login.
+        _record_failure_and_maybe_notify(storage, user, now, notifiers, background_tasks)
+        return None
+    return user
+
+
+def authenticate_with_passkey(
+    storage: Storage,
+    webauthn_assertion: str,
+    webauthn_challenge_id: int,
+    webauthn_pre_csrf: str,
+    now: datetime,
+    notifiers: Sequence[Notifier] | None = None,
+    background_tasks: BackgroundTasks | None = None,
+) -> UiUserRecord | None:
+    """The login by passkey alone (card 9F48F785, owner decision
+    2026-12-13): no username, no password, no code. The one factor is a
+    discoverable passkey whose assertion proves user verification (PIN,
+    fingerprint, face); the account is the passkey's owner
+    (`webauthn_auth.verify_passkey_login_assertion`).
+
+    Every rule of `authenticate` carries over: `None` on **any** failure,
+    indistinguishable to the caller; a locked account (temporary or manual)
+    never logs in, whatever the passkey proves; a failure against a known
+    account counts toward that account's lockout and fires the same
+    one-time "account locked" notification; a cloned authenticator is logged
+    and refused. What differs: with no username there is nothing to look up
+    for an unknown or foreign passkey, so such an attempt costs only the
+    caller's per-IP budget (`fleet.ui_routes.login_passkey_submit`) -- and
+    no response, timing aside, says whether any account exists.
+    """
+
+    outcome = webauthn_auth.verify_passkey_login_assertion(
+        storage, webauthn_pre_csrf, webauthn_challenge_id, webauthn_assertion, now
+    )
+    if outcome.credential is None:
+        return None
+    user = storage.get_ui_user_by_id(outcome.credential.user_id)
+    if user is None:
+        # An orphaned passkey (its account is gone): no account to log in.
+        return None
+    if outcome.clone_suspected:
+        logger.warning(
+            "WebAuthn sign-count regression for user %r, credential %r -- "
+            "possible cloned authenticator, login refused.",
+            user.username,
+            outcome.credential.id,
+        )
+    locked = user.locked_until is not None and naive_utc(now) < user.locked_until
+    if not outcome.ok or locked:
+        _record_failure_and_maybe_notify(storage, user, now, notifiers, background_tasks)
+        return None
+    return _finish_webauthn_login(storage, user, outcome, now, notifiers, background_tasks)
 
 
 def _record_failure_and_maybe_notify(
@@ -734,30 +725,47 @@ class NewSession:
     csrf_token: str
 
 
-def create_session(storage: Storage, user_id: int, now: datetime) -> NewSession:
+@overload
+def create_session(
+    storage: Storage, user_id: int, now: datetime, *, user_agent: str | None = None
+) -> NewSession: ...
+
+
+@overload
+def create_session(
+    storage: Storage, user_id: int, now: datetime, *, user_agent: str | None = None,
+    expected_credentials: tuple[str, str],
+) -> NewSession | None: ...
+
+
+def create_session(
+    storage: Storage, user_id: int, now: datetime, *, user_agent: str | None = None,
+    expected_credentials: tuple[str, str] | None = None,
+) -> NewSession | None:
     """Mints and stores a brand-new session (never reuses an existing
     token -- see the module docstring's "session lifecycle" note)."""
 
     token = secrets.token_urlsafe(32)
     csrf_token = secrets.token_urlsafe(32)
-    storage.create_ui_session(
+    created = storage.create_ui_session(
         user_id=user_id,
         token_hash=hash_token(token),
         csrf_token=csrf_token,
         now=now,
         absolute_lifetime_s=session_absolute_lifetime_s(),
+        user_agent=user_agent[:255] if user_agent else None,
+        expected_credentials=expected_credentials,
     )
-    return NewSession(token=token, csrf_token=csrf_token)
+    return NewSession(token=token, csrf_token=csrf_token) if created else None
 
 
 @dataclass(frozen=True)
 class AuthenticatedUiSession:
     user: UiUserRecord
     session: UiSessionRecord
-    # F11: filled by `require_permission` (read from the database per
-    # request, never cached in the session). Empty on a session that only
-    # went through `require_ui_user`.
+    # Permissions are read per request by `require_ui_user`, never cached in the session.
     permissions: frozenset[Permission] = frozenset()
+    role_name: str = ""
 
 
 def has_permission(authenticated: AuthenticatedUiSession, permission: Permission) -> bool:
@@ -839,6 +847,11 @@ def require_ui_user(
     authenticated = get_valid_session(storage, session_token, datetime.now(UTC))
     if authenticated is None:
         raise unauthenticated
+    granted = storage.get_ui_role_permissions(authenticated.user.role_id)
+    role = storage.get_ui_role(authenticated.user.role_id)
+    authenticated = replace(
+        authenticated, permissions=granted, role_name=role.name if role else ""
+    )
     request.state.ui_session = authenticated
     return authenticated
 
@@ -850,16 +863,11 @@ def require_permission(permission: Permission) -> Callable[..., AuthenticatedUiS
     immediately, within an existing session."""
 
     def dependency(
-        request: Request,
         authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
-        storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     ) -> AuthenticatedUiSession:
-        granted = storage.get_ui_role_permissions(authenticated.user.role_id)
-        if permission not in granted:
+        if permission not in authenticated.permissions:
             raise HTTPException(status_code=403, detail=MISSING_PERMISSION_DETAIL)
-        with_permissions = replace(authenticated, permissions=granted)
-        request.state.ui_session = with_permissions
-        return with_permissions
+        return authenticated
 
     # Read by tests/test_ui_route_coverage.py to prove every route declares one.
     dependency.__ui_permission__ = permission  # type: ignore[attr-defined]
@@ -869,14 +877,13 @@ def require_permission(permission: Permission) -> Callable[..., AuthenticatedUiS
 __all__ = [
     "has_permission",
     "require_permission",
-    "is_passwordless_network",
-    "passwordless_networks",
     "AuthenticatedUiSession",
     "MIN_PASSWORD_LENGTH",
     "NewSession",
     "PRE_SESSION_CSRF_COOKIE_NAME",
     "SESSION_COOKIE_NAME",
     "authenticate",
+    "authenticate_with_passkey",
     "check_csrf",
     "create_session",
     "delete_session",

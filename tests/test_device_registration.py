@@ -31,6 +31,7 @@ from fleet.storage import (
     get_storage,
     upgrade,
 )
+from tests.conftest import assign_device, set_apartment_token
 
 USERNAME = "landlord"
 
@@ -433,9 +434,7 @@ def test_confirm_device_apartment_with_existing_device_refused_without_replace(
 ) -> None:
     _make_apartment(storage)
     _register_device(storage, "sn-old")
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
 
@@ -454,10 +453,8 @@ def test_confirm_device_with_replace_previous_closes_old_assignment_and_revokes_
     _make_apartment(storage)
     _register_device(storage, "sn-old")
     old_token = "agent_house7-a03_" + "x" * 40
-    storage.set_apartment_token("house7-a03", old_token)
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    set_apartment_token(storage, "house7-a03", old_token)
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
 
@@ -505,10 +502,8 @@ def test_confirm_device_with_replace_previous_revoked_token_gets_403_on_a_real_r
     _make_apartment(storage)
     _register_device(storage, "sn-old")
     old_token = "agent_house7-a03_" + "y" * 40
-    storage.set_apartment_token("house7-a03", old_token)
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    set_apartment_token(storage, "house7-a03", old_token)
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
 
@@ -560,9 +555,7 @@ def test_confirm_device_with_replace_previous_revoked_token_gets_403_on_a_real_r
 def test_confirm_device_target_state_must_be_faulty_or_in_storage(storage: Storage) -> None:
     _make_apartment(storage)
     _register_device(storage, "sn-old")
-    storage.create_assignment(
-        "sn-old", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-old", "house7-a03")
     _register_device(storage, "sn-new")
     _prepare_and_report(storage, device_id="sn-new")
 
@@ -578,9 +571,7 @@ def test_confirm_device_with_open_assignment_elsewhere_refused(storage: Storage)
     _make_apartment(storage, "house7-a03")
     _make_apartment(storage, "house7-a04")
     _register_device(storage, "sn-new")
-    storage.create_assignment(
-        "sn-new", "house7-a04", datetime(2026, 1, 1, tzinfo=UTC), "Bereits zugewiesen", USERNAME
-    )
+    assign_device(storage, "sn-new", "house7-a04", reason="Bereits zugewiesen")
     # `confirm_device` requires `reported` -- force it there directly (the
     # device already has an open assignment elsewhere despite being
     # `reported`, an edge case this rule defends against regardless of how
@@ -797,9 +788,7 @@ def test_get_current_assignment_for_device_returns_the_open_assignment(
 ) -> None:
     _make_apartment(storage)
     _register_device(storage)
-    storage.create_assignment(
-        "sn-1", "house7-a03", datetime(2026, 1, 1, tzinfo=UTC), "Erstinbetriebnahme", USERNAME
-    )
+    assign_device(storage, "sn-1", "house7-a03")
 
     assignment = storage.get_current_assignment_for_device("sn-1")
 
