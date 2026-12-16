@@ -29,6 +29,7 @@ FLEET_ALERT_SMTP_FROM	Alarme	text:mailbox?				253		ui	0	Absender.
 FLEET_ALERT_SMTP_TO	Alarme	text:free?				400		ui	0	Empfänger.
 FLEET_ALERT_SMTP_TLS_MODE	Alarme	choice	starttls				starttls|implicit	ui	0	Verschlüsselung.
 FLEET_TOTP_SECRET	Secrets	text:secretname				64		envOnly	0	Swarm-Secret mit dem TOTP-Schlüssel.
+FLEET_TOTP_PREVIOUS_SECRET	Secrets	text:secretname				64		envOnly	0	Alter TOTP-Schlüssel, nur während eines Wechsels.
 FLEET_ALERTS_SECRET	Secrets	text:secretname				64		envOnly	0	Swarm-Secret mit Alarm-Zugängen.
 DB_PASSWORD	Secrets	secret						envOnly	1	Passwort der MariaDB.
 FLEET_TOTP_KEY	Secrets	secret						envOnly	1	TOTP-Schlüssel.

@@ -120,7 +120,7 @@ from fleet.device_lifecycle import (
 )
 from fleet.permissions import Permission, parse_permissions
 from fleet.storage_wear import WearDay, written_delta
-from fleet.totp_crypto import encrypt_totp_secret
+from fleet.totp_crypto import encrypt_totp_secret, same_totp_secret
 from protocol import Event, Heartbeat, LogExcerpt, fault_kind_from_key
 from protocol.backups import BackupKind
 from protocol.commands import Command, CommandResult, CommandType
@@ -7720,10 +7720,25 @@ class Storage:
             # (no `rowcount`) even for a Core UPDATE, which always actually
             # returns a `CursorResult` at runtime -- narrowed explicitly
             # rather than silencing the check.
-            if expected_secret is not None:
-                statement = statement.where(UiUserRecord.totp_secret == expected_secret)
-            result = cast(CursorResult[Any], session.execute(statement))
-            return bool(result.rowcount and result.rowcount > 0)
+            def write(secret: str | None) -> bool:
+                checked = statement
+                if secret is not None:
+                    checked = statement.where(UiUserRecord.totp_secret == secret)
+                result = cast(CursorResult[Any], session.execute(checked))
+                return bool(result.rowcount and result.rowcount > 0)
+
+            if write(expected_secret):
+                return True
+            if expected_secret is None:
+                return False
+            # The same secret under the new key (`rotate-totp-key` in between) still counts.
+            current = session.scalar(
+                select(UiUserRecord.totp_secret).where(UiUserRecord.id == user_id)
+            )
+            return (
+                current is not None and current != expected_secret
+                and same_totp_secret(current, expected_secret, user_id) and write(current)
+            )
 
     def set_ui_user_totp_secret(self, user_id: int, totp_secret: str) -> None:
         """`fleet.admin reset-totp` -- also clears `last_totp_step` (a step
@@ -7738,6 +7753,19 @@ class Storage:
                 record.failed_attempts = 0
                 record.locked_until = None
                 record.failure_window_started_at = None
+
+    def replace_ui_user_totp_ciphertext(self, user_id: int, old: str, new: str) -> bool:
+        """`rotate-totp-key`: the same secret under another key. Replaces only
+        the ciphertext it read (a change made meanwhile by the running service
+        wins) and leaves lock, failure count and replay protection alone."""
+
+        with self.session() as session:
+            result = session.execute(
+                update(UiUserRecord)
+                .where(UiUserRecord.id == user_id, UiUserRecord.totp_secret == old)
+                .values(totp_secret=new)
+            )
+            return bool(cast("CursorResult[Any]", result).rowcount)
 
     def unlock_ui_user(self, user_id: int) -> None:
         """`fleet.admin unlock` -- also resets the failure counter and
@@ -8021,7 +8049,7 @@ class Storage:
             user = session.get(UiUserRecord, user_id)
             if (
                 record is None or record.user_id != user_id
-                or user is None or user.totp_secret != expected_secret
+                or user is None or not same_totp_secret(user.totp_secret, expected_secret, user_id)
             ):
                 return False
             record.reauthenticated_at = naive_utc(now)
@@ -8112,7 +8140,8 @@ class Storage:
                 self._begin_exclusive(session)
                 user = session.get(UiUserRecord, user_id)
                 if (
-                    user is None or (user.password_hash, user.totp_secret) != expected_credentials
+                    user is None or user.password_hash != expected_credentials[0]
+                    or not same_totp_secret(user.totp_secret, expected_credentials[1], user_id)
                     or (user.locked_until is not None and user.locked_until >= MANUAL_LOCK_UNTIL)
                 ):
                     return False

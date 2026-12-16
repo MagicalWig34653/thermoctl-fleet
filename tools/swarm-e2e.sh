@@ -31,6 +31,7 @@ swarm="$root/deploy/swarm"
 stack="fleet-e2e-$(basename "$work" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 network="${stack}-proxy"
 proxy="${stack}-tls"
+probe="${stack}-probe"
 db_server="${stack}-db"
 db_port=${FLEET_E2E_DB_PORT:-33306}
 db_host=
@@ -41,11 +42,11 @@ cleanup() {
     docker service ps --no-trunc "${stack}_fleet" >&2 || true
     docker service logs --tail 50 "${stack}_fleet" >&2 || true
   fi
-  docker rm -f "$proxy" >/dev/null 2>&1 || true
+  docker rm -f "$proxy" "$probe" >/dev/null 2>&1 || true
   docker rm -f -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
   docker service rm "${stack}_db-import" >/dev/null 2>&1 || true
-  for secret in totp_v1 alerts_v1 alerts_broken database_v1 alerts_v2 db_password db_password_v2 db_password_v3 db_password_v4 \
+  for secret in totp_v1 totp_v2 alerts_v1 alerts_broken database_v1 alerts_v2 db_password db_password_v2 db_password_v3 db_password_v4 \
     db_password_v5 db_password_broken; do
     docker secret rm "${stack}_$secret" >/dev/null 2>&1 || true
   done
@@ -296,6 +297,115 @@ echo '##### Einstellung ändern und ausrollen'
 "$swarm/settings.sh" --set 'FLEET_WEBAUTHN_RP_NAME=Fleet Smoke'
 update --tag "$tag" --force
 [[ "$("$swarm/admin.sh" exec printenv FLEET_WEBAUTHN_RP_NAME)" == 'Fleet Smoke' ]]
+
+# A new TOTP key, the guided way. A probe signs in with a code the whole time: no attempt may be rejected, and there
+# must be good sign-ins before, while the rows are still under the old key, between re-encrypting and the final
+# rollout, and after. (A short "down" during a rollout is one replica with stop-first, as for every update.)
+echo '##### TOTP-Schlüssel wechseln, Anmeldung mit Code vorher, währenddessen und danach'
+probe_password=$(openssl rand -hex 24)
+printf '%s\n' "$probe_password" > "$work/probe.in"
+for n in $(seq 1 14); do
+  printf '%s\n%s\n' "$probe_password" "$probe_password" |
+    "$swarm/admin.sh" exec python -m fleet.admin create-user "probe$n" | awk '/^otpauth:\/\//' >> "$work/probe.in"
+done
+cat > "$work/probe.py" <<'PY'
+import os, re, ssl, time
+import httpx
+import pyotp
+
+password, *uris = open("/tmp/probe.in").read().split()
+tls = ssl.create_default_context(cafile="/tmp/tls.crt")
+used: set[tuple[int, int]] = set()
+turn = 0
+while not os.path.exists("/tmp/stop"):
+    step = int(time.time()) // 30
+    free = [n for n in range(len(uris)) if (n, step) not in used]
+    if free:
+        n = free[turn % len(free)]
+        turn += 1
+        result = "down"
+        try:
+            with httpx.Client(base_url="https://fleet.test", verify=tls, timeout=10) as client:
+                page = client.get("/ui/login")
+                if page.status_code == 200:
+                    used.add((n, step))
+                    answer = client.post("/ui/login", data={
+                        "username": f"probe{n + 1}", "password": password,
+                        "pre_csrf": re.search(r"""name="pre_csrf" value="([^"]*)["]""", page.text)[1],
+                        "totp_code": pyotp.parse_uri(uris[n]).at(step * 30),
+                    })
+                    result = {303: "ok", 502: "down", 503: "down", 504: "down"}.get(
+                        answer.status_code, f"rejected-{answer.status_code}")
+        except httpx.TransportError:
+            pass
+        print(f"{time.time():.3f} {result} probe{n + 1}", flush=True)
+    time.sleep(2)
+PY
+chmod 644 "$work/probe.py" "$work/probe.in" "$work/tls.crt"
+docker create --name "$probe" --pull never --add-host "fleet.test:$proxy_ip" --entrypoint python "$base" /tmp/probe.py >/dev/null
+for file in probe.py probe.in tls.crt; do docker cp "$work/$file" "$probe:/tmp/$file"; done
+docker start "$probe" >/dev/null
+sleep 6
+rotation_started=$(date +%s)
+"$swarm/settings.sh" --rotate FLEET_TOTP_KEY --yes 2>&1 |
+  while IFS= read -r line; do printf '%s %s\n' "$(date +%s)" "$line"; done | tee "$work/rotate.log"
+sleep 6
+docker exec "$probe" python -c 'open("/tmp/stop", "w")'
+docker wait "$probe" >/dev/null
+docker logs "$probe" > "$work/probe.log" 2>&1
+cat "$work/probe.log"
+# Start times of the tasks of this service, oldest first: the last two are the two rollouts of the change.
+started=$(docker ps -a --filter "label=com.docker.swarm.service.name=${stack}_fleet" --format '{{.ID}}' |
+  xargs docker inspect --format '{{.State.StartedAt}}' | sort | tail -n 2 | tr '\n' ' ')
+rekeyed=$(awk '/Umgeschlüsselt/ { print $1; exit }' "$work/rotate.log")
+docker run --rm -i --pull never --network none --entrypoint python "$base" -c '
+import sys
+from datetime import datetime
+
+both_keys, new_key_only = (datetime.fromisoformat(v).timestamp() for v in sys.argv[3:5])
+started, rekeyed = float(sys.argv[1]), float(sys.argv[2])
+rows = [line.split() for line in sys.stdin if line.strip()]
+assert all(len(r) == 3 and r[1] in ("ok", "down") for r in rows), "abgewiesene Anmeldung oder Fehler der Probe"
+ok = [float(r[0]) for r in rows if r[1] == "ok"]
+windows = {
+    "vor dem Wechsel": [t for t in ok if t < started],
+    "beide Schlüssel, Zeilen noch alt": [t for t in ok if both_keys < t < rekeyed],
+    "zwischen Umschlüsseln und Rollout": [t for t in ok if rekeyed + 1 < t < new_key_only],
+    "nach dem Wechsel": [t for t in ok if t > new_key_only + 5],
+}
+print({name: len(found) for name, found in windows.items()}, "down:", sum(r[1] == "down" for r in rows))
+assert all(windows.values()), "ein Zeitfenster ohne erfolgreiche Anmeldung"
+' "$rotation_started" "$rekeyed" $started < "$work/probe.log"
+
+grep -qx "FLEET_TOTP_SECRET=${stack}_totp_v2" "$FLEET_SWARM_ENV"
+if grep -q '^FLEET_TOTP_PREVIOUS_SECRET=' "$FLEET_SWARM_ENV"; then
+  echo 'Der alte Schlüssel steht nach dem Wechsel noch in der Konfiguration' >&2
+  exit 1
+fi
+[[ "$(secret_at fleet_totp_key)" == "${stack}_totp_v2" ]]
+[[ -z "$(secret_at fleet_totp_key_previous)" ]]
+if docker secret inspect "${stack}_totp_v1" >/dev/null 2>&1; then
+  echo 'Das ersetzte TOTP-Secret blieb liegen' >&2
+  exit 1
+fi
+# The first account signs in with its unchanged authenticator entry, under the new key.
+printf '%s\n%s\n' "$smoke_password" "$provisioning_uri" |
+  docker run --rm -i --pull never --add-host "fleet.test:$proxy_ip" "$base" python -c '
+import re, ssl, sys
+import httpx
+import pyotp
+
+password, provisioning_uri = sys.stdin.read().splitlines()
+with httpx.Client(base_url="https://fleet.test", verify=ssl.create_default_context(cadata=sys.argv[1])) as client:
+    page = client.get("/ui/login")
+    pre_csrf = re.search(r"""name="pre_csrf" value="([^"]*)["]""", page.text)[1]
+    answer = client.post("/ui/login", data={
+        "username": "smoke-admin", "password": password, "pre_csrf": pre_csrf,
+        "totp_code": pyotp.parse_uri(provisioning_uri).now(),
+    })
+    assert answer.status_code == 303, answer.status_code
+' "$(cat "$work/tls.crt")"
+verify_row
 
 # Way back for installations from before the published port: the proxy stays
 # on its dedicated overlay through override.yaml (docs/SWARM.md, "Rückweg").

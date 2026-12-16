@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-15: TOTP-Schlüssel im Swarm geführt wechseln (Karte 32781EA5)
+
+`deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY` (auch im Menü) legt den neuen Schlüssel an, rollt mit beiden aus,
+schlüsselt um und rollt nur mit dem neuen aus; die Anmeldung mit Code bleibt in jedem Zwischenstand gültig. Fleet liest
+dafür `FLEET_TOTP_KEY_PREVIOUS`. Weg und Grenzen: `docs/SWARM.md`, „TOTP-Schlüssel wechseln“. Damit ist der offene
+Punkt aus 05092D65 erledigt.
+
 ## 2026-12-15: Die 21 Soll-Punkte der Server-Vorlage sind begründet (Karte 05092D65)
 
 `regelwerk_pruefen.py` meldet 0 Muss und 0 Soll. Keine neue Datei, kein neues Secret, kein geändertes Verhalten:

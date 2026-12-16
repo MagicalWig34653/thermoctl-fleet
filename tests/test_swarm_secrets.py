@@ -24,9 +24,11 @@ from tests.test_swarm_scripts import (  # noqa: F401 -- `stub` is a fixture
     ROOT,
     SWARM,
     _append_env,
+    _calls,
     _env_text,
     _ok,
     _run,
+    _set_env,
     _setup,
     stub,
 )
@@ -222,7 +224,7 @@ def test_the_env_template_only_asks_for_what_is_needed_before_the_start() -> Non
 def test_stack_secrets_are_only_passwords_and_keys() -> None:
     stack = (SWARM / "stack.yaml").read_text()
     assert re.findall(r"(?m)^  (\w+): \{ external: true, name: \"\$\{\w+_SECRET", stack) == [
-        "totp", "alert_secrets", "db_password"]
+        "totp", "totp_previous", "alert_secrets", "db_password"]
 
 
 # --- compose -----------------------------------------------------------------
@@ -301,3 +303,109 @@ def test_compose_setup_without_a_terminal_keeps_sqlite_and_generates_the_key(
     values = _env_values(checkout)
     assert values["FLEET_DATABASE_URL"] == "sqlite:////data/fleet.sqlite3"
     assert len(values["FLEET_TOTP_KEY"]) >= 43 and values["FLEET_TOTP_KEY"] not in run.stdout
+
+
+# --- changing the TOTP key (card 32781EA5) -----------------------------------
+
+
+def _rotate(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return _run("settings.sh", env, "--rotate", "FLEET_TOTP_KEY", "--yes")
+
+
+def _steps(env: dict[str, str]) -> list[str]:
+    return [
+        "rekey" if "rotate-totp-key" in line else line
+        for line in _calls(env)
+        if line.startswith("TOTP ") or "rotate-totp-key" in line
+    ]
+
+
+def test_rotate_rolls_out_both_keys_rekeys_and_then_drops_the_old_one(
+    stub: dict[str, str],
+) -> None:
+    _fresh_db(stub)
+    out = _ok(_rotate(stub))
+    assert _steps(stub) == [
+        "TOTP totp_v2 previous=totp mounted=2", "rekey", "TOTP totp_v2 previous= mounted=0",
+    ]
+    key = _secret(stub, "totp_v2")
+    assert len(key.strip()) >= 43
+    assert "FLEET_TOTP_SECRET=totp_v2" in _env_text(stub)
+    assert not re.search(r"^FLEET_TOTP_PREVIOUS_SECRET=", _env_text(stub), re.MULTILINE)
+    assert not (Path(stub["STUB"]) / "secret_totp").exists()
+    for shown in (out, _env_text(stub), "\n".join(_calls(stub))):
+        assert key.strip() not in shown
+    assert "Umgeschlüsselt" in out and "Schlüssel gewechselt" in out
+
+
+@pytest.mark.parametrize(
+    ("failure", "done"),
+    [("STUB_ROLLOUT", []), ("STUB_REKEY_FAIL", ["rekey"]), ("STUB_FAIL_AFTER_REKEY", ["rekey"])],
+)
+def test_a_failed_step_keeps_both_keys_and_the_same_command_finishes(
+    stub: dict[str, str], failure: str, done: list[str]
+) -> None:
+    _fresh_db(stub)
+    stub[failure] = "rollback_completed" if failure == "STUB_ROLLOUT" else "1"
+    result = _rotate(stub)
+    assert result.returncode != 0
+    assert "--rotate FLEET_TOTP_KEY" in result.stdout + result.stderr
+    assert re.search(r"^FLEET_TOTP_PREVIOUS_SECRET=totp$", _env_text(stub), re.MULTILINE)
+    assert _secret(stub, "totp") == "old"
+    assert [s for s in _steps(stub) if s == "rekey"] == done
+
+    del stub[failure]
+    out = _ok(_rotate(stub))
+    assert "wird fortgesetzt" in out
+    assert "FLEET_TOTP_SECRET=totp_v2" in _env_text(stub)
+    assert not (Path(stub["STUB"]) / "secret_totp_v3").exists()
+    assert not (Path(stub["STUB"]) / "secret_totp").exists()
+
+
+def test_rotate_needs_an_image_that_knows_the_previous_key(stub: dict[str, str]) -> None:
+    _fresh_db(stub)
+    stub["STUB_OLD_IMAGE"] = "1"
+    before = _env_text(stub)
+    result = _rotate(stub)
+    assert result.returncode != 0 and "update.sh" in result.stderr
+    assert _env_text(stub) == before
+    assert not (Path(stub["STUB"]) / "secret_totp_v2").exists() and not _steps(stub)
+
+
+def test_rotate_without_a_terminal_needs_yes(stub: dict[str, str]) -> None:
+    _fresh_db(stub)
+    before = _env_text(stub)
+    result = _run("settings.sh", stub, "--rotate", "FLEET_TOTP_KEY", stdin="j\n")
+    assert result.returncode != 0 and "--yes" in result.stderr
+    assert _env_text(stub) == before and not _steps(stub)
+
+
+def test_an_unfinished_key_change_is_reported_by_check(stub: dict[str, str]) -> None:
+    _fresh_db(stub)
+    _append_env(stub, "FLEET_TOTP_PREVIOUS_SECRET=totp\n")
+    out = _run("settings.sh", stub, "--check").stdout
+    assert "--rotate FLEET_TOTP_KEY" in out
+
+
+def test_no_rollout_during_a_key_change_with_an_image_that_lacks_it(stub: dict[str, str]) -> None:
+    _fresh_db(stub)
+    _append_env(stub, "FLEET_TOTP_PREVIOUS_SECRET=totp\n")
+    stub["STUB_OLD_TARGET"] = "1"
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "Schlüsselwechsel" in result.stdout + result.stderr
+    assert not [line for line in _calls(stub) if line.startswith("STACK ")]
+
+
+def test_an_interrupted_last_step_is_continued_not_started_again(stub: dict[str, str]) -> None:
+    _fresh_db(stub)  # the env file lost the line, the running service still mounts the old key
+    (Path(stub["STUB"]) / "secret_totp_v2").write_text("new")
+    _set_env(stub, _env_text(stub).replace("FLEET_TOTP_SECRET=totp\n",
+                                           "FLEET_TOTP_SECRET=totp_v2\n"))
+    stub["STUB_LIVE_PREVIOUS"] = "totp"
+    out = _ok(_rotate(stub))
+    assert "wird fortgesetzt" in out
+    assert _steps(stub) == [
+        "TOTP totp_v2 previous=totp mounted=2", "rekey", "TOTP totp_v2 previous= mounted=0",
+    ]
+    assert not (Path(stub["STUB"]) / "secret_totp_v3").exists()

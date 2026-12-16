@@ -66,6 +66,7 @@ from fleet.storage import (
     get_storage,
     hash_token,
 )
+from fleet.totp_crypto import previous_totp_key
 from fleet.ui_auth import resolve_client_ip, totp_key
 from fleet.ui_routes import install_security_headers
 from fleet.ui_routes import router as ui_router
@@ -485,6 +486,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # key is required until the first account actually exists.
     if await asyncio.to_thread(storage_for_epoch_rotation.list_ui_users):
         totp_key()
+        previous_totp_key()  # set only during a key change
 
     interval_s = float(os.environ.get(_ALARM_CHECK_INTERVAL_ENV, _DEFAULT_ALARM_CHECK_INTERVAL_S))
     await asyncio.to_thread(notification_channels, storage_for_epoch_rotation, warn_if_empty=True)
