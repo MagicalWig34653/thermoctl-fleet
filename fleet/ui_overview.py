@@ -352,7 +352,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
             tiles, property_groups, kind_counts, storage.latest_backup_at_by_apartment(), now
         ),
         kind_counts=kind_counts,
-        buildings=build_building_cards(property_groups),
+        buildings=build_building_cards(property_groups, inbox),
         activity=build_activity(storage, tiles, now),
         rollout=build_rollout_card(rollouts),
         active_rollouts=active_rollout_count([entry.state for entry in rollouts]),

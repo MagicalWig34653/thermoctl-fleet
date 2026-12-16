@@ -19,7 +19,10 @@ from fleet.ui_house import (
     group_tiles_by_property,
     status_tone,
 )
+from fleet.ui_overview import build_overview
 from fleet.ui_portfolio import (
+    BuildingCard,
+    WindowView,
     active_rollout_count,
     attention_breakdown,
     build_activity,
@@ -33,6 +36,7 @@ from fleet.ui_rollout import RolloutListEntry
 from protocol import Heartbeat
 from protocol.backups import BackupKind
 from protocol.events import Event
+from protocol.heartbeat import StorageMedium, StorageReport
 from protocol.version import PROTOCOL_VERSION
 from tests.conftest import set_apartment_token
 
@@ -147,7 +151,7 @@ def test_building_card_has_one_window_per_apartment_top_floor_first(storage: Sto
     _add_apartment(storage, "a3", prop.id, "1. OG")
     storage.raise_alarm("a2", "not_reporting", "high", NOW - timedelta(minutes=30))
 
-    cards = build_building_cards(group_tiles_by_property(_tiles(storage)))
+    cards = build_building_cards(group_tiles_by_property(_tiles(storage)), [])
 
     assert len(cards) == 1
     card = cards[0]
@@ -176,7 +180,7 @@ def test_building_card_all_fine_says_so(storage: Storage) -> None:
     prop = storage.create_property("Gartenweg 8", "Berlin")
     _add_apartment(storage, "b1", prop.id, "EG")
 
-    card = build_building_cards(group_tiles_by_property(_tiles(storage)))[0]
+    card = build_building_cards(group_tiles_by_property(_tiles(storage)), [])[0]
 
     assert card.badge_text == "✓ Alles in Ordnung"
     assert card.badge_class == ""
@@ -192,7 +196,7 @@ def test_building_without_floor_data_is_chunked_into_pairs_and_variants_cycle(
     for number in range(2, 8):
         _add_apartment(storage, f"h0-{number}", props[0].id, None)
 
-    cards = build_building_cards(group_tiles_by_property(_tiles(storage)))
+    cards = build_building_cards(group_tiles_by_property(_tiles(storage)), [])
 
     first = next(card for card in cards if card.name == "Haus 0")
     assert [len(row) for row in first.rows] == [2, 2, 2, 1]
@@ -209,16 +213,114 @@ def test_building_with_many_floors_is_tall_and_unassigned_apartments_get_a_neutr
         _add_apartment(storage, f"t{floor}", prop.id, f"{floor}. OG")
     _add_apartment(storage, "loose", None, None, heartbeat=False)
 
-    cards = build_building_cards(group_tiles_by_property(_tiles(storage)))
+    cards = build_overview(storage, NOW).buildings
 
     tall = next(card for card in cards if card.name == "Hochhaus")
     assert tall.tall is True
     loose = next(card for card in cards if card.name == "Ohne Liegenschaft")
     assert loose.href == "/ui/apartments"
-    assert loose.badge_class == "error"  # never reported counts as trouble
+    assert loose.badge_class == "warn"  # amber, like its row in the task list
 
 
 # -- metrics ---------------------------------------------------------------------
+
+
+# -- building cards and the task list agree (card 5445E825) ----------------------
+
+_DATA_FULL = StorageReport(
+    medium=StorageMedium.EMMC,
+    life_time_a=2,
+    life_time_b=2,
+    pre_eol=1,
+    written_bytes_since_boot=1,
+    fs_errors=0,
+    data_free_percent=4,
+    staging_used_bytes=0,
+)
+
+
+def _house(storage: Storage, heartbeat: Heartbeat) -> tuple[BuildingCard, WindowView]:
+    """One property with one apartment that sent `heartbeat`, as the Übersicht
+    renders it."""
+
+    prop = storage.create_property("Gartenweg 8", "Berlin")
+    _add_apartment(storage, "g1", prop.id, "EG", heartbeat=False)
+    storage.save_heartbeat("g1", heartbeat, NOW)
+    card = build_overview(storage, NOW).buildings[0]
+    return card, card.rows[0][0]
+
+
+def _with_devices(heartbeat: Heartbeat, **changes: object) -> Heartbeat:
+    assert heartbeat.devices is not None
+    return heartbeat.model_copy(update={"devices": heartbeat.devices.model_copy(update=changes)})
+
+
+def test_open_storage_task_turns_an_ok_building_red(storage: Storage) -> None:
+    heartbeat = _heartbeat("g1", NOW).model_copy(update={"storage": _DATA_FULL})
+
+    card, window = _house(storage, heartbeat)
+
+    assert card.badge_text == "! 1 Auffälligkeit"
+    assert card.badge_class == "error"
+    assert card.segments == ["error"]
+    assert window.state == "error"
+    assert window.label == "Gartenweg 8 · G1, EG: Datenbereich fast voll"
+
+
+def test_amber_tasks_turn_the_building_amber_and_are_all_counted(storage: Storage) -> None:
+    heartbeat = _with_devices(
+        _heartbeat("g1", NOW), weakest_battery_percent=5, worst_signal_quality=10
+    )
+
+    card, window = _house(storage, heartbeat)
+
+    assert card.badge_text == "◔ 2 Aufgaben offen"
+    assert card.badge_class == "warn"
+    assert card.segments == ["warn"]
+    assert window.state == "warn"
+    assert window.label == "Gartenweg 8 · G1, EG: Batterie schwach, Schwacher Funkempfang"
+
+
+def test_building_without_tasks_stays_green(storage: Storage) -> None:
+    card, window = _house(storage, _heartbeat("g1", NOW))
+
+    assert card.badge_text == "✓ Alles in Ordnung"
+    assert card.badge_class == ""
+    assert card.segments == [""]
+    assert window.state == ""
+    assert window.label == "Gartenweg 8 · G1, EG: In Ordnung"
+
+
+def test_a_task_never_hides_a_worse_status(storage: Storage) -> None:
+    # A fresh fault is no task yet (not overdue), the weak battery is one: the
+    # apartment stays red and the tooltip names both.
+    heartbeat = _with_devices(_heartbeat("g1", NOW), weakest_battery_percent=5)
+    fault = {"kind": "stuck_sensor", "zone": "Bad", "since": NOW.isoformat()}
+    heartbeat = Heartbeat.model_validate(
+        heartbeat.model_dump(mode="json") | {"open_faults": [fault]}
+    )
+
+    card, window = _house(storage, heartbeat)
+
+    assert card.badge_class == "error"
+    assert window.state == "error"
+    assert window.label == "Gartenweg 8 · G1, EG: Störung, Batterie schwach"
+
+
+def test_never_reported_apartment_is_amber_like_its_task(storage: Storage) -> None:
+    prop = storage.create_property("Gartenweg 8", "Berlin")
+    _add_apartment(storage, "g1", prop.id, "EG", heartbeat=False)
+
+    overview = build_overview(storage, NOW)
+    card = overview.buildings[0]
+
+    assert overview.inbox[0].warn is True
+    assert card.rows[0][0].state == "warn"
+    assert card.rows[0][0].label == "Gartenweg 8 · G1, EG: Noch nie gemeldet"
+    assert card.badge_text == "◔ 1 Aufgabe offen"
+
+
+# -- metrics -------------------------------------------------------------------
 
 
 def test_metrics_count_reachable_attention_and_recent_backups(storage: Storage) -> None:

@@ -174,6 +174,27 @@ def contrast(
     ))
 
 
+def test_a_building_with_open_tasks_is_not_shown_as_fine(demo_server: BrowserDemo) -> None:
+    """Card 5445E825: Gartenweg 8 has full storage on Wohnung 05."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+
+        house = page.locator("article.building", has_text="Gartenweg 8")
+        expect(house.locator(".badge")).to_contain_text("Auffälligkeit")
+        expect(house.locator(".badge.error")).to_have_count(1)
+        full = house.locator('a.window[aria-label*="Datenbereich fast voll"]')
+        expect(full).to_have_class("window error")
+        browser.close()
+
+
 def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
     base = demo_server.base
     pages = (

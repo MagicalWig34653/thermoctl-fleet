@@ -15,8 +15,10 @@ builder), so tests control every age boundary.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from fleet.storage import Storage
@@ -26,6 +28,9 @@ from fleet.ui_inventory import apartment_href
 from fleet.ui_rollout import RolloutListEntry
 from protocol.heartbeat import FaultKind
 
+if TYPE_CHECKING:  # ui_overview imports this module
+    from fleet.ui_overview import InboxItem
+
 # A backup counts as "recent" for the metric when it is younger than this.
 RECENT_BACKUP_MAX_AGE = timedelta(hours=24)
 
@@ -33,6 +38,8 @@ RECENT_BACKUP_MAX_AGE = timedelta(hours=24)
 _UNREACHABLE_STATUSES = frozenset({"alarm", "unreachable", "never_reported"})
 
 _MAX_WINDOWS_PER_ROW = 4
+# Window colours, worst last.
+_TONE_RANK = {"": 0, "warn": 1, "error": 2}
 _HOUSE_VARIANTS = ("", "two", "three")
 
 
@@ -76,17 +83,24 @@ class BuildingCard:
     segments: list[str]  # one CSS modifier per apartment, for the status bar
 
 
-def _window_state(tile: ApartmentTile) -> str:
-    return status_tone(tile.status)
+def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
+    """One apartment as a window: as bad as its worst row in the task list or
+    its own status, whichever is worse (card 5445E825). A never reported
+    apartment is amber, like its row in that list."""
 
-
-def _window(tile: ApartmentTile) -> WindowView:
     name = place_name(tile)
     floor = f", {tile.floor}" if tile.floor else ""
+    own_state = "warn" if tile.status == "never_reported" else status_tone(tile.status)
+    task_state = max(
+        ("warn" if t.warn else "error" for t in tasks), key=_TONE_RANK.__getitem__, default=""
+    )
+    titles = list(dict.fromkeys(t.title for t in tasks))
+    if not titles or _TONE_RANK[own_state] > _TONE_RANK[task_state]:
+        titles.insert(0, tile.status_label)
     return WindowView(
         href=apartment_href(tile.apartment_id),
-        state=_window_state(tile),
-        label=f"{name}{floor}: {tile.status_label}",
+        state=max(own_state, task_state, key=_TONE_RANK.__getitem__),
+        label=f"{name}{floor}: {', '.join(titles)}",
     )
 
 
@@ -94,27 +108,44 @@ def _chunk(items: list[WindowView], size: int) -> list[list[WindowView]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
-def _badge(tiles: list[ApartmentTile]) -> tuple[str, str]:
-    trouble = sum(1 for t in tiles if _window_state(t) == "error")
-    outdated = sum(1 for t in tiles if _window_state(t) == "warn")
+def _badge(states: list[str], tasks: list[InboxItem]) -> tuple[str, str]:
+    trouble = states.count("error")
     if trouble:
         return f"! {plural(trouble, 'Auffälligkeit', 'Auffälligkeiten')}", "error"
-    if outdated:
-        return f"◔ {outdated} Version veraltet", "warn"
-    return "✓ Alles in Ordnung", ""
+    if not tasks:
+        return "✓ Alles in Ordnung", ""
+    # No red window, so every task left is amber.
+    if all(t.kind == "update" for t in tasks):
+        return f"◔ {plural(len(tasks), 'Version', 'Versionen')} veraltet", "warn"
+    return f"◔ {plural(len(tasks), 'Aufgabe', 'Aufgaben')} offen", "warn"
 
 
-def build_building_cards(groups: list[PropertyGroup]) -> list[BuildingCard]:
+def build_building_cards(
+    groups: list[PropertyGroup], inbox: Sequence[InboxItem]
+) -> list[BuildingCard]:
+    """`inbox` is the task list of the same page: a building never looks
+    better than the rows about its apartments."""
+
+    tasks: dict[str, list[InboxItem]] = {}
+    for item in inbox:
+        if item.apartment_id is not None:
+            tasks.setdefault(item.apartment_id, []).append(item)
     cards = []
     for index, group in enumerate(groups):
         tiles = [tile for floor in group.floors for tile in floor.tiles]
+        windows = {t.apartment_id: _window(t, tasks.get(t.apartment_id, [])) for t in tiles}
         if group.has_floor_data:
             rows = []
             for floor in group.floors:
-                rows.extend(_chunk([_window(t) for t in floor.tiles], _MAX_WINDOWS_PER_ROW))
+                rows.extend(
+                    _chunk([windows[t.apartment_id] for t in floor.tiles], _MAX_WINDOWS_PER_ROW)
+                )
         else:
-            rows = _chunk([_window(t) for t in tiles], 2)
-        badge_text, badge_class = _badge(tiles)
+            rows = _chunk(list(windows.values()), 2)
+        states = [w.state for w in windows.values()]
+        badge_text, badge_class = _badge(
+            states, [item for t in tiles for item in tasks.get(t.apartment_id, [])]
+        )
         if group.property_id is None:
             name, href = "Ohne Liegenschaft", "/ui/apartments"
         else:
@@ -132,7 +163,7 @@ def build_building_cards(groups: list[PropertyGroup]) -> list[BuildingCard]:
                 variant=_HOUSE_VARIANTS[index % len(_HOUSE_VARIANTS)],
                 dense=len(rows) > 3,
                 tall=len(rows) > 5,
-                segments=[_window_state(t) for t in tiles],
+                segments=states,
             )
         )
     return cards

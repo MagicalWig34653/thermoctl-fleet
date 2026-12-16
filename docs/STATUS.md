@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-16: Gebäude der Übersicht passt zur Aufgabenliste (Karte 5445E825)
+
+Fenster, Balken und Schild zählen jetzt die offenen Aufgaben (Speicher, Batterie, Empfang, …) mit;
+vorher zeigte ein Haus „Alles in Ordnung“ unter einer roten Speicher-Aufgabe. Noch nie gemeldete
+Wohnungen sind im Gebäude gelb wie ihre Aufgabe. Offen: die Liste „Wohnungen“ rechnet weiter mit
+Status und Speicher, Batterie und Empfang färben dort nichts.
+
 ## 2026-12-15: TOTP-Schlüssel im Swarm geführt wechseln (Karte 32781EA5)
 
 `deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY` (auch im Menü) legt den neuen Schlüssel an, rollt mit beiden aus,
