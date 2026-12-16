@@ -222,9 +222,6 @@ def test_building_with_many_floors_is_tall_and_unassigned_apartments_get_a_neutr
     assert loose.badge_class == "warn"  # amber, like its row in the task list
 
 
-# -- metrics ---------------------------------------------------------------------
-
-
 # -- building cards and the task list agree (card 5445E825) ----------------------
 
 _DATA_FULL = StorageReport(
@@ -294,10 +291,8 @@ def test_building_without_tasks_stays_green(storage: Storage) -> None:
 def test_a_task_never_hides_a_worse_status(storage: Storage) -> None:
     # A fresh fault is no task yet (not overdue), the weak battery is one: the
     # apartment stays red and the tooltip names both.
-    heartbeat = _with_devices(_heartbeat("g1", NOW), weakest_battery_percent=5)
-    fault = {"kind": "stuck_sensor", "zone": "Bad", "since": NOW.isoformat()}
-    heartbeat = Heartbeat.model_validate(
-        heartbeat.model_dump(mode="json") | {"open_faults": [fault]}
+    heartbeat = _with_fresh_fault(
+        _with_devices(_heartbeat("g1", NOW), weakest_battery_percent=5)
     )
 
     card, window = _house(storage, heartbeat)
@@ -305,6 +300,40 @@ def test_a_task_never_hides_a_worse_status(storage: Storage) -> None:
     assert card.badge_class == "error"
     assert window.state == "error"
     assert window.label == "Gartenweg 8 · G1, EG: Störung, Batterie schwach"
+
+
+def _with_fresh_fault(heartbeat: Heartbeat) -> Heartbeat:
+    fault = {"kind": "stuck_sensor", "zone": "Bad", "since": NOW.isoformat()}
+    return Heartbeat.model_validate(heartbeat.model_dump(mode="json") | {"open_faults": [fault]})
+
+
+def test_a_fault_that_is_no_task_yet_stays_named_beside_a_red_task(storage: Storage) -> None:
+    heartbeat = _with_fresh_fault(_heartbeat("g1", NOW)).model_copy(update={"storage": _DATA_FULL})
+
+    _, window = _house(storage, heartbeat)
+
+    assert window.label == "Gartenweg 8 · G1, EG: Störung, Datenbereich fast voll"
+
+
+def test_outdated_only_building_keeps_the_version_wording(storage: Storage) -> None:
+    heartbeat = _heartbeat("g1", NOW).model_copy(update={"protocol_version": PROTOCOL_VERSION - 1})
+
+    card, window = _house(storage, heartbeat)
+
+    assert card.badge_text == "◔ 1 Version veraltet"
+    assert window.state == "warn"
+    assert window.label == "Gartenweg 8 · G1, EG: Veraltete Protokollversion"
+
+
+def test_outdated_beside_another_task_counts_tasks(storage: Storage) -> None:
+    heartbeat = _with_devices(
+        _heartbeat("g1", NOW).model_copy(update={"protocol_version": PROTOCOL_VERSION - 1}),
+        weakest_battery_percent=5,
+    )
+
+    card, _ = _house(storage, heartbeat)
+
+    assert card.badge_text == "◔ 2 Aufgaben offen"
 
 
 def test_never_reported_apartment_is_amber_like_its_task(storage: Storage) -> None:
