@@ -118,7 +118,8 @@ def status_tone(status: str) -> str:
     """The draft's visual tone of a tile status: `""` (fine), `"warn"`
     (amber -- only an outdated version) or `"error"` (red -- every other
     kind of trouble). Shared by the Übersicht's building windows and the
-    Wohnungen list's status pills."""
+    Wohnungen list's status pills; the windows also follow the task list and
+    show a never reported apartment amber, like its row there."""
 
     if status == "ok":
         return ""

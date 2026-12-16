@@ -185,6 +185,27 @@ def contrast(
     ))
 
 
+def test_a_building_with_open_tasks_is_not_shown_as_fine(demo_server: BrowserDemo) -> None:
+    """Card 5445E825: Gartenweg 8 has full storage on Wohnung 05."""
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+
+        house = page.locator("article.building", has_text="Gartenweg 8")
+        expect(house.locator(".badge")).to_contain_text("Auffälligkeit")
+        expect(house.locator(".badge.error")).to_have_count(1)
+        full = house.locator('a.window[aria-label*="Datenbereich fast voll"]')
+        expect(full).to_have_class("window error")
+        browser.close()
+
+
 def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
     base = demo_server.base
     pages = (
@@ -306,8 +327,14 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
         page.wait_for_load_state("networkidle")
         expect(page.get_by_role("button", name="Darstellung ändern")).to_be_visible()
         assert fetched == []
-        with_script = (page.locator("#nav").inner_html(),
-                       page.locator("#fleet-apartments tbody").text_content())
+
+        def rendered(target: Any) -> tuple[str, str]:
+            # The ages ("vor < 1 Min.") move on between the two page loads.
+            rows = target.locator("#fleet-apartments tbody").text_content()
+            return (target.locator("#nav").inner_html(),
+                    re.sub(r"vor (< )?\d+ Min\.", "vor … Min.", rows))
+
+        with_script = rendered(page)
 
         with browser.new_context(
             java_script_enabled=False,
@@ -319,8 +346,7 @@ def test_fleet_ui_on_desktop_and_mobile(demo_server: BrowserDemo) -> None:
             plain.goto(base + "/ui/apartments")
             expect(plain.get_by_role("heading", level=1)).to_have_text("Wohnungen")
             expect(plain.locator("tbody tr")).to_have_count(16)
-            assert (plain.locator("#nav").inner_html(),
-                    plain.locator("#fleet-apartments tbody").text_content()) == with_script
+            assert rendered(plain) == with_script
             plain.get_by_role("link", name="Menü öffnen").click()
             expect(plain.get_by_role("navigation").get_by_role(
                 "link", name="Benutzer und Rollen"
