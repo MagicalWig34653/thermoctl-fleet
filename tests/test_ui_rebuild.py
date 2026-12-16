@@ -13,6 +13,7 @@ import re
 import secrets
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -341,15 +342,24 @@ def test_pages_satisfy_the_csp_no_inline_style_script_or_handler(
 @pytest.mark.parametrize(
     "path", ["/ui/inventory", "/ui/rollouts", "/ui/rollouts/new", "/ui/account/webauthn"]
 )
-def test_rebuilt_pages_drop_the_legacy_wrapper(
+def test_rebuilt_pages_load_no_second_style_layer(
     client: TestClient, password: str, totp_secret: str, user_id: int, path: str
 ) -> None:
     html = _login_and_get(client, password, totp_secret, path)
     assert REBUILT_MAIN.search(html)
-    assert "/ui/static/legacy.css" in html
+    assert "legacy" not in html
 
     rebuilt = client.get("/ui/").text  # same session: a TOTP code may not be replayed
     assert REBUILT_MAIN.search(rebuilt)
+    assert "legacy" not in rebuilt
+
+
+def test_the_legacy_layer_is_gone(client: TestClient) -> None:
+    # Card DAEA8DED: one design-system stylesheet, no per-page opt-out block.
+    assert client.get("/ui/static/legacy.css").status_code == 404
+    templates = Path(__file__).resolve().parents[1] / "fleet" / "templates"
+    users = [t.name for t in templates.rglob("*.html") if "main_class" in t.read_text("utf-8")]
+    assert users == []
 
 
 def test_static_assets_of_the_rebuild_are_served_same_origin(client: TestClient) -> None:
@@ -359,7 +369,6 @@ def test_static_assets_of_the_rebuild_are_served_same_origin(client: TestClient)
         ("thermoctl-ui.css", "text/css"),
         ("thermoctl-ui.js", "javascript"),
         ("theme.js", "javascript"),
-        ("legacy.css", "text/css"),
         ("auth.css", "text/css"),
         ("shell.js", "javascript"),
         ("rollout-confirm.js", "javascript"),

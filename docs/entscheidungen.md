@@ -6,6 +6,16 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-16: Ein Stylesheet für die Oberfläche, `legacy.css` entfällt (Karte DAEA8DED)
+
+- Entscheidung: Noch wirkende Regeln stehen in `fleet-ui.css` bei ihrer Klasse; die Farb-Aliase (`--signal`, `--flame`,
+  `--surface`, `--teal`, `--focus-ring`) sind ohne Nutzer und entfallen. Der rote Knopf hat eine Regel
+  (`.button.button--danger`) statt einer Liste von Behältern. Links auf 403/404 nutzen `.inline-link`; keine neue Klasse.
+- Grund: Zwei Quellen für dieselbe Klasse (`.field-optional`, `.visually-hidden`) mit verschiedenen Werten. Ohne
+  Sammel-Regel wäre ein Gefahr-Knopf außerhalb der drei Behälter nach dem Umzug ungestaltet.
+- Folge: Auf 403/404 ist der Link einen Ton dunkler (Textfarbe statt `--primary`). Wächter:
+  `tests/test_ui_rebuild.py`, `tests/test_ui_theme_browser.py`.
+
 ## 2026-12-16: Die alten Env-Dateien werden nicht mehr gelesen, sie stoppen das Skript (Karte A02FDB10)
 
 - Entscheidung: Der Rückfall vom 4.12. (Karte 42E0A609) ist entfernt. Liegt nur `deploy/swarm/stack.env` bzw.
@@ -167,7 +177,6 @@ Wert (z. B. `DB_PASSWORD_SECRET=`) überstimmt die Vorgabe nicht. Gefunden im We
 - Für „Mein Konto“ bestätigt Fleet die Identität für fünf Minuten pro Sitzung. Ein Passwortwechsel erfordert immer das alte Passwort und einen zweiten Faktor und meldet alle Sitzungen ab. Ein neuer Authenticator-Schlüssel bleibt bis zur erfolgreichen Prüfung des ersten neuen Codes verschlüsselt in der aktuellen Sitzung.
 - Grund: Der Avatar gibt Zugriff auf das eigene Konto und, je nach Rolle, auf Benutzer und Server-Einstellungen. Die Eingaben greifen in die bestehenden Funktionen ein, während Betreiber-Vorgaben und vorhandene Installationen Vorrang behalten.
 
-
 ## 2026-12-11: Halb fertige `.env` ergänzt setup.sh, es rät kein SQLite (Karte F7C96276)
 
 Leere Werte und `<PLATZHALTER>` aus `.env.example` zählen in `setup.sh` als nicht beantwortet; das Skript nennt sie
@@ -312,7 +321,6 @@ Inline-Code, weil Fleet kein `--self-update` hat (der Deploy-Checkout enthält `
 Liste, steht ein Hinweis da und das Update läuft weiter. Grund: der Betreiber sieht vor dem Ausrollen,
 was sich ändert, ohne zweiten Netzweg und ohne Doppelcode in zwei Skripten.
 
-
 ## 2026-12-06: Swarm-Menü zeigt deutsche Kurznamen und Klartext statt Diff (Karte CA7EB431, Abnahme f-fd998763)
 Entscheidung: Übersicht, Zusammenfassung und Meldungen nennen `field_name` statt Variablennamen;
 die internen Menüwerte bleiben unsichtbar (`--notags`/`--no-tags`), der Variablenname steht im
@@ -365,7 +373,6 @@ Kartenvorschläge für denselben Code.
   2026-12-04 bleibt, wie sie ist.
 - **Grund:** Actions-Budget bei 90 %. Ein Entwurf wird oft mehrfach nachgeschoben; die
   volle CI braucht erst der fertige PR. `tests/test_workflows.py` hält die Regel fest.
-
 
 ## 2026-12-05: Funkgeräte heißen in Fleet „Funkgerät 1, 2, …“, nicht nach Raum (Karte 0DC50CB8)
 Entscheidung: Die Geräteliste nummeriert die Geräte einer Meldung durch und zeigt darunter die

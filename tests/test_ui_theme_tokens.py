@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 
 STATIC = Path(__file__).resolve().parents[1] / "fleet" / "static" / "ui"
-# The three layout stylesheets must hold no colour literal at all; the tokens
+# The two layout stylesheets must hold no colour literal at all; the tokens
 # live in thermoctl-ui.css (shared) and fleet-theme.css (Fleet status pairs).
-LAYOUT_SHEETS = ("fleet-ui.css", "auth.css", "legacy.css")
+LAYOUT_SHEETS = ("fleet-ui.css", "auth.css")
 COLOUR_LITERAL = re.compile(
     r"#[\da-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|light-dark)\(",
 )
