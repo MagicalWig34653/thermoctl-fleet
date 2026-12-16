@@ -828,3 +828,39 @@ def test_rollout_new_page_repeats_the_execution_off_notice(
     assert response.status_code == 200
     assert "Update-Ausführung derzeit abgeschaltet." in response.text
     assert "bei der Testwohnung gestoppt" in response.text
+
+
+def test_new_form_single_heading_plain_legend_and_whole_hours(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    """Card 01F4B3A3: one heading, one legend without "--", hours shown as 48 and 2;
+    submitting exactly what the form shows still creates the same rollout."""
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True)
+    _login(client, password, totp_secret)
+
+    page = client.get("/ui/rollouts/new").text
+    main = page[page.index("<main") : page.index("</main>")]
+
+    assert len(re.findall(r"<h[12][^>]*>Neuer Rollout", main)) == 1
+    legend = re.search(r"<legend>(.*?)</legend>", main, re.S)
+    assert legend is not None and legend.group(1).strip() == "Wohnungen"
+    assert " -- " not in re.sub(r"<[^>]*>", " ", main)
+    assert main.count("Häkchen:") == 1
+    hours = {
+        name: re.search(rf'name="{name}" value="([^"]*)"', main).group(1)  # type: ignore[union-attr]
+        for name in ("stagger_hours", "timeout_hours")
+    }
+    assert hours == {"stagger_hours": "48", "timeout_hours": "2"}
+
+    csrf = _extract_hidden_field(page, "csrf_token")
+    form = {**_new_form([PILOT_APARTMENT]), **hours, "csrf_token": csrf}
+    confirm = client.post("/ui/rollouts/new", data=form)
+    assert confirm.status_code == 200
+    created = client.post(
+        "/ui/rollouts/confirm",
+        data={**form, "reason": "Test"},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+    [rollout] = storage.list_rollouts()
+    assert (rollout.stagger_hours, rollout.timeout_hours) == (48.0, 2.0)

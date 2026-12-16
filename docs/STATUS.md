@@ -6,6 +6,11 @@
 `_DIAGNOSTIC_BUNDLE_STATUS` sind weg, ohne sichtbare Änderung. Die ersten drei sind jetzt Hilfen in
 `tests/conftest.py`. Wächter: `tests/test_doppelwege.py`. Ältere Abschnitte nennen die Methoden im damaligen Stand.
 
+## 2026-12-16: „Neuer Rollout“ aufgeräumt (Karte 01F4B3A3)
+
+Überschrift steht einmal, die Wohnungs-Legende ist eine Zeile ohne „--“, die Stundenfelder zeigen
+48 und 2 statt 48.0/2.0. Test: `tests/test_ui_rollout.py`.
+
 ## 2026-12-16: Gebäude der Übersicht passt zur Aufgabenliste (Karte 5445E825)
 
 Fenster, Balken und Schild zählen jetzt die offenen Aufgaben (Speicher, Batterie, Empfang, …) mit;
