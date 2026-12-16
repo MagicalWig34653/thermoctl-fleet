@@ -168,7 +168,8 @@ def test_building_card_has_one_window_per_apartment_top_floor_first(storage: Sto
     assert by_href["/ui/apartments/a2"].state == "error"
     assert by_href["/ui/apartments/a1"].state == ""
     assert "Meldet sich nicht" in by_href["/ui/apartments/a2"].label
-    assert card.badge_text == "! 1 Auffälligkeit"
+    # An alarm without its task list at hand: the card still says trouble.
+    assert card.badge_text == "! 1 Störung"
     assert card.badge_class == "error"
     assert sorted(card.segments) == ["", "", "error"]
     assert card.variant == ""
@@ -257,8 +258,9 @@ def test_open_storage_task_turns_an_ok_building_red(storage: Storage) -> None:
 
     card, window = _house(storage, heartbeat)
 
-    assert card.badge_text == "! 1 Auffälligkeit"
+    assert card.badge_text == "! 1 Aufgabe offen"
     assert card.badge_class == "error"
+    assert card.reason == "Datenbereich fast voll: G1"
     assert card.segments == ["error"]
     assert window.state == "error"
     assert window.label == "Gartenweg 8 · G1, EG: Datenbereich fast voll"
@@ -283,6 +285,7 @@ def test_building_without_tasks_stays_green(storage: Storage) -> None:
 
     assert card.badge_text == "✓ Alles in Ordnung"
     assert card.badge_class == ""
+    assert card.reason == ""
     assert card.segments == [""]
     assert window.state == ""
     assert window.label == "Gartenweg 8 · G1, EG: In Ordnung"
@@ -347,6 +350,50 @@ def test_never_reported_apartment_is_amber_like_its_task(storage: Storage) -> No
     assert card.rows[0][0].state == "warn"
     assert card.rows[0][0].label == "Gartenweg 8 · G1, EG: Noch nie gemeldet"
     assert card.badge_text == "◔ 1 Aufgabe offen"
+
+
+def _mixed_house(storage: Storage, **heartbeats: Heartbeat) -> BuildingCard:
+    """One property with the given apartments and what each of them sent."""
+
+    prop = storage.create_property("Gartenweg 8", "Berlin")
+    for apartment_id, heartbeat in heartbeats.items():
+        _add_apartment(storage, apartment_id, prop.id, "EG", heartbeat=False)
+        storage.save_heartbeat(apartment_id, heartbeat, NOW)
+    return build_overview(storage, NOW).buildings[0]
+
+
+def test_badge_counts_red_and_amber_tasks_like_the_task_list(storage: Storage) -> None:
+    card = _mixed_house(
+        storage,
+        g1=_with_devices(_heartbeat("g1", NOW), weakest_battery_percent=5),
+        g2=_heartbeat("g2", NOW).model_copy(update={"storage": _DATA_FULL}),
+        g3=_with_devices(_heartbeat("g3", NOW), weakest_battery_percent=5),
+    )
+
+    assert len(build_overview(storage, NOW).inbox) == 3
+    assert card.badge_text == "! 3 Aufgaben offen"
+    assert card.badge_class == "error"
+    # The worst row is named on the card: a phone has no tooltip.
+    assert card.reason == "Datenbereich fast voll: G2"
+
+
+def test_badge_names_a_fault_that_is_no_task_yet_beside_the_tasks(storage: Storage) -> None:
+    card = _mixed_house(
+        storage,
+        g1=_with_fresh_fault(_heartbeat("g1", NOW)),
+        g2=_with_devices(_heartbeat("g2", NOW), weakest_battery_percent=5),
+    )
+
+    assert card.badge_text == "! 1\u00a0Störung · 1\u00a0Aufgabe"
+    assert card.badge_class == "error"
+    assert card.reason == "Störung: G1"
+
+
+def test_a_fault_alone_is_named_as_such(storage: Storage) -> None:
+    card, _ = _house(storage, _with_fresh_fault(_heartbeat("g1", NOW)))
+
+    assert card.badge_text == "! 1 Störung"
+    assert card.reason == "Störung: G1"
 
 
 # -- metrics -------------------------------------------------------------------

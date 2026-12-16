@@ -199,10 +199,17 @@ def test_a_building_with_open_tasks_is_not_shown_as_fine(demo_server: BrowserDem
         page.wait_for_url("**/ui/")
 
         house = page.locator("article.building", has_text="Gartenweg 8")
-        expect(house.locator(".badge")).to_contain_text("Auffälligkeit")
         expect(house.locator(".badge.error")).to_have_count(1)
         full = house.locator('a.window[aria-label*="Datenbereich fast voll"]')
         expect(full).to_have_class("window error")
+        expect(house.locator(".building-reason")).to_contain_text("Datenbereich fast voll")
+        badge = house.locator(".badge").inner_text()
+
+        # The badge counts what the task list shows for this house, red and amber.
+        page.goto(demo_server.base + "/ui/tasks")
+        rows = page.locator("a.issue", has_text="Gartenweg 8 ·").count()
+        assert rows > 1
+        assert badge == f"! {rows} Aufgaben offen"
         browser.close()
 
 

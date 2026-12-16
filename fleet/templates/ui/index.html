@@ -99,6 +99,7 @@
                     <span class="badge{% if b.badge_class %} {{ b.badge_class }}{% endif %}">{{ b.badge_text }}</span>
                 </div>
                 <div class="status-bar" aria-hidden="true">{% for state in b.segments %}<span class="{{ state }}"></span>{% endfor %}</div>
+                {% if b.reason %}<p class="building-reason muted">{{ b.reason }}</p>{% endif %}
             </div>
         </article>
         {% endfor %}
