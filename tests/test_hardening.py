@@ -83,7 +83,6 @@ def test_poisoned_stored_row_does_not_break_the_read_side(storage: Storage) -> N
     latest = storage.get_latest_heartbeat(APARTMENT)
     assert latest is not None
     assert latest.heartbeat.sent_at == datetime(2026, 9, 22, 14, 0, tzinfo=UTC)
-    assert len(storage.list_heartbeats(APARTMENT)) == 1
     assert storage.get_house_overview() is not None
 
 

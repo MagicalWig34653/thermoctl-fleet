@@ -10,6 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import agent.loop
+import fleet.app
 import fleet.ui_external
 import fleet.ui_zigbee
 from fleet.server_settings import DEFAULT_BACKUP_STALE, DEFAULT_EXTERNAL_STALE
@@ -46,5 +47,15 @@ def test_foreign_crossings_ist_kein_produktcode() -> None:
 def test_storage_hat_keine_test_zweitwege() -> None:
     """Pflege-Befunde 1 und 4 (Karte 2602650B): im Betrieb ruft das niemand auf."""
 
-    for name in ("set_apartment_token", "is_ip_login_blocked", "list_apartments_by_property"):
+    for name in (
+        "set_apartment_token",
+        "is_ip_login_blocked",
+        "list_apartments_by_property",
+        # Karte AA27C39B: Lesewege, die nur Tests nutzten.
+        "list_events",
+        "list_heartbeats",
+        "list_audit_log_for_entity",
+        "get_apartment_label",
+    ):
         assert not hasattr(Storage, name), name
+    assert not hasattr(fleet.app, "_DIAGNOSTIC_BUNDLE_STATUS")

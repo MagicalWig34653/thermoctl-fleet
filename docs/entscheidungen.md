@@ -6,6 +6,10 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-16: Lesewege nur für Tests liegen in `tests/conftest.py` (Karte AA27C39B)
+- Entscheidung: `list_events`, `list_heartbeats` und `list_audit_log_for_entity` sind Hilfen in `tests/conftest.py`. Statt `get_apartment_label` nutzen Tests `get_apartment(...).label`. `_DIAGNOSTIC_BUNDLE_STATUS` entfällt.
+- Grund: Folgt „Testabkürzungen stehen in `tests/conftest.py`“ (2602650B); der Betrieb liest über seine eigenen Wege.
+
 ## 2026-12-16: Ein Stylesheet für die Oberfläche, `legacy.css` entfällt (Karte DAEA8DED)
 
 - Entscheidung: Noch wirkende Regeln stehen in `fleet-ui.css` bei ihrer Klasse; die Farb-Aliase (`--signal`, `--flame`,

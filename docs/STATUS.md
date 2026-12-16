@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-16: Lesewege nur für Tests entfernt (Karte AA27C39B)
+
+`Storage.list_events`, `list_heartbeats`, `list_audit_log_for_entity`, `get_apartment_label` und das nie gelesene
+`_DIAGNOSTIC_BUNDLE_STATUS` sind weg, ohne sichtbare Änderung. Die ersten drei sind jetzt Hilfen in
+`tests/conftest.py`. Wächter: `tests/test_doppelwege.py`. Ältere Abschnitte nennen die Methoden im damaligen Stand.
+
 ## 2026-12-16: `legacy.css` entfernt (Karte DAEA8DED)
 
 Die zweite Stil-Schicht ist weg: `fleet-ui.css` ist das einzige Layout-Stylesheet der angemeldeten Oberfläche, der

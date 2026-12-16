@@ -1158,13 +1158,9 @@ def build_apartment_detail(
 ) -> ApartmentDetail | None:
     """`None` for an apartment unknown to storage (`fleet/ui_routes.py`
     turns that into a 404) -- existence is checked via
-    `Storage.get_apartment_label` (P4.1: an apartment can now exist with no
-    token at all, created via the inventory UI before any device has been
-    confirmed to it -- `get_apartment_token_hash` alone would wrongly 404 an
-    apartment that genuinely exists but has no device yet, so this module
-    switched to the row-existence check `get_apartment_label` provides,
-    which doubles as the label to show alongside the id, "if cheap"
-    per P4.1's own instruction).
+    `Storage.get_apartment` (P4.1: an apartment can exist with no token at
+    all, created via the inventory UI before any device has been confirmed
+    to it, so a `get_apartment_token_hash`-based check would wrongly 404 it).
 
     `days` accepts `int | str | None` -- see `clamp_history_days` for why
     `str` is accepted (the HTTP route passes the raw, unvalidated query

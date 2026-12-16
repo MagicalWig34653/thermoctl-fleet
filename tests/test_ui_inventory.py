@@ -35,6 +35,7 @@ from protocol.inventory import ApartmentState, DeviceLifecycle
 from tests.conftest import (
     assign_device,
     ensure_admin_role,
+    list_audit_log_for_entity,
     set_apartment_token,
     store_encrypted_totp_secret,
 )
@@ -1137,7 +1138,7 @@ def test_apartment_edit_submit_success_writes_entity_and_audit_entry(
     assert apartment.label == "Neu"
     assert apartment.pilot_mode is True
 
-    log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     assert len(log) == 1
     assert log[0].ui_username == USERNAME
     assert log[0].reason == "Pilotbetrieb aktivieren"
@@ -1561,9 +1562,9 @@ def test_replace_device_submit_success_closes_assignment_and_revokes_token(
     assert device.state == "faulty"
     assert storage.get_apartment_token_hash("house7-a03") is None
 
-    assignment_log = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
+    assignment_log = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1")
     assert any(entry.action == "closed" for entry in assignment_log)
-    apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    apartment_log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     assert any(entry.action == "token_revoked" for entry in apartment_log)
 
 
@@ -1709,7 +1710,7 @@ def test_replace_device_submit_stale_form_is_refused(
     token_revoked_rows_before = len(
         [
             entry
-            for entry in storage.list_audit_log_for_entity("apartment", "house7-a03")
+            for entry in list_audit_log_for_entity(storage, "apartment", "house7-a03")
             if entry.action == "token_revoked"
         ]
     )
@@ -1738,7 +1739,7 @@ def test_replace_device_submit_stale_form_is_refused(
     assert new_device.state == "in_service"
     token_revoked_rows_after = [
         entry
-        for entry in storage.list_audit_log_for_entity("apartment", "house7-a03")
+        for entry in list_audit_log_for_entity(storage, "apartment", "house7-a03")
         if entry.action == "token_revoked"
     ]
     assert len(token_revoked_rows_after) == 1
@@ -1747,7 +1748,7 @@ def test_replace_device_submit_stale_form_is_refused(
     assert current_assignment.device_id == "sn-2"
     assert all(
         entry.reason != "Ausbau (stale)"
-        for entry in storage.list_audit_log_for_entity("device", "sn-2")
+        for entry in list_audit_log_for_entity(storage, "device", "sn-2")
     )
 
 
@@ -1761,7 +1762,7 @@ def test_replace_device_submit_missing_expected_assignment_id_rerenders_with_a_m
     docstring)."""
 
     _make_apartment_with_device(storage)
-    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
+    device_log_before = list_audit_log_for_entity(storage, "device", "sn-1")
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/apartments/house7-a03/replace-device"
     )
@@ -1777,7 +1778,7 @@ def test_replace_device_submit_missing_expected_assignment_id_rerenders_with_a_m
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
-    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+    assert [e.id for e in list_audit_log_for_entity(storage, "device", "sn-1")] == [
         e.id for e in device_log_before
     ]
 
@@ -1789,7 +1790,7 @@ def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with
     integer -- e.g. a tampered hidden field."""
 
     _make_apartment_with_device(storage)
-    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
+    device_log_before = list_audit_log_for_entity(storage, "device", "sn-1")
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/apartments/house7-a03/replace-device"
     )
@@ -1810,7 +1811,7 @@ def test_replace_device_submit_non_integer_expected_assignment_id_rerenders_with
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
-    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+    assert [e.id for e in list_audit_log_for_entity(storage, "device", "sn-1")] == [
         e.id for e in device_log_before
     ]
 
@@ -1954,7 +1955,7 @@ def test_device_state_submit_success_redirects_and_persists(
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_storage"
-    log = storage.list_audit_log_for_entity("device", "sn-1")
+    log = list_audit_log_for_entity(storage, "device", "sn-1")
     assert len(log) == 1
     assert log[0].ui_username == USERNAME
 

@@ -25,11 +25,15 @@ from typing import Any
 
 import pyotp
 import pytest
+from sqlalchemy import select
 
 from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS, Permission
 from fleet.storage import (
     AdminOutcome,
     ApartmentRecord,
+    EventRecord,
+    HeartbeatRecord,
+    InventoryAuditLogRecord,
     Storage,
     UiLoginThrottleRecord,
     UiUserRecord,
@@ -38,6 +42,7 @@ from fleet.storage import (
 )
 from fleet.totp_crypto import encrypt_totp_secret
 from fleet.ui_auth import generate_totp_secret, hash_password
+from protocol.heartbeat import Heartbeat
 from tests import server_database
 
 # `FLEET_TEST_DATABASE_URL` (MariaDB/PostgreSQL run): redirect every
@@ -182,6 +187,53 @@ def is_ip_login_blocked(storage: Storage, ip: str, now: datetime) -> bool:
 
 def list_apartments_by_property(storage: Storage, property_id: int) -> list[ApartmentRecord]:
     return [a for a in storage.list_apartments() if a.property_id == property_id]
+
+
+def list_heartbeats(storage: Storage, apartment_id: str) -> list[Heartbeat]:
+    """Every stored heartbeat in full, oldest first (test read-back only)."""
+
+    with storage.session() as session:
+        rows = session.scalars(
+            select(HeartbeatRecord)
+            .where(HeartbeatRecord.apartment_id == apartment_id)
+            .order_by(HeartbeatRecord.received_at)
+        ).all()
+        return [Heartbeat.model_validate_json(row.payload_json) for row in rows]
+
+
+def list_events(storage: Storage, apartment_id: str) -> list[EventRecord]:
+    """Every stored fault event, oldest first, detached (test read-back only)."""
+
+    with storage.session() as session:
+        rows = list(
+            session.scalars(
+                select(EventRecord)
+                .where(EventRecord.apartment_id == apartment_id)
+                .order_by(EventRecord.received_at)
+            ).all()
+        )
+        session.expunge_all()
+        return rows
+
+
+def list_audit_log_for_entity(
+    storage: Storage, entity_type: str, entity_id: str
+) -> list[InventoryAuditLogRecord]:
+    """One entity's audit log, newest first (the product has no such view)."""
+
+    with storage.session() as session:
+        rows = list(
+            session.scalars(
+                select(InventoryAuditLogRecord)
+                .where(
+                    InventoryAuditLogRecord.entity_type == entity_type,
+                    InventoryAuditLogRecord.entity_id == entity_id,
+                )
+                .order_by(InventoryAuditLogRecord.timestamp.desc())
+            ).all()
+        )
+        session.expunge_all()
+        return rows
 
 
 def assign_device(

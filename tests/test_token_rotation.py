@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.registration import encode_bytes, verification_code_for
+from tests.conftest import list_audit_log_for_entity, list_events
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -249,8 +250,8 @@ def test_rotate_deletes_heartbeats_events_alarms_log_excerpts_only_for_this_apar
 
     assert storage.get_latest_heartbeat(APARTMENT) is None
     assert storage.get_latest_heartbeat(OTHER_APARTMENT) is not None
-    assert storage.list_events(APARTMENT) == []
-    assert len(storage.list_events(OTHER_APARTMENT)) == 1
+    assert list_events(storage, APARTMENT) == []
+    assert len(list_events(storage, OTHER_APARTMENT)) == 1
     # Other apartment's history and the apartment rows themselves are
     # otherwise untouched.
     assert storage.get_apartment(APARTMENT) is not None
@@ -312,7 +313,7 @@ def test_rotate_writes_one_audit_log_entry_with_the_mandatory_reason(storage: St
         APARTMENT, "Mieter ausgezogen", USERNAME, datetime.now(UTC)
     )
 
-    entries = storage.list_audit_log_for_entity("apartment", APARTMENT)
+    entries = list_audit_log_for_entity(storage, "apartment", APARTMENT)
     assert len(entries) == 1
     assert entries[0].action == "tenant_change"
     assert entries[0].reason == "Mieter ausgezogen"

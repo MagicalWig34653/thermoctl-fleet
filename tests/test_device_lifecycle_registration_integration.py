@@ -39,7 +39,7 @@ from fleet.storage import (
     create_storage,
     upgrade,
 )
-from tests.conftest import assign_device
+from tests.conftest import assign_device, list_audit_log_for_entity
 
 USERNAME = "landlord"
 
@@ -202,7 +202,7 @@ def test_decommissioning_a_prepared_device_makes_its_code_unusable(storage: Stor
     )
     registration = storage.get_active_registration_for_device("sn-1")
     assert registration is None
-    audit_rows = storage.list_audit_log_for_entity("device", "sn-1")
+    audit_rows = list_audit_log_for_entity(storage, "device", "sn-1")
     assert any(row.action == "registration_invalidated" for row in audit_rows)
     assert any(row.action == "state_changed" for row in audit_rows)
 
@@ -220,7 +220,7 @@ def test_registered_to_faulty_does_not_invalidate_anything_there_is_nothing_to(
         "sn-1", "faulty", "DOA", USERNAME, now=datetime(2026, 1, 1, tzinfo=UTC)
     )
 
-    audit_rows = storage.list_audit_log_for_entity("device", "sn-1")
+    audit_rows = list_audit_log_for_entity(storage, "device", "sn-1")
     assert [row.action for row in audit_rows] == ["state_changed"]
 
 
@@ -518,13 +518,13 @@ def _assert_confirm_remove_race_invariants(
 
     # The old assignment (house7-a03:sn-old) was closed **exactly once** --
     # never left open, never double-closed -- regardless of who did it.
-    assignment_log = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-old")
+    assignment_log = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-old")
     closed_rows = [row for row in assignment_log if row.action == "closed"]
     assert len(closed_rows) == 1
 
     # The apartment's token was revoked exactly once -- whichever operation
     # actually performed the revocation, never both.
-    apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    apartment_log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     token_rows = [row for row in apartment_log if row.action == "token_revoked"]
     assert len(token_rows) == 1
     assert storage.get_apartment_token_hash("house7-a03") is None
@@ -532,7 +532,7 @@ def _assert_confirm_remove_race_invariants(
     # sn-old's state was changed exactly once, to exactly the target state
     # chosen by whichever operation actually performed the change (never
     # overwritten by the other's own choice, never claimed twice).
-    old_device_log = storage.list_audit_log_for_entity("device", "sn-old")
+    old_device_log = list_audit_log_for_entity(storage, "device", "sn-old")
     # (The setup's own confirmation wrote one earlier `reported` -> `in_service`
     # row; only changes away from `in_service` count here.)
     old_state_rows = [
@@ -569,7 +569,7 @@ def _assert_confirm_remove_race_invariants(
         assert new_device.state == "in_service"
         # A confirmed registration is never also invalidated.
         assert new_registration is None or new_registration.confirmed_at is None
-        registrations = storage.list_audit_log_for_entity("device", "sn-new")
+        registrations = list_audit_log_for_entity(storage, "device", "sn-new")
         assert any(row.action == "state_changed" for row in registrations)
     else:
         # confirm_device rolled back in full before ever creating a new
@@ -708,7 +708,7 @@ def test_confirm_device_replace_previous_forced_confirm_wins_first(storage: Stor
     sn_old_closed_before = len(
         [
             row
-            for row in storage.list_audit_log_for_entity("assignment", "house7-a03:sn-old")
+            for row in list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-old")
             if row.action == "closed"
         ]
     )
@@ -721,7 +721,7 @@ def test_confirm_device_replace_previous_forced_confirm_wins_first(storage: Stor
     # closed/repurposed by confirm_device, no second "closed" row.
     sn_old_closed_after = [
         row
-        for row in storage.list_audit_log_for_entity("assignment", "house7-a03:sn-old")
+        for row in list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-old")
         if row.action == "closed"
     ]
     assert len(sn_old_closed_after) == 1
@@ -733,15 +733,15 @@ def test_confirm_device_replace_previous_forced_confirm_wins_first(storage: Stor
     # is completely untouched by it: still in_service, its own assignment
     # still open, its own token still present, no audit row at all from
     # the refused call.
-    new_assignment_log = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-new")
+    new_assignment_log = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-new")
     assert all(row.action != "closed" for row in new_assignment_log)
-    new_device_log = storage.list_audit_log_for_entity("device", "sn-new")
+    new_device_log = list_audit_log_for_entity(storage, "device", "sn-new")
     assert len([row for row in new_device_log if row.action == "state_changed"]) == 1
     new_device = storage.get_device("sn-new")
     assert new_device is not None
     assert new_device.state == "in_service"
 
-    apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    apartment_log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     assert len([row for row in apartment_log if row.action == "token_revoked"]) == 1
     assert storage.get_apartment_token_hash("house7-a03") is None
     current_assignment = storage.get_current_assignment("house7-a03")
@@ -824,9 +824,9 @@ def test_confirm_device_device_state_guard_fails_if_state_changes_mid_call(
     assert device is not None
     assert device.state == "reported"
     assert storage.get_current_assignment("house7-a03") is None
-    assert storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1") == []
+    assert list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1") == []
     assert [
-        entry.action for entry in storage.list_audit_log_for_entity("device", "sn-1")
+        entry.action for entry in list_audit_log_for_entity(storage, "device", "sn-1")
     ] == ["prepared"]
     registration = storage.get_active_registration_for_device("sn-1")
     assert registration is not None
@@ -927,4 +927,4 @@ def test_change_device_state_guard_fails_if_state_changes_mid_call(
     assert device is not None
     assert device.state == "decommissioned"  # the injected write, untouched by the failed call
     # No audit row was written for the failed call itself.
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert list_audit_log_for_entity(storage, "device", "sn-1") == []

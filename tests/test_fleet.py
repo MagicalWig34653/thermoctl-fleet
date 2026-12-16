@@ -46,7 +46,7 @@ from protocol import Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
 from tests import server_database
-from tests.conftest import set_apartment_token
+from tests.conftest import list_events, list_heartbeats, set_apartment_token
 
 APARTMENT = "house7-a03"
 OTHER_APARTMENT = "house7-a04"
@@ -434,7 +434,7 @@ def test_heartbeat_rejected_request_stores_nothing(
     response = client.post("/v1/heartbeat", json=HEARTBEAT_EXAMPLE)
 
     assert response.status_code == 401
-    assert storage.list_heartbeats(APARTMENT) == []
+    assert list_heartbeats(storage, APARTMENT) == []
 
 
 def test_heartbeat_for_another_apartment_than_the_token_stores_nothing(
@@ -448,8 +448,8 @@ def test_heartbeat_for_another_apartment_than_the_token_stores_nothing(
     )
 
     assert response.status_code == 403
-    assert storage.list_heartbeats(APARTMENT) == []
-    assert storage.list_heartbeats(OTHER_APARTMENT) == []
+    assert list_heartbeats(storage, APARTMENT) == []
+    assert list_heartbeats(storage, OTHER_APARTMENT) == []
 
 
 # -----------------------------------------------------------------------------
@@ -540,7 +540,7 @@ def test_heartbeat_stored_and_read_back_equals_what_was_sent(
     )
 
     assert response.status_code == 204
-    stored = storage.list_heartbeats(APARTMENT)
+    stored = list_heartbeats(storage, APARTMENT)
     assert len(stored) == 1
     assert stored[0] == Heartbeat.model_validate(HEARTBEAT_EXAMPLE)
 
@@ -553,8 +553,8 @@ def test_heartbeat_is_stored_under_the_authenticated_apartment(
     )
 
     assert response.status_code == 204
-    assert len(storage.list_heartbeats(APARTMENT)) == 1
-    assert storage.list_heartbeats(OTHER_APARTMENT) == []
+    assert len(list_heartbeats(storage, APARTMENT)) == 1
+    assert list_heartbeats(storage, OTHER_APARTMENT) == []
 
 
 # -----------------------------------------------------------------------------
@@ -594,7 +594,7 @@ def test_heartbeats_batch_without_a_token_stores_nothing(
     response = client.post("/v1/heartbeats", json=_batch(3))
 
     assert response.status_code == 401
-    assert storage.list_heartbeats(APARTMENT) == []
+    assert list_heartbeats(storage, APARTMENT) == []
 
 
 def test_heartbeats_batch_missing_token_and_malformed_body_is_401_not_422(
@@ -617,7 +617,7 @@ def test_heartbeats_batch_of_several_is_204_and_all_stored_in_sent_at_order(
     response = client.post("/v1/heartbeats", json=_batch(5), headers=_bearer(token))
 
     assert response.status_code == 204
-    stored = storage.list_heartbeats(APARTMENT)
+    stored = list_heartbeats(storage, APARTMENT)
     assert len(stored) == 5
     assert [hb.sent_at for hb in stored] == sorted(hb.sent_at for hb in stored)
 
@@ -628,7 +628,7 @@ def test_heartbeats_batch_exactly_240_is_accepted(
     response = client.post("/v1/heartbeats", json=_batch(240), headers=_bearer(token))
 
     assert response.status_code == 204
-    assert len(storage.list_heartbeats(APARTMENT)) == 240
+    assert len(list_heartbeats(storage, APARTMENT)) == 240
 
 
 def test_heartbeats_batch_of_241_is_422(client: TestClient, token: str) -> None:
@@ -655,8 +655,8 @@ def test_heartbeats_batch_one_entry_for_another_apartment_is_403(
     response = client.post("/v1/heartbeats", json=batch, headers=_bearer(token))
 
     assert response.status_code == 403
-    assert storage.list_heartbeats(APARTMENT) == []
-    assert storage.list_heartbeats(OTHER_APARTMENT) == []
+    assert list_heartbeats(storage, APARTMENT) == []
+    assert list_heartbeats(storage, OTHER_APARTMENT) == []
 
 
 def test_heartbeats_batch_resent_is_not_duplicated(
@@ -672,7 +672,7 @@ def test_heartbeats_batch_resent_is_not_duplicated(
 
     assert first.status_code == 204
     assert second.status_code == 204
-    assert len(storage.list_heartbeats(APARTMENT)) == 5
+    assert len(list_heartbeats(storage, APARTMENT)) == 5
 
 
 def test_heartbeats_batch_overlapping_a_live_heartbeat_is_not_duplicated(
@@ -689,7 +689,7 @@ def test_heartbeats_batch_overlapping_a_live_heartbeat_is_not_duplicated(
     batch_response = client.post("/v1/heartbeats", json=batch, headers=_bearer(token))
 
     assert batch_response.status_code == 204
-    stored = storage.list_heartbeats(APARTMENT)
+    stored = list_heartbeats(storage, APARTMENT)
     assert len(stored) == 4
     assert len({hb.sent_at for hb in stored}) == 4
 
@@ -850,7 +850,7 @@ def test_event_stores_the_derived_fault_kind_for_known_prefixes(
     after = datetime.now(UTC)
     assert response.status_code == 204
 
-    rows = storage.list_events(APARTMENT)
+    rows = list_events(storage, APARTMENT)
     assert len(rows) == 1
     row = rows[0]
     assert row.apartment_id == APARTMENT
@@ -880,7 +880,7 @@ def test_event_sensor_prefix_special_case_stores_no_kind_for_either_fault(
         )
         assert response.status_code == 204
 
-    rows = storage.list_events(APARTMENT)
+    rows = list_events(storage, APARTMENT)
     assert len(rows) == 2
     assert all(row.schluessel == key for row in rows)
     assert all(row.fault_kind is None for row in rows)
@@ -899,7 +899,7 @@ def test_event_with_unknown_prefix_is_204_and_stored_as_other_report(
     )
 
     assert response.status_code == 204
-    rows = storage.list_events(APARTMENT)
+    rows = list_events(storage, APARTMENT)
     assert len(rows) == 1
     assert rows[0].fault_kind is None
 
@@ -929,7 +929,7 @@ def test_event_titel_and_text_never_reach_the_database(
     assert response.status_code == 204
 
     # 1. Through the storage API and its underlying engine via raw SQL.
-    rows = storage.list_events(APARTMENT)
+    rows = list_events(storage, APARTMENT)
     assert len(rows) == 1
     for row in rows:
         for value in vars(row).values():
@@ -977,8 +977,8 @@ def test_event_is_stored_under_the_address_apartment_only(
     )
     assert response.status_code == 204
 
-    assert len(storage.list_events(APARTMENT)) == 1
-    assert storage.list_events(OTHER_APARTMENT) == []
+    assert len(list_events(storage, APARTMENT)) == 1
+    assert list_events(storage, OTHER_APARTMENT) == []
 
 
 def test_event_rejected_request_stores_nothing(
@@ -989,7 +989,7 @@ def test_event_rejected_request_stores_nothing(
     response = client.post(f"/v1/events/{APARTMENT}", json=EVENT_EXAMPLE)
 
     assert response.status_code == 401
-    assert storage.list_events(APARTMENT) == []
+    assert list_events(storage, APARTMENT) == []
 
 
 # -----------------------------------------------------------------------------

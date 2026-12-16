@@ -19,7 +19,7 @@ from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.commands import CommandType
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, list_audit_log_for_entity, store_encrypted_totp_secret
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -225,7 +225,7 @@ def test_successful_submit_rotates_and_redirects_and_is_audited(
     assert response.headers["location"] == f"/ui/apartments/{APARTMENT}"
     assert storage.get_apartment_token_hash(APARTMENT) is None
     assert storage.apartment_reauth_pending(APARTMENT) is True
-    entries = storage.list_audit_log_for_entity("apartment", APARTMENT)
+    entries = list_audit_log_for_entity(storage, "apartment", APARTMENT)
     assert len(entries) == 1
     assert entries[0].action == "tenant_change"
     assert entries[0].reason == "Mieter ausgezogen"

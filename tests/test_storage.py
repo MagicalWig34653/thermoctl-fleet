@@ -56,7 +56,14 @@ from protocol import CommandResult, Event, FaultKind, Heartbeat, LogExcerpt
 from protocol.commands import CommandType
 from protocol.version import PROTOCOL_VERSION
 from tests import server_database
-from tests.conftest import assign_device, ensure_admin_role, set_apartment_token
+from tests.conftest import (
+    assign_device,
+    ensure_admin_role,
+    list_audit_log_for_entity,
+    list_events,
+    list_heartbeats,
+    set_apartment_token,
+)
 
 
 def _database_url(tmp_path: object) -> str:
@@ -179,7 +186,7 @@ def test_heartbeat_can_be_written_and_read_back(storage: Storage) -> None:
     received_at = datetime(2026, 9, 22, 14, 3, 30, tzinfo=UTC)
 
     storage.save_heartbeat("house7-a03", heartbeat, received_at)
-    read_back = storage.list_heartbeats("house7-a03")
+    read_back = list_heartbeats(storage, "house7-a03")
 
     assert len(read_back) == 1
     assert read_back[0] == heartbeat
@@ -193,9 +200,9 @@ def test_heartbeat_read_back_does_not_mix_apartments(storage: Storage) -> None:
         "house7-a04", _make_heartbeat("house7-a04"), datetime(2026, 9, 22, tzinfo=UTC)
     )
 
-    assert len(storage.list_heartbeats("house7-a03")) == 1
-    assert len(storage.list_heartbeats("house7-a04")) == 1
-    assert storage.list_heartbeats("house7-a03")[0].apartment == "house7-a03"
+    assert len(list_heartbeats(storage, "house7-a03")) == 1
+    assert len(list_heartbeats(storage, "house7-a04")) == 1
+    assert list_heartbeats(storage, "house7-a03")[0].apartment == "house7-a03"
 
 
 def test_heartbeats_are_read_back_oldest_first(storage: Storage) -> None:
@@ -223,7 +230,7 @@ def _raw_heartbeat_rows(storage: Storage) -> list[HeartbeatRecord]:
 
 
 def test_unknown_apartment_has_no_heartbeats(storage: Storage) -> None:
-    assert storage.list_heartbeats("does-not-exist") == []
+    assert list_heartbeats(storage, "does-not-exist") == []
 
 
 def test_get_latest_heartbeat_returns_none_for_an_apartment_with_none_stored(
@@ -354,7 +361,7 @@ def test_save_heartbeats_batch_resent_does_not_duplicate(storage: Storage) -> No
         "house7-a03", batch, datetime(2026, 9, 23, tzinfo=UTC)
     )
 
-    assert len(storage.list_heartbeats("house7-a03")) == 4
+    assert len(list_heartbeats(storage, "house7-a03")) == 4
 
 
 def test_save_heartbeats_batch_skips_entry_already_stored_live(storage: Storage) -> None:
@@ -368,7 +375,7 @@ def test_save_heartbeats_batch_skips_entry_already_stored_live(storage: Storage)
         "house7-a03", batch, datetime(2026, 9, 22, 12, 0, 0, tzinfo=UTC)
     )
 
-    stored = storage.list_heartbeats("house7-a03")
+    stored = list_heartbeats(storage, "house7-a03")
     assert len(stored) == 4
     assert len({hb.sent_at for hb in stored}) == 4
 
@@ -380,7 +387,7 @@ def test_save_heartbeats_batch_empty_list_is_a_no_op(storage: Storage) -> None:
 
     storage.save_heartbeats_batch("house7-a03", [], datetime(2026, 9, 22, tzinfo=UTC))
 
-    assert storage.list_heartbeats("house7-a03") == []
+    assert list_heartbeats(storage, "house7-a03") == []
 
 
 def test_save_heartbeats_batch_does_not_mix_apartments(storage: Storage) -> None:
@@ -391,8 +398,8 @@ def test_save_heartbeats_batch_does_not_mix_apartments(storage: Storage) -> None
         "house7-a04", _batch_heartbeats(2, "house7-a04"), datetime(2026, 9, 22, tzinfo=UTC)
     )
 
-    assert len(storage.list_heartbeats("house7-a03")) == 2
-    assert len(storage.list_heartbeats("house7-a04")) == 2
+    assert len(list_heartbeats(storage, "house7-a03")) == 2
+    assert len(list_heartbeats(storage, "house7-a04")) == 2
 
 
 def test_get_latest_heartbeat_outdated_flag_correct_for_batch_stored_latest(
@@ -431,7 +438,7 @@ def test_save_heartbeat_duplicate_sent_at_is_ignored_not_an_error(storage: Stora
     storage.save_heartbeat("house7-a03", heartbeat, datetime(2026, 9, 22, tzinfo=UTC))
     storage.save_heartbeat("house7-a03", heartbeat, datetime(2026, 9, 23, tzinfo=UTC))
 
-    stored = storage.list_heartbeats("house7-a03")
+    stored = list_heartbeats(storage, "house7-a03")
     assert len(stored) == 1
 
 
@@ -512,7 +519,7 @@ def test_save_heartbeats_batch_is_safe_under_concurrent_overlapping_batches(
         thread.join()
 
     assert errors == []
-    stored = storage.list_heartbeats("house7-a03")
+    stored = list_heartbeats(storage, "house7-a03")
     assert len(stored) == 20
     assert len({hb.sent_at for hb in stored}) == 20
 
@@ -527,7 +534,7 @@ def test_event_can_be_written_and_read_back_with_derived_fault_kind(storage: Sto
     received_at = datetime(2026, 9, 22, 15, 0, 0, tzinfo=UTC)
 
     storage.save_event("house7-a03", event, received_at)
-    read_back = storage.list_events("house7-a03")
+    read_back = list_events(storage, "house7-a03")
 
     assert len(read_back) == 1
     assert read_back[0].schluessel == "fenster:bathroom"
@@ -547,7 +554,7 @@ def test_event_with_unknown_prefix_stores_no_fault_kind(storage: Storage) -> Non
     )
 
     storage.save_event("house7-a03", event, datetime(2026, 9, 22, tzinfo=UTC))
-    read_back = storage.list_events("house7-a03")
+    read_back = list_events(storage, "house7-a03")
 
     assert read_back[0].fault_kind is None
 
@@ -566,7 +573,7 @@ def test_event_sensor_prefix_deliberately_stores_no_fault_kind(storage: Storage)
 
     storage.save_event("house7-a03", event, datetime(2026, 9, 22, tzinfo=UTC))
 
-    assert storage.list_events("house7-a03")[0].fault_kind is None
+    assert list_events(storage, "house7-a03")[0].fault_kind is None
 
 
 def test_event_titel_and_text_are_not_persisted_anywhere_in_the_row(storage: Storage) -> None:
@@ -663,7 +670,7 @@ def test_naive_received_at_is_stored_and_read_back_unchanged(storage: Storage) -
 
     storage.save_event("house7-a03", event, naive)
 
-    assert storage.list_events("house7-a03")[0].received_at == naive
+    assert list_events(storage, "house7-a03")[0].received_at == naive
 
 
 def test_session_rolls_back_and_reraises_on_error(storage: Storage) -> None:
@@ -1521,60 +1528,6 @@ def test_get_apartment_returns_none_for_an_unknown_id(storage: Storage) -> None:
     assert storage.get_apartment("unknown") is None
 
 
-def test_get_apartment_label_returns_the_label_for_a_known_apartment(
-    storage: Storage,
-) -> None:
-    """Cross-review, 2026-09-26: this method has its own contract (used by
-    `fleet.ui_apartment.build_apartment_detail` as the "does this apartment
-    exist" check, since `token_hash` can no longer serve that purpose --
-    see `0006_inventory.py`'s docstring) and needed a test of its own, not
-    only incidental coverage via that caller."""
-
-    property_ = storage.create_property("House 7", "Sample Street 7")
-    storage.create_apartment(
-        "house7-a03",
-        property_id=property_.id,
-        label="3. OG links",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
-
-    assert storage.get_apartment_label("house7-a03") == "3. OG links"
-
-
-def test_get_apartment_label_returns_none_for_an_unknown_apartment(
-    storage: Storage,
-) -> None:
-    assert storage.get_apartment_label("unknown") is None
-
-
-def test_get_apartment_label_returns_the_label_for_a_token_less_apartment(
-    storage: Storage,
-) -> None:
-    """The exact case this method was introduced for: an apartment created
-    via `create_apartment` (no token yet, P4.1's own "an apartment exists
-    before any device is confirmed") must still resolve as "exists",
-    unlike the `get_apartment_token_hash`-based check this replaced."""
-
-    property_ = storage.create_property("House 7", "Sample Street 7")
-    storage.create_apartment(
-        "house7-a04",
-        property_id=property_.id,
-        label="4. OG rechts",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
-
-    assert storage.get_apartment_token_hash("house7-a04") is None
-    assert storage.get_apartment_label("house7-a04") == "4. OG rechts"
-
-
 def test_update_apartment_requires_a_non_empty_reason(storage: Storage) -> None:
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(
@@ -1651,7 +1604,7 @@ def test_update_apartment_changes_fields_and_writes_an_audit_entry(storage: Stor
     assert apartment.state == "renovating"
     assert apartment.pilot_mode is True
 
-    log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     assert len(log) == 1
     assert log[0].ui_username == "landlord"
     assert log[0].action == "updated"
@@ -1688,7 +1641,7 @@ def test_update_apartment_writes_no_audit_entry_when_nothing_changed(
     )
 
     assert result is True
-    assert storage.list_audit_log_for_entity("apartment", "house7-a03") == []
+    assert list_audit_log_for_entity(storage, "apartment", "house7-a03") == []
 
 
 def test_retired_apartment_is_not_deleted(storage: Storage) -> None:
@@ -1801,7 +1754,7 @@ def test_a_confirmed_device_is_the_current_device_for_its_apartment(storage: Sto
     assert current is not None
     assert current.id == "sn-1"
 
-    log = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
+    log = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1")
     assert len(log) == 1
     assert log[0].action == "assigned"
 
@@ -1938,7 +1891,7 @@ def test_list_audit_log_for_entity_orders_newest_first(storage: Storage) -> None
         state="occupied", pilot_mode=False, ui_username="landlord", reason="Zweite Änderung",
     )
 
-    log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
 
     assert [entry.reason for entry in log] == ["Zweite Änderung", "Erste Änderung"]
 
@@ -2036,7 +1989,7 @@ def test_change_device_state_writes_exactly_one_audit_row(storage: Storage) -> N
         "sn-1", "in_storage", "Geprüft", "landlord", now=_CHANGE_STATE_NOW,
     )
 
-    log = storage.list_audit_log_for_entity("device", "sn-1")
+    log = list_audit_log_for_entity(storage, "device", "sn-1")
     assert len(log) == 1
     assert log[0].action == "state_changed"
     assert log[0].reason == "Geprüft"
@@ -2085,7 +2038,7 @@ def test_change_device_state_rejects_a_disallowed_transition(storage: Storage) -
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "registered"
-    assert storage.list_audit_log_for_entity("device", "sn-1") == []
+    assert list_audit_log_for_entity(storage, "device", "sn-1") == []
 
 
 def test_change_device_state_rejects_in_service_as_a_source(storage: Storage) -> None:
@@ -2183,9 +2136,9 @@ def test_remove_device_writes_audit_rows_for_assignment_device_and_token(
         now=datetime(2026, 2, 1, tzinfo=UTC),
     )
 
-    assignment_log = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
-    device_log = storage.list_audit_log_for_entity("device", "sn-1")
-    apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    assignment_log = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1")
+    device_log = list_audit_log_for_entity(storage, "device", "sn-1")
+    apartment_log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
 
     # Two rows for the assignment entity: the "assigned" one from
     # `_make_apartment_with_device`'s own `assign_device` call, plus
@@ -2226,7 +2179,7 @@ def test_remove_device_token_revoked_audit_row_before_json_reflects_an_actual_to
         now=datetime(2026, 2, 1, tzinfo=UTC),
     )
 
-    apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    apartment_log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     token_revoked_entry = next(entry for entry in apartment_log if entry.action == "token_revoked")
     assert token_revoked_entry.before_json is not None
     assert token_revoked_entry.after_json is not None
@@ -2267,7 +2220,7 @@ def test_remove_device_token_revoked_audit_row_before_json_reflects_no_token(
         now=datetime(2026, 2, 1, tzinfo=UTC),
     )
 
-    apartment_log = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    apartment_log = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     token_revoked_entry = next(entry for entry in apartment_log if entry.action == "token_revoked")
     assert token_revoked_entry.before_json is not None
     assert token_revoked_entry.after_json is not None
@@ -2356,10 +2309,10 @@ def test_remove_device_rolls_back_everything_if_a_step_fails(
     _make_apartment_with_device(storage)
     # Only the confirmation's own "assigned" row exists so far --
     # `register_device` writes no audit row (see its own docstring).
-    assignment_log_before = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
+    assignment_log_before = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1")
     assert len(assignment_log_before) == 1
     assert assignment_log_before[0].action == "assigned"
-    device_log_before = storage.list_audit_log_for_entity("device", "sn-1")
+    device_log_before = list_audit_log_for_entity(storage, "device", "sn-1")
 
     call_count = {"n": 0}
     original = Storage._write_inventory_audit_log
@@ -2391,9 +2344,9 @@ def test_remove_device_rolls_back_everything_if_a_step_fails(
     assert storage.get_apartment_token_hash("house7-a03") is not None
     # Still exactly the one pre-existing "assigned" row -- no "closed" row
     # was committed, and no device audit row came on top of the setup's.
-    assignment_log_after = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
+    assignment_log_after = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1")
     assert [entry.action for entry in assignment_log_after] == ["assigned"]
-    assert [e.id for e in storage.list_audit_log_for_entity("device", "sn-1")] == [
+    assert [e.id for e in list_audit_log_for_entity(storage, "device", "sn-1")] == [
         e.id for e in device_log_before
     ]
 
@@ -2440,8 +2393,8 @@ def test_remove_device_concurrent_double_removal_only_one_wins(
     assert len(results) == 1
     assert len(errors) == 4
 
-    assignment_log = storage.list_audit_log_for_entity("assignment", "house7-a03:sn-1")
-    device_log = storage.list_audit_log_for_entity("device", "sn-1")
+    assignment_log = list_audit_log_for_entity(storage, "assignment", "house7-a03:sn-1")
+    device_log = list_audit_log_for_entity(storage, "device", "sn-1")
     # "assigned" (setup) + exactly one "closed" (the single winner) -- not
     # a second "closed" row from a losing thread that still wrote one.
     assert len(assignment_log) == 2
@@ -2484,7 +2437,7 @@ def test_remove_device_rejects_a_stale_expected_assignment_id(storage: Storage) 
         storage, "sn-2", "house7-a03", now=datetime(2026, 1, 15, tzinfo=UTC), reason="Tausch"
     )
 
-    device_log_before = storage.list_audit_log_for_entity("device", "sn-2")
+    device_log_before = list_audit_log_for_entity(storage, "device", "sn-2")
 
     with pytest.raises(ValueError, match="Zuordnung hat sich inzwischen geändert"):
         storage.remove_device(
@@ -2506,7 +2459,7 @@ def test_remove_device_rejects_a_stale_expected_assignment_id(storage: Storage) 
     assert current_assignment is not None
     assert current_assignment.device_id == "sn-2"
     assert storage.get_apartment_token_hash("house7-a03") is not None
-    device_log = storage.list_audit_log_for_entity("device", "sn-2")
+    device_log = list_audit_log_for_entity(storage, "device", "sn-2")
     assert [e.id for e in device_log] == [e.id for e in device_log_before]
 
 
@@ -3065,7 +3018,7 @@ def test_create_command_writes_one_audit_row_in_the_same_transaction(
         now=now,
     )
 
-    log = storage.list_audit_log_for_entity("command", command.id)
+    log = list_audit_log_for_entity(storage, "command", command.id)
     assert len(log) == 1
     entry = log[0]
     assert entry.ui_username == "landlord"
@@ -3092,7 +3045,7 @@ def test_create_command_writes_an_audit_row_with_no_reason_for_a_direct_caller(
         now=datetime.now(UTC),
     )
 
-    log = storage.list_audit_log_for_entity("command", command.id)
+    log = list_audit_log_for_entity(storage, "command", command.id)
     assert len(log) == 1
     assert log[0].reason is None
 

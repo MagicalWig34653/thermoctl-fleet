@@ -26,6 +26,7 @@ from protocol.heartbeat import (
     SystemState,
     ThermoctlState,
 )
+from tests.conftest import list_audit_log_for_entity, list_events
 
 NOW = datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC)
 
@@ -108,7 +109,7 @@ def test_event_exactly_at_boundary_is_kept_one_microsecond_older_is_deleted(
     result = run_data_retention(storage, NOW)
 
     assert result.events_deleted == 1
-    assert len(storage.list_events("apt-1")) == 1
+    assert len(list_events(storage, "apt-1")) == 1
 
 
 def test_alarm_exactly_at_boundary_is_kept_one_microsecond_older_is_deleted(
@@ -225,7 +226,7 @@ def test_backups_audit_log_and_command_log_excerpts_are_never_touched(
     assert result.events_deleted == 1
     assert result.alarms_deleted == 1
     assert len(storage.list_backups_for_apartment("apt-1")) == 1
-    assert len(storage.list_audit_log_for_entity("apartment", "apt-1")) == 1
+    assert len(list_audit_log_for_entity(storage, "apartment", "apt-1")) == 1
 
 
 def test_apartments_devices_and_assignments_are_never_touched(storage: Storage) -> None:

@@ -31,7 +31,7 @@ from fleet.storage import (
     get_storage,
     upgrade,
 )
-from tests.conftest import assign_device, set_apartment_token
+from tests.conftest import assign_device, list_audit_log_for_entity, set_apartment_token
 
 USERNAME = "landlord"
 
@@ -480,13 +480,13 @@ def test_confirm_device_with_replace_previous_closes_old_assignment_and_revokes_
     assert current_assignment is not None
     assert current_assignment.device_id == "sn-new"
 
-    audit_rows = storage.list_audit_log_for_entity("apartment", "house7-a03")
+    audit_rows = list_audit_log_for_entity(storage, "apartment", "house7-a03")
     assert any(row.action == "token_revoked" for row in audit_rows)
-    device_audit_rows = storage.list_audit_log_for_entity("device", "sn-old")
+    device_audit_rows = list_audit_log_for_entity(storage, "device", "sn-old")
     assert any(row.action == "state_changed" for row in device_audit_rows)
-    new_device_audit_rows = storage.list_audit_log_for_entity("device", "sn-new")
+    new_device_audit_rows = list_audit_log_for_entity(storage, "device", "sn-new")
     assert any(row.action == "state_changed" for row in new_device_audit_rows)
-    assignment_audit_rows = storage.list_audit_log_for_entity(
+    assignment_audit_rows = list_audit_log_for_entity(storage, 
         "assignment", "house7-a03:sn-old"
     )
     assert any(row.action == "closed" for row in assignment_audit_rows)
@@ -673,7 +673,7 @@ def test_confirm_device_concurrent_confirms_of_two_devices_for_one_apartment_exa
     # would have written moving it to `in_service`.
     assert all(
         row.action != "state_changed"
-        for row in storage.list_audit_log_for_entity("device", loser)
+        for row in list_audit_log_for_entity(storage, "device", loser)
     )
 
 
