@@ -386,6 +386,8 @@ def test_overview_shows_inbox_item_with_primary_action(
 
     assert response.status_code == 200
     assert "Batterie schwach" in response.text
+    assert "◔ 1 Aufgabe offen" in response.text
+    assert "✓ Alles in Ordnung" not in response.text
     expected_href = f'href="/ui/apartments/{quote(APARTMENT_A, safe="")}?ansicht=ueberblick"'
     assert expected_href in response.text
 
@@ -402,6 +404,7 @@ def test_overview_empty_inbox_is_a_calm_confirmation(
     assert response.status_code == 200
     assert "Nichts zu tun – die Wohnung ist in Ordnung." in response.text
     assert "Alles im Blick." in response.text
+    assert "✓ Alles in Ordnung" in response.text
 
 
 def test_overview_escapes_an_apartment_id_with_html_special_characters(

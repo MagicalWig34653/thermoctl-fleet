@@ -719,3 +719,7 @@ vorhandenen `fleet`-Containers (auch gestoppt, `compose run`-Reste zählen nicht
 laufenden Service fragt. Ergänzt den Eintrag vom 6.12. (4B3FA1A8).
 Grund: das lokale Image des Tags aus `.env` ist nach einem Tag-Wechsel nicht das laufende; die Liste
 fehlte dann immer.
+
+## 2026-12-16: Gebäude der Übersicht richten sich nach der Aufgabenliste (Karte 5445E825)
+- Entscheidung: `build_building_cards` bekommt die Aufgaben derselben Seite. Ein Fenster ist so schlimm wie seine schlimmste Aufgabe oder der Wohnungsstatus, je nachdem was schlimmer ist; das Schild zählt bei Gelb die offenen Aufgaben. Eine noch nie gemeldete Wohnung ist im Gebäude gelb wie ihre Aufgabe (vorher rot). Eine Störung, die noch keine Aufgabe oder schon quittiert ist, bleibt rot.
+- Grund: eine Rechnung für Liste und Gebäude; eine zweite Ableitung aus den Meldedaten lief auseinander („Alles in Ordnung“ unter einer offenen Speicher-Aufgabe).

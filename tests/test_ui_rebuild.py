@@ -447,9 +447,10 @@ def test_overview_renders_metrics_cards_buildings_feed_and_rollout(
     # Building card: heading link, one window per apartment, colour by state.
     assert "Lindenstraße 12" in html
     assert len(re.findall(r'class="window[ "]', html)) == 2
-    assert 'class="window error" href="/ui/apartments/' + APARTMENT_B in html
+    # B never reported: amber, like its row in the task list (card 5445E825).
+    assert 'class="window warn" href="/ui/apartments/' + APARTMENT_B in html
     assert 'class="window" href="/ui/apartments/' + APARTMENT_A in html
-    assert "! 1 Auffälligkeit" in html
+    assert "◔ 1 Aufgabe offen" in html
     # Feed shows the real backup; rollout card the real rollout.
     assert "Sicherung erfolgreich" in html
     assert "Lindenstraße 12 · Wohnung 1" in html
