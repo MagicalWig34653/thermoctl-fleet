@@ -100,7 +100,7 @@ env_value() {
 read_env() {
   [[ -f "$env_file" ]] || missing_env_file "$env_file"
   unset DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET FLEET_DATABASE_SECRET PUBLISHED_PORT \
-    FLEET_PROXY_NETWORK FLEET_IMAGE_TAG FLEET_IMAGE_REF
+    FLEET_PROXY_NETWORK FLEET_IMAGE_TAG FLEET_IMAGE_REF FLEET_TOTP_PREVIOUS_SECRET
   local line key value
   while IFS= read -r line || [[ -n "$line" ]]; do
     case "$line" in ''|'#'*) continue ;; esac
