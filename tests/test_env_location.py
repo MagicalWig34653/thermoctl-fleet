@@ -205,6 +205,17 @@ def test_swarm_stops_with_the_move_command_when_only_the_old_stack_env_exists(
     assert old.read_text() == SWARM_SETTINGS
 
 
+def test_swarm_stops_on_a_dangling_old_stack_env_link(
+    checkout: Path, swarm_env: dict[str, str]
+) -> None:
+    (checkout / "deploy/swarm/stack.env").symlink_to(checkout / "not-mounted")
+    swarm_env["STUB_NO_SERVICE"] = "1"
+    result = _swarm(checkout, swarm_env, "setup.sh", "fleet-new:1", "t")
+    assert result.returncode != 0
+    assert SWARM_MOVE in result.stderr
+    assert not (checkout / ".env").exists()
+
+
 def test_swarm_stops_when_both_files_exist(checkout: Path, swarm_env: dict[str, str]) -> None:
     (checkout / ".env").write_text(SWARM_SETTINGS)
     (checkout / "deploy/swarm/stack.env").write_text(SWARM_SETTINGS)

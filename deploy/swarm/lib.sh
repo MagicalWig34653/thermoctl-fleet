@@ -80,7 +80,7 @@ database_url=sqlite:////data/fleet.sqlite3
 # any more, but stops the script: carrying on without it would look like a new, empty installation.
 default_env_file() {
   env_file=${FLEET_SWARM_ENV:-"$project_dir/.env"}
-  [[ -z "${FLEET_SWARM_ENV:-}" && -e "$swarm_dir/stack.env" ]] || return 0
+  [[ -z "${FLEET_SWARM_ENV:-}" && ( -e "$swarm_dir/stack.env" || -L "$swarm_dir/stack.env" ) ]] || return 0
   [[ ! -e "$env_file" ]] ||
     die "Sowohl $env_file als auch $swarm_dir/stack.env vorhanden. Gültig ist nur ./.env: die alte deploy/swarm/stack.env abgleichen und entfernen."
   die "Die alte deploy/swarm/stack.env wird nicht mehr gelesen.
