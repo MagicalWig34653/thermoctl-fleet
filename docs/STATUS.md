@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-16: `legacy.css` entfernt (Karte DAEA8DED)
+
+Die zweite Stil-Schicht ist weg: `fleet-ui.css` ist das einzige Layout-Stylesheet der angemeldeten Oberfläche, der
+Block `main_class` und seine 28 leeren Überschreibungen sind entfallen. Umgezogen sind nur die Regeln, die noch wirkten
+(`.field-optional`, `code.digest`, Pilot-Marke, Liegenschafts-Notiz, keine Animation bei reduzierter Bewegung);
+`ul.task-list` traf nichts mehr. Die Links auf den Seiten 403 und 404 nutzen die vorhandene Klasse `.inline-link`.
+
 ## 2026-12-15: TOTP-Schlüssel im Swarm geführt wechseln (Karte 32781EA5)
 
 `deploy/swarm/settings.sh --rotate FLEET_TOTP_KEY` (auch im Menü) legt den neuen Schlüssel an, rollt mit beiden aus,

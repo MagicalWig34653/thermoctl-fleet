@@ -6,6 +6,16 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-16: Ein Stylesheet für die Oberfläche, `legacy.css` entfällt (Karte DAEA8DED)
+
+- Entscheidung: Noch wirkende Regeln stehen in `fleet-ui.css` bei ihrer Klasse; die Farb-Aliase (`--signal`, `--flame`,
+  `--surface`, `--teal`, `--focus-ring`) sind ohne Nutzer und entfallen. Der rote Knopf hat eine Regel
+  (`.button.button--danger`) statt einer Liste von Behältern. Links auf 403/404 nutzen `.inline-link`; keine neue Klasse.
+- Grund: Zwei Quellen für dieselbe Klasse (`.field-optional`, `.visually-hidden`) mit verschiedenen Werten. Ohne
+  Sammel-Regel wäre ein Gefahr-Knopf außerhalb der drei Behälter nach dem Umzug ungestaltet.
+- Folge: Auf 403/404 ist der Link einen Ton dunkler (Textfarbe statt `--primary`). Wächter:
+  `tests/test_ui_rebuild.py`, `tests/test_ui_theme_browser.py`.
+
 ## 2026-12-15: Beim Wechsel des TOTP-Schlüssels liest Fleet kurz auch den alten (Karte 32781EA5)
 
 - Entscheidung: `settings.sh --rotate FLEET_TOTP_KEY` führt den Wechsel in drei Schritten: Rollout mit neuem und altem

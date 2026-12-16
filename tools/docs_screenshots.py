@@ -597,10 +597,8 @@ def _webp_path_for(png_path: Path) -> Path:
     return png_path.with_suffix(".webp")
 
 
-# Pages of the rebuilt UI captured for docs/ui-redesign/ (light theme only,
-# at both widths): `(path, filename stem)`. Pages that still run on the
-# legacy stylesheet (Einrichtung, Updates, Konto) are left out until their
-# rebuild lands.
+# Pages of the UI captured for docs/ui-redesign/ (light theme only, at both
+# widths): `(path, filename stem)`.
 _REBUILT_PAGES: tuple[tuple[str, str], ...] = (
     ("/ui/", "uebersicht"),
     ("/ui/?ansicht=liste", "uebersicht-liste"),
