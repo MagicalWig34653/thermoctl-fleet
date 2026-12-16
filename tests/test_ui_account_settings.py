@@ -171,7 +171,9 @@ def login_with_credentials(client: TestClient, database: Storage) -> tuple[str, 
             "username": "mara",
             "password": password,
             "pre_csrf": pre_csrf[1],
-            "totp_code": pyotp.TOTP(secret).at(now - timedelta(seconds=30)),
+            # Computed right before the request: a `now` from before the password
+            # hashing can be two 30s steps old by the time it is checked.
+            "totp_code": pyotp.TOTP(secret).at(datetime.now(UTC) - timedelta(seconds=30)),
         },
         follow_redirects=False,
     )
