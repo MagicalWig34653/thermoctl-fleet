@@ -308,8 +308,9 @@ oder Weg 3.
 ### Umzug nach ./.env (bestehende Installationen)
 
 Ältere Stände legten die Einstellungen in `deploy/swarm/stack.env` ab. Die
-Skripte lesen sie noch eine Version lang und melden dann „bitte nach ./.env
-umziehen“. Nach `git pull --ff-only` im Projektordner:
+Skripte lesen sie nicht mehr: Solange sie dort liegt, brechen sie ab und nennen
+den Befehl, damit nicht aus Versehen eine leere Installation entsteht. Nach
+`git pull --ff-only` im Projektordner:
 
 ```bash
 mv deploy/swarm/stack.env .env

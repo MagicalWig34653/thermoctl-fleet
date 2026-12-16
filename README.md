@@ -34,8 +34,8 @@ Block. Alle Befehle laufen aus dem Projektordner.
 ## Umzug einer bestehenden Installation nach ./.env
 
 Ältere Stände legten die Einstellungen in `deploy/swarm/stack.env` (Swarm)
-bzw. `deploy/compose/.env` (Compose) ab. Die Skripte lesen die alte Datei noch
-eine Version lang und melden „bitte nach ./.env umziehen“. Umzug nach dem
+bzw. `deploy/compose/.env` (Compose) ab. Die Skripte lesen die alte Datei nicht
+mehr, sondern brechen ab, solange sie dort liegt. Umzug nach dem
 `git pull --ff-only`, bei laufendem Fleet und ohne Neustart:
 
 ```bash
