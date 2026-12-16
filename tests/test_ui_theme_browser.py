@@ -7,6 +7,8 @@ import json
 import os
 import re
 import secrets
+import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -77,6 +79,7 @@ class BrowserDemo:
     invite: str = field(repr=False)
     role_id: int
     rollout_id: str
+    reader_totp: str = field(repr=False)
 
 
 # Shell audit rows for the maintenance page (card 068303EB): short and long
@@ -109,6 +112,14 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
     role = storage.create_ui_role("Lesen", {Permission.VIEW})
     now = datetime.now(UTC)
     invite = create_invitation(storage, "eingeladen", role.id, None, now)
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("FLEET_TOTP_KEY", key)
+        reader = subprocess.run(  # noqa: S603 -- fixed argv, values made here
+            [sys.executable, "-m", "fleet.admin", "create-user", "leser", "--role", "Lesen"],
+            input=f"{password}\n{password}\n", capture_output=True, text=True, check=True,
+            env=dict(os.environ, FLEET_DATABASE_URL=database),
+        )
+    reader_secret = demo._parse_totp_secret(reader.stdout)
     rollout_id = storage.list_rollouts()[0].id
     for device_id in ("demo-shelf", "demo-assigned"):
         storage.register_device(
@@ -141,7 +152,7 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
     base = f"http://127.0.0.1:{port}"
     try:
         demo._wait_for_server(f"{base}/healthz")
-        yield BrowserDemo(base, password, secret, invite, role.id, rollout_id)
+        yield BrowserDemo(base, password, secret, invite, role.id, rollout_id, reader_secret)
     finally:
         server.terminate()
         server.wait(timeout=10)
@@ -481,6 +492,73 @@ def test_sidebar_symbols_line_up(demo_server: BrowserDemo) -> None:
                 assert drawn, (width, label)
             lefts = {round(left, 1) for _, _, left in entries}
             assert len(lefts) == 1, (width, entries)
+        browser.close()
+
+
+def _sign_in(page: Any, demo_server: BrowserDemo, username: str, secret: str) -> None:
+    page.goto(demo_server.base + "/ui/login")
+    page.fill("#username", username)
+    page.fill("#password", demo_server.password)
+    page.click("#step-next")
+    page.locator("#totp_code").press_sequentially(unused_totp(secret))
+    page.wait_for_url("**/ui/")
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_error_pages_look_right_with_one_stylesheet(
+    demo_server: BrowserDemo, theme: str
+) -> None:
+    # Card DAEA8DED: 403 and 404 were the last pages drawn with legacy.css.
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 900}, color_scheme=theme)
+        _sign_in(page, demo_server, "leser", demo_server.reader_totp)
+        sheets: list[str] = []
+        page.on("request", lambda request: sheets.append(request.url)
+                if request.resource_type == "stylesheet" else None)
+        for path, status, heading in (
+            ("/ui/users", 403, "Dafür fehlt Ihnen die Berechtigung."),
+            ("/ui/gibt-es-nicht", 404, "Diese Seite gibt es nicht."),
+        ):
+            response = page.goto(demo_server.base + path)
+            assert response is not None and response.status == status
+            expect(page.get_by_role("heading", level=1)).to_have_text(heading)
+            link = page.get_by_role("link", name="Zur Übersicht", exact=True)
+            expect(link).to_have_css("text-decoration-line", "underline")
+            assert page.evaluate("document.documentElement.scrollWidth") == 390
+        assert sheets
+        assert [url for url in sheets if "legacy" in url] == []
+        browser.close()
+
+
+def test_rules_that_moved_out_of_legacy_css_still_apply(demo_server: BrowserDemo) -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        _sign_in(page, demo_server, "demo", demo_server.totp)
+        page.goto(demo_server.base + "/ui/inventory")
+        optional = page.locator(".field-optional").first
+        expect(optional).to_have_css("font-size", "12.8px")
+        expect(optional).to_have_css("opacity", "0.65")
+        # The demo has no pilot apartment and no property notes, so the markup of
+        # inventory.html is added to the real page.
+        page.evaluate(
+            """() => document.querySelector('.inventory-property').insertAdjacentHTML(
+                'beforeend',
+                '<p class="apartment-detail__note">Notiz</p>'
+                + '<span class="apartment-tile__tag">Pilotbetrieb</span>')"""
+        )
+        relative_size = """e => parseFloat(getComputedStyle(e).fontSize)
+            / parseFloat(getComputedStyle(e.parentElement).fontSize)"""
+        tag = page.locator(".apartment-tile__tag")
+        expect(tag).to_have_css("display", "inline-block")
+        expect(tag).to_have_css("border-top-width", "1px")
+        assert tag.evaluate(relative_size) == pytest.approx(0.85, abs=0.01)
+        note = page.locator(".apartment-detail__note")
+        expect(note).to_have_css("opacity", "0.8")
+        assert note.evaluate(relative_size) == pytest.approx(0.9, abs=0.01)
+        page.goto(demo_server.base + "/ui/apartments/gartenweg8-w01?ansicht=technik")
+        expect(page.locator("code.digest").first).to_have_css("font-size", "13.6px")
         browser.close()
 
 

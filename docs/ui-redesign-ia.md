@@ -31,9 +31,7 @@ an overlay: the hamburger is a plain link to `#sidebar` (CSS `:target`),
 Context available to every page: `ui_session`, `csrf_token` (passed by the
 route) and the lazy `nav_counts()` (context processor
 `fleet.ui_nav.nav_context`; returns `NavCounts(tasks, updates, properties,
-stand)` or `None` if the query fails). Child templates override
-`{% block main_class %}` with an empty block to drop the `legacy` class
-from `<main>` (rebuilt pages do; legacy pages keep it and `legacy.css`).
+stand)` or `None` if the query fails).
 
 ## Data
 
@@ -53,7 +51,6 @@ from `<main>` (rebuilt pages do; legacy pages keep it and `legacy.css`).
 3 shared components, 4 Übersicht, 5 Wohnungen, 6 Wohnung detail, 7
 Einrichtung, 8 Konto, 9 dialogs/toast/skip link, 10 Updates, 11 Aufgaben,
 12 responsive, 13 additions for the server-rendered port), `auth.css`
-(login/2FA only), `legacy.css` (rules of not-yet-rebuilt pages, scoped to
-`.legacy`; delete rules page by page). Icons: `_icons.html` macro
+(login/2FA only). Icons: `_icons.html` macro
 `icon(name)` (the draft's set); shared components: `_cards.html`
 (`issue_card`, `apartment_table`, `calm_text`).

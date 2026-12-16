@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-16: `legacy.css` entfernt (Karte DAEA8DED)
+
+Die zweite Stil-Schicht ist weg: `fleet-ui.css` ist das einzige Layout-Stylesheet der angemeldeten Oberfläche, der
+Block `main_class` und seine 28 leeren Überschreibungen sind entfallen. Umgezogen sind nur die Regeln, die noch wirkten
+(`.field-optional`, `code.digest`, Pilot-Marke, Liegenschafts-Notiz, keine Animation bei reduzierter Bewegung);
+`ul.task-list` traf nichts mehr. Die Links auf den Seiten 403 und 404 nutzen die vorhandene Klasse `.inline-link`.
+
 ## 2026-12-16: Alte Env-Dateien werden nicht mehr gelesen (Karte A02FDB10)
 
 Der Rückfall auf `deploy/swarm/stack.env` und `deploy/compose/.env` ist entfernt: Liegt eine davon noch da, bricht
@@ -312,7 +319,6 @@ below is fixed in code by PR #64 (manual run green; no `v*` tag built since).
   am Gerät prüfen. (6) Nichts davon ist an echter Hardware ausprobiert. (7) Die Einbaurichtung
   des CM5 auf der Platine ist aus Funk-Zeichen und Datenblatt abgeleitet, Waveshare beschreibt
   sie nicht.
-
 
 ## eMMC flash TUI: acceptance findings (2026-12-07, card 7D4C674A, f-f5657218)
 
@@ -1446,7 +1452,6 @@ snapshot recovery, stop-first updates, and the decision to keep the
 future WireGuard hub outside the stack. The Docker workflow runs the
 Swarm rollout and rollback smoke on amd64 and arm64 before publishing.
 
-
 ## Fleet UI in the thermoctl style (2026-11-30)
 
 All Fleet pages use the thermoctl palette and system typography. Fleet follows the
@@ -1458,7 +1463,6 @@ summary without reporting a zero device count.
 
 Navigation, portfolio metrics and apartment list are rendered by the server alone
 (since 2026-12-12, see above). See [the frontend build instructions](../frontend/README.md).
-
 
 ## UI roles, review fixes (F11, 2026-10-18)
 
@@ -1549,7 +1553,6 @@ are valid up to and including `expires_at`. `count_ui_users_with_permission`
 ignores currently locked accounts, so a locked manager does not protect the
 last-manager guard.
 
-
 ## UI roles and per-permission access, tasks 1-3 of 7 (F11, 2026-10-16)
 
 Spec `docs/superpowers/specs/2026-10-16-ui-roles-design.md`, plan
@@ -1633,7 +1636,6 @@ Both fixed on the recipe side; watchdog Go code unchanged.
   sysusers entry, and the real watchdog binary accepts the recipe's state file
   in `-check-mode`.
 
-
 ## Sim findings 12, 13, 20-24 fixed (2026-10-16)
 
 Hardening from the simulation/pentest findings; no protocol field and no
@@ -1675,7 +1677,6 @@ default); ordinary requests keep 10 s. Tests: stored-token reauth with and
 without the flag, token parser, and a real-TLS idle stream with pings only
 outliving the client timeout. `collect_heartbeat` (P2.3) untouched.
 
-
 ## Usage simulation: Limit-Erkennung unabhängig vom Exit-Code (2026-10-14)
 
 `tools/sim/haiku.py` erkennt Limit-Hinweise (stderr oder kurze Stdout-Meldung ohne `DONE`/`FINDING:`) bei jedem Exit-Code. Exit 0 mit kurzer/leerer Antwort ohne `DONE`/`FINDING:` ist ein Fehlschlag (wird wiederholt), nie ein erledigter Schritt. Drei wöchentliche Login-Refreshes in Folge für dieselbe Rolle stoppen den Lauf (`TooManyFailures`). Lauf-1-Bericht korrigiert (Wochen 17 bis 138 unbeobachtet).
@@ -1695,7 +1696,6 @@ devices, 3 UI users) and runs it in Docker under libfaketime (`up_fleet`, `--dow
 event handlers for loss/restore/wifi/power/fault are in, the rest raise until 9b/9c.
 No product code changed. Review fixes: private registration files, strict container ids, fleet mounts only the clock dir, recoverable seeding.
 
-
 ## Usage simulation: container agents (Task 9b, 2026-10-11)
 
 `tools/sim/env/` enrols sim-a03..sim-a12 through the real Storage API (`enroll.py`), runs them as ten `agent-sim-aNN` compose services (`up_fleet --agents`, `--check` prints last heartbeats); CLOCK_DRIFT is a per-agent offset file read by `sim_agent`. Not yet run live (Task 10).
@@ -1703,7 +1703,6 @@ No product code changed. Review fixes: private registration files, strict contai
 ## Usage simulation: browse tool hardening (2026-10-11)
 
 `tools/sim/browse.py` now also blocks WebSockets to non-allowed hosts; finding 10 corrected (never-seen apartments are skipped by the absence alarm, not alarmed).
-
 
 ## Usage simulation: environment notes (2026-10-11)
 
@@ -1713,7 +1712,6 @@ on. Main finding: `python -m agent run` sends no heartbeats yet
 has no `/api/v1/health`, so the sim must supply its own heartbeat sender.
 libfaketime verified (absolute timestamp without `@` freezes time). No
 product code changed.
-
 
 ## Usage simulation: design approved (2026-10-11)
 
@@ -1726,7 +1724,6 @@ sessions are confined: local-only HTTP wrapper `tools.sim.http` instead of
 curl, file tools denied, prompt on stdin, scratch cwd, stderr-only limit detection.
 Resumable runner and CLI (`python -m tools.sim run|status|report`; exit 75 on
 usage limit, failed persona steps go to `sim-state/failures.jsonl` and are retried).
-
 
 ## README rewritten (2026-10-06)
 
@@ -9307,7 +9304,6 @@ of it in step 5; WireGuard (section 14's own key-pair generation is a
 separate, not-yet-built concern -- this package only reuses section 14's
 "private key never leaves the device" reasoning for the *registration*
 key, not for a WireGuard tunnel).
-
 
 ## Cross-review hot fix, round 2: directories owned by root, and an agent with no access to the socket it was mounted for
 

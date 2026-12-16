@@ -1,8 +1,7 @@
 /* Fleet layouts use thermoctl tokens from thermoctl-ui.css.
  *
- * CSP: this file is the only stylesheet of the UI (plus legacy.css for the
- * pages not yet redesigned); templates carry no style="" attributes and no
- * <style> blocks. Every value the draft set inline is a class here.
+ * CSP: this file holds all layout rules of the signed-in UI; templates carry no
+ * style="" attributes and no <style> blocks. Every value the draft set inline is a class here.
  * The login/2FA pages use their own auth.css (same tokens, own layout).
  *
  * Sections are numbered and commented so later phases can find what they
@@ -346,6 +345,7 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .button.danger:hover{background:var(--redbg)}
 .button.small{padding:4px 9px;min-height:28px;font-size:11px}
 .digest{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;background:var(--secondary);border-radius:4px;padding:2px 6px}
+code.digest{font-size:.85rem}
 .mt-12{margin-top:12px}
 .notice.error{background:var(--redbg);border-color:var(--danger)}
 .notice.error svg{color:var(--red)}
@@ -384,6 +384,8 @@ code.id-text{background:var(--secondary);border-radius:4px;padding:1px 5px}
 .inventory-property>summary small{overflow-wrap:anywhere}
 .inventory-property[open]>summary .text-button svg{transform:rotate(90deg)}
 .inventory-property h3{font-size:13px}
+.apartment-tile__tag{display:inline-block;border:1px solid currentColor;border-radius:.25rem;padding:0 .35rem;font-size:.85em}
+.apartment-detail__note{font-size:.9em;opacity:.8}
 .inventory-property small{display:block;color:var(--fleet-muted-text);font-size:11px;margin-top:3px}
 .inventory-apartments{list-style:none;margin:0 0 12px;padding:0 0 0 15px;border-left:2px solid var(--border)}
 .inventory-apartment-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11px;color:var(--fleet-muted-text);padding:11px 0;border-bottom:1px solid var(--line)}
@@ -443,8 +445,8 @@ dialog::backdrop{background:color-mix(in oklch, var(--foreground) 33%, transpare
 .dialog-content label{display:block;font-size:12px;margin-top:16px}
 .dialog-content input,.dialog-content select{display:block;width:100%;margin-top:6px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:24px}
-.ui-form .button--danger,.account-card .button--danger,.table-wrap .button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
-.ui-form .button--danger:hover,.account-card .button--danger:hover,.table-wrap .button--danger:hover{background:var(--redbg)}
+.button.button--danger{border-color:var(--danger);color:var(--red);background:var(--background)}
+.button.button--danger:hover{background:var(--redbg)}
 .toast{position:fixed;bottom:25px;left:calc(50% + 100px);transform:translateX(-50%);background:var(--primary);color:var(--primary-foreground);padding:13px 20px;border-radius:9px;font-size:12px;box-shadow:0 5px 25px color-mix(in oklch, var(--foreground) 13%, transparent);z-index:100;max-width:90vw}
 .skip{position:fixed;top:-80px;left:20px;z-index:100;background:var(--background);padding:10px}
 .skip:focus{top:10px}
@@ -466,7 +468,7 @@ body.menu-open .sidebar{transform:translateX(0)}
 .fld-error{color:var(--red);font-size:12px;margin-top:8px}
 .fld-error:empty{display:none}
 .field-required{color:var(--red)}
-.field-optional{color:var(--fleet-muted-text);font-weight:400}
+.field-optional{color:var(--fleet-muted-text);font-size:.8rem;font-weight:400;opacity:.65}
 .fld-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .confirm-group{border:1px solid var(--line);border-radius:10px;padding:6px 18px 18px;margin:18px 0 0;min-width:0}
 .confirm-group legend{font-size:13px;font-weight:600;padding:0 8px;margin-left:-8px}
@@ -637,7 +639,7 @@ body.menu-open .sidebar{transform:translateX(0)}
 .building-picture .house{width:125px}
 .building-picture .house.two{width:135px}
 }
-@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
 
 /* ======================================================================
