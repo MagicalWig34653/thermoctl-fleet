@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-16: „Neuer Rollout“ aufgeräumt (Karte 01F4B3A3)
+
+Überschrift steht einmal, die Wohnungs-Legende ist eine Zeile ohne „--“, die Stundenfelder zeigen
+48 und 2 statt 48.0/2.0. Test: `tests/test_ui_rollout.py`.
+
 ## 2026-12-16: `legacy.css` entfernt (Karte DAEA8DED)
 
 Die zweite Stil-Schicht ist weg: `fleet-ui.css` ist das einzige Layout-Stylesheet der angemeldeten Oberfläche, der

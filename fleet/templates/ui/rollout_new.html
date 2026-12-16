@@ -8,7 +8,6 @@
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">Software</div><h1>Neuer Rollout.</h1><p class="subtitle">Software kontrolliert und schrittweise verteilen.</p></div></div>
 <p class="back"><a class="text-button" href="/ui/rollouts">&larr; Zurück zur Übersicht</a></p>
-<h2 class="subpage-title">Neuer Rollout</h2>
 
 <div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>Ein hier angelegter Rollout wird geräteseitig bei der Testwohnung gestoppt, bis die benötigte Gesundheits- und Außentemperatur-API verfügbar ist. Pilotbetrieb des Geräts ist erforderlich.</p></div></div>
 
@@ -52,11 +51,8 @@
     </label></div>
 
     <fieldset class="rollout-selection">
-        <legend>
-            Wohnungen (Häkchen: in den Rollout aufnehmen; Punkt: als Testwohnung markieren --
-            ohne Markierung ist die erste ausgewählte Wohnung dieser Liste die Testwohnung)
-        </legend>
-        <div class="rollout-selection-key muted">Häkchen: aufnehmen · Punkt: Testwohnung</div>
+        <legend>Wohnungen</legend>
+        <div class="rollout-selection-key muted">Häkchen: in den Rollout aufnehmen · Punkt: Testwohnung (ohne Punkt die erste ausgewählte)</div>
         {% for property_name, property_apartments in apartments | groupby('property_name') %}
         <div class="rollout-property-group"><h3>{{ property_name }}</h3>
         {% for apartment in property_apartments %}
