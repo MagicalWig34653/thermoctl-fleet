@@ -1455,15 +1455,6 @@ def report_restore_result(
         )
 
 
-# P5.3b: `Storage.store_diagnostic_bundle`'s own outcome -> HTTP status,
-# mirroring `_LOG_EXCERPT_STATUS`'s established pattern just below.
-_DIAGNOSTIC_BUNDLE_STATUS: dict[StoreDiagnosticBundleOutcome, int] = {
-    StoreDiagnosticBundleOutcome.NOT_FOUND: 404,
-    StoreDiagnosticBundleOutcome.STORED: 201,
-    StoreDiagnosticBundleOutcome.ALREADY_EXISTS: 409,
-}
-
-
 @app.post(
     "/v1/commands/{id}/bundle",
     status_code=201,
@@ -1508,8 +1499,7 @@ async def upload_diagnostic_bundle(
        branch.
 
     **Ownership/type/duplicate scoping is `Storage.store_diagnostic_bundle`'s
-    job** (see that method's own docstring and `_DIAGNOSTIC_BUNDLE_STATUS`
-    above for the exact mapping) -- mirrors `receive_log_excerpt`'s own
+    job** (see that method's own docstring) -- mirrors `receive_log_excerpt`'s own
     "the command named must belong to this apartment and be the right
     type, one upload per command" reasoning exactly: unknown command id,
     another apartment's command id, or an id naming a command that is not

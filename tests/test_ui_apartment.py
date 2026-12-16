@@ -872,10 +872,10 @@ def test_apartment_created_via_inventory_without_a_token_is_200_not_404(
     "Inventar" view's `Storage.create_apartment` (no device confirmed yet,
     hence no token -- P4.1's own "an apartment exists before any device is
     confirmed") genuinely exists and must render normally here, never
-    404 -- this is the regression `Storage.get_apartment_label` (P4.1) was
-    introduced to fix in `build_apartment_detail`'s existence check, which
-    used to be `get_apartment_token_hash(...) is None` and would have
-    wrongly 404'd this exact apartment."""
+    404 -- this is the regression the P4.1 row-existence check in
+    `build_apartment_detail` fixed; it used to be
+    `get_apartment_token_hash(...) is None` and would have wrongly 404'd this
+    exact apartment."""
 
     property_ = storage.create_property("House 7", "Sample Street 7")
     storage.create_apartment(

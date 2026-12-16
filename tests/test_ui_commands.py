@@ -45,7 +45,12 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_inventory import MAX_REASON_LENGTH
 from protocol import CommandResult, LogExcerpt
 from protocol.commands import CommandType
-from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
+from tests.conftest import (
+    ensure_admin_role,
+    list_audit_log_for_entity,
+    set_apartment_token,
+    store_encrypted_totp_secret,
+)
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -438,7 +443,7 @@ def test_confirm_post_creates_command_with_correct_fields_and_audit_row(
     assert row.created_by == USERNAME
     assert row.apartment_id == APARTMENT
 
-    log = storage.list_audit_log_for_entity("command", row.command_id)
+    log = list_audit_log_for_entity(storage, "command", row.command_id)
     assert len(log) == 1
     assert log[0].ui_username == USERNAME
     assert log[0].reason == "Geplante Sicherung"

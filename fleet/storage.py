@@ -1812,21 +1812,6 @@ class Storage:
             record = session.get(ApartmentRecord, apartment_id)
             return record.reauth_old_token_hash if record is not None else None
 
-    def get_apartment_label(self, apartment_id: str) -> str | None:
-        """The apartment's `label`, or `None` if the apartment does not
-        exist (P4.1). `label` is `NOT NULL` for every row that exists (see
-        `create_apartment`/`0006_inventory.py`'s
-        backfill) -- `None` from this method is therefore unambiguous
-        "unknown apartment", used by `fleet/ui_apartment.py::
-        build_apartment_detail` for its own existence check now that
-        `token_hash` (the check it used before P4.1) may legitimately be
-        `NULL` for an apartment that exists but has no confirmed device
-        yet."""
-
-        with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
-            return record.label if record is not None else None
-
     def get_apartment_id_by_token_hash(self, token_hash: str) -> str | None:
         """The reverse lookup: which apartment does this token hash belong
         to, or `None` if no apartment has it (P1.1, section 18.1).
@@ -1980,23 +1965,6 @@ class Storage:
                 for row in reversed(rows)
             ]
 
-    def list_heartbeats(self, apartment_id: str) -> list[Heartbeat]:
-        """Read-back, oldest first -- reconstructed `Heartbeat` models, not
-        raw rows, so a caller never has to know about `payload_json`."""
-
-        with self.session() as session:
-            rows = session.scalars(
-                select(HeartbeatRecord)
-                .where(HeartbeatRecord.apartment_id == apartment_id)
-                .order_by(HeartbeatRecord.received_at)
-            ).all()
-            result: list[Heartbeat] = []
-            for row in rows:
-                parsed = _parse_stored_heartbeat(row.payload_json)
-                if parsed is not None:
-                    result.append(parsed)
-            return result
-
     def get_latest_heartbeat(self, apartment_id: str) -> LatestHeartbeat | None:
         """The most recently *received* heartbeat of `apartment_id`, plus
         the derived "outdated version" flag (section 18.2), or `None` if
@@ -2071,20 +2039,6 @@ class Storage:
                     received_at=naive_utc(received_at),
                 )
             )
-
-    def list_events(self, apartment_id: str) -> list[EventRecord]:
-        """Read-back, oldest first, as detached `EventRecord` instances (safe
-        to read after this method returns -- see `Session.expunge_all`)."""
-
-        with self.session() as session:
-            rows = session.scalars(
-                select(EventRecord)
-                .where(EventRecord.apartment_id == apartment_id)
-                .order_by(EventRecord.received_at)
-            ).all()
-            result = list(rows)
-            session.expunge_all()
-            return result
 
     # -- apartments (id listing, for the alarm check) ----------------------------
 
@@ -4717,7 +4671,7 @@ class Storage:
         skipping the `offset` newest -- the page window of the UI's "Ältere
         anzeigen" (Karte F67807D5); `count_events_for_apartment` is the
         matching total. Detached `EventRecord` rows,
-        mirroring `list_events` above -- `titel`/`text` are not columns on
+        detached from the session -- `titel`/`text` are not columns on
         this table at all (see the module docstring), so there is
         structurally nothing to leak here, not merely "left out of this
         query"."""
@@ -5269,23 +5223,6 @@ class Storage:
         if assignment is None:
             return None
         return self.get_device(assignment.device_id)
-
-    def list_audit_log_for_entity(
-        self, entity_type: str, entity_id: str
-    ) -> list[InventoryAuditLogRecord]:
-        with self.session() as session:
-            rows = list(
-                session.scalars(
-                    select(InventoryAuditLogRecord)
-                    .where(
-                        InventoryAuditLogRecord.entity_type == entity_type,
-                        InventoryAuditLogRecord.entity_id == entity_id,
-                    )
-                    .order_by(InventoryAuditLogRecord.timestamp.desc())
-                ).all()
-            )
-            session.expunge_all()
-            return rows
 
     def get_current_assignment_for_device(self, device_id: str) -> AssignmentRecord | None:
         """The currently open assignment (`ended_at IS NULL`) for

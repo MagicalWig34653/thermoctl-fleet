@@ -25,6 +25,7 @@ from protocol.desired_state import (
     UpdateWindow,
     Z2mExternalConfig,
 )
+from tests.conftest import list_audit_log_for_entity
 
 APARTMENT = "house7-z2m"
 T0 = datetime(2026, 12, 2, 12, 0, 0, tzinfo=UTC)
@@ -116,7 +117,7 @@ def test_the_audit_trail_names_the_setting_without_any_secret(storage: Storage) 
     storage.create_desired_state_revision(
         APARTMENT, _state(_config()), ui_username="landlord", reason="z2m", now=T0
     )
-    rows = storage.list_audit_log_for_entity("desired_state", APARTMENT)
+    rows = list_audit_log_for_entity(storage, "desired_state", APARTMENT)
     assert rows[0].after_json is not None
     after = json.loads(rows[0].after_json)
     assert after["z2m_external"] == {
@@ -136,7 +137,7 @@ def test_a_revision_without_the_setting_audits_as_not_managed(storage: Storage) 
     storage.create_desired_state_revision(
         APARTMENT, _state(None), ui_username="landlord", reason="plain", now=T0
     )
-    rows = storage.list_audit_log_for_entity("desired_state", APARTMENT)
+    rows = list_audit_log_for_entity(storage, "desired_state", APARTMENT)
     assert rows[0].after_json is not None
     assert json.loads(rows[0].after_json)["z2m_external"] is None
 
