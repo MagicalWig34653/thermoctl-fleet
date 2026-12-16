@@ -4,8 +4,9 @@ Server rulebook (orchestrator `docs/regelwerk-server-projekte.md`, F5):
 ENV-WURZEL -- `.env.example` in the repository root, `.env` in the root of
 the deploy checkout; ENV-ORT -- no env templates in subfolders and no script
 that reads `stack.env` as its settings; COMPOSE (F4) -- Compose reads the
-same root `.env`; section 11 -- for one release the scripts fall back to the
-old file with the hint "bitte nach ./.env umziehen".
+same root `.env`. The one-release fallback to the old files (section 11) has
+expired (card A02FDB10): they are not read any more, and a script that finds
+only the old file stops and names the `mv` command.
 
 The scripts run from a copy of `deploy/` and `scripts/` in a temporary
 directory, so the root `.env` of the test is the copy's root, never the
@@ -27,7 +28,8 @@ from tests.test_swarm_scripts import DOCKER_STUB
 
 ROOT = Path(__file__).resolve().parent.parent
 BASH = shutil.which("bash") or "/bin/bash"
-HINT = "bitte nach ./.env umziehen"
+SWARM_MOVE = "mv deploy/swarm/stack.env .env"
+COMPOSE_MOVE = "mv deploy/compose/.env .env"
 
 # Same patterns as the rulebook checker (`tools/regelwerk_pruefen.py`, ENV-ORT).
 ENV_FILE_PATTERN = re.compile(r"(^|/)(\.env(\.[\w-]+)?|[\w.-]+\.env(\.example)?)$")
@@ -109,7 +111,7 @@ def test_compose_file_reads_the_root_env() -> None:
     import yaml
 
     compose = yaml.safe_load((ROOT / "deploy/compose/compose.yaml").read_text())
-    assert compose["services"]["fleet"]["env_file"] == "${FLEET_ENV_FILE:-../../.env}"
+    assert compose["services"]["fleet"]["env_file"] == "../../.env"
 
 
 # ---------------------------------------------------------------------------
@@ -183,17 +185,24 @@ def test_swarm_scripts_read_the_root_env(checkout: Path, swarm_env: dict[str, st
     (checkout / ".env").write_text(SWARM_SETTINGS)
     result = _swarm(checkout, swarm_env, "settings.sh", "--check")
     assert result.returncode == 0, result.stderr
-    assert HINT not in result.stderr
+    assert "stack.env" not in result.stderr
 
 
-def test_swarm_falls_back_to_the_old_stack_env_with_a_hint(
-    checkout: Path, swarm_env: dict[str, str]
+@pytest.mark.parametrize(
+    "call",
+    [("settings.sh", "--check"), ("update.sh", "--yes"), ("healthcheck.sh",)],
+    ids=lambda call: call[0],
+)
+def test_swarm_stops_with_the_move_command_when_only_the_old_stack_env_exists(
+    checkout: Path, swarm_env: dict[str, str], call: tuple[str, ...]
 ) -> None:
-    (checkout / "deploy/swarm/stack.env").write_text(SWARM_SETTINGS)
-    result = _swarm(checkout, swarm_env, "settings.sh", "--check")
-    assert result.returncode == 0, result.stderr
-    assert HINT in result.stderr
-    assert "mv deploy/swarm/stack.env .env" in result.stderr
+    old = checkout / "deploy/swarm/stack.env"
+    old.write_text(SWARM_SETTINGS)
+    result = _swarm(checkout, swarm_env, *call)
+    assert result.returncode != 0
+    assert SWARM_MOVE in result.stderr
+    assert not (checkout / ".env").exists()
+    assert old.read_text() == SWARM_SETTINGS
 
 
 def test_swarm_stops_when_both_files_exist(checkout: Path, swarm_env: dict[str, str]) -> None:
@@ -210,16 +219,16 @@ def test_swarm_setup_keeps_an_old_stack_env(checkout: Path, swarm_env: dict[str,
     result = _swarm(checkout, swarm_env, "setup.sh", "fleet-new:1", "t")
     assert result.returncode != 0
     assert not (checkout / ".env").exists()
-    assert "deploy/swarm/stack.env" in result.stderr
+    assert SWARM_MOVE in result.stderr
 
 
 # ---------------------------------------------------------------------------
 # Compose scripts in a copied checkout
 # ---------------------------------------------------------------------------
 
-# Records the env file Compose is given and the one compose.yaml interpolates.
+# Records the env file Compose is given.
 COMPOSE_STUB = r"""#!/usr/bin/env bash
-printf '%s|%s\n' "$3" "${FLEET_ENV_FILE-unset}" >> "$STUB/compose.log"
+printf '%s\n' "$3" >> "$STUB/compose.log"
 """
 
 
@@ -271,21 +280,38 @@ def test_compose_reads_the_root_env(checkout: Path, compose_env: dict[str, str])
     result = _compose_call(checkout, compose_env)
     assert result.returncode == 0, result.stderr
     env = str((checkout / ".env").resolve())
-    assert (Path(compose_env["STUB"]) / "compose.log").read_text() == f"{env}|{env}\n"
-    assert HINT not in result.stderr
+    assert (Path(compose_env["STUB"]) / "compose.log").read_text() == f"{env}\n"
+    assert result.stderr == ""
 
 
-def test_compose_falls_back_to_the_old_env_with_a_hint(
-    checkout: Path, compose_env: dict[str, str]
+@pytest.mark.parametrize(
+    "command",
+    [
+        "source scripts/db-common.sh && compose config",
+        "bash deploy/compose/update.sh",
+        "bash deploy/compose/settings.sh --check",
+    ],
+    ids=["db-common", "update", "settings"],
+)
+def test_compose_stops_with_the_move_command_when_only_the_old_env_exists(
+    checkout: Path, compose_env: dict[str, str], command: str
 ) -> None:
     old = checkout / "deploy/compose/.env"
     old.write_text("FLEET_IMAGE_TAG=1.2.3\n")
-    result = _compose_call(checkout, compose_env)
-    assert result.returncode == 0, result.stderr
-    assert HINT in result.stderr
-    assert "mv deploy/compose/.env .env" in result.stderr
-    env = str(old.resolve())
-    assert (Path(compose_env["STUB"]) / "compose.log").read_text() == f"{env}|{env}\n"
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, "-c", command],
+        cwd=checkout,
+        env=compose_env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode != 0
+    assert COMPOSE_MOVE in result.stderr
+    assert not (checkout / ".env").exists()
+    assert old.read_text() == "FLEET_IMAGE_TAG=1.2.3\n"
+    assert not (Path(compose_env["STUB"]) / "compose.log").exists()
 
 
 def test_compose_stops_when_both_files_exist(checkout: Path, compose_env: dict[str, str]) -> None:
@@ -309,7 +335,7 @@ def test_compose_setup_keeps_an_old_env(checkout: Path, compose_env: dict[str, s
     )
     assert result.returncode != 0
     assert not (checkout / ".env").exists()
-    assert "deploy/compose/.env" in result.stderr
+    assert COMPOSE_MOVE in result.stderr
 
 
 def test_rulebook_compose_command_renders_from_the_project_folder(
@@ -365,3 +391,52 @@ def test_swarm_admin_ignores_compose_files(checkout: Path, compose_env: dict[str
     assert result.returncode == 0, result.stderr
     assert result.stdout == "sourced\n"
     assert result.stderr == ""
+
+
+# ---------------------------------------------------------------------------
+# Next free secret name (card A02FDB10): one implementation, sec_next_name
+# ---------------------------------------------------------------------------
+
+
+def test_the_next_free_secret_name_is_computed_in_one_place() -> None:
+    scripts = [*ROOT.glob("deploy/**/*.sh"), *ROOT.glob("scripts/*.sh")]
+    numbering = re.compile(r"(?m)^[^#\n]*_v\$")
+    assert [p.name for p in scripts if numbering.search(p.read_text())] == ["secrets.sh"]
+    assert [p.name for p in scripts if "free_secret_name" in p.read_text()] == []
+
+
+@pytest.mark.parametrize(
+    ("taken", "name"),
+    [
+        ([], "thermoctl_fleet_db_password"),
+        (["thermoctl_fleet_db_password"], "thermoctl_fleet_db_password_v2"),
+        (
+            ["thermoctl_fleet_db_password", "thermoctl_fleet_db_password_v2"],
+            "thermoctl_fleet_db_password_v3",
+        ),
+        (["thermoctl_fleet_db_password_v2"], "thermoctl_fleet_db_password"),
+    ],
+    ids=["free", "taken", "v2-taken", "only-v2-taken"],
+)
+def test_free_db_secret_name(tmp_path: Path, taken: list[str], name: str) -> None:
+    # `docker secret inspect NAME` succeeds for the taken names only.
+    docker = tmp_path / "docker"
+    docker.write_text('#!/usr/bin/env bash\ngrep -qxF -- "$3" "$TAKEN"\n')
+    docker.chmod(0o755)
+    (tmp_path / "taken").write_text("".join(f"{entry}\n" for entry in taken))
+    result = subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, "-c", "source deploy/swarm/lib.sh && free_db_secret_name"],
+        cwd=ROOT,
+        env=os.environ
+        | {
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "TAKEN": str(tmp_path / "taken"),
+            "FLEET_STACK": "fleet",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == name

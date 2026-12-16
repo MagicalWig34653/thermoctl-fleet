@@ -7,30 +7,28 @@ project_dir="$(cd "$db_scripts_dir/.." && pwd)"
 compose_dir="$project_dir/deploy/compose"
 
 # Settings live in ./.env in the project folder (server rulebook ENV-WURZEL,
-# COMPOSE). Until the next release the old deploy/compose/.env keeps working
-# with a hint; both files at once is ambiguous and stops. compose.yaml reads
-# the same file through FLEET_ENV_FILE.
-# Resolved on first use only: deploy/swarm/admin.sh sources this file for the
-# SQLite helpers and never touches Compose. Later calls reuse compose_env, so
-# the hint appears once per script run.
+# COMPOSE); compose.yaml reads the same file. A deploy/compose/.env from before
+# is not read any more, but stops the script: carrying on without it would look
+# like a new, empty installation.
+# Checked only when Compose is used: deploy/swarm/admin.sh sources this file for the
+# SQLite helpers and never touches Compose.
 compose_env=
 resolve_compose_env() {
-  [[ -z "$compose_env" ]] || return 0
   local env_file="$project_dir/.env" old_settings="$compose_dir/.env"
-  if [[ -e "$old_settings" ]]; then
+  if [[ -e "$old_settings" || -L "$old_settings" ]]; then
     if [[ -e "$env_file" ]]; then
       echo "Both $env_file and $old_settings exist. Only ./.env counts: reconcile and remove the old deploy/compose/.env." >&2
-      return 1
+    else
+      echo "deploy/compose/.env is not read any more. Move it, then run the same command again: cd $project_dir && mv deploy/compose/.env .env (docs/BETRIEB.md)." >&2
     fi
-    echo "Hinweis: settings read from $old_settings, bitte nach ./.env umziehen: cd $project_dir && mv deploy/compose/.env .env (docs/BETRIEB.md)." >&2
-    env_file=$old_settings
+    return 1
   fi
   compose_env=$env_file
 }
 
 compose() {
   resolve_compose_env || return 1
-  FLEET_ENV_FILE=$compose_env docker compose --env-file "$compose_env" -f "$compose_dir/compose.yaml" "$@"
+  docker compose --env-file "$compose_env" -f "$compose_dir/compose.yaml" "$@"
 }
 
 prepare_volume() {
