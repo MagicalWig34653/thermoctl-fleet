@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fleet import admin, server_settings
+from fleet import storage as storage_module
 from fleet.app import app
 from fleet.storage import Storage, create_storage, upgrade
 from fleet.totp_crypto import (
@@ -161,6 +162,8 @@ def test_a_malformed_previous_key_stops_the_start(
 ) -> None:
     _account(storage, "landlord", os.environ["FLEET_TOTP_KEY"])
     monkeypatch.setenv("FLEET_TOTP_KEY_PREVIOUS", "zu-kurz")
+    # Open this test's database, not one an earlier test left cached (dropped on a server).
+    monkeypatch.setattr(storage_module, "_storage_singleton", None)
     with pytest.raises(TotpKeyError, match="FLEET_TOTP_KEY_PREVIOUS"), TestClient(app):
         pass
 
