@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-17: Swarm-Test TOTP-Wechsel hängt nicht mehr vom Runner-Tempo ab (Karte 27519D64)
+
+`tools/swarm-e2e.sh` hält den Wechsel vor dem Umschlüsseln und vor dem letzten Rollout an, bis die Probe sich
+angemeldet hat (exportierte `docker`-Funktion, keine Änderung an `deploy/swarm`). Vorher fiel auf schnellen
+Runnern das Fenster „zwischen Umschlüsseln und Rollout“ leer aus (CI-Lauf 49881421243).
+
 ## 2026-12-17: Liste „Wohnungen“ färbt wie die Aufgabenliste (Karte 1C9ECCA2)
 
 Offene Speicher-, Batterie- und Empfangs-Aufgaben stehen in der Statusspalte beider Listen (Wohnungen und
