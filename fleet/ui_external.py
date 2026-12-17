@@ -38,7 +38,7 @@ from fleet.server_settings import (
     read_settings,
 )
 from fleet.storage import ExternalInstanceRecord, Storage, get_storage
-from fleet.ui_auth import AuthenticatedUiSession, check_csrf, has_permission, require_permission
+from fleet.ui_auth import AuthenticatedUiSession, has_permission, require_permission
 from fleet.ui_format import format_local_datetime, naive_utc, relative_duration
 from fleet.ui_routes import router, templates
 from fleet.ui_users_routes import MAX_ID
@@ -189,8 +189,6 @@ def _render(
         },
         status_code=status_code,
     )
-    # Pairing codes and connection state: never cached.
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -228,11 +226,6 @@ def _list_response(
     )
 
 
-def _check(authenticated: AuthenticatedUiSession, csrf_token: str) -> None:
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-
-
 @router.get("/external", response_class=HTMLResponse)
 def external_page(
     request: Request,
@@ -246,11 +239,9 @@ def external_page(
 def external_create(
     request: Request,
     name: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     clean = name.strip()
     error = None
     if not clean:
@@ -285,12 +276,10 @@ def external_create(
 @router.post("/external/{instance_id}/revoke")
 def external_revoke(
     instance_id: _InstanceIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     backup_storage: BackupBlobStorage = Depends(get_backup_storage),  # noqa: B008
 ) -> Response:
-    _check(authenticated, csrf_token)
     if storage.get_external_instance(instance_id) is None:
         raise HTTPException(status_code=404, detail="Instanz nicht gefunden.")
     # Already ended is fine: the page shows the same end state either way. Ending
@@ -367,11 +356,9 @@ def external_backups_page(
 @router.post("/external/{instance_id}/backups/request")
 def external_backup_request(
     instance_id: _InstanceIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_BACKUPS,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     _require_instance(storage, instance_id)
     if not storage.request_external_backup(instance_id, datetime.now(UTC)):
         raise HTTPException(
@@ -402,6 +389,5 @@ def external_backup_download(
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="external-{instance_id}-{backup_id}.age"',
-            "Cache-Control": "no-store",
         },
     )

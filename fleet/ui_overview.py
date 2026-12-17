@@ -122,8 +122,9 @@ _KIND_STORAGE_WEAR = "storage_wear"
 class InboxItem:
     """One row of the action inbox -- what, which apartment (or rollout),
     since when, and the one link that leads to the matching action.
-    `since_text` is `None` for a kind with no natural "since" (an
-    apartment's `battery_rounds` row has a reading, not an age)."""
+    For battery and radio rows `since_text` is the age of the reading
+    ("Stand vor …"), not the start of the problem ("seit …"); it is `None`
+    for a kind with neither."""
 
     kind: str
     title: str
@@ -216,7 +217,7 @@ def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
         title="Batterie schwach",
         subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.battery_percent} %",
         apartment_id=task.apartment_id,
-        since_text=task.last_contact_text,
+        since_text=f"Stand {task.last_contact_text}",
         action_label="Ansehen",
         action_href=_ansicht_href(task.apartment_id, ansicht="ueberblick"),
         stale_hint=task.stale_hint,
@@ -240,7 +241,7 @@ def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
         title="Schwacher Funkempfang",
         subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {reading}",
         apartment_id=task.apartment_id,
-        since_text=task.last_contact_text,
+        since_text=f"Stand {task.last_contact_text}",
         action_label="Zigbee-Netz ansehen",
         action_href=task.apartment_href if task.from_map else "/ui/funk",
         stale_hint=task.stale_hint,

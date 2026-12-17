@@ -6,6 +6,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-17: CSRF prüft die Anmelde-Abhängigkeit, `no-store` die Middleware (Karte 59E27F04)
+
+- Entscheidung: `require_ui_user` (und damit `require_permission`) verlangt bei jeder Anfrage außer GET/HEAD/OPTIONS das
+  Feld `csrf_token`; die Routen rufen keine Prüfung auf und haben keinen Parameter dafür. Die Seiten vor der Anmeldung
+  nutzen dieselbe Funktion `require_csrf` mit dem Cookie-Paar. `no-store` steht nur in `install_security_headers`:
+  alles unter `/ui` außer `/ui/static/`.
+- Grund: Eine Prüfung, die jede Route selbst aufruft, kann eine neue Route vergessen. Fehlt das Token, antworten alle
+  Routen gleich mit 403 (bisher 422, bei den Einstellungen mit eigenem Text).
+
 ## 2026-12-17: Die Liste „Wohnungen“ nimmt ihre Farbe aus der Aufgabenliste (Karte 1C9ECCA2)
 - Entscheidung: `build_apartments_list_view` bekommt den Posteingang von `build_overview`; die Farbe einer Aufgabe
   kommt aus `ui_portfolio.task_tone` (auch für die Gebäude). Es gewinnt das Schlimmere aus Zustand und Aufgabe, bei

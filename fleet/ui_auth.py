@@ -814,17 +814,25 @@ def delete_session(storage: Storage, raw_token: str) -> None:
 
 
 def check_csrf(expected: str, presented: str) -> bool:
-    """Constant-time comparison for the per-session CSRF token (P3.0
-    requirement: "checked (constant time) on every state-changing /ui
-    POST")."""
+    """Constant-time comparison for a CSRF token (P3.0 requirement: "checked
+    (constant time) on every state-changing /ui POST"). Compares bytes:
+    `compare_digest` raises `TypeError` for non-ASCII text."""
 
-    return hmac.compare_digest(expected, presented)
+    return hmac.compare_digest(expected.encode(), presented.encode())
+
+
+def require_csrf(expected: str | None, presented: object) -> None:
+    """The one CSRF verdict, for the session token and the pre-session cookie
+    pair alike: 403 unless `presented` is exactly `expected`."""
+
+    if not expected or not isinstance(presented, str) or not check_csrf(expected, presented):
+        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
 
 # -- FastAPI dependency ---------------------------------------------------------
 
 
-def require_ui_user(
+def _session_user(
     request: Request,
     session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
@@ -856,6 +864,21 @@ def require_ui_user(
     return authenticated
 
 
+async def require_ui_user(
+    request: Request,
+    authenticated: AuthenticatedUiSession = Depends(_session_user),  # noqa: B008
+) -> AuthenticatedUiSession:
+    """A valid session (`_session_user`) and, for every request that can
+    change something, the session's CSRF token in the form field
+    `csrf_token`. Checked here and not in the routes, so a new route cannot
+    forget it (`tests/test_ui_csrf_and_cache.py`)."""
+
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        form = await request.form()
+        require_csrf(authenticated.session.csrf_token, form.get("csrf_token"))
+    return authenticated
+
+
 def require_permission(permission: Permission) -> Callable[..., AuthenticatedUiSession]:
     """Dependency factory for a `/ui` route (F11): the logged-in user's role
     must grant `permission`, else 403. Permissions are read from the database
@@ -877,6 +900,8 @@ def require_permission(permission: Permission) -> Callable[..., AuthenticatedUiS
 __all__ = [
     "has_permission",
     "require_permission",
+    "require_csrf",
+    "require_ui_user",
     "AuthenticatedUiSession",
     "MIN_PASSWORD_LENGTH",
     "NewSession",

@@ -1,5 +1,17 @@
 # Status
 
+## 2026-12-17: „Stand vor …“ bei Batterie und Funkempfang (Karte CC603150)
+
+Übersicht und Aufgaben nennen bei „Batterie schwach“ und „Schwacher Funkempfang“ das Alter der Meldung als
+„Stand vor <Dauer>“; „vor 3 Min.“ las sich wie der Beginn des Problems. Störungen weiter „seit …“.
+Tests: `tests/test_ui_overview.py`.
+
+## 2026-12-17: CSRF-Prüfung und `no-store` je an einer Stelle (Karte 59E27F04)
+
+`fleet.ui_auth.require_ui_user` prüft bei jeder ändernden Anfrage das Formularfeld `csrf_token`; die Routen
+prüfen nicht mehr selbst. `Cache-Control: no-store` setzt nur noch die Middleware, für alles unter `/ui` außer
+`/ui/static/`. Ein fehlendes Token ergibt überall 403 (vorher 422). Tests: `tests/test_ui_csrf_and_cache.py`.
+
 ## 2026-12-17: Swarm-Test TOTP-Wechsel hängt nicht mehr vom Runner-Tempo ab (Karte 27519D64)
 
 `tools/swarm-e2e.sh` hält den Wechsel vor dem Umschlüsseln und vor dem letzten Rollout an, bis die Probe sich

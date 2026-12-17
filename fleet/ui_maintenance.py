@@ -37,7 +37,6 @@ from fleet.storage import Storage, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_auth import (
     AuthenticatedUiSession,
-    check_csrf,
     lockout_duration_s,
     lockout_threshold,
     lockout_window_s,
@@ -268,17 +267,11 @@ def _render(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
 def _hours(duration: timedelta) -> int:
     return int(duration.total_seconds() // 3600)
-
-
-def _require_csrf(authenticated: AuthenticatedUiSession, presented: str) -> None:
-    if not check_csrf(authenticated.session.csrf_token, presented):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
 
 @router.get("/maintenance", response_class=HTMLResponse)
@@ -301,12 +294,10 @@ def maintenance_grant_create(
     reason: str = Form(""),
     hours: str = Form(""),
     kind: str = Form("maintenance"),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
     signer: GrantSigner | None = Depends(get_grant_signer),  # noqa: B008
 ) -> Response:
-    _require_csrf(authenticated, csrf_token)
 
     def _error(message: str, status_code: int = 400, field: str | None = None) -> HTMLResponse:
         # Everything as sent, so a refusal never silently changes or empties
@@ -382,11 +373,9 @@ def maintenance_grant_create(
 @router.post("/maintenance/grants/{grant_id}/revoke")
 def maintenance_grant_revoke(
     grant_id: str,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
-    _require_csrf(authenticated, csrf_token)
     if not MaintenanceStore(storage).revoke_grant(
         grant_id, authenticated.user.username, datetime.now(UTC)
     ):
@@ -398,14 +387,12 @@ def maintenance_grant_revoke(
 def maintenance_token_create(
     request: Request,
     totp_code: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> HTMLResponse:
     """A fresh second factor for every token: the TOTP step is consumed like a
     login (`record_ui_login_success`), so a code seen once cannot mint a token."""
 
-    _require_csrf(authenticated, csrf_token)
     now = datetime.now(UTC)
     user = authenticated.user
     failure = "Der Code aus der Authenticator-App stimmt nicht. Kein Token erstellt."
@@ -433,11 +420,9 @@ def maintenance_token_create(
 @router.post("/maintenance/tokens/{token_id}/revoke")
 def maintenance_token_revoke(
     token_id: int,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
-    _require_csrf(authenticated, csrf_token)
     if not MaintenanceStore(storage).revoke_token(
         token_id, authenticated.user.id, datetime.now(UTC)
     ):

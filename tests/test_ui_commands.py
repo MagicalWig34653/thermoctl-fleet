@@ -257,7 +257,7 @@ def test_confirm_post_missing_csrf_is_403(
         data={"reason": "Testlauf"},
     )
 
-    assert response.status_code == 422  # csrf_token is a required Form field
+    assert response.status_code == 403
 
 
 def test_confirm_post_wrong_csrf_is_403(

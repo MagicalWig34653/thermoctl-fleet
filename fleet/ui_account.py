@@ -26,7 +26,6 @@ from fleet.ui_auth import (
     MIN_PASSWORD_LENGTH,
     AuthenticatedUiSession,
     _verify_password,
-    check_csrf,
     generate_totp_secret,
     hash_password,
     ip_throttle_duration_s,
@@ -44,7 +43,6 @@ from fleet.ui_routes import _clear_session_cookie, router, templates
 
 _Account = Annotated[AuthenticatedUiSession, Depends(require_ui_user)]
 _Db = Annotated[Storage, Depends(get_storage)]
-_Csrf = Annotated[str, Form()]
 _TOTP = Annotated[str, Form(max_length=12)]
 _Password = Annotated[str, Form(max_length=1024)]
 _Challenge = Annotated[int | None, Form(ge=1, le=2**31 - 1)]
@@ -60,11 +58,6 @@ _NOTICE = {
     "passkey_added": ("Passkey hinzugefügt.", "passkeys"),
     "passkey_removed": ("Passkey entfernt.", "passkeys"),
 }
-
-
-def _csrf(account: AuthenticatedUiSession, token: str) -> None:
-    if not check_csrf(account.session.csrf_token, token):
-        raise HTTPException(403, "Invalid or missing CSRF token.")
 
 
 def recently_confirmed(account: AuthenticatedUiSession, now: datetime) -> bool:
@@ -160,7 +153,6 @@ def _render(
             "min_password_length": MIN_PASSWORD_LENGTH,
         },
         status_code=status,
-        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -186,11 +178,9 @@ def account_profile(
     request: Request,
     account: _Account,
     database: _Db,
-    csrf_token: _Csrf,
     display_name: Annotated[str, Form(max_length=120)] = "",
     email: Annotated[str, Form(max_length=254)] = "",
 ) -> Response:
-    _csrf(account, csrf_token)
     display_name, email = display_name.strip(), email.strip()
     try:
         if email:
@@ -293,13 +283,11 @@ def account_reauth(
     request: Request,
     account: _Account,
     database: _Db,
-    csrf_token: _Csrf,
     password: _Password = "",
     totp_code: _TOTP = "",
     webauthn_assertion: _Assertion = "",
     webauthn_challenge_id: _Challenge = None,
 ) -> Response:
-    _csrf(account, csrf_token)
     now = datetime.now(UTC)
     error, status = _check_identity(
         database,
@@ -327,8 +315,7 @@ def account_reauth(
 
 
 @router.post("/account/reauth/passkey")
-def account_reauth_passkey(account: _Account, database: _Db, csrf_token: _Csrf) -> Response:
-    _csrf(account, csrf_token)
+def account_reauth_passkey(account: _Account, database: _Db) -> Response:
     if not webauthn_auth.is_configured(database):
         raise HTTPException(404, "Passkeys sind noch nicht eingerichtet.")
     now = datetime.now(UTC)
@@ -343,7 +330,7 @@ def account_reauth_passkey(account: _Account, database: _Db, csrf_token: _Csrf) 
         now,
         purpose=webauthn_auth.REAUTHENTICATION_PURPOSE,
     )
-    return JSONResponse(json.loads(options), headers={"Cache-Control": "no-store"})
+    return JSONResponse(json.loads(options))
 
 
 @router.post("/account/password", response_class=HTMLResponse)
@@ -351,7 +338,6 @@ def account_password(
     request: Request,
     account: _Account,
     database: _Db,
-    csrf_token: _Csrf,
     old_password: _Password = "",
     new_password: _Password = "",
     new_password_again: _Password = "",
@@ -359,7 +345,6 @@ def account_password(
     webauthn_assertion: _Assertion = "",
     webauthn_challenge_id: _Challenge = None,
 ) -> Response:
-    _csrf(account, csrf_token)
     if len(new_password) < MIN_PASSWORD_LENGTH or new_password != new_password_again:
         return _render(
             request,
@@ -434,9 +419,7 @@ def account_totp_start(
     request: Request,
     account: _Account,
     database: _Db,
-    csrf_token: _Csrf,
 ) -> Response:
-    _csrf(account, csrf_token)
     now = datetime.now(UTC)
     if not recently_confirmed(account, now):
         return _needs_confirmation(request, account, database)
@@ -467,7 +450,7 @@ def account_totp_qr(account: _Account) -> Response:
         kind="png",
         scale=4,
     )
-    return Response(image.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+    return Response(image.getvalue(), media_type="image/png")
 
 
 @router.post("/account/totp/confirm", response_class=HTMLResponse)
@@ -475,10 +458,8 @@ def account_totp_confirm(
     request: Request,
     account: _Account,
     database: _Db,
-    csrf_token: _Csrf,
     totp_code: _TOTP,
 ) -> Response:
-    _csrf(account, csrf_token)
     now = datetime.now(UTC)
     if not recently_confirmed(account, now):
         return _needs_confirmation(request, account, database)
@@ -530,8 +511,7 @@ def account_totp_confirm(
 
 
 @router.post("/account/totp/cancel")
-def account_totp_cancel(account: _Account, database: _Db, csrf_token: _Csrf) -> Response:
-    _csrf(account, csrf_token)
+def account_totp_cancel(account: _Account, database: _Db) -> Response:
     database.stage_ui_totp(
         account.user.id,
         account.session.id,
@@ -546,10 +526,8 @@ def account_devices_revoke(
     request: Request,
     account: _Account,
     database: _Db,
-    csrf_token: _Csrf,
     session_id: Annotated[int | None, Form(ge=1, le=2**31 - 1)] = None,
 ) -> Response:
-    _csrf(account, csrf_token)
     if session_id is None:
         database.revoke_ui_sessions(account.user.id, session_id=account.session.id, others=True)
         return _back("others", "geraete")
