@@ -94,7 +94,7 @@ from fleet.ui_auth import (
     webauthn_begin_throttle_threshold,
 )
 from fleet.ui_format import display_timezone, format_local_datetime
-from fleet.ui_house import build_house_overview, place_text, status_tone
+from fleet.ui_house import place_text, status_tone
 from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,
@@ -942,7 +942,9 @@ def index(
     overview = build_overview(storage, now)
     remember_overview(request, overview, now)
     list_view = (
-        build_apartments_list_view(overview.tiles, query="", property_filter="", state_filter="")
+        build_apartments_list_view(
+            overview.tiles, overview.inbox, query="", property_filter="", state_filter=""
+        )
         if ansicht == "liste"
         else None
     )
@@ -1025,14 +1027,16 @@ def apartments_list(
 ) -> HTMLResponse:
     """"Wohnungen" (UI-redesign stage 2, information-architecture area 2)
     -- a searchable (`?q=`), filterable (`?property=`, `?state=`) flat list
-    of every apartment, reusing `fleet.ui_house.build_house_overview`'s
-    already-sorted tiles (see `fleet.ui_apartments_list`'s own docstring).
+    of every apartment, reusing `fleet.ui_overview.build_overview`
+    sorted tiles and task list (see `fleet.ui_apartments_list`'s own docstring).
     Every filter is a plain `GET` query parameter -- this page works
     without JavaScript, a plain `<form method="get">` round-trips exactly
     these three parameters."""
 
-    tiles = build_house_overview(storage, datetime.now(UTC))
-    view = build_apartments_list_view(tiles, query=q, property_filter=property, state_filter=state)
+    overview = build_overview(storage, datetime.now(UTC))
+    view = build_apartments_list_view(
+        overview.tiles, overview.inbox, query=q, property_filter=property, state_filter=state
+    )
     response = templates.TemplateResponse(
         request,
         "apartments_list.html",

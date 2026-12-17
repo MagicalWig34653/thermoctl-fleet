@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-17: Liste „Wohnungen“ färbt wie die Aufgabenliste (Karte 1C9ECCA2)
+
+Offene Speicher-, Batterie- und Empfangs-Aufgaben stehen in der Statusspalte beider Listen (Wohnungen und
+Übersicht, Ansicht Liste) in der Farbe der Aufgabenliste. Ein mindestens so schlimmer Zustand (Alarm, Störung,
+veraltete Version) behält seinen Wortlaut. Der Filter „In Ordnung“ zeigt nur Zeilen ohne offene Aufgabe.
+
 ## 2026-12-16: Gebäudeschild zählt wie die Aufgabenliste (Karte 5445E825, Nachforderung)
 
 Das Schild zählt jetzt die Zeilen der Aufgabenliste, rot und gelb zusammen („! 3 Aufgaben offen“);
