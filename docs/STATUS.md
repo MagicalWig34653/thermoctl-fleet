@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-17: „Stand vor …“ bei Batterie und Funkempfang (Karte CC603150)
+
+Übersicht und Aufgaben nennen bei „Batterie schwach“ und „Schwacher Funkempfang“ das Alter der Meldung als
+„Stand vor <Dauer>“; „vor 3 Min.“ las sich wie der Beginn des Problems. Störungen weiter „seit …“.
+Tests: `tests/test_ui_overview.py`.
+
 ## 2026-12-17: CSRF-Prüfung und `no-store` je an einer Stelle (Karte 59E27F04)
 
 `fleet.ui_auth.require_ui_user` prüft bei jeder ändernden Anfrage das Formularfeld `csrf_token`; die Routen

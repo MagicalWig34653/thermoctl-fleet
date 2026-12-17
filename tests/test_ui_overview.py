@@ -42,6 +42,7 @@ def _make_heartbeat(
     agent_version: str = "0.1.0",
     protocol_version: int = PROTOCOL_VERSION,
     weakest_battery_percent: int = 62,
+    worst_signal_quality: int = 47,
     open_faults: list[dict[str, str]] | None = None,
 ) -> Heartbeat:
     return Heartbeat.model_validate(
@@ -60,7 +61,7 @@ def _make_heartbeat(
             "devices": {
                 "zigbee_bridge": "connected",
                 "weakest_battery_percent": weakest_battery_percent,
-                "worst_signal_quality": 47,
+                "worst_signal_quality": worst_signal_quality,
                 "silent_devices": 0,
             },
             "system": {
@@ -167,6 +168,32 @@ def test_battery_item_links_to_the_apartment(storage: Storage) -> None:
     battery_items = [item for item in overview.inbox if item.kind == "battery"]
     assert len(battery_items) == 1
     assert "5" in battery_items[0].subtitle
+
+
+def test_battery_and_weak_signal_name_the_age_of_the_reading(storage: Storage) -> None:
+    """"vor 3 Min." alone reads like the start of the problem (CC603150): it
+    is the age of the last report, while a fault really is open "seit" then."""
+
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    fault = {"kind": "sensor_fault", "zone": "Bad", "since": BASE_TIME.isoformat()}
+    now = BASE_TIME + timedelta(hours=6)
+    storage.save_heartbeat(
+        APARTMENT_A,
+        _make_heartbeat(
+            APARTMENT_A,
+            sent_at=now - timedelta(minutes=3),
+            weakest_battery_percent=5,
+            worst_signal_quality=12,
+            open_faults=[fault],
+        ),
+        now - timedelta(minutes=3),
+    )
+
+    ages = {item.kind: item.since_text for item in build_overview(storage, now).inbox}
+
+    assert ages["battery"] == "Stand vor 3 Min."
+    assert ages["weak_signal"] == "Stand vor 3 Min."
+    assert ages["fault"] == "seit 6 Std."
 
 
 def test_red_items_come_before_amber_ones_whatever_their_kind(storage: Storage) -> None:
@@ -390,6 +417,33 @@ def test_overview_shows_inbox_item_with_primary_action(
     assert "✓ Alles in Ordnung" not in response.text
     expected_href = f'href="/ui/apartments/{quote(APARTMENT_A, safe="")}?ansicht=ueberblick"'
     assert expected_href in response.text
+
+
+@pytest.mark.parametrize("page", ["/ui/", "/ui/tasks"])
+def test_overview_and_tasks_show_the_age_of_the_reading(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    page: str,
+) -> None:
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    reported = datetime.now(UTC) - timedelta(minutes=3)
+    storage.save_heartbeat(
+        APARTMENT_A,
+        _make_heartbeat(
+            APARTMENT_A, sent_at=reported, weakest_battery_percent=5, worst_signal_quality=12
+        ),
+        reported,
+    )
+
+    _login(client, password, totp_secret)
+    response = client.get(page)
+
+    assert response.status_code == 200
+    assert "Batterie schwach" in response.text and "Schwacher Funkempfang" in response.text
+    assert response.text.count('<span class="issue-when">Stand vor 3 Min.</span>') == 2
 
 
 def test_overview_empty_inbox_is_a_calm_confirmation(
