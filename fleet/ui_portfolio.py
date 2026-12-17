@@ -39,7 +39,7 @@ _UNREACHABLE_STATUSES = frozenset({"alarm", "unreachable", "never_reported"})
 
 _MAX_WINDOWS_PER_ROW = 4
 # Window colours, worst last.
-_TONE_RANK = {"": 0, "warn": 1, "error": 2}
+TONE_RANK = {"": 0, "warn": 1, "error": 2}
 _HOUSE_VARIANTS = ("", "two", "three")
 
 
@@ -84,6 +84,12 @@ class BuildingCard:
     segments: list[str]  # one CSS modifier per apartment, for the status bar
 
 
+def task_tone(item: InboxItem) -> str:
+    """The colour of a row of the task list."""
+
+    return "warn" if item.warn else "error"
+
+
 def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
     """One apartment as a window: as bad as its worst row in the task list or
     its own status, whichever is worse (card 5445E825). A never reported
@@ -93,7 +99,7 @@ def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
     floor = f", {tile.floor}" if tile.floor else ""
     own_state = "warn" if tile.status == "never_reported" else status_tone(tile.status)
     task_state = max(
-        ("warn" if t.warn else "error" for t in tasks), key=_TONE_RANK.__getitem__, default=""
+        (task_tone(t) for t in tasks), key=TONE_RANK.__getitem__, default=""
     )
     titles = list(dict.fromkeys(t.title for t in tasks))
     # The status is named unless one of the rows is about it (a fresh or
@@ -103,7 +109,7 @@ def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
         titles.insert(0, tile.status_label)
     return WindowView(
         href=apartment_href(tile.apartment_id),
-        state=max(own_state, task_state, key=_TONE_RANK.__getitem__),
+        state=max(own_state, task_state, key=TONE_RANK.__getitem__),
         label=f"{name}{floor}: {', '.join(titles)}",
     )
 

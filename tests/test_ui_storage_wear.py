@@ -262,7 +262,7 @@ def test_list_row_carries_the_storage_light(
 
     storage.save_heartbeat(APARTMENT, _with_storage(report), NOW)
     view = build_apartments_list_view(
-        build_house_overview(storage, NOW), query="", property_filter="", state_filter=""
+        build_house_overview(storage, NOW), [], query="", property_filter="", state_filter=""
     )
     [row] = view.rows
     assert (row.storage_label, row.storage_tone) == (label, tone)
@@ -273,7 +273,7 @@ def test_list_row_of_a_never_reporting_apartment(storage: Storage) -> None:
     from fleet.ui_house import build_house_overview
 
     view = build_apartments_list_view(
-        build_house_overview(storage, NOW), query="", property_filter="", state_filter=""
+        build_house_overview(storage, NOW), [], query="", property_filter="", state_filter=""
     )
     [row] = view.rows
     assert (row.storage_label, row.storage_tone) == ("Nicht gemeldet", "gray")

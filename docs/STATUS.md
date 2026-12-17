@@ -1,5 +1,17 @@
 # Status
 
+## 2026-12-17: Swarm-Test TOTP-Wechsel hängt nicht mehr vom Runner-Tempo ab (Karte 27519D64)
+
+`tools/swarm-e2e.sh` hält den Wechsel vor dem Umschlüsseln und vor dem letzten Rollout an, bis die Probe sich
+angemeldet hat (exportierte `docker`-Funktion, keine Änderung an `deploy/swarm`). Vorher fiel auf schnellen
+Runnern das Fenster „zwischen Umschlüsseln und Rollout“ leer aus (CI-Lauf 49881421243).
+
+## 2026-12-17: Liste „Wohnungen“ färbt wie die Aufgabenliste (Karte 1C9ECCA2)
+
+Offene Speicher-, Batterie- und Empfangs-Aufgaben stehen in der Statusspalte beider Listen (Wohnungen und
+Übersicht, Ansicht Liste) in der Farbe der Aufgabenliste. Ein mindestens so schlimmer Zustand (Alarm, Störung,
+veraltete Version) behält seinen Wortlaut. Der Filter „In Ordnung“ zeigt nur Zeilen ohne offene Aufgabe.
+
 ## 2026-12-16: Gebäudeschild zählt wie die Aufgabenliste (Karte 5445E825, Nachforderung)
 
 Das Schild zählt jetzt die Zeilen der Aufgabenliste, rot und gelb zusammen („! 3 Aufgaben offen“);

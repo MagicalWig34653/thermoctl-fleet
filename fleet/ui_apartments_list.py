@@ -1,9 +1,8 @@
 """"Wohnungen" -- the fleet UI's searchable/filterable apartment list
 (UI-redesign stage 2, information-architecture area 2).
 
-Reuses `fleet.ui_house.build_house_overview`'s already-sorted, already
-German-rendered tiles -- same reasoning as `fleet.ui_overview`: no second
-derivation of the underlying heartbeat/alarm data, only a different
+Reuses the tiles and the task list of `fleet.ui_overview.build_overview`: no
+second derivation of the underlying heartbeat/alarm data, only a different
 presentation (a flat, filterable table instead of the building visual) of
 the same `ApartmentTile` rows.
 
@@ -18,13 +17,19 @@ brief) -- none exists yet in this change, so none is claimed here.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fleet.ui_house import ApartmentTile, status_tone
 from fleet.ui_inventory import apartment_href
+from fleet.ui_overview import InboxItem
+from fleet.ui_portfolio import TONE_RANK, task_tone
 
 _STORAGE_FILTER = "storage"
 _STORAGE_FINDING_TONES = ("warn", "error")
+
+# Task list kinds that have no tile status of their own, so the row names them.
+_ROW_TASK_KINDS = ("storage_wear", "battery", "weak_signal")
 
 _STATE_FILTER_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
@@ -85,21 +90,29 @@ class ApartmentsListView:
     total_count: int
 
 
-def _row(tile: ApartmentTile) -> ApartmentRow:
-    # "✓ In Ordnung" beside a red storage badge contradicted itself (round 3,
-    # B4): an otherwise fine row names the storage finding instead, in its tone.
-    # A worse status (alarm, fault, outdated) keeps its own words.
-    storage_finding = tile.status == "ok" and tile.storage_tone in _STORAGE_FINDING_TONES
+def _row(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> ApartmentRow:
+    # An open task colours the row like the task list does (card 1C9ECCA2); a
+    # status at least as bad (alarm, fault, outdated) keeps its own words.
+    # `tasks` is in the list's order (red first), so `max` picks the first worst.
+    label, tone = tile.status_label, status_tone(tile.status)
+    open_tasks = [t for t in tasks if t.kind in _ROW_TASK_KINDS]
+    if open_tasks:
+        worst = max(open_tasks, key=lambda t: TONE_RANK[task_tone(t)])
+        if TONE_RANK[task_tone(worst)] > TONE_RANK[tone]:
+            # "✓ In Ordnung" beside a red storage badge contradicted itself
+            # (card 027AE586, B4).
+            label = "Datenträger prüfen" if worst.kind == "storage_wear" else worst.title
+            tone = task_tone(worst)
     return ApartmentRow(
         apartment_id=tile.apartment_id,
         href=apartment_href(tile.apartment_id),
         label=tile.label,
         status=tile.status,
-        status_label="Datenträger prüfen" if storage_finding else tile.status_label,
+        status_label=label,
         property_name=tile.property_name,
         last_contact_text=tile.last_contact_text,
         floor=tile.floor,
-        tone=tile.storage_tone if storage_finding else status_tone(tile.status),
+        tone=tone,
         # Same rule as the panel's "veraltet": only while the absence alarm is
         # open, and only for a light that shows values (round 3, B5).
         storage_label=(
@@ -121,14 +134,15 @@ def _matches_query(tile: ApartmentTile, query: str) -> bool:
 
 def build_apartments_list_view(
     tiles: list[ApartmentTile],
+    tasks: Sequence[InboxItem],
     *,
     query: str,
     property_filter: str,
     state_filter: str,
 ) -> ApartmentsListView:
     """Filters and renders `tiles` (already built by
-    `fleet.ui_house.build_house_overview` -- the caller, `fleet/ui_routes
-    .py::apartments_list`, passes `now`-dependent data in, this function
+    `fleet.ui_overview.build_overview`, which also yields `tasks`, its inbox
+    -- the caller passes `now`-dependent data in, this function
     itself never touches a clock) for "Wohnungen".
 
     `property_filter`/`state_filter` are the raw `?property=`/`?state=`
@@ -140,6 +154,11 @@ def build_apartments_list_view(
     `fleet.ui_inventory.build_inventory_view`'s own `device_filter`
     already follows.
     """
+
+    tasks_by_apartment: dict[str, list[InboxItem]] = {}
+    for item in tasks:
+        if item.apartment_id is not None:
+            tasks_by_apartment.setdefault(item.apartment_id, []).append(item)
 
     property_values: dict[str, str] = {}
     for tile in tiles:
@@ -158,6 +177,9 @@ def build_apartments_list_view(
         filtered = [tile for tile in filtered if tile.storage_tone in _STORAGE_FINDING_TONES]
     elif state_filter:
         filtered = [tile for tile in filtered if tile.status == state_filter]
+    rows = [_row(tile, tasks_by_apartment.get(tile.apartment_id, [])) for tile in filtered]
+    if state_filter == "ok":  # not a row that now names an open task
+        rows = [row for row in rows if not row.tone]
 
     property_options = [
         PropertyOption(value="", label="Alle Liegenschaften", selected=property_filter == "")
@@ -172,7 +194,7 @@ def build_apartments_list_view(
         state_options.append(StateOption(value=value, label=label, selected=state_filter == value))
 
     return ApartmentsListView(
-        rows=[_row(tile) for tile in filtered],
+        rows=rows,
         query=query,
         property_options=property_options,
         state_options=state_options,

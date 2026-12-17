@@ -19,7 +19,8 @@ from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_apartments_list import build_apartments_list_view
 from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_house import ApartmentTile, build_house_overview
-from protocol import Heartbeat
+from fleet.ui_overview import InboxItem, build_overview
+from protocol import PROTOCOL_VERSION, Heartbeat
 from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
@@ -89,7 +90,7 @@ def test_no_filter_returns_every_apartment(storage: Storage) -> None:
     set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
-    view = build_apartments_list_view(tiles, query="", property_filter="", state_filter="")
+    view = build_apartments_list_view(tiles, [], query="", property_filter="", state_filter="")
 
     assert {row.apartment_id for row in view.rows} == {APARTMENT_A, APARTMENT_B}
     assert view.total_count == 2
@@ -101,7 +102,7 @@ def test_query_matches_apartment_id_case_insensitively(storage: Storage) -> None
     set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
-    view = build_apartments_list_view(tiles, query="A03", property_filter="", state_filter="")
+    view = build_apartments_list_view(tiles, [], query="A03", property_filter="", state_filter="")
 
     assert [row.apartment_id for row in view.rows] == [APARTMENT_A]
 
@@ -113,7 +114,7 @@ def test_query_matches_property_name(storage: Storage) -> None:
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
-        tiles, query="Beispielweg", property_filter="", state_filter=""
+        tiles, [], query="Beispielweg", property_filter="", state_filter=""
     )
 
     assert [row.apartment_id for row in view.rows] == [APARTMENT_B]
@@ -126,7 +127,7 @@ def test_property_filter_narrows_to_one_property(storage: Storage) -> None:
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
-        tiles, query="", property_filter=str(property_a_id), state_filter=""
+        tiles, [], query="", property_filter=str(property_a_id), state_filter=""
     )
 
     assert [row.apartment_id for row in view.rows] == [APARTMENT_A]
@@ -140,7 +141,7 @@ def test_state_filter_narrows_to_matching_status(storage: Storage) -> None:
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
-        tiles, query="", property_filter="", state_filter="never_reported"
+        tiles, [], query="", property_filter="", state_filter="never_reported"
     )
 
     assert [row.apartment_id for row in view.rows] == [APARTMENT_B]
@@ -155,32 +156,89 @@ def _tile_with(storage: Storage, *, status: str, storage_tone: str) -> Apartment
     )
 
 
-@pytest.mark.parametrize("tone", ["warn", "error"])
-def test_a_storage_finding_replaces_in_ordnung_as_the_row_status(
-    storage: Storage, tone: str
+def _task(kind: str, title: str, *, warn: bool) -> InboxItem:
+    return InboxItem(
+        kind=kind, title=title, subtitle="", since_text=None, action_label="", action_href="",
+        warn=warn, apartment_id=APARTMENT_A,
+    )
+
+
+@pytest.mark.parametrize(("task", "label", "tone"), [
+    (_task("storage_wear", "Datenbereich wird knapp", warn=True), "Datenträger prüfen", "warn"),
+    (_task("storage_wear", "Datenbereich fast voll", warn=False), "Datenträger prüfen", "error"),
+    (_task("battery", "Batterie schwach", warn=True), "Batterie schwach", "warn"),
+    (_task("weak_signal", "Schwacher Funkempfang", warn=True), "Schwacher Funkempfang", "warn"),
+])
+def test_an_open_task_colours_a_fine_row_like_the_task_list(
+    storage: Storage, task: InboxItem, label: str, tone: str
 ) -> None:
-    # Acceptance check round 3, B4: "✓ In Ordnung" beside a red storage badge
-    # contradicted itself. An otherwise fine row now says what to look at.
-    tile = _tile_with(storage, status="ok", storage_tone=tone)
+    tile = _tile_with(storage, status="ok", storage_tone="")
 
     (row,) = build_apartments_list_view(
-        [tile], query="", property_filter="", state_filter=""
+        [tile], [task], query="", property_filter="", state_filter=""
     ).rows
 
-    assert (row.status_label, row.tone) == ("Datenträger prüfen", tone)
+    assert (row.status_label, row.tone) == (label, tone)
 
 
-@pytest.mark.parametrize(("status", "tone"), [("ok", "gray"), ("ok", ""), ("fault", "error")])
-def test_the_row_status_stays_when_storage_is_fine_or_something_worse_is_open(
-    storage: Storage, status: str, tone: str
+@pytest.mark.parametrize(("status", "warn", "label", "tone"), [
+    # Something at least as bad keeps its own words.
+    ("fault", False, None, "error"),
+    ("outdated", True, None, "warn"),
+    # A red task outranks the amber "outdated".
+    ("outdated", False, "Datenträger prüfen", "error"),
+])
+def test_the_row_shows_whatever_is_worse_status_or_task(
+    storage: Storage, status: str, warn: bool, label: str | None, tone: str
 ) -> None:
-    tile = _tile_with(storage, status=status, storage_tone=tone)
+    tile = _tile_with(storage, status=status, storage_tone="")
+    task = _task("storage_wear", "Datenbereich", warn=warn)
 
     (row,) = build_apartments_list_view(
-        [tile], query="", property_filter="", state_filter=""
+        [tile], [task], query="", property_filter="", state_filter=""
     ).rows
 
-    assert row.status_label == tile.status_label
+    assert (row.status_label, row.tone) == (label or tile.status_label, tone)
+
+
+def test_the_in_ordnung_filter_leaves_out_a_row_with_an_open_task(storage: Storage) -> None:
+    tile = _tile_with(storage, status="ok", storage_tone="")
+
+    view = build_apartments_list_view(
+        [tile], [_task("battery", "Batterie schwach", warn=True)],
+        query="", property_filter="", state_filter="ok",
+    )
+
+    assert view.rows == []
+
+
+@pytest.mark.parametrize(("devices", "label"), [
+    ({"weakest_battery_percent": 8, "worst_signal_quality": 80}, "Batterie schwach"),
+    ({"weakest_battery_percent": 90, "worst_signal_quality": 12}, "Schwacher Funkempfang"),
+])
+@pytest.mark.parametrize("url", ["/ui/apartments", "/ui/?ansicht=liste"])
+def test_both_lists_show_the_task_list_colour(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int,
+    devices: dict[str, object], label: str, url: str,
+) -> None:
+    """Real heartbeat, real task list, both rendered lists (card 1C9ECCA2)."""
+
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    now = datetime.now(UTC)
+    heartbeat = _make_heartbeat(
+        APARTMENT_A, sent_at=now, protocol_version=PROTOCOL_VERSION,
+        devices={"zigbee_bridge": "connected", "silent_devices": 0, **devices},
+    )
+    storage.save_heartbeat(APARTMENT_A, heartbeat, now)
+    (item,) = [i for i in build_overview(storage, now).inbox if i.title == label]
+    assert item.warn
+
+    _login(client, password, totp_secret)
+    html = client.get(url).text
+
+    cell = html.split('class="status-cell">')[1].split("</td>")[0]
+    assert 'class="badge warn"' in cell
+    assert label in cell
 
 
 @pytest.mark.parametrize(("status", "tone", "label"), [
@@ -196,7 +254,7 @@ def test_the_storage_light_of_a_silent_station_is_marked_stale(
     tile = replace(tile, storage_label="In Ordnung")
 
     (row,) = build_apartments_list_view(
-        [tile], query="", property_filter="", state_filter=""
+        [tile], [], query="", property_filter="", state_filter=""
     ).rows
 
     assert row.storage_label == label
@@ -211,7 +269,9 @@ def test_state_filter_finds_every_storage_finding_whatever_the_status(storage: S
         replace(fine, apartment_id="d-gray", storage_tone="gray"),
     ]
 
-    view = build_apartments_list_view(tiles, query="", property_filter="", state_filter="storage")
+    view = build_apartments_list_view(
+        tiles, [], query="", property_filter="", state_filter="storage"
+    )
 
     assert [row.apartment_id for row in view.rows] == ["a-red", "b-fault-yellow"]
     assert ("storage", "Datenträger prüfen") in [
@@ -225,7 +285,7 @@ def test_unknown_filter_value_yields_an_empty_result_not_an_error(storage: Stora
     tiles = build_house_overview(storage, BASE_TIME)
 
     view = build_apartments_list_view(
-        tiles, query="", property_filter="does-not-exist", state_filter=""
+        tiles, [], query="", property_filter="does-not-exist", state_filter=""
     )
 
     assert view.rows == []
@@ -237,7 +297,7 @@ def test_property_options_list_every_property_once(storage: Storage) -> None:
     set_apartment_token(storage, APARTMENT_B, secrets.token_urlsafe(32))
     tiles = build_house_overview(storage, BASE_TIME)
 
-    view = build_apartments_list_view(tiles, query="", property_filter="", state_filter="")
+    view = build_apartments_list_view(tiles, [], query="", property_filter="", state_filter="")
 
     labels = {option.label for option in view.property_options}
     assert "Musterstraße" in labels
@@ -248,7 +308,7 @@ def test_property_options_list_every_property_once(storage: Storage) -> None:
 def test_empty_fleet_has_no_rows_and_no_property_options_beyond_the_default(
     storage: Storage,
 ) -> None:
-    view = build_apartments_list_view([], query="", property_filter="", state_filter="")
+    view = build_apartments_list_view([], [], query="", property_filter="", state_filter="")
 
     assert view.rows == []
     assert view.total_count == 0

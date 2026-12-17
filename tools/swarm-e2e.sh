@@ -345,11 +345,41 @@ chmod 644 "$work/probe.py" "$work/probe.in" "$work/tls.crt"
 docker create --name "$probe" --pull never --add-host "fleet.test:$proxy_ip" --entrypoint python "$base" /tmp/probe.py >/dev/null
 for file in probe.py probe.in tls.crt; do docker cp "$work/$file" "$probe:/tmp/$file"; done
 docker start "$probe" >/dev/null
-sleep 6
+# Each time window below is held open until the probe has signed in inside it, so the result does not depend on how fast
+# the runner is: the scripts' own docker calls wait right before re-encrypting and right before the final rollout.
+wait_for_login() { # [SECONDS] -> a good sign-in later than now plus SECONDS
+  local since
+  since=$(date +%s)
+  for _ in $(seq 120); do
+    command docker logs "$probe" 2>/dev/null |
+      awk -v after=$(( since + ${1:-2} )) '$2 == "ok" && $1 > after { found = 1 } END { exit !found }' && return 0
+    sleep 1
+  done
+  echo 'Die Probe konnte sich nicht anmelden' >&2
+  return 1
+}
+docker() {
+  if [[ "$*" == *rotate-totp-key* ]]; then
+    wait_for_login || return 1
+    command docker "$@" || return
+    : > "$work/rekeyed"
+    return 0
+  fi
+  if [[ "${1:-} ${2:-}" == 'stack deploy' && -e "$work/rekeyed" ]]; then
+    wait_for_login || return 1
+    rm "$work/rekeyed"
+  fi
+  command docker "$@"
+}
+export probe work
+export -f docker wait_for_login
+wait_for_login
+sleep 1
 rotation_started=$(date +%s)
 "$swarm/settings.sh" --rotate FLEET_TOTP_KEY --yes 2>&1 |
   while IFS= read -r line; do printf '%s %s\n' "$(date +%s)" "$line"; done | tee "$work/rotate.log"
-sleep 6
+wait_for_login 6
+unset -f docker
 docker exec "$probe" python -c 'open("/tmp/stop", "w")'
 docker wait "$probe" >/dev/null
 docker logs "$probe" > "$work/probe.log" 2>&1

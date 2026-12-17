@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-17: Die Liste „Wohnungen“ nimmt ihre Farbe aus der Aufgabenliste (Karte 1C9ECCA2)
+- Entscheidung: `build_apartments_list_view` bekommt den Posteingang von `build_overview`; die Farbe einer Aufgabe
+  kommt aus `ui_portfolio.task_tone` (auch für die Gebäude). Es gewinnt das Schlimmere aus Zustand und Aufgabe, bei
+  Gleichstand der Zustand. Die frühere Sonderregel aus der Speicher-Ampel entfällt.
+- Grund: eine Rechnung für Aufgabenliste, Gebäude und Wohnungsliste.
+
 ## 2026-12-16: Lesewege nur für Tests liegen in `tests/conftest.py` (Karte AA27C39B)
 - Entscheidung: `list_events`, `list_heartbeats` und `list_audit_log_for_entity` sind Hilfen in `tests/conftest.py`. Statt `get_apartment_label` nutzen Tests `get_apartment(...).label`. `_DIAGNOSTIC_BUNDLE_STATUS` entfällt.
 - Grund: Folgt „Testabkürzungen stehen in `tests/conftest.py`“ (2602650B); der Betrieb liest über seine eigenen Wege.
