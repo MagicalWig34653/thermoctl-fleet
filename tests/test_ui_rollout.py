@@ -846,6 +846,7 @@ def test_new_form_single_heading_plain_legend_and_whole_hours(
     assert legend is not None and legend.group(1).strip() == "Wohnungen"
     assert " -- " not in re.sub(r"<[^>]*>", " ", main)
     assert main.count("Häkchen:") == 1
+    assert "Punkt: Testwohnung; ohne Punkt testet die erste ausgewählte</div>" in main
     hours = {
         name: re.search(rf'name="{name}" value="([^"]*)"', main).group(1)  # type: ignore[union-attr]
         for name in ("stagger_hours", "timeout_hours")

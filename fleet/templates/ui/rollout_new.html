@@ -52,7 +52,7 @@
 
     <fieldset class="rollout-selection">
         <legend>Wohnungen</legend>
-        <div class="rollout-selection-key muted">Häkchen: in den Rollout aufnehmen · Punkt: Testwohnung (ohne Punkt die erste ausgewählte)</div>
+        <div class="rollout-selection-key muted">Häkchen: in den Rollout aufnehmen · Punkt: Testwohnung; ohne Punkt testet die erste ausgewählte</div>
         {% for property_name, property_apartments in apartments | groupby('property_name') %}
         <div class="rollout-property-group"><h3>{{ property_name }}</h3>
         {% for apartment in property_apartments %}
