@@ -75,7 +75,6 @@ from fleet.ui_auth import (
     AuthenticatedUiSession,
     authenticate,
     authenticate_with_passkey,
-    check_csrf,
     create_session,
     delete_session,
     generate_totp_secret,
@@ -83,6 +82,7 @@ from fleet.ui_auth import (
     ip_throttle_duration_s,
     ip_throttle_threshold,
     ip_throttle_window_s,
+    require_csrf,
     require_permission,
     require_ui_user,
     resolve_client_ip,
@@ -339,8 +339,7 @@ def _reserve_webauthn_begin(
     the pre-session CSRF pair, passkeys configured, and the separate per-IP
     budget described on `login_webauthn_begin`. Returns the time used."""
 
-    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+    require_csrf(pre_csrf_cookie, pre_csrf)
     if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
@@ -449,8 +448,7 @@ def login_passkey_submit(
     failure page -- plus one fixed hint on renewing an old passkey, shown for
     every failure reason alike."""
 
-    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+    require_csrf(pre_csrf_cookie, pre_csrf)
 
     now = datetime.now(UTC)
     proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
@@ -504,8 +502,7 @@ def login_submit(
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     notifiers: list[Notifier] = Depends(get_ui_notifiers),  # noqa: B008
 ) -> Response:
-    if not pre_csrf_cookie or not check_csrf(pre_csrf_cookie, pre_csrf):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
+    require_csrf(pre_csrf_cookie, pre_csrf)
 
     now = datetime.now(UTC)
     proxies = read_settings(storage, TRUSTED_PROXIES).get(TRUSTED_PROXIES, "")
@@ -600,7 +597,6 @@ def _start_session_response(
 # -- invitation acceptance (F11, public) ---------------------------------------
 
 _INVITE_COOKIE_PATH = "/ui/invite"
-_INVITE_NO_STORE = {"Cache-Control": "no-store"}
 _INVITE_DONE_NOTICE = "Ihr Konto wurde angelegt. Sie können sich jetzt anmelden."
 
 
@@ -636,7 +632,7 @@ def _invalid_invite_response(request: Request) -> Response:
     # One response for unknown, expired, used and throttled: same status,
     # same body, nothing about the account.
     response: Response = templates.TemplateResponse(
-        request, "invite_invalid.html", {}, status_code=404, headers=_INVITE_NO_STORE
+        request, "invite_invalid.html", {}, status_code=404
     )
     response.delete_cookie(key=PRE_SESSION_CSRF_COOKIE_NAME, path=_INVITE_COOKIE_PATH)
     return response
@@ -666,7 +662,6 @@ def _invite_form_response(
             "error": error,
         },
         status_code=status_code,
-        headers=_INVITE_NO_STORE,
     )
     _set_invite_csrf_cookie(response, pre_csrf)
     return response
@@ -709,10 +704,7 @@ def invite_submit(
     pre_csrf_cookie: str | None = Cookie(default=None, alias=PRE_SESSION_CSRF_COOKIE_NAME),
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
-    if not pre_csrf_cookie or not pre_csrf or not check_csrf(pre_csrf_cookie, pre_csrf):
-        raise HTTPException(
-            status_code=403, detail="Invalid or missing CSRF token.", headers=_INVITE_NO_STORE
-        )
+    require_csrf(pre_csrf_cookie, pre_csrf)
 
     now = datetime.now(UTC)
     client_ip = resolve_client_ip(request)
@@ -765,7 +757,7 @@ def invite_submit(
 
     storage.release_ip_login_attempt(throttle_key, now)
     response: Response = RedirectResponse(
-        url="/ui/login?invited=1", status_code=303, headers=_INVITE_NO_STORE
+        url="/ui/login?invited=1", status_code=303
     )
     response.delete_cookie(key=PRE_SESSION_CSRF_COOKIE_NAME, path=_INVITE_COOKIE_PATH)
     return response
@@ -774,15 +766,11 @@ def invite_submit(
 @router.post("/logout")
 def logout(
     request: Request,
-    csrf_token: str = Form(...),
     session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     del request  # not needed once `require_ui_user` has already run
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-
     assert session_token is not None  # `require_ui_user` would have redirected otherwise
     delete_session(storage, session_token)
     response = RedirectResponse(url="/ui/login", status_code=303)
@@ -796,7 +784,6 @@ def logout(
 @router.post("/account/webauthn/register/begin")
 def webauthn_register_begin(
     request: Request,
-    csrf_token: str = Form(...),
     totp_code: str = Form(default=""),
     authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008
@@ -816,8 +803,6 @@ def webauthn_register_begin(
     exactly as security-sensitive as the login one)."""
 
     del request
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
     if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
@@ -846,7 +831,6 @@ def webauthn_register_begin(
 @router.post("/account/webauthn/register/complete")
 def webauthn_register_complete(
     request: Request,
-    csrf_token: str = Form(...),
     challenge_id: str = Form(...),
     credential_json: str = Form(...),
     label: str = Form(...),
@@ -854,8 +838,6 @@ def webauthn_register_complete(
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> Response:
     del request
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
     if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
@@ -887,7 +869,6 @@ def webauthn_register_complete(
 @router.post("/account/webauthn/delete")
 def webauthn_delete_credential(
     request: Request,
-    csrf_token: str = Form(...),
     credential_id: str = Form(...),
     authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008
@@ -898,9 +879,6 @@ def webauthn_delete_credential(
     belonging to a different account simply matches no row."""
 
     del request
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-
     try:
         raw_credential_id = bytes.fromhex(credential_id)
     except ValueError:
@@ -960,7 +938,6 @@ def index(
             "can_manage_settings": Permission.SETTINGS_MANAGE in authenticated.permissions,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -989,7 +966,6 @@ def tasks_page(
             "overview": overview,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1012,7 +988,6 @@ def signal_page(
             "view": view,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1046,7 +1021,6 @@ def apartments_list(
             "view": view,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1120,7 +1094,6 @@ def _inventory_response(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1150,16 +1123,12 @@ def create_property_submit(
     name: str = Form(...),
     address: str = Form(...),
     notes: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """Creates a property (section 20.1). No `reason`/audit log -- a brand-
     new property changes no prior assignment, state, or token (see
     `Storage.create_property`'s own docstring)."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     if not name.strip() or not address.strip():
         return _inventory_response(
@@ -1194,7 +1163,6 @@ def create_apartment_submit(
     floor: str = Form(""),
     orientation: str = Form(""),
     heating_circuits: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1208,9 +1176,6 @@ def create_apartment_submit(
     accidentally in pilot mode" -- both changeable only via the separate
     "edit apartment" form, which requires a reason. No `reason`/audit log
     on *this* form either, same reasoning as `create_property_submit`."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     error: str | None = None
     parsed_property_id: int | None = None
@@ -1284,7 +1249,6 @@ def register_device_submit(
     acquisition_date: str = Form(...),
     image_version: str = Form(""),
     watchdog_version: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1293,9 +1257,6 @@ def register_device_submit(
     (`Storage.register_device` itself has no `state` parameter, see its own
     docstring: "structurally impossible to violate, not merely validated
     away"). No `reason`/audit log, same reasoning as the two forms above."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     required_fields = (id, model)
     image_version = image_version.strip() or UNKNOWN_VERSION
@@ -1387,7 +1348,6 @@ def apartment_edit_form(
             "error": None,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1402,7 +1362,6 @@ def apartment_edit_submit(
     state: str = Form(...),
     pilot_mode: str = Form(""),
     reason: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1418,9 +1377,6 @@ def apartment_edit_submit(
     same convention every HTML form uses, since an unchecked checkbox
     submits no field at all.
     """
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     def _error(message: str) -> HTMLResponse:
         record = storage.get_apartment(apartment_id)
@@ -1438,7 +1394,6 @@ def apartment_edit_submit(
             },
             status_code=400,
         )
-        response.headers["Cache-Control"] = "no-store"
         return response
 
     existing_apartment = storage.get_apartment(apartment_id)
@@ -1542,7 +1497,6 @@ def device_prepare_form(
             "error": None,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1551,7 +1505,6 @@ def device_prepare_submit(
     request: Request,
     device_id: str,
     confirmed_reset: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1563,9 +1516,6 @@ def device_prepare_submit(
     checkbox, same convention as `apartment_edit_submit`'s `pilot_mode`
     above: present means checked/`True`, absent means unchecked/`False`.
     """
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     device = storage.get_device(device_id)
     if device is None:
@@ -1594,7 +1544,6 @@ def device_prepare_submit(
             },
             status_code=400,
         )
-        response.headers["Cache-Control"] = "no-store"
         return response
 
     settings = read_settings(storage, PUBLIC_URL, CERT_FINGERPRINT)
@@ -1625,7 +1574,6 @@ def device_prepare_submit(
             "expires_at": expires_at,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1650,7 +1598,6 @@ def _confirm_response(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1677,7 +1624,6 @@ def device_confirm_submit(
     reason: str = Form(...),
     replace_previous: str = Form(""),
     previous_device_target_state: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1689,9 +1635,6 @@ def device_confirm_submit(
     pattern every other form in this module already follows.
     `replace_previous` is an HTML checkbox, same convention as `pilot_mode`/
     `confirmed_reset` above."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     if not verification_code.strip():
         return _confirm_response(
@@ -1778,7 +1721,6 @@ def replace_device_form(
             "error": None,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -1789,7 +1731,6 @@ def replace_device_submit(
     expected_assignment_id: str | None = Form(None),
     target_state: str = Form(...),
     reason: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1821,9 +1762,6 @@ def replace_device_submit(
     in the same place and order as every other field below -- after the
     CSRF check, same as `reason`/`target_state`."""
 
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-
     view = build_replace_device_view(storage, apartment_id)
     if view is None:
         raise HTTPException(
@@ -1842,7 +1780,6 @@ def replace_device_submit(
             },
             status_code=400,
         )
-        response.headers["Cache-Control"] = "no-store"
         return response
 
     try:
@@ -1881,7 +1818,6 @@ def device_state_submit(
     device_id: str,
     target_state: str = Form(...),
     reason: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1902,9 +1838,6 @@ def device_state_submit(
     verification code pair around for `record_device_report`/
     `confirm_device` to still honor.
     """
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     if storage.get_device(device_id) is None:
         raise HTTPException(status_code=404, detail="Unbekanntes Gerät.")
@@ -2002,7 +1935,6 @@ def _command_confirm_response(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -2060,7 +1992,6 @@ def command_confirm_submit(
     command: str,
     reason: str = Form(...),
     lines: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_COMMANDS_SEND,
     lines_submitted: bool = Depends(_command_lines_submitted),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
@@ -2073,9 +2004,6 @@ def command_confirm_submit(
     """
 
     command_type = _parse_command_type(command)
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     apartment = storage.get_apartment(apartment_id)
     if apartment is None:
@@ -2263,7 +2191,6 @@ def _desired_state_edit_response(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -2328,7 +2255,6 @@ def desired_state_edit_form(
 def desired_state_edit_submit(
     request: Request,
     apartment_id: str,
-    csrf_token: str = Form(...),
     version_thermoctl: str = Form(""),
     digest_thermoctl: str = Form(""),
     version_zigbee2mqtt: str = Form(""),
@@ -2348,9 +2274,6 @@ def desired_state_edit_submit(
     success, renders the confirmation page (step two) -- never writes a
     revision itself (`desired_state_confirm_submit` below is the only
     place `Storage.create_desired_state_revision` is ever called)."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     apartment = storage.get_apartment(apartment_id)
     if apartment is None:
@@ -2462,7 +2385,6 @@ def desired_state_edit_submit(
             "z2m_summary": ui_z2m_form.summary(desired.z2m_external),
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -2470,7 +2392,6 @@ def desired_state_edit_submit(
 def desired_state_confirm_submit(
     apartment_id: str,
     reason: str = Form(...),
-    csrf_token: str = Form(...),
     version_thermoctl: str = Form(""),
     digest_thermoctl: str = Form(""),
     version_zigbee2mqtt: str = Form(""),
@@ -2490,9 +2411,6 @@ def desired_state_confirm_submit(
     ever called from here. Re-validates every field again (see
     `_build_desired_state_from_form`'s own docstring for why the hidden
     fields carried over from step one are never trusted blindly)."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     apartment = storage.get_apartment(apartment_id)
     if apartment is None:
@@ -2571,7 +2489,6 @@ def rollout_list(
             "entries": build_rollout_list(storage),
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -2626,7 +2543,6 @@ def _rollout_new_response(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -2654,7 +2570,6 @@ def rollout_new_form(
 @router.post("/rollouts/new", response_class=HTMLResponse)
 def rollout_new_submit(
     request: Request,
-    csrf_token: str = Form(...),
     service: str = Form(""),
     version: str = Form(""),
     digest: str = Form(""),
@@ -2687,9 +2602,6 @@ def rollout_new_submit(
     that will be, explicitly, rather than leaving it implicit. This is
     independent of `ApartmentRecord.pilot_mode` -- the former "at least one
     selected apartment must carry `pilot_mode=True`" refusal is removed."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     selected = set(apartment_ids)
 
@@ -2759,13 +2671,11 @@ def rollout_new_submit(
             "error": None,
         },
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
 @router.post("/rollouts/confirm")
 def rollout_confirm_submit(
-    csrf_token: str = Form(...),
     reason: str = Form(...),
     service: str = Form(""),
     version: str = Form(""),
@@ -2787,9 +2697,6 @@ def rollout_confirm_submit(
     blank, see `rollout_new_submit`'s own docstring) and passed straight
     through to `Storage.create_rollout`, which re-validates it against
     `apartment_ids` itself."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     if not reason.strip():
         raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
@@ -2844,22 +2751,18 @@ def rollout_detail_view(
         },
         status_code=200 if detail is not None else 404,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
 @router.post("/rollouts/{rollout_id}/resume")
 def rollout_resume_submit(
     rollout_id: str,
-    csrf_token: str = Form(...),
     reason: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_ROLLOUTS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """P5.4c scope item 2: "resumed ... only by explicit UI action"."""
 
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
     if not reason.strip():
         raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
 
@@ -2881,15 +2784,12 @@ def rollout_resume_submit(
 @router.post("/rollouts/{rollout_id}/cancel")
 def rollout_cancel_submit(
     rollout_id: str,
-    csrf_token: str = Form(...),
     reason: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_ROLLOUTS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """P5.4c scope item 2: "cancelled ... only by explicit UI action"."""
 
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
     if not reason.strip():
         raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
 
@@ -2918,13 +2818,12 @@ def apartment_restore_create(
     apartment_id: str,
     backup_id: str = Form(...),
     key_block_b64: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_BACKUPS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """Creates one pending restore (P5.5b, the "Wiederherstellen" form) --
     login required, same CSRF check as every other state-changing `/ui`
-    route (`check_csrf`).
+    route (`require_ui_user`).
 
     **What this route receives, and does not:** `key_block_b64` is the
     *ciphertext* the landlord's browser produced
@@ -2954,9 +2853,6 @@ def apartment_restore_create(
     Redirects back to the apartment page on success (`303`, the same
     "POST, then redirect" convention every other `/ui` mutation in this
     codebase already follows)."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     apartment = storage.get_apartment(apartment_id)
     if apartment is None:
@@ -3030,7 +2926,6 @@ def apartment_backup_download(
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "Cache-Control": "no-store",
         },
     )
 
@@ -3076,7 +2971,6 @@ def apartment_diagnostic_bundle_download(
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "Cache-Control": "no-store",
         },
     )
 
@@ -3118,7 +3012,6 @@ def _tenant_change_confirm_response(
         },
         status_code=status_code,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -3152,7 +3045,6 @@ def tenant_change_confirm_submit(
     request: Request,
     apartment_id: str,
     reason: str = Form(...),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_TENANT_CHANGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     bundle_storage: DiagnosticBundleBlobStorage = Depends(get_bundle_storage),  # noqa: B008
@@ -3183,9 +3075,6 @@ def tenant_change_confirm_submit(
     parameter (`apartment_detail` reads it) -- a landlord who wants the
     file gone still learns it is not, rather than silently believing
     everything was cleaned up."""
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     apartment = storage.get_apartment(apartment_id)
     if apartment is None:
@@ -3241,7 +3130,6 @@ def fault_acknowledge_submit(
     zone: str = Form(""),
     since: str = Form(...),
     note: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_FAULTS_ACKNOWLEDGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -3261,9 +3149,6 @@ def fault_acknowledge_submit(
     is not trusted to self-report what's valid" reasoning this package's
     other state-changing routes already apply to their own inputs.
     """
-
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
 
     apartment = storage.get_apartment(apartment_id)
     if apartment is None:
@@ -3446,7 +3331,6 @@ def apartment_detail(
         },
         status_code=200 if detail is not None else 404,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -3464,12 +3348,9 @@ def install_security_headers(app: object) -> None:
     (a redirect or a 403 needs the same headers as a rendered page -- an
     attacker does not stop mattering once a request fails): CSP without
     inline scripts (`default-src 'self'`), `X-Frame-Options: DENY`,
-    `Referrer-Policy: no-referrer`. `Cache-Control: no-store` is set only on
-    the authenticated pages that actually carry session-specific content
-    (`index`, above) -- the login page itself has nothing sensitive to keep
-    a browser from caching before a session exists, and setting `no-store`
-    here as well would not violate anything, it is simply not this
-    middleware's job to decide per-route caching.
+    `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on
+    everything but the static files -- set only here, so a new route cannot
+    forget it.
     """
 
     @app.middleware("http")  # type: ignore[attr-defined,untyped-decorator]
@@ -3510,6 +3391,8 @@ def install_security_headers(app: object) -> None:
             )
             response.headers["X-Frame-Options"] = "DENY"
             response.headers["Referrer-Policy"] = "no-referrer"
+            if not path.startswith("/ui/static/"):
+                response.headers["Cache-Control"] = "no-store"
         return response
 
 

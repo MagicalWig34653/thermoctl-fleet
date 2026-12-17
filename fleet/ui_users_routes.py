@@ -30,7 +30,7 @@ from fleet.storage import (
     get_storage,
     hash_token,
 )
-from fleet.ui_auth import AuthenticatedUiSession, check_csrf, require_permission
+from fleet.ui_auth import AuthenticatedUiSession, require_permission
 from fleet.ui_format import format_local_datetime, naive_utc
 from fleet.ui_routes import router, templates
 from fleet.ui_users import (
@@ -45,7 +45,6 @@ from fleet.ui_users import (
 
 _NEEDS_USERS_MANAGE = Depends(require_permission(Permission.USERS_MANAGE))
 
-_CSRF_ERROR = "Invalid or missing CSRF token."
 
 # Ids are bounded so an absurd value answers 422 instead of overflowing the
 # database driver (500).
@@ -71,11 +70,6 @@ class _UserRow:
     is_self: bool
 
 
-def _check(authenticated: AuthenticatedUiSession, csrf_token: str) -> None:
-    if not check_csrf(authenticated.session.csrf_token, csrf_token):
-        raise HTTPException(status_code=403, detail=_CSRF_ERROR)
-
-
 def _render(
     request: Request,
     template: str,
@@ -93,8 +87,6 @@ def _render(
         },
         status_code=status_code,
     )
-    # Invitation links and account state: never cached.
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -230,11 +222,9 @@ def role_new_submit(
     request: Request,
     name: str = Form(""),
     permissions: list[str] = Form(default=[]),  # noqa: B008 -- FastAPI's own idiom
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     selected = parse_permissions(permissions)
     outcome, _role = storage.create_ui_role_checked(name, selected)
     if outcome is not AdminOutcome.OK:
@@ -275,11 +265,9 @@ def role_edit_submit(
     role_id: _RoleIdPath,
     name: str = Form(""),
     permissions: list[str] = Form(default=[]),  # noqa: B008 -- FastAPI's own idiom
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     selected = parse_permissions(permissions)
     outcome = storage.update_ui_role(role_id, name, selected, datetime.now(UTC))
     if outcome is AdminOutcome.ROLE_NOT_FOUND:
@@ -301,11 +289,9 @@ def role_edit_submit(
 def role_delete_submit(
     request: Request,
     role_id: _RoleIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     outcome = storage.delete_ui_role_checked(role_id)
     if outcome is not AdminOutcome.OK:
         error = outcome_message(outcome)
@@ -320,14 +306,12 @@ def users_invite_submit(
     request: Request,
     role_id: _RoleIdForm,
     username: str = Form(""),
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """Creates an invitation and shows its link exactly once, directly in
     this response (no redirect, no stored copy, `Cache-Control: no-store`)."""
 
-    _check(authenticated, csrf_token)
     now = datetime.now(UTC)
     try:
         token = create_invitation(storage, username, role_id, authenticated.user.id, now)
@@ -354,11 +338,9 @@ def users_invite_submit(
 def invitation_revoke_submit(
     request: Request,
     invitation_id: _InvitationIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     if not storage.revoke_ui_invitation(invitation_id):
         return _users_response(
             request,
@@ -375,11 +357,9 @@ def user_role_submit(
     request: Request,
     user_id: _UserIdPath,
     role_id: _RoleIdForm,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     error = guard_role_change(storage, authenticated.user.id, user_id, role_id)
     if error is None:
         error = outcome_message(storage.change_ui_user_role(user_id, role_id, datetime.now(UTC)))
@@ -394,11 +374,9 @@ def user_role_submit(
 def user_lock_submit(
     request: Request,
     user_id: _UserIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     error = guard_user_removal(storage, authenticated.user.id, user_id)
     if error == SELF_REMOVAL:
         error = "Sie können Ihr eigenes Konto nicht sperren."
@@ -415,11 +393,9 @@ def user_lock_submit(
 def user_unlock_submit(
     request: Request,
     user_id: _UserIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     if storage.get_ui_user_by_id(user_id) is None:
         return _users_response(
             request,
@@ -436,11 +412,9 @@ def user_unlock_submit(
 def user_delete_submit(
     request: Request,
     user_id: _UserIdPath,
-    csrf_token: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
-    _check(authenticated, csrf_token)
     error = guard_user_removal(storage, authenticated.user.id, user_id)
     if error is None:
         error = outcome_message(storage.remove_ui_user(user_id, datetime.now(UTC)))

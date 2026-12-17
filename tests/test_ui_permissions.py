@@ -157,6 +157,15 @@ def real_client(storage: Storage) -> Iterator[TestClient]:
         app.dependency_overrides.pop(get_storage, None)
 
 
+def _token_form(client: TestClient) -> dict[str, str]:
+    """The session's CSRF token as form data, read from the own-account page
+    (every role may open it)."""
+
+    match = re.search(r'name="csrf_token" value="([^"]*)"', client.get("/ui/account").text)
+    assert match is not None
+    return {"csrf_token": match.group(1)}
+
+
 @pytest.mark.parametrize(
     ("permission", "method", "path"),
     _guarded_routes(),
@@ -171,14 +180,15 @@ def test_route_matrix_403_without_the_permission_and_open_with_only_it(
 ) -> None:
     role = storage.create_ui_role("Probe", set())
     login_with_role(real_client, storage, role.id)
+    # With the token, so a 403 below is the permission's and not the CSRF check's.
+    data = _token_form(real_client) if method == "POST" else None
 
-    denied = real_client.request(method, path, data={} if method == "POST" else None)
+    denied = real_client.request(method, path, data=data)
     assert denied.status_code == 403, (method, path)
+    assert denied.json() == {"detail": "Missing permission."}
 
     set_role_permissions(storage, role.id, {permission})  # same session
-    allowed = real_client.request(
-        method, path, data={} if method == "POST" else None, follow_redirects=False
-    )
+    allowed = real_client.request(method, path, data=data, follow_redirects=False)
     assert allowed.status_code != 403, (method, path)
     assert allowed.headers.get("location") != "/ui/login"
 
@@ -208,6 +218,7 @@ def test_dangling_role_id_gets_403_on_every_gated_route(
 
     role = storage.create_ui_role("Voll", set(Permission))
     user = login_with_role(real_client, storage, role.id)
+    data = _token_form(real_client) if method == "POST" else None
     with storage.session() as session:
         session.execute(
             text("UPDATE ui_users SET role_id = :missing WHERE id = :id"),
@@ -215,11 +226,10 @@ def test_dangling_role_id_gets_403_on_every_gated_route(
         )
     assert storage.get_ui_role(987654) is None
 
-    response = real_client.request(
-        method, path, data={} if method == "POST" else None, follow_redirects=False
-    )
+    response = real_client.request(method, path, data=data, follow_redirects=False)
 
     assert response.status_code == 403, (method, path)
+    assert response.json() == {"detail": "Missing permission."}
 
 
 # -- pilot_mode needs its own permission --------------------------------------

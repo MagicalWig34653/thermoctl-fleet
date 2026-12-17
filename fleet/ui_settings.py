@@ -8,7 +8,7 @@ import logging
 from collections.abc import Mapping
 from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import FormData
@@ -35,7 +35,7 @@ from fleet.server_settings import (
 )
 from fleet.storage import Storage, get_storage
 from fleet.totp_crypto import TotpKeyError
-from fleet.ui_auth import AuthenticatedUiSession, check_csrf, require_permission, totp_key
+from fleet.ui_auth import AuthenticatedUiSession, require_permission, totp_key
 from fleet.ui_routes import router, templates
 
 logger = logging.getLogger(__name__)
@@ -122,7 +122,6 @@ def _render(
         },
         status_code=status,
     )
-    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -224,12 +223,6 @@ def settings_submit(
     database: _Db,
     form: Annotated[FormData, Depends(_form_data)],
 ) -> Response:
-    token = form.get("csrf_token")
-    if token is None:
-        raise HTTPException(status_code=422, detail="Missing CSRF token.")
-    if not isinstance(token, str) or not check_csrf(admin.session.csrf_token, token):
-        raise HTTPException(status_code=403, detail="Invalid or missing CSRF token.")
-
     def validate(previous: dict[str, str], candidate: dict[str, str]) -> None:
         if _revision(previous) != form.get("revision"):
             raise SettingsChanged(
