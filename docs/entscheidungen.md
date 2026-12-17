@@ -133,6 +133,10 @@ Erledigt mit Karte 272FEDB8 (14.12., oben): `/ui/login/webauthn/begin` nannte zu
 - Entscheidung: `nftables.conf` erlaubt auf `eth0` (nicht `eth*`) nur TCP 8883 und 8443 an `172.16.0.1`, nur von `172.16.0.2` und `172.20.0.0/28`. Keine DNS-Regel, kein IPv6, keine MAC-Bindung; ein Formtest und eine E2E-Prüfung halten die Regel eng.
 - Grund: Linos Wahl vom 5.12. (Zigbee und Panel-Netz über Ethernet) macht die Buchse zur Strecke; „Ethernet nimmt nichts an“ (1.12.) bleibt für alles andere. DNS kommt mit dem Dienst, der antwortet, sonst wäre die Regel ein toter Pfad. Eine MAC-Bindung schützt nicht gegen jemanden mit Zugang zum Kasten und erschwert den Dongle-Tausch. Rückfall: Regel streichen, die Strecke ist dann zu.
 
+## 2026-12-17: Bestätigungsseite: Digest bricht um, wird nicht gekürzt (Karte BBF9DC30)
+- Entscheidung: Der Digest steht ganz in `code.id-text` (vorhandene Klasse, `overflow-wrap:anywhere`), keine Kürzung mit Antippen und keine neue CSS-Klasse. Stunden erscheinen mit `%g` („48 h“, „0.5 h“).
+- Grund: Der Digest ist die Angabe, die der Betreiber vor dem Start prüft; gekürzt wäre er ohne Antippen nicht prüfbar, und die Klasse löst dasselbe Problem schon auf anderen Seiten.
+
 ## 2026-12-13: Verwaiste CSS-Zeilen und `.inline-form` gelöscht statt repariert (Karte BDA89D2F)
 - Entscheidung: Die Deklarationen ohne Selektor in `legacy.css` und die Klasse `.inline-form` (in beiden Stylesheets) sind weg; keine Regel wurde wiederhergestellt. `tests/test_ui_css_orphans.py` meldet neue Reste.
 - Grund: Die Reste verschluckten `.inline-form` in `legacy.css`; dieselbe Regel stand zusätzlich in `fleet-ui.css`, und keine Vorlage und kein Skript benutzt die Klasse. 96 Seitenvergleiche in Chromium (24 Seiten, 390/1280, hell/dunkel) sind pixelgleich.

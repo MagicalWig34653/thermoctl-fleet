@@ -7,6 +7,12 @@ eine Störung, die noch keine Aufgabe ist, steht als „1 Störung“ daneben. U
 Karte den schlimmsten Grund, weil es am Handy keinen Tooltip gibt. Die Unterkante gelber und roter
 Fenster hat die Farbe des Zustands statt des bläulichen Rahmengraus.
 
+## 2026-12-17: Bestätigungsseite des Rollouts aufgeräumt (Karte BBF9DC30)
+
+Eine Überschrift („Rollout prüfen.“), „48 h“/„2 h“ statt „48.0 h“, Alltagssprache statt „fail-closed“, und der
+Digest steht als Code und bricht bei 390 px um, statt über den Rand zu laufen. Tests:
+`tests/test_ui_rollout.py` (Seite) und `tests/test_ui_theme_browser.py` (390 px, hell und dunkel).
+
 ## 2026-12-16: Lesewege nur für Tests entfernt (Karte AA27C39B)
 
 `Storage.list_events`, `list_heartbeats`, `list_audit_log_for_entity`, `get_apartment_label` und das nie gelesene

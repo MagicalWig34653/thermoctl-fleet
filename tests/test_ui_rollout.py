@@ -865,3 +865,45 @@ def test_new_form_single_heading_plain_legend_and_whole_hours(
     assert created.status_code == 303
     [rollout] = storage.list_rollouts()
     assert (rollout.stagger_hours, rollout.timeout_hours) == (48.0, 2.0)
+
+
+def test_confirm_page_single_heading_whole_hours_plain_words(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    """Card BBF9DC30: one heading, "48 h"/"2 h" without ".0", no "fail-closed", no "--"."""
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True)
+    _login(client, password, totp_secret)
+    csrf = _csrf_token(client)
+
+    page = client.post(
+        "/ui/rollouts/new", data={**_new_form([PILOT_APARTMENT]), "csrf_token": csrf}
+    ).text
+    main = page[page.index("<main") : page.index("</main>")]
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", main).replace("&nbsp;", " "))
+
+    assert len(re.findall(r"<h[12][ >]", main)) == 1
+    assert len(re.findall(r"<h1[^>]*>Rollout prüfen", main)) == 1
+    assert "Rollout bestätigen" not in text
+    assert "48 h" in text and "2 h" in text
+    assert ".0" not in text
+    assert "fail-closed" not in text.lower()
+    assert " -- " not in text
+    assert f'class="id-text">{_TARGET_DIGEST}<' in main
+    # Submitting what the page carries still creates the rollout.
+    form = {**_new_form([PILOT_APARTMENT]), "csrf_token": csrf, "reason": "Test"}
+    created = client.post("/ui/rollouts/confirm", data=form, follow_redirects=False)
+    assert created.status_code == 303
+
+
+def test_confirm_page_shows_fractional_hours_as_they_are(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True)
+    _login(client, password, totp_secret)
+    form = {**_new_form([PILOT_APARTMENT]), "stagger_hours": "0.5", "timeout_hours": "1.5"}
+
+    page = client.post(
+        "/ui/rollouts/new", data={**form, "csrf_token": _csrf_token(client)}
+    ).text
+
+    assert "0.5&nbsp;h" in page and "1.5&nbsp;h" in page

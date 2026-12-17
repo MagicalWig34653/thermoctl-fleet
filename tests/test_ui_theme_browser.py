@@ -564,6 +564,31 @@ def test_error_pages_look_right_with_one_stylesheet(
         browser.close()
 
 
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_rollout_confirm_page_digest_stays_inside_the_screen_on_a_phone(
+    demo_server: BrowserDemo, theme: str
+) -> None:
+    # Card BBF9DC30: the 71-character digest ran over the right edge on 390 px.
+    digest = "sha256:" + "b" * 64
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 900}, color_scheme=theme)
+        _sign_in(page, demo_server, "demo", demo_server.totp)
+        page.goto(demo_server.base + "/ui/rollouts/new")
+        page.fill("#version", "1.1")
+        page.fill("#digest", digest)
+        page.locator('input[name="apartment_ids"]').first.check()
+        page.get_by_role("button", name="Weiter").click()
+        page.wait_for_url("**/ui/rollouts/new")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Rollout prüfen.")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        shown = page.locator(".id-text", has_text=digest)
+        expect(shown).to_be_visible()
+        box = shown.bounding_box()
+        assert box is not None and box["x"] >= 0 and box["x"] + box["width"] <= 390
+        browser.close()
+
+
 def test_rules_that_moved_out_of_legacy_css_still_apply(demo_server: BrowserDemo) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
