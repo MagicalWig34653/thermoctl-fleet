@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
+
+Gerät aufnehmen geht; Konfigurieren, Update, Ausfall und Entfernen gehen halb. Schwerster Befund (offen): eine
+ausgebaute oder „Außer Betrieb“ gesetzte Wohnung löst weiter „Meldet sich nicht“ aus. Stand, Baukarten mit Vorrang
+und Bilder: `docs/journeys/2026-12-18/ablaeufe.md` und `ablaeufe.pdf`. Kein Code geändert.
+
 ## 2026-12-17: „Stand vor …“ bei Batterie und Funkempfang (Karte CC603150)
 
 Übersicht und Aufgaben nennen bei „Batterie schwach“ und „Schwacher Funkempfang“ das Alter der Meldung als
