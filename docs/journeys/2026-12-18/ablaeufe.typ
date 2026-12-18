@@ -1,6 +1,7 @@
 #set document(title: "Fleet: Abläufe aus Nutzersicht")
 #set page(paper: "a4", margin: 16mm, numbering: "1")
-#set text(size: 10pt, lang: "de")
+#set text(font: "Helvetica Neue", size: 10pt, lang: "de")
+#show raw: set text(font: "Menlo")
 #let shot(file, caption, w: 100%) = block(breakable: false, below: 14pt)[
   *Hier prüfen:* #caption \
   #box(stroke: 0.6pt + gray, image("bilder/" + file + ".jpg", width: w))
