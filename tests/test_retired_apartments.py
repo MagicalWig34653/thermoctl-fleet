@@ -20,7 +20,8 @@ from fleet.storage import Storage
 from fleet.ui_nav import build_nav_counts
 from fleet.ui_overview import build_overview
 from protocol.events import Event
-from tests.conftest import set_apartment_token
+from protocol.zigbee_topology import ZigbeeTopology
+from tests.conftest import assign_device, set_apartment_token
 from tests.test_ui_overview import (  # noqa: F401 -- fixtures
     _extract_hidden_field,
     _login,
@@ -31,6 +32,7 @@ from tests.test_ui_overview import (  # noqa: F401 -- fixtures
     totp_secret,
     user_id,
 )
+from tests.test_zigbee_topology_e2e import snapshot
 
 RETIRED = "house7-a03"
 ACTIVE = "house7-a04"
@@ -233,3 +235,64 @@ def test_fault_reports_of_a_retired_apartment_leave_the_activity_feed(storage: S
     _retire(storage, RETIRED)
 
     assert build_overview(storage, now).activity == []
+
+
+def test_a_newly_assigned_gateway_gets_the_grace_time_first(storage: Storage) -> None:
+    start = datetime(2026, 9, 22, 12, 0, tzinfo=UTC)
+    _report(storage, RETIRED, start)
+    _remove_device(storage, RETIRED, start)
+    storage.register_device(
+        "replacement", model="rpi4", acquisition_date=start.date(),
+        image_version="1", watchdog_version="1",
+    )
+    confirmed = start + timedelta(days=7)
+    assign_device(storage, "replacement", RETIRED, now=confirmed)
+    notifier = _Recorder()
+
+    # The old gateway's heartbeat says nothing about the new one.
+    check_absence_alarms(storage, confirmed + timedelta(minutes=3), [notifier])
+    assert notifier.sent == []
+
+    check_absence_alarms(storage, confirmed + timedelta(minutes=30), [notifier])
+    assert notifier.sent == [(RETIRED, "not_reporting", "raised")]
+
+
+def test_idle_apartments_do_not_crowd_others_out_of_the_activity_feed(storage: Storage) -> None:
+    now = datetime(2026, 9, 22, 12, 0, tzinfo=UTC)
+    _report(storage, ACTIVE, now)
+    storage.raise_alarm(ACTIVE, "not_reporting", "high", now)
+    for number in range(6):
+        idle = f"idle-{number}"
+        _report(storage, idle, now)
+        storage.raise_alarm(idle, "not_reporting", "high", now + timedelta(minutes=1))
+        storage.save_event(
+            idle,
+            Event(schluessel="zigbee2mqtt:bridge", schwere="stoerung", titel="t", text="x"),
+            now + timedelta(minutes=2),
+        )
+        _retire(storage, idle)
+
+    titles = [entry.title for entry in build_overview(storage, now + timedelta(hours=1)).activity]
+
+    assert titles == ["Meldet sich nicht"]
+
+
+def test_apartment_page_with_a_network_map_still_says_out_of_operation(
+    client: TestClient,
+    storage: Storage,
+    user_id: int,
+    password: str,
+    totp_secret: str,
+) -> None:
+    set_apartment_token(storage, RETIRED, secrets.token_urlsafe(32))
+    storage.save_zigbee_topology(
+        RETIRED, ZigbeeTopology.model_validate(snapshot(datetime.now(UTC)))
+    )
+    _retire(storage, RETIRED)
+    _login(client, password, totp_secret)
+
+    detail = client.get(f"/ui/apartments/{RETIRED}").text
+
+    assert '<div class="notice gray">' in detail
+    assert "Betriebsstatus unbekannt" not in detail
+    assert "Betriebsdaten zur Heizung stehen noch aus" not in detail

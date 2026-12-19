@@ -370,19 +370,17 @@ def build_activity(
     # An apartment out of operation has no alarms and faults to tell about --
     # and its ended alarm did not "report again".
     idle = {t.apartment_id for t in tiles if t.status in INACTIVE_STATUSES}
-    for alarm in storage.list_recent_alarm_changes(limit):
+    for alarm in storage.list_recent_alarm_changes(limit, exclude=idle):
         texts = _ACTIVITY_ALARMS.get(alarm.kind)
-        if texts is None or alarm.apartment_id in idle:
+        if texts is None:
             continue
         raised_icon, raised, cleared = texts
         if alarm.cleared_at is not None:
             add(alarm.cleared_at, "wifi", "", cleared, alarm.apartment_id)
         else:
             add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
-    for event in storage.list_recent_fault_events(limit):
+    for event in storage.list_recent_fault_events(limit, exclude=idle):
         if event.fault_kind is None:  # pragma: no cover -- the query only returns mapped kinds
-            continue
-        if event.apartment_id in idle:
             continue
         try:
             label = FAULT_KIND_LABELS[FaultKind(event.fault_kind)]

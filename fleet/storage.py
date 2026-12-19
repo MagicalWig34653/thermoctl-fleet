@@ -2797,7 +2797,9 @@ class Storage:
                 for row in rows
             ]
 
-    def list_recent_alarm_changes(self, limit: int) -> list[AlarmRecord]:
+    def list_recent_alarm_changes(
+        self, limit: int, *, exclude: Collection[str] = ()
+    ) -> list[AlarmRecord]:
         """The `limit` alarm rows with the newest state change (cleared, else
         raised), newest first, across all apartments -- read-only, bounded;
         feeds the Übersicht's "Zuletzt passiert" feed."""
@@ -2806,6 +2808,7 @@ class Storage:
             rows = list(
                 session.scalars(
                     select(AlarmRecord)
+                    .where(AlarmRecord.apartment_id.not_in(exclude))
                     .order_by(
                         func.coalesce(AlarmRecord.cleared_at, AlarmRecord.raised_at).desc(),
                         AlarmRecord.id.desc(),
@@ -2816,7 +2819,9 @@ class Storage:
             session.expunge_all()
             return rows
 
-    def list_recent_fault_events(self, limit: int) -> list[EventRecord]:
+    def list_recent_fault_events(
+        self, limit: int, *, exclude: Collection[str] = ()
+    ) -> list[EventRecord]:
         """The `limit` newest fault events (rows with a derived `fault_kind`)
         across all apartments, newest first -- read-only, bounded; feeds the
         Übersicht's "Zuletzt passiert" feed."""
@@ -2825,7 +2830,10 @@ class Storage:
             rows = list(
                 session.scalars(
                     select(EventRecord)
-                    .where(EventRecord.fault_kind.is_not(None))
+                    .where(
+                        EventRecord.fault_kind.is_not(None),
+                        EventRecord.apartment_id.not_in(exclude),
+                    )
                     .order_by(EventRecord.received_at.desc(), EventRecord.id.desc())
                     .limit(limit)
                 ).all()

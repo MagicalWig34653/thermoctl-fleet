@@ -25,7 +25,7 @@ from typing import Any
 
 import pyotp
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 
 from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS, Permission
 from fleet.storage import (
@@ -277,7 +277,10 @@ def _drop_stand_in_assignment(storage: Storage, apartment_id: str) -> None:
             (DeviceRecord, DeviceRecord.id),
         ):
             session.execute(delete(model).where(column == stand_in))
-        session.execute(delete(InventoryAuditLogRecord).where(InventoryAuditLogRecord.entity_id.like(f"%{stand_in}")))
+        session.execute(delete(InventoryAuditLogRecord).where(or_(
+            InventoryAuditLogRecord.entity_id == stand_in,
+            InventoryAuditLogRecord.entity_id.endswith(f":{stand_in}"),
+        )))
 
 
 def assign_device(

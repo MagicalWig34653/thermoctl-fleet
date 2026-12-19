@@ -67,7 +67,7 @@
         <h1>{{ place }}</h1>
         <p class="subtitle">Kennung <code class="id-text">{{ apartment_id }}</code></p>
     </div>
-    {% if topology and detail.never_reported %}
+    {% if topology and detail.never_reported and tone != "gray" %}
     <span class="badge gray">Betriebsstatus unbekannt</span>
     {% else %}
     <span class="badge{% if tone %} {{ tone }}{% endif %}">{{ "!" if tone == "error" else "◔" if tone == "warn" else "–" if tone == "gray" else "✓" }} {{ detail.status_label }}</span>
@@ -81,7 +81,7 @@
 </nav>
 
 {% if active_tab == "ueberblick" %}
-{% if topology and detail.never_reported %}
+{% if topology and detail.never_reported and tone != "gray" %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% elif detail.status != "ok" and detail.next_step_text %}
 <div class="notice{% if tone == 'error' %} error{% elif tone == 'gray' %} gray{% endif %}">

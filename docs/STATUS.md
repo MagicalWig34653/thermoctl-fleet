@@ -5,7 +5,9 @@
 Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme
 enden mit Entwarnung, sie erzeugt keine Aufgabe und zählt nicht in „Erreichbar“, „Letzte Sicherungen“ und
 „Zigbee-Netz“. Sie bleibt in Listen und Gebäuden grau als „Außer Betrieb“ bzw. „Kein Gerät“ sichtbar.
-Die eine Regel: `Storage.get_inactive_apartments`. Tests: `tests/test_retired_apartments.py`.
+Ein neu zugeordnetes Gerät hat erst die übliche Wartezeit, bevor es als stumm gilt. Die eine Regel: `Storage.get_inactive_apartments`. Tests: `tests/test_retired_apartments.py`.
+Offen (bestand schon): Ein Rollout lässt sich auch für eine Wohnung ohne Gerät anlegen (nur „Außer Betrieb“ ist
+ausgeschlossen).
 
 ## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
 

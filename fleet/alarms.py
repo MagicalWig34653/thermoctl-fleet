@@ -607,7 +607,11 @@ def check_absence_alarms(
             continue
 
         received_at = naive_utc(newest_received_at)
-        is_absent = (now_naive - received_at) > ABSENCE_THRESHOLD
+        # A newly assigned gateway gets the same grace time first: the
+        # previous one's last heartbeat says nothing about it.
+        assignment = storage.get_current_assignment(apartment_id)
+        assigned_at = assignment.started_at if assignment is not None else received_at
+        is_absent = (now_naive - max(received_at, assigned_at)) > ABSENCE_THRESHOLD
 
         latest_alarm = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING.value)
         is_open = latest_alarm is not None and latest_alarm.cleared_at is None
@@ -619,7 +623,8 @@ def check_absence_alarms(
             )
         else:
             _handle_present(storage, notifiers, latest_alarm, is_open, received_at, now_naive)
-            _check_thermoctl(storage, notifiers, apartment_id, received_at, now_naive)
+            if received_at >= assigned_at:
+                _check_thermoctl(storage, notifiers, apartment_id, received_at, now_naive)
 
 
 def _end_alarms(
