@@ -2,9 +2,11 @@
 
 ## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
 
-Gerät aufnehmen geht; Konfigurieren, Update, Ausfall und Entfernen gehen halb. Schwerster Befund (offen): eine
-ausgebaute oder „Außer Betrieb“ gesetzte Wohnung löst weiter „Meldet sich nicht“ aus. Stand, Baukarten mit Vorrang
-und Bilder: `docs/journeys/2026-12-18/ablaeufe.md` und `ablaeufe.pdf`. Kein Code geändert.
+Gerät aufnehmen geht; Konfigurieren, Update, Ausfall und Entfernen gehen halb. Schwerste Befunde (offen): eine
+ausgebaute oder „Außer Betrieb“ gesetzte Wohnung löst weiter „Meldet sich nicht“ aus; „Rollout starten“ ohne
+gespeicherten Sollzustand endet auf einer Rohfehlerseite; der Erreichbarkeitsbalken zeigt Zeiten ohne Daten grün.
+Zweiter Durchlauf am 19.12. Stand, Baukarten mit Vorrang und Bilder: `docs/journeys/2026-12-18/ablaeufe.md` und
+`ablaeufe.pdf`. Kein Code geändert.
 
 ## 2026-12-17: „Stand vor …“ bei Batterie und Funkempfang (Karte CC603150)
 
