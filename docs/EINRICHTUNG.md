@@ -81,7 +81,8 @@ Besitzer: Benutzer 10002).
 ## 5. Danach
 
 - **Alarm:** ohne Alarm-Mail merkt niemand, wenn sich eine Wohnung nicht mehr meldet. Mailserver, Anmeldung
-  und Empfänger: `deploy/swarm/settings.sh` (Alarme).
+  und Empfänger: `deploy/swarm/settings.sh` (Alarme). Prüfen mit „Testnachricht senden“ unter
+  Einstellungen, Benachrichtigungen.
 - **Sicherung:** Datenbank mit `mariadb-dump --single-transaction`, dazu die Schlüssel (`admin.sh exec cat
   /run/secrets/fleet_totp_key`, `fleet_alerts`) und das Datenvolumen. `setup.sh` nennt den Befehl für Ihre
   Datenbank. Eine zeitgesteuerte Sicherung (Cron) richten Sie selbst ein.
