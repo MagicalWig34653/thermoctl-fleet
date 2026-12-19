@@ -215,7 +215,7 @@ apartment page says
 "Zigbee-Netz" page lists the apartment under "Ohne Netzkarte": not graded as
 weak, medium or good (that page grades by the map's LQI only), with just the raw
 value of the earlier measure (0 to 100) next to it. Both texts name the same two causes and the same
-next step:
+next step (the UI links to docs/EINRICHTUNG.md, "Zigbee-Netzkarte einschalten"):
 
 1. The map is not switched on at the gateway: set
    `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` in the thermoctl

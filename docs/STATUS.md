@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-19: Klartext statt Technikjargon in der Oberfläche (Karte 002C3792)
+
+„Basisstation vorbereitet“ verweist auf Einstellungen → Adresse und Proxy, Zuordnen und „Wohnung bearbeiten“ ohne Pfad
+und Befehlsnamen, Update-Hinweise verweisen auf Einrichtung → Wohnung bearbeiten, bekannte Ablehnungen der
+Basisstation sind übersetzt. Zigbee-Netzkarte: keine Variable mehr in der Oberfläche, Link auf `docs/EINRICHTUNG.md`;
+eine ausgefallene Basisstation gilt dort nicht mehr als „meldet sich“. Tests: `tests/test_ui_plain_wording.py`.
+Offen: Weitere Stellen mit „Agent“ (Kasten „Warum unbekannt?“, Anmeldung beim ersten Start, „Agent neu starten“).
+
 ## 2026-12-19: Außer Betrieb alarmiert nicht mehr (Karte BB17D150)
 
 Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme

@@ -90,9 +90,11 @@
     {% if detail is defined and detail.never_reported %}
     {# Never reported at all: no map can arrive yet, so the opt-in setting is not the cause. #}
     <p class="subtitle zigbee-missing">Die Basisstation hat sich noch nie gemeldet; erst danach kann eine Netzkarte ankommen. Zuerst die Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung), siehe den Hinweis darunter.</p>
+    {% elif detail is defined and detail.status == "alarm" %}
+    <p class="subtitle zigbee-missing">Die Basisstation meldet sich gerade nicht und hat bisher keine Netzkarte geschickt. <strong>Nächster Schritt:</strong> vor Ort Strom und Netzwerk der Basisstation prüfen.</p>
     {% else %}
     <p class="subtitle zigbee-missing">Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
-    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
+    <p class="subtitle zigbee-setup">Die Netzkarte wird nicht hier in Fleet eingeschaltet, sondern an der Heizungssteuerung der Basisstation. Das macht, wer die Basisstation eingerichtet hat, mit der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#zigbee-netzkarte-einschalten" rel="noopener">Anleitung „Zigbee-Netzkarte einschalten“</a>.</p>
     {% endif %}
     {% endif %}
 </section>
