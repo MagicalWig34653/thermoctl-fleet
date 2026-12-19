@@ -81,10 +81,18 @@ Besitzer: Benutzer 10002).
 ## Zigbee-Netzkarte einschalten
 
 Die Netzkarte zeigt in Fleet den Empfang der Zigbee-Geräte. Sie wird an der Heizungssteuerung der Basisstation
-eingeschaltet, nicht in Fleet: im thermoctl-Container die Variable
-`THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` setzen (`/data` ist dort das Verzeichnis
-`/var/lib/thermoctl` der Basisstation) und den Container neu starten. Die erste Karte erscheint nach dem nächsten
-stündlichen Scan. Mehr Details: [image/common/README.md](../image/common/README.md#zigbee-netzkarte).
+eingeschaltet, nicht in Fleet. Auf einer Basisstation mit unserem Image, als Administrator (root):
+
+```bash
+echo 'THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json' >> /etc/thermoctl-agent/thermoctl.env
+docker compose -f /etc/thermoctl-agent/compose.yml up -d --pull never thermoctl
+```
+
+Der zweite Befehl legt den Container neu an; ein bloßer Neustart übernimmt die Einstellung nicht. Dabei läuft wieder
+die thermoctl-Version aus `thermoctl:current` (nach einer Aktualisierung über Fleet also vorher prüfen). Bei einem
+selbst gebauten Gerät dieselbe Variable im thermoctl-Container setzen und ihn neu anlegen. `/data` ist im Container
+das Verzeichnis `/var/lib/thermoctl` der Basisstation. Die erste Karte erscheint nach dem nächsten stündlichen Scan.
+Mehr Details: [image/common/README.md](../image/common/README.md#zigbee-netzkarte).
 
 ## 5. Danach
 
