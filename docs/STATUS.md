@@ -22,6 +22,8 @@ Statt der Rohfehlerseite zeigt „Rollout starten“ die Prüfseite mit deutsche
 einem Link je Wohnung (ohne Berechtigung `desired_state.edit` mit Erklärung). `Storage.create_rollout` wirft dafür
 `RolloutRefused` (Code und Wohnungen), die Texte stehen in `fleet/ui_rollout.py`. Tests: `tests/test_ui_rollout.py`,
 `tests/test_ui_theme_browser.py`.
+Nacharbeit nach Abnahme: Der Hinweis steht oben unter der Überschrift, damit er auch bei allen Wohnungen (1280 und
+390 px) ohne Scrollen im Fenster ist; die Wohnungen nennt nur noch die Liste, nicht zusätzlich der Fließtext.
 
 ## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
 
