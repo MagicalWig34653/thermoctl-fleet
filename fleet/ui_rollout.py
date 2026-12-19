@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from fleet.storage import RolloutApartmentRecord, Storage
+from fleet.storage import RolloutApartmentRecord, RolloutRefused, Storage
 from fleet.ui_format import format_local_datetime, format_technical_reason
 
 ROLLOUT_SERVICE_LABELS: dict[str, str] = {
@@ -38,6 +38,58 @@ _APARTMENT_STATUS_LABELS: dict[str, str] = {
     "timed_out": "Zeitüberschreitung",
     "skipped": "übersprungen",
 }
+
+
+_REFUSAL_TEXTS: dict[str, str] = {
+    "service": "Unbekannter Dienst.",
+    "digest": "Ungültiger Digest (sha256:<64 Hex-Zeichen> erwartet).",
+    "version": "Eine Version ist erforderlich.",
+    "reason": "Ein Grund ist erforderlich.",
+    "stagger_hours": "Wartezeit darf nicht negativ sein.",
+    "timeout_hours": "Zeitüberschreitung muss positiv sein.",
+    "no_apartments": "Mindestens eine Wohnung ist erforderlich.",
+    "unknown_apartment": "Nicht mehr vorhanden: {apartments}.",
+    "retired_apartment": "Stillgelegt: {apartments}.",
+    "no_desired_state": (
+        "Für {apartments} ist noch kein Sollzustand gespeichert. Er legt fest, welche "
+        "Software dort laufen soll. Bitte erst eintragen, dann den Rollout neu starten."
+    ),
+    "test_apartment": (
+        "Die markierte Testwohnung muss eine der ausgewählten Wohnungen sein."
+    ),
+    "already_active": (
+        "Schon in einem anderen Rollout: {apartments}. Erst diesen beenden oder abbrechen."
+    ),
+}
+
+
+@dataclass(frozen=True)
+class RolloutRefusal:
+    text: str
+    #: Apartments the confirm page links to their desired state (id, label).
+    missing_desired_state: list[tuple[str, str]] = field(default_factory=list)
+    link_to_rollouts: bool = False
+
+
+def apartment_names(storage: Storage) -> dict[str, str]:
+    """Label plus id: labels such as "Wohnung 06" repeat across buildings."""
+
+    return {
+        a.id: a.id if a.label == a.id else f"{a.label} ({a.id})"
+        for a in storage.list_apartments()
+    }
+
+
+def describe_refusal(storage: Storage, error: RolloutRefused) -> RolloutRefusal:
+    names = apartment_names(storage)
+    named = [(a, names.get(a, a)) for a in error.apartment_ids]
+    return RolloutRefusal(
+        text=_REFUSAL_TEXTS[error.code].replace(
+            "{apartments}", ", ".join(label for _, label in named)
+        ),
+        missing_desired_state=named if error.code == "no_desired_state" else [],
+        link_to_rollouts=error.code == "already_active",
+    )
 
 
 def _format_timestamp(moment: datetime | None) -> str | None:
@@ -202,6 +254,9 @@ __all__ = [
     "RolloutDetail",
     "RolloutListEntry",
     "RolloutListApartment",
+    "RolloutRefusal",
+    "apartment_names",
     "build_rollout_detail",
     "build_rollout_list",
+    "describe_refusal",
 ]
