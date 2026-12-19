@@ -43,6 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from fleet.alarms import CONTROL_STALLED_NEXT_STEP, control_stalled
 from fleet.storage import ApartmentOverview, Storage
 from fleet.ui_format import relative_duration
 from fleet.ui_storage_wear import list_badge
@@ -144,6 +145,7 @@ class FaultDisplay:
 STATUS_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
     "unreachable": "thermoctl nicht erreichbar",
+    "stalled": "Regelung steht",
     "fault": "Störung",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
@@ -157,6 +159,7 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
         "Auf der Basisstation prüfen, ob thermoctl läuft und der Agent einen Zugang "
         "dazu hat."
     ),
+    "stalled": CONTROL_STALLED_NEXT_STEP,
     "fault": "Störung ansehen und, falls erledigt, quittieren.",
     "outdated": "Update der Protokollversion einplanen.",
     "never_reported": "Einrichtung der Basisstation prüfen.",
@@ -260,17 +263,18 @@ def _fault_display(fault: OpenFault) -> FaultDisplay:
     return FaultDisplay(kind_label=FAULT_KIND_LABELS[fault.kind], zone=fault.zone)
 
 
-# The six statuses, worst first: the position is the sort key of the house
-# overview (0 = worst trouble, 5 = "fine") and the one place that fixes the
+# The seven statuses, worst first: the position is the sort key of the house
+# overview (0 = worst trouble, 6 = "fine") and the one place that fixes the
 # order. `ui_apartment`'s status chip uses `status_key` as well, so tile and
 # detail page cannot disagree.
 STATUS_RANK = {
     "alarm": 0,
     "unreachable": 1,
-    "fault": 2,
-    "outdated": 3,
-    "never_reported": 4,
-    "ok": 5,
+    "stalled": 2,
+    "fault": 3,
+    "outdated": 4,
+    "never_reported": 5,
+    "ok": 6,
 }
 
 
@@ -281,6 +285,7 @@ def status_key(
     thermoctl_unreachable: bool,
     open_fault_count: int,
     outdated: bool,
+    stalled: bool = False,
 ) -> str:
     """The status of one apartment, one of `STATUS_RANK`'s keys. A device
     that never reported has no heartbeat, so it can be neither unreachable
@@ -290,6 +295,8 @@ def status_key(
         return "alarm"
     if thermoctl_unreachable:
         return "unreachable"
+    if stalled:
+        return "stalled"
     if open_fault_count:
         return "fault"
     if outdated:
@@ -305,6 +312,7 @@ def _status(overview: ApartmentOverview) -> str:
         has_open_alarm=overview.open_alarm is not None,
         never_reported=latest is None,
         thermoctl_unreachable=latest is not None and not latest.heartbeat.thermoctl.reachable,
+        stalled=latest is not None and control_stalled(latest.heartbeat) is True,
         open_fault_count=len(latest.heartbeat.open_faults) if latest is not None else 0,
         outdated=latest is not None and latest.outdated,
     )

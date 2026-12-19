@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-19: Alarmregel „Regelung steht“ (Karte B6895EC3, erster Teil)
+
+Ist die letzte Regelentscheidung älter als 3 Minuten, gibt es einen Alarm (hoch) und danach eine Entwarnung; die
+Wohnung steht auf „Regelung steht“ (Übersicht, Wohnungen, Aufgaben, Wohnungsseite). Alarm-Mails sind jetzt für alle
+Alarme deutsch. Offen auf derselben Karte: Störung offen > 2 h, Batterie, Signal, Versionsabstand, Platte voll,
+Uhrabweichung. Offen außerdem: der Herzschlag nennt die Zykluslänge nicht (thermoctl erlaubt 5 bis 3600 s),
+gerechnet wird mit den 60 s Standard. Tests: `tests/test_control_stalled.py`.
+
 ## 2026-12-19: Abgelehnter Rollout-Start bleibt auf der Prüfseite (Karte E6815845)
 
 Statt der Rohfehlerseite zeigt „Rollout starten“ die Prüfseite mit deutschem Hinweis; fehlt der Sollzustand, mit

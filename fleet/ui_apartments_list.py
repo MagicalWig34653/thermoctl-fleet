@@ -34,6 +34,7 @@ _ROW_TASK_KINDS = ("storage_wear", "battery", "weak_signal")
 _STATE_FILTER_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
     "unreachable": "thermoctl nicht erreichbar",
+    "stalled": "Regelung steht",
     "fault": "Störung",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",

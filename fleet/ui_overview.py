@@ -109,6 +109,7 @@ from protocol.zigbee_topology import WEAK_BELOW
 # already carries its own plain-language `title`).
 _KIND_ALARM = "alarm"
 _KIND_UNREACHABLE = "unreachable"
+_KIND_STALLED = "stalled"
 _KIND_FAULT = "fault"
 _KIND_BATTERY = "battery"
 _KIND_UPDATE = "update"
@@ -173,14 +174,19 @@ def _ansicht_href(apartment_id: str, ansicht: str) -> str:
 
 
 # One symbol per disorder, the same one the apartment page's notice uses.
-_TILE_ICONS = {"alarm": "offline", "unreachable": "unplug", "never_reported": "clock"}
+_TILE_ICONS = {
+    "alarm": "offline",
+    "unreachable": "unplug",
+    "stalled": "alert",
+    "never_reported": "clock",
+}
 
 
 def _tile_item(tile: ApartmentTile) -> InboxItem:
-    assert tile.status in (_KIND_ALARM, _KIND_UNREACHABLE, _KIND_NEVER_REPORTED)
+    assert tile.status in _TILE_ICONS
     label = place_name(tile)
     since_text = tile.alarm_since_text if tile.status == _KIND_ALARM else tile.last_contact_text
-    if tile.status == _KIND_UNREACHABLE:
+    if tile.status in (_KIND_UNREACHABLE, _KIND_STALLED):
         since_text = f"gemeldet {tile.last_contact_text}"
     return InboxItem(
         kind=tile.status,
@@ -321,6 +327,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     inbox: list[InboxItem] = []
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_ALARM)
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_UNREACHABLE)
+    inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_STALLED)
     inbox.extend(_fault_item(task, names) for task in task_overview.unconfirmed_faults)
     inbox.extend(_update_item(task, names) for task in task_overview.updates)
     inbox.extend(_battery_item(task, names) for task in task_overview.battery_rounds)
