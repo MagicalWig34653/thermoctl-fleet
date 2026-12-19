@@ -69,10 +69,11 @@ action is the kind of duplication that quietly drifts out of sync.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from fleet.storage import Storage
+from fleet.ui_apartment import ALARM_KIND_LABELS
 from fleet.ui_house import (
     ApartmentTile,
     PropertyGroup,
@@ -367,3 +368,40 @@ __all__ = [
     "OverviewData",
     "build_overview",
 ]
+
+
+# -- alarm messages that did not get out (card B1C6A570) ----------------------------
+
+# A cleared alarm never retries its raise message, so it must age out.
+UNDELIVERED_WINDOW = timedelta(days=7)
+
+
+@dataclass(frozen=True)
+class UndeliveredAlarm:
+    text: str
+    href: str
+
+
+def build_undelivered_alarms(storage: Storage, now: datetime) -> list[UndeliveredAlarm]:
+    alarms = storage.list_undelivered_alarms(now - UNDELIVERED_WINDOW)
+    if not alarms:
+        return []
+    properties = {entry.id: entry.name for entry in storage.list_properties()}
+    names = {
+        entry.id: " · ".join(
+            filter(None, (entry.label or entry.id, properties.get(entry.property_id or 0)))
+        )
+        for entry in storage.list_apartments()
+    }
+    result: list[UndeliveredAlarm] = []
+    for alarm in alarms:
+        kind = ALARM_KIND_LABELS.get(alarm.kind, alarm.kind)
+        if alarm.cleared_at is not None and alarm.raise_notified:
+            kind = f"Entwarnung: {kind}"
+        result.append(
+            UndeliveredAlarm(
+                text=f"{names.get(alarm.apartment_id, alarm.apartment_id)}: {kind}",
+                href=_ansicht_href(alarm.apartment_id, ansicht="ueberblick") + "#alarms-heading",
+            )
+        )
+    return result

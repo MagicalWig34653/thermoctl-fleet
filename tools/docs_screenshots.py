@@ -340,12 +340,14 @@ def seed(database_url: str) -> None:
         ),
         received_at=now - timedelta(minutes=24),
     )
-    storage.raise_alarm(
+    open_outage = storage.raise_alarm(
         APARTMENTS[_ALARM].id,
         kind="not_reporting",
         urgency="high",
         raised_at=now - timedelta(minutes=18),
     )
+    if open_outage is not None:
+        storage.mark_alarm_raise_notified(open_outage.id)
 
     # An outage that already ended -- a "Basisstation wieder erreichbar"
     # line in the activity feed.
@@ -356,7 +358,9 @@ def seed(database_url: str) -> None:
         raised_at=now - timedelta(hours=3),
     )
     if recovered is not None:
+        storage.mark_alarm_raise_notified(recovered.id)
         storage.clear_alarm(recovered.id, now - timedelta(minutes=40))
+        storage.mark_alarm_clear_notified(recovered.id)
 
     # A fault report arriving for the apartment with the open fault.
     storage.save_event(
