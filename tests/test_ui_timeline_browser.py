@@ -31,8 +31,22 @@ _BAR = """(bar) => [...bar.querySelectorAll('i')].map((segment) => ({
 }))"""
 
 
-def test_a_freshly_assigned_apartment_shows_no_data_before_its_first_report(
+@pytest.mark.parametrize(
+    ("case", "age", "expected", "caption"),
+    [
+        (
+            "timeline", timedelta(minutes=1), [[], ["unknown"]],
+            "Vor der ersten Meldung ist der Balken grau (keine Angaben).",
+        ),
+        (
+            "silent", timedelta(days=2), [["unknown"], [], ["unknown"]],
+            "Seit 2 Tagen still: links grau statt grün.",
+        ),
+    ],
+)
+def test_time_without_data_is_not_shown_as_reachable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    case: str, age: timedelta, expected: list[list[str]], caption: str,
 ) -> None:
     key = base64.b64encode(secrets.token_bytes(32)).decode("ascii")
     database = f"sqlite:///{tmp_path / 'fleet.db'}"
@@ -51,11 +65,15 @@ def test_a_freshly_assigned_apartment_shows_no_data_before_its_first_report(
         image_version="1.0", watchdog_version="1.0",
     )
     assign_device(
-        storage, "new-station", APARTMENT, now=now - timedelta(minutes=3),
+        storage, "new-station", APARTMENT, now=now - age - timedelta(minutes=3),
         reason="Einzug", ui_user="demo",
     )
     token = secrets.token_urlsafe(32)
     set_apartment_token(storage, APARTMENT, token)
+    heartbeat = _make_heartbeat(APARTMENT, sent_at=now - age)
+    live = age < timedelta(hours=1)
+    if not live:  # Received back then as well: the HTTP route would stamp it "now".
+        storage.save_heartbeat(APARTMENT, heartbeat, now - age)
     storage.engine.dispose()
     monkeypatch.setenv("FLEET_TOTP_KEY", key)
     port = demo._free_port()
@@ -64,11 +82,11 @@ def test_a_freshly_assigned_apartment_shows_no_data_before_its_first_report(
     pictures = os.environ.get("FLEET_SHOT_DIR")
     try:
         demo._wait_for_server(f"{base}/healthz")
-        heartbeat = _make_heartbeat(APARTMENT, sent_at=now - timedelta(minutes=1))
-        httpx.post(
-            f"{base}/v1/heartbeat", content=heartbeat.model_dump_json(),
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        ).raise_for_status()
+        if live:
+            httpx.post(
+                f"{base}/v1/heartbeat", content=heartbeat.model_dump_json(),
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            ).raise_for_status()
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             context = browser.new_context(viewport={"width": 1280, "height": 900})
@@ -88,18 +106,18 @@ def test_a_freshly_assigned_apartment_shows_no_data_before_its_first_report(
                     expect(panel).to_contain_text("Keine Angaben")
                     expect(panel).to_contain_text("Grau = keine Angaben")
                     segments = panel.locator(".health-bars").evaluate(_BAR)
-                    assert [s["classes"].split()[1:] for s in segments] == [[], ["unknown"]]
-                    reachable, unknown = segments
-                    assert unknown["share"] > 0.9
-                    assert unknown["color"] != reachable["color"]
+                    assert [s["classes"].split()[1:] for s in segments] == expected
+                    reachable = [s for s in segments if "unknown" not in s["classes"]]
+                    unknown = [s for s in segments if "unknown" in s["classes"]]
+                    assert sum(s["share"] for s in unknown) > 0.9
+                    assert unknown[0]["color"] != reachable[0]["color"]
                     assert page.evaluate(
                         "document.documentElement.scrollWidth <= window.innerWidth"
                     )
                     if pictures:
                         panel.scroll_into_view_if_needed()
                         shoot_for_review(
-                            page, Path(pictures) / f"timeline-{name}-{scheme}.png",
-                            "Vor der ersten Meldung ist der Balken grau (keine Angaben).",
+                            page, Path(pictures) / f"{case}-{name}-{scheme}.png", caption,
                             [panel],
                         )
             browser.close()

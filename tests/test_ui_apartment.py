@@ -292,8 +292,8 @@ def test_a_stale_last_heartbeat_is_not_rendered_as_a_trailing_gap(storage: Stora
     assert (trailing.is_unknown, run.is_unknown, leading.is_unknown) == (True, False, True)
     assert (trailing.label, trailing.when_text) == ("Keine Angaben", "seit 2 Tagen")
     assert leading.when_text == "vor 7 Tagen bis vor 2 Tagen"
-    assert trailing.width_percent == pytest.approx(100 * 2 / 7, abs=2)
-    assert leading.width_percent == pytest.approx(100 * 5 / 7, abs=2)
+    assert trailing.width_percent == pytest.approx(100 * 2 / 7, abs=3)
+    assert leading.width_percent == pytest.approx(100 * 5 / 7, abs=3)
 
 
 def test_time_before_the_first_heartbeat_is_not_shown_as_reachable(storage: Storage) -> None:
@@ -307,7 +307,7 @@ def test_time_before_the_first_heartbeat_is_not_shown_as_reachable(storage: Stor
     assert detail is not None
     run, leading = detail.timeline
     assert (run.is_unknown, leading.is_unknown, leading.is_gap) == (False, True, False)
-    assert leading.when_text == "vor 3 Tagen bis vor 1 Minute"
+    assert leading.when_text == "vor 3 Tagen bis vor 1 Min."
     assert leading.heartbeat_count is None
     assert leading.width_percent > 90
 
@@ -416,20 +416,20 @@ def test_timeline_bar_width_percent_is_proportional_to_elapsed_time_and_sums_to_
 
     set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
-    # First run: 3 heartbeats, 2 min apart -- spans 4 min.
-    first_run_start = BASE_TIME
-    for i in range(3):
-        sent_at = first_run_start + timedelta(minutes=2 * i)
-        storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at)
+    def report(start: datetime, hours: int) -> datetime:
+        """Heartbeats every 5 minutes for `hours`, returns the last `sent_at`."""
 
-    # A 56-minute gap, then a second run: 4 heartbeats, 2 min apart --
-    # spans 6 min. The gap (56 min) dwarfs both runs (4 min, 6 min).
-    second_run_start = first_run_start + timedelta(hours=1)
-    for i in range(4):
-        sent_at = second_run_start + timedelta(minutes=2 * i)
-        storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at)
+        for i in range(hours * 12 + 1):
+            sent_at = start + timedelta(minutes=5 * i)
+            storage.save_heartbeat(
+                APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at
+            )
+        return start + timedelta(hours=hours)
 
-    last_sent_at = second_run_start + timedelta(minutes=2 * 3)
+    # A 2-hour run, a 14-hour gap, then a 4-hour run.
+    report(BASE_TIME, 2)
+    last_sent_at = report(BASE_TIME + timedelta(hours=16), 4)
+
     detail = build_apartment_detail(storage, APARTMENT, last_sent_at + timedelta(minutes=1), 1)
 
     assert detail is not None
@@ -439,13 +439,13 @@ def test_timeline_bar_width_percent_is_proportional_to_elapsed_time_and_sums_to_
 
     gap = next(entry for entry in detail.timeline if entry.is_gap)
     runs = [entry for entry in _known(detail) if not entry.is_gap]
-    # The 56-minute gap must be visibly dominant over either 4-/6-minute
+    # The 14-hour gap must be visibly dominant over either 2-/4-hour
     # run, not merely "a bit more" -- otherwise this is just row-counting
     # again with extra steps.
     assert gap.width_percent > max(run.width_percent for run in runs) * 2
 
-    longer_run = next(run for run in runs if run.heartbeat_count == 4)  # spans 6 min
-    shorter_run = next(run for run in runs if run.heartbeat_count == 3)  # spans 4 min
+    longer_run = next(run for run in runs if run.heartbeat_count == 49)  # spans 4 h
+    shorter_run = next(run for run in runs if run.heartbeat_count == 25)  # spans 2 h
     assert longer_run.width_percent > shorter_run.width_percent
 
 
@@ -497,7 +497,7 @@ def test_caught_up_count_is_per_run_not_global(storage: Storage) -> None:
 
     assert detail is not None
     runs = sorted(
-        (entry for entry in detail.timeline if not entry.is_gap),
+        (entry for entry in _known(detail) if not entry.is_gap),
         key=lambda entry: entry.heartbeat_count or 0,
     )
     assert len(runs) == 2

@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-20: Erreichbarkeits-Balken zeigt fehlende Daten grau (Karte 4A0358DE)
+
+Zeit ohne Statusmeldung am Anfang oder Ende des gewählten Zeitraums steht als „Keine Angaben“ (grau) in Balken und Liste,
+nicht mehr als erreichbar. Tests: `tests/test_ui_apartment.py`, `tests/test_ui_timeline_browser.py`.
+
 ## 2026-12-19: Außer Betrieb alarmiert nicht mehr (Karte BB17D150)
 
 Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme
