@@ -644,6 +644,9 @@ def check_absence_alarms(
     past the six-minute threshold (section 8's own number, `ABSENCE_THRESHOLD`
     above).
 
+    An apartment out of operation (retired, or no device assigned) raises
+    nothing and has its open alarms ended (card BB17D150).
+
     An apartment with no heartbeat row at all (`Storage
     .get_latest_heartbeat_received_at` returns `None`) is skipped, not alarmed --
     section 8 does not say what should happen for one, and this project
@@ -663,8 +666,13 @@ def check_absence_alarms(
     """
 
     now_naive = naive_utc(now)
+    inactive = storage.get_inactive_apartments()
 
     for apartment_id in storage.list_apartment_ids():
+        if apartment_id in inactive:
+            _end_alarms(storage, notifiers, apartment_id, now_naive)
+            continue
+
         # Raw receipt time of the newest row: absence must not depend on
         # whether the payload still validates (an unreadable row still means
         # the apartment reported at that time).
@@ -673,7 +681,11 @@ def check_absence_alarms(
             continue
 
         received_at = naive_utc(newest_received_at)
-        is_absent = (now_naive - received_at) > ABSENCE_THRESHOLD
+        # A newly assigned gateway gets the same grace time first: the
+        # previous one's last heartbeat says nothing about it.
+        assignment = storage.get_current_assignment(apartment_id)
+        assigned_at = assignment.started_at if assignment is not None else received_at
+        is_absent = (now_naive - max(received_at, assigned_at)) > ABSENCE_THRESHOLD
 
         latest_alarm = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING.value)
         is_open = latest_alarm is not None and latest_alarm.cleared_at is None
@@ -685,7 +697,29 @@ def check_absence_alarms(
             )
         else:
             _handle_present(storage, notifiers, latest_alarm, is_open, received_at, now_naive)
-            _check_thermoctl(storage, notifiers, apartment_id, received_at, now_naive)
+            if received_at >= assigned_at:
+                _check_thermoctl(storage, notifiers, apartment_id, received_at, now_naive)
+
+
+def _end_alarms(
+    storage: Storage,
+    notifiers: Sequence[Notifier],
+    apartment_id: str,
+    now_naive: datetime,
+) -> None:
+    """Ends the open alarms of an apartment that is out of operation, with the
+    all-clear section 8 asks for (retried like any other all-clear)."""
+
+    for kind in (AlarmKind.NOT_REPORTING, AlarmKind.THERMOCTL_UNREACHABLE):
+        alarm = storage.get_latest_alarm(apartment_id, kind.value)
+        if alarm is None:
+            continue
+        if alarm.cleared_at is None:
+            cleared_at = max(now_naive, alarm.raised_at)
+            storage.clear_alarm(alarm.id, cleared_at)
+            _notify_clear(storage, notifiers, alarm, cleared_at)
+        elif not alarm.clear_notified:
+            _notify_clear(storage, notifiers, alarm, alarm.cleared_at)
 
 
 def _check_thermoctl(

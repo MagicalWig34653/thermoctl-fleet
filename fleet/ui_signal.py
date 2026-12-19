@@ -125,6 +125,7 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
     """`overviews` is `Storage.get_house_overview(include_zigbee=True)`; `now` is
     injected by the caller like in every other `fleet.ui_*` builder."""
 
+    overviews = [o for o in overviews if o.inactive is None]
     ranked: list[SignalRow] = []
     unknown: list[UnknownRow] = []
     without_map: list[UnknownRow] = []

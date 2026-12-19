@@ -38,7 +38,7 @@ from protocol.backups import BackupKind
 from protocol.events import Event
 from protocol.heartbeat import StorageMedium, StorageReport
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import set_apartment_token
+from tests.conftest import ensure_assigned, set_apartment_token
 
 NOW = datetime(2026, 10, 5, 12, 30, tzinfo=UTC)
 
@@ -103,6 +103,7 @@ def _add_apartment(
             heating_circuits=1,
             pilot_mode=False,
         )
+        ensure_assigned(storage, apartment_id)
     if heartbeat:
         storage.save_heartbeat(apartment_id, _heartbeat(apartment_id, NOW), NOW)
 

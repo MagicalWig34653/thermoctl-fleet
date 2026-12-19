@@ -28,6 +28,7 @@ from protocol.backups import BackupKind
 from tests.conftest import (
     create_ui_user_with_totp,
     ensure_admin_role,
+    ensure_assigned,
     store_encrypted_totp_secret,
 )
 from tests.test_ui_overview import (
@@ -101,6 +102,7 @@ def _seed_property(storage: Storage, *ids: str) -> int:
             heating_circuits=1,
             pilot_mode=False,
         )
+        ensure_assigned(storage, apartment_id)
     return prop.id
 
 

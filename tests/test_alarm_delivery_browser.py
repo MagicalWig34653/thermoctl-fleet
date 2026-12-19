@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import ensure_assigned
 from tests.fake_smtp import FakeSmtp
 from tests.test_ui_account_browser import Instance, _login, instance  # noqa: F401
 from tests.test_ui_overview import _make_heartbeat
@@ -96,6 +97,7 @@ def test_test_message_and_undelivered_alarm(
             pilot_mode=False,
         )
         seen = datetime.now(UTC) - timedelta(minutes=20)
+        ensure_assigned(storage, APARTMENT)
         storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=seen), seen)
 
         link = page.get_by_role("link", name="Dachgeschoss")

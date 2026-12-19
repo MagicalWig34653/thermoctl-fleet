@@ -38,6 +38,8 @@ _STATE_FILTER_LABELS: dict[str, str] = {
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
     "ok": "In Ordnung",
+    "retired": "Außer Betrieb",
+    "no_device": "Kein Gerät",
     # Not a tile status: matches every row whose storage light is yellow or red,
     # whatever its status (acceptance check round 3, card 027AE586, B4).
     _STORAGE_FILTER: "Datenträger prüfen",

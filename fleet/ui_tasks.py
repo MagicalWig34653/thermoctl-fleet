@@ -371,7 +371,11 @@ def build_task_overview(storage: Storage, now: datetime) -> TaskOverview:
     `fleet/ui_house.py`), so tests control battery-round/fault-age
     boundaries exactly, without waiting on a real clock."""
 
-    overviews = storage.get_house_overview(include_zigbee=True)
+    overviews = [
+        overview
+        for overview in storage.get_house_overview(include_zigbee=True)
+        if overview.inactive is None
+    ]
     eligible = [overview for overview in overviews if _eligible(overview)]
     acknowledged_keys = frozenset(storage.list_all_fault_acknowledgement_keys())
 

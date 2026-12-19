@@ -16,7 +16,7 @@ from fleet.alarms import SmtpNotifier, WebhookNotifier, check_absence_alarms
 from fleet.permissions import Permission
 from fleet.server_settings import notification_channels
 from fleet.storage import Storage, create_storage, get_storage, upgrade
-from tests.conftest import ensure_admin_role, login_with_role
+from tests.conftest import ensure_admin_role, ensure_assigned, login_with_role
 from tests.fake_smtp import FakeSmtp
 from tests.test_ui_account_settings import csrf
 from tests.test_ui_overview import _make_heartbeat
@@ -199,6 +199,7 @@ def _silent_apartment(database: Storage, age: timedelta) -> datetime:
         pilot_mode=False,
     )
     seen = datetime.now(UTC) - age
+    ensure_assigned(database, APARTMENT)
     database.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=seen), seen)
     return datetime.now(UTC)
 

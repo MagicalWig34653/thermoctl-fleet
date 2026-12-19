@@ -29,7 +29,6 @@ from fleet.storage import create_storage, upgrade
 from fleet.ui_users import create_invitation
 from protocol.maintenance import MaintenanceGrant, SignedGrant
 from protocol.zigbee_topology import ZigbeeTopology
-from tests.conftest import assign_device
 from tests.test_ui_signal import _heartbeat as signal_heartbeat
 from tests.test_zigbee_topology_e2e import snapshot
 from tools import docs_screenshots as demo
@@ -121,14 +120,9 @@ def demo_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BrowserDem
         )
     reader_secret = demo._parse_totp_secret(reader.stdout)
     rollout_id = storage.list_rollouts()[0].id
-    for device_id in ("demo-shelf", "demo-assigned"):
-        storage.register_device(
-            device_id, model="Pi 5", acquisition_date=date.today(),
-            image_version="1.0", watchdog_version="1.0",
-        )
-    assign_device(
-        storage, "demo-assigned", "lindenstr12-w06", now=now,
-        reason="Einrichtung im Test", ui_user="demo",
+    storage.register_device(
+        "demo-shelf", model="Pi 5", acquisition_date=date.today(),
+        image_version="1.0", watchdog_version="1.0",
     )
     audit = MaintenanceStore(storage)
     for command, status, code in _MAINTENANCE_AUDIT:

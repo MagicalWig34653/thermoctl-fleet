@@ -40,7 +40,7 @@ and none do.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from fleet.storage import ApartmentOverview, Storage
@@ -116,13 +116,16 @@ def place_text(property_name: str | None, label: str | None, apartment_id: str) 
 
 def status_tone(status: str) -> str:
     """The draft's visual tone of a tile status: `""` (fine), `"warn"`
-    (amber -- only an outdated version) or `"error"` (red -- every other
-    kind of trouble). Shared by the Übersicht's building windows and the
+    (amber -- only an outdated version), `"gray"` (out of operation) or
+    `"error"` (red -- every other kind of trouble).
+    Shared by the Übersicht's building windows and the
     Wohnungen list's status pills; the windows also follow the task list and
     show a never reported apartment amber, like its row there."""
 
     if status == "ok":
         return ""
+    if status in INACTIVE_STATUSES:
+        return "gray"
     return "warn" if status == "outdated" else "error"
 
 
@@ -148,7 +151,12 @@ STATUS_LABELS: dict[str, str] = {
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
     "ok": "In Ordnung",
+    "retired": "Außer Betrieb",
+    "no_device": "Kein Gerät",
 }
+
+# Out of operation: not watched, no task, no count (card BB17D150).
+INACTIVE_STATUSES = frozenset({"retired", "no_device"})
 
 NEXT_STEP_TEXT: dict[str, str | None] = {
     "alarm": "Vor Ort prüfen: Strom und Netzwerk der Basisstation.",
@@ -159,6 +167,8 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
     ),
     "fault": "Störung ansehen und, falls erledigt, quittieren.",
     "outdated": "Update der Protokollversion einplanen.",
+    "retired": "Diese Wohnung ist außer Betrieb. Sie wird nicht überwacht.",
+    "no_device": "Dieser Wohnung ist kein Gerät zugeordnet. Sie wird nicht überwacht.",
     "never_reported": "Einrichtung der Basisstation prüfen.",
     "ok": None,
 }
@@ -271,6 +281,8 @@ STATUS_RANK = {
     "outdated": 3,
     "never_reported": 4,
     "ok": 5,
+    "retired": 6,
+    "no_device": 7,
 }
 
 
@@ -300,6 +312,8 @@ def status_key(
 
 
 def _status(overview: ApartmentOverview) -> str:
+    if overview.inactive is not None:
+        return overview.inactive
     latest = overview.latest
     return status_key(
         has_open_alarm=overview.open_alarm is not None,
@@ -312,6 +326,9 @@ def _status(overview: ApartmentOverview) -> str:
 
 def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
     latest = overview.latest
+    if overview.inactive is not None:
+        # Nothing the last heartbeat said is still a finding.
+        overview = replace(overview, latest=None, open_alarm=None)
     alarm_since_text = (
         f"seit {relative_duration(now, overview.open_alarm.raised_at)}"
         if overview.open_alarm is not None
@@ -320,11 +337,12 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
     status = _status(overview)
     short_label = _short_label(overview.apartment_id, overview.label)
 
-    if latest is None:
+    if overview.latest is None:
         return ApartmentTile(
             apartment_id=overview.apartment_id,
             label=overview.label,
             alarm_since_text=alarm_since_text,
+            storage_label="Nicht überwacht" if status in INACTIVE_STATUSES else "Nicht gemeldet",
             quiet=status == "ok",
             status=status,
             status_label=STATUS_LABELS[status],
@@ -335,8 +353,12 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
             property_name=overview.property_name,
             property_address=overview.property_address,
             short_label=short_label,
-            never_reported=True,
-            last_contact_text="noch nie gemeldet",
+            never_reported=latest is None,
+            last_contact_text=(
+                "noch nie gemeldet"
+                if latest is None
+                else f"vor {relative_duration(now, latest.received_at)}"
+            ),
             mode=None,
             thermoctl_reachable=None,
             agent_version=None,
@@ -345,6 +367,7 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
             open_faults=[],
         )
 
+    latest = overview.latest
     heartbeat = latest.heartbeat
     storage_label, storage_tone = list_badge(heartbeat.storage)
     return ApartmentTile(

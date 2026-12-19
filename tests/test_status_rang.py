@@ -31,7 +31,9 @@ def _overview(alarm: bool, reported: bool, reachable: bool, faults: int, outdate
             open_faults=[object()] * faults,
         )
         latest = SimpleNamespace(heartbeat=heartbeat, outdated=outdated)
-    return SimpleNamespace(open_alarm=object() if alarm else None, latest=latest)
+    return SimpleNamespace(
+        inactive=None, open_alarm=object() if alarm else None, latest=latest
+    )
 
 
 @pytest.mark.parametrize(("alarm", "reported", "reachable", "faults", "outdated"), _COMBINATIONS)
@@ -57,7 +59,7 @@ def test_kachel_und_wohnungsseite_liefern_denselben_status(
     assert tile_status == detail_status == direct
 
 
-def test_rang_ist_die_reihenfolge_der_sechs_status() -> None:
+def test_rang_ist_die_reihenfolge_der_status() -> None:
     assert sorted(STATUS_RANK, key=STATUS_RANK.__getitem__) == [
         "alarm",
         "unreachable",
@@ -65,4 +67,6 @@ def test_rang_ist_die_reihenfolge_der_sechs_status() -> None:
         "outdated",
         "never_reported",
         "ok",
+        "retired",
+        "no_device",
     ]

@@ -22,7 +22,7 @@
         <div class="eyebrow">Betrieb</div>
         <h1>Das steht an.</h1>
         <p class="subtitle">
-            {% if overview.inbox %}{{ overview.inbox | length }} {{ "offene Aufgabe" if overview.inbox | length == 1 else "offene Aufgaben" }} in Ihrem Portfolio.{% else %}{{ cards.calm_text(overview.apartment_count) }}{% endif %}
+            {% if overview.inbox %}{{ overview.inbox | length }} {{ "offene Aufgabe" if overview.inbox | length == 1 else "offene Aufgaben" }} in Ihrem Portfolio.{% else %}{{ cards.calm_text(overview.apartment_count, overview.metrics.monitored_count) }}{% endif %}
         </p>
     </div>
 </div>
