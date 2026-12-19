@@ -1020,12 +1020,12 @@ def test_gateway_report_reaches_zigbee_overview_and_apartment(
                     exact=False,
                 ),
                 "Meldet sich die Basisstation ohne Netzkarte, kommt der Hinweis zum "
-                "Einschalten in Alltagssprache; Variable und Pfad stehen abgesetzt unter "
-                "„Für die Einrichtung:“.",
+                "Einschalten in Alltagssprache; darunter abgesetzt, wer die Netzkarte "
+                "einschaltet, mit Link zur Anleitung.",
                 lambda width: [page.locator("#zigbee-netz")],
             )
             expect(page.locator("#zigbee-netz .zigbee-setup")).to_contain_text(
-                "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json"
+                "wird nicht hier in Fleet eingeschaltet"
             )
             capture(
                 "/ui/funk", "schwacher-empfang",

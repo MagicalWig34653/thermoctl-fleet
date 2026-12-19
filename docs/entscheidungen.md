@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-19: Die Netzkarte hat keine Stelle in der Oberfläche, die Variable steht in der Anleitung (Karte 002C3792)
+
+- Entscheidung: Die Oberfläche sagt, dass die Netzkarte an der Heizungssteuerung der Basisstation eingeschaltet wird,
+  und verlinkt `docs/EINRICHTUNG.md`, Abschnitt „Zigbee-Netzkarte einschalten“. Kein Schalter in Fleet.
+- Grund: Weder Fleet noch thermoctl haben dafür einen Schalter (nur Umgebungsvariable); Fleet darf den
+  thermoctl-Container nicht umstellen (CLAUDE.md, kein zweiter Regler).
+
 ## 2026-12-19: „In Betrieb“ ist an einer Stelle bestimmt (Karte BB17D150)
 
 - Entscheidung: `Storage.get_inactive_apartments` (Zustand „retired“ oder keine offene Zuordnung) speist Alarmlauf,
