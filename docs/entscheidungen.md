@@ -17,6 +17,12 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   einem Alarm nur einen von mehreren Empfängern ab, gilt der Alarm als zugestellt (sonst bekämen die übrigen die Mail
   jede Minute neu); die Testnachricht meldet die abgelehnte Adresse.
 
+## 2026-12-19: Ablehnungen des Speichers tragen einen Code, den Text macht die Oberfläche (Karte E6815845)
+
+- Entscheidung: `Storage.create_rollout` wirft `RolloutRefused` (ein `ValueError`) mit `code` und `apartment_ids`; die
+  deutschen Sätze stehen in `fleet/ui_rollout.py`. Fehlende Sollzustände werden alle auf einmal genannt.
+- Grund: Die Meldung des Speichers ist englisch und für Protokolle; Text abgleichen wäre zerbrechlich.
+
 ## 2026-12-17: CSRF prüft die Anmelde-Abhängigkeit, `no-store` die Middleware (Karte 59E27F04)
 
 - Entscheidung: `require_ui_user` (und damit `require_permission`) verlangt bei jeder Anfrage außer GET/HEAD/OPTIONS das

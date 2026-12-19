@@ -257,6 +257,16 @@ class DeviceExistsError(ValueError):
     a German sentence."""
 
 
+class RolloutRefused(ValueError):
+    """`Storage.create_rollout` refused. `code` names the rule, so the UI can
+    word it for the landlord; the message itself is for logs."""
+
+    def __init__(self, code: str, message: str, apartment_ids: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.apartment_ids = apartment_ids or []
+
+
 class StorageWearDayRecord(Base):
     """eMMC wear telemetry, one row per gateway and UTC day (card 027AE586,
     migration 0024). Kept apart from `heartbeats` (90-day retention): the
@@ -3414,7 +3424,7 @@ class Storage:
         stay inactive) the agent's own desired-state pre-check -- this
         package never reads it for sequencing anymore.
 
-        Validated, in order, before anything is written (`ValueError` on
+        Validated, in order, before anything is written (`RolloutRefused` on
         the first failure, same convention as `create_desired_state_revision`):
 
         1. `service` is one of the four fixed service names -- structurally
@@ -3474,20 +3484,21 @@ class Storage:
         """
 
         if service not in _ROLLOUT_SERVICES:
-            raise ValueError(
+            raise RolloutRefused(
+                "service",
                 f"Unknown or mixed service {service!r}; must be exactly one of "
-                f"{sorted(_ROLLOUT_SERVICES)}."
+                f"{sorted(_ROLLOUT_SERVICES)}.",
             )
         if not _DIGEST_PATTERN.fullmatch(digest):
-            raise ValueError(f"Invalid digest {digest!r}.")
+            raise RolloutRefused("digest", f"Invalid digest {digest!r}.")
         if not version.strip():
-            raise ValueError("A version is required.")
+            raise RolloutRefused("version", "A version is required.")
         if not reason.strip():
-            raise ValueError("A reason is required for every rollout.")
+            raise RolloutRefused("reason", "A reason is required for every rollout.")
         if stagger_hours < 0:
-            raise ValueError("stagger_hours must not be negative.")
+            raise RolloutRefused("stagger_hours", "stagger_hours must not be negative.")
         if timeout_hours <= 0:
-            raise ValueError("timeout_hours must be positive.")
+            raise RolloutRefused("timeout_hours", "timeout_hours must be positive.")
 
         deduped_ids: list[str] = []
         seen: set[str] = set()
@@ -3496,13 +3507,14 @@ class Storage:
                 seen.add(apartment_id)
                 deduped_ids.append(apartment_id)
         if not deduped_ids:
-            raise ValueError("At least one apartment is required.")
+            raise RolloutRefused("no_apartments", "At least one apartment is required.")
 
         with self.session() as session:
             if self.engine.dialect.name == "sqlite":
                 session.execute(text("BEGIN IMMEDIATE"))
 
             apartments: dict[str, ApartmentRecord] = {}
+            without_desired_state: list[str] = []
             for apartment_id in deduped_ids:
                 apartment = session.scalar(
                     select(ApartmentRecord)
@@ -3510,23 +3522,37 @@ class Storage:
                     .with_for_update()
                 )
                 if apartment is None:
-                    raise ValueError(f"Unknown apartment {apartment_id!r}.")
+                    raise RolloutRefused(
+                        "unknown_apartment",
+                        f"Unknown apartment {apartment_id!r}.",
+                        [apartment_id],
+                    )
                 if apartment.state == "retired":
-                    raise ValueError(f"Apartment {apartment_id!r} is retired.")
+                    raise RolloutRefused(
+                        "retired_apartment",
+                        f"Apartment {apartment_id!r} is retired.",
+                        [apartment_id],
+                    )
                 if session.scalar(
                     select(DesiredStateRecord)
                     .where(DesiredStateRecord.apartment_id == apartment_id)
                     .limit(1)
                 ) is None:
-                    raise ValueError(
-                        f"Apartment {apartment_id!r} has no current desired state yet."
-                    )
+                    without_desired_state.append(apartment_id)
                 apartments[apartment_id] = apartment
 
+            if without_desired_state:
+                raise RolloutRefused(
+                    "no_desired_state",
+                    f"No current desired state yet: {without_desired_state}.",
+                    without_desired_state,
+                )
+
             if test_apartment_id is not None and test_apartment_id not in apartments:
-                raise ValueError(
+                raise RolloutRefused(
+                    "test_apartment",
                     f"Test apartment {test_apartment_id!r} must be one of the rollout's "
-                    "own apartments."
+                    "own apartments.",
                 )
 
             already_touched = session.scalars(
@@ -3538,9 +3564,11 @@ class Storage:
                 )
             ).all()
             if already_touched:
-                raise ValueError(
+                raise RolloutRefused(
+                    "already_active",
                     "Already part of another active rollout: "
-                    f"{sorted(set(already_touched))}."
+                    f"{sorted(set(already_touched))}.",
+                    sorted(set(already_touched)),
                 )
 
             # P5.4e: the test apartment is the explicitly marked one, or

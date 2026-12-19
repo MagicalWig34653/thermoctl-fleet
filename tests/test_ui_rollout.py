@@ -13,12 +13,23 @@ import re
 import secrets
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from html import unescape
 
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
-from fleet.storage import InventoryAuditLogRecord, Storage, create_storage, get_storage, upgrade
+from fleet.permissions import Permission
+from fleet.storage import (
+    ApartmentRecord,
+    InventoryAuditLogRecord,
+    Storage,
+    UiUserRecord,
+    create_storage,
+    get_storage,
+    upgrade,
+)
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.desired_state import DesiredState, Services, ServiceState, UpdateWindow
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
@@ -522,7 +533,7 @@ def test_confirm_step_refuses_reason_too_long(
         "/ui/rollouts/confirm",
         data={**_new_form([PILOT_APARTMENT]), "csrf_token": csrf, "reason": "x" * 1000},
     )
-    assert response.status_code == 400
+    _assert_confirm_page_again(response, "Grund darf höchstens")
     assert storage.list_rollouts() == []
 
 
@@ -537,34 +548,118 @@ def test_confirm_step_revalidates_and_refuses_empty_reason(
         "/ui/rollouts/confirm",
         data={**_new_form([PILOT_APARTMENT]), "csrf_token": csrf, "reason": "   "},
     )
-    assert response.status_code == 400
+    _assert_confirm_page_again(response, "Ein Grund ist erforderlich.")
     assert storage.list_rollouts() == []
 
 
-def test_confirm_step_storage_refusal_becomes_400(
+def _confirm(
+    client: TestClient, csrf: str, form: dict[str, str | list[str]], reason: str = "test"
+) -> Response:
+    return client.post(
+        "/ui/rollouts/confirm", data={**form, "csrf_token": csrf, "reason": reason}
+    )
+
+
+def _assert_confirm_page_again(response: Response, message: str) -> None:
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Rollout prüfen." in response.text
+    assert message in unescape(response.text)
+
+
+def test_confirm_step_without_desired_state_stays_on_the_page_with_links(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
-    """`rollout_confirm_submit` does not re-check everything `/new` already
-    did (no "has a current desired state" check of its own, for one --
-    `/new` only *displays* "kein Sollzustand", it does not refuse to
-    submit it) -- `Storage.create_rollout`'s own `ValueError` must still
-    surface as a clean `400` when reached directly, e.g. by posting to
-    `/confirm` for an apartment with no desired state yet, bypassing
-    `/new` entirely. (Since P5.4e, `pilot_mode` absence alone no longer
-    causes any refusal here -- see `test_new_step_succeeds_without_any
-    _pilot_mode_apartment`.)"""
+    """`/new` only marks "kein Sollzustand gesetzt", so a landlord reaches
+    the start button; every apartment without one is named and linked."""
 
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True, with_desired_state=False)
     _make_apartment(storage, OTHER_APARTMENT, pilot_mode=False, with_desired_state=False)
     _login(client, password, totp_secret)
     csrf = _csrf_token(client)
 
-    response = client.post(
-        "/ui/rollouts/confirm",
-        data={**_new_form([OTHER_APARTMENT]), "csrf_token": csrf, "reason": "test"},
+    response = _confirm(
+        client, csrf, _new_form([PILOT_APARTMENT, OTHER_APARTMENT]), reason="monthly"
     )
 
-    assert response.status_code == 400
+    _assert_confirm_page_again(response, "noch kein Sollzustand gespeichert")
+    for apartment_id in (PILOT_APARTMENT, OTHER_APARTMENT):
+        assert f'href="/ui/apartments/{apartment_id}/desired-state/edit"' in response.text
+    assert 'value="monthly"' in response.text
     assert storage.list_rollouts() == []
+
+
+def test_confirm_step_without_edit_permission_shows_no_dead_link(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True, with_desired_state=False)
+    role = storage.create_ui_role("Updates", {Permission.VIEW, Permission.ROLLOUTS_MANAGE})
+    with storage.session() as session:
+        session.get(UiUserRecord, user_id).role_id = role.id
+    _login(client, password, totp_secret)
+    csrf = _csrf_token(client)
+
+    response = _confirm(client, csrf, _new_form([PILOT_APARTMENT]))
+
+    _assert_confirm_page_again(response, "noch kein Sollzustand gespeichert")
+    assert "desired-state/edit" not in response.text
+    assert "Berechtigung" in response.text
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"service": "thermoctl+mosquitto"}, "Unbekannter Dienst."),
+        ({"digest": "latest"}, "Ungültiger Digest"),
+        ({"version": "  "}, "Eine Version ist erforderlich."),
+        ({"stagger_hours": "-1"}, "Wartezeit darf nicht negativ sein."),
+        ({"timeout_hours": "0"}, "Zeitüberschreitung muss positiv sein."),
+        ({"apartment_ids": []}, "Mindestens eine Wohnung ist erforderlich."),
+        ({"apartment_ids": ["nowhere"], "test_apartment_id": ""}, "Nicht mehr vorhanden: nowhere"),
+        ({"test_apartment_id": "nowhere"}, "Die markierte Testwohnung muss"),
+    ],
+)
+def test_confirm_step_storage_refusal_stays_on_the_page_in_german(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int,
+    changes: dict[str, str | list[str]], message: str,
+) -> None:
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True)
+    _login(client, password, totp_secret)
+    csrf = _csrf_token(client)
+
+    response = _confirm(client, csrf, {**_new_form([PILOT_APARTMENT]), **changes})
+
+    _assert_confirm_page_again(response, message)
+    assert storage.list_rollouts() == []
+
+
+def test_confirm_step_for_a_retired_apartment_says_so(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True)
+    with storage.session() as session:
+        session.get(ApartmentRecord, PILOT_APARTMENT).state = "retired"
+    _login(client, password, totp_secret)
+    csrf = _csrf_token(client)
+
+    response = _confirm(client, csrf, _new_form([PILOT_APARTMENT]))
+
+    _assert_confirm_page_again(response, f"Stillgelegt: {PILOT_APARTMENT}")
+
+
+def test_confirm_step_for_a_busy_apartment_links_the_updates(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage, PILOT_APARTMENT, pilot_mode=True)
+    _login(client, password, totp_secret)
+    csrf = _csrf_token(client)
+    assert _confirm(client, csrf, _new_form([PILOT_APARTMENT])).history
+
+    response = _confirm(client, csrf, _new_form([PILOT_APARTMENT]))
+
+    _assert_confirm_page_again(response, f"anderen Rollout: {PILOT_APARTMENT}")
+    assert 'href="/ui/rollouts"' in response.text
+    assert len(storage.list_rollouts()) == 1
 
 
 # -- detail, resume, cancel --------------------------------------------------------
