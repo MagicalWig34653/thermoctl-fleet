@@ -648,9 +648,10 @@ class TimelineEntry:
     """One row of the heartbeat-history timeline (section 5). Either a
     **contiguous run of reachable heartbeats**, aggregated into one row
     (`is_gap=False`, `heartbeat_count`/`caught_up_count` set,
-    `duration_text=None`), or a detected silence between two runs
+    `duration_text=None`), a detected silence between two runs
     (`is_gap=True`, `duration_text` set, `heartbeat_count`/
-    `caught_up_count=None`) -- reachability only, see this module's
+    `caught_up_count=None`), or a part of the window without any data
+    (`is_unknown=True`, neither reachable nor a gap) -- reachability only, see this module's
     docstring for why nothing from section 6 is or could be derived here.
 
     **Runs are summarised, gaps never are (cross-review round 1, review's
@@ -676,6 +677,7 @@ class TimelineEntry:
     # No new data: every input here was already fetched for the text
     # rendering, this only derives one more number from it.
     width_percent: float = 0.0
+    is_unknown: bool = False
 
 
 @dataclass(frozen=True)
@@ -1000,7 +1002,21 @@ def _close_run(run_rows: list[HeartbeatHistoryEntry], now: datetime) -> tuple[Ti
     return entry, (end - start).total_seconds()
 
 
-def _build_timeline(rows: list[HeartbeatHistoryEntry], now: datetime) -> list[TimelineEntry]:
+def _unknown_entry(when_text: str) -> TimelineEntry:
+    return TimelineEntry(
+        is_gap=False,
+        is_unknown=True,
+        label="Keine Angaben",
+        when_text=when_text,
+        duration_text=None,
+        heartbeat_count=None,
+        caught_up_count=None,
+    )
+
+
+def _build_timeline(
+    rows: list[HeartbeatHistoryEntry], now: datetime, since: datetime
+) -> list[TimelineEntry]:
     """Pure function, no storage access -- `rows` must already be ordered
     ascending by `sent_at` (as `Storage.get_heartbeat_history` returns
     them). See the module docstring for the gap/caught-up/run-aggregation
@@ -1012,24 +1028,13 @@ def _build_timeline(rows: list[HeartbeatHistoryEntry], now: datetime) -> list[Ti
     reachable periods, and a 14-day window can otherwise mean one `<li>`
     per heartbeat, up to ~10,000 of them).
 
-    **The interval from the last stored heartbeat up to `now` is
-    deliberately never turned into a trailing gap row here (cross-review
-    round 2, explicit call-out).** The loop below only ever compares two
-    *consecutive stored heartbeats* against each other -- there is no
-    final check of `now - rows[-1].sent_at` after the loop, on purpose: an
-    apartment that has simply gone silent and not reported since is
-    already surfaced, with its own since-when text, by the open "meldet
-    sich nicht" alarm in the "Alarme" section of this same page
-    (`ApartmentDetail.alarms`, `fleet.alarms.check_absence_alarms`/P2.2) --
-    adding a second, differently-worded representation of the exact same
-    ongoing silence at the bottom of the timeline would not add
-    information, only a second place for the two to (eventually) disagree.
-    A *closed* gap between two heartbeats that both did arrive is a
-    different, already-resolved fact about the past, which is why it still
-    gets its own row. Pinned by
-    `tests/test_ui_apartment.py::test_a_stale_last_heartbeat_is_not_rendered_as_a_trailing_gap`
-    (a last heartbeat two days old, well past `ABSENCE_THRESHOLD`, and
-    `now` -> no trailing gap entry, exactly one run)."""
+    **Time without data is never counted as reachable (card 4A0358DE).**
+    The part of the window before the first stored heartbeat and the part
+    after the last one become "Keine Angaben" rows once they exceed
+    `ABSENCE_THRESHOLD`; a shorter remainder belongs to the adjacent run.
+    The trailing part is deliberately **not** a "Lücke" (cross-review round
+    2): an ongoing silence is already reported, with its own since-when
+    text, by the open "meldet sich nicht" alarm on the same page."""
 
     entries: list[TimelineEntry] = []
     spans_s: list[float] = []
@@ -1062,6 +1067,25 @@ def _build_timeline(rows: list[HeartbeatHistoryEntry], now: datetime) -> list[Ti
         run_entry, run_span_s = _close_run(current_run, now)
         entries.append(run_entry)
         spans_s.append(run_span_s)
+    if rows:
+        leading = naive_utc(rows[0].sent_at) - naive_utc(since)
+        if leading > ABSENCE_THRESHOLD:
+            entries.insert(
+                0,
+                _unknown_entry(
+                    f"vor {relative_duration(now, since)} bis "
+                    f"vor {relative_duration(now, rows[0].sent_at)}"
+                ),
+            )
+            spans_s.insert(0, leading.total_seconds())
+        else:
+            spans_s[0] += max(leading.total_seconds(), 0.0)
+        trailing = naive_utc(now) - naive_utc(rows[-1].sent_at)
+        if trailing > ABSENCE_THRESHOLD:
+            entries.append(_unknown_entry(f"seit {relative_duration(now, rows[-1].sent_at)}"))
+            spans_s.append(trailing.total_seconds())
+        else:
+            spans_s[-1] += max(trailing.total_seconds(), 0.0)
     entries.reverse()
     spans_s.reverse()
     percents = _timeline_width_percents(spans_s)
@@ -1080,16 +1104,10 @@ _TIMELINE_MIN_SEGMENT_PERCENT = 3.0
 
 
 def _timeline_width_percents(spans_s: list[float]) -> list[float]:
-    """One percentage per entry, summing to 100 -- each entry's share of
-    the *total elapsed time these entries actually cover* (not of the
-    `?days=` window, which an entry list rarely fills exactly: the first
-    run can start mid-window, and the interval since the last heartbeat up
-    to `now` is deliberately never a trailing entry at all, see
-    `_build_timeline`'s own docstring). Proportional to real duration, not
-    to row count, so a two-week gap reads as dramatically wider than a
-    five-minute one -- the whole point of a timeline *bar* over the
-    existing text list, which already says as much in words but not in
-    relative size."""
+    """One percentage per entry, summing to 100 -- each entry's share of the
+    time the entries cover, which `_build_timeline` makes the whole `?days=`
+    window. Proportional to real duration, not to row count, so a two-week
+    gap reads as dramatically wider than a five-minute one."""
 
     if not spans_s:
         return []
@@ -1219,7 +1237,7 @@ def build_apartment_detail(
     since = now - timedelta(days=history_days)
 
     history_rows = storage.get_heartbeat_history(apartment_id, since)
-    timeline = _build_timeline(history_rows, now)
+    timeline = _build_timeline(history_rows, now, since)
 
     latest = storage.get_latest_heartbeat(apartment_id)
 

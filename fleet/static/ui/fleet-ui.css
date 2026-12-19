@@ -198,6 +198,7 @@ tbody tr[data-detail]:hover{background:var(--secondary)}
 .health-bars{display:flex;gap:4px;height:42px;margin:21px 0 8px}
 .health-bars i{flex:1;border-radius:3px;background:var(--success)}
 .health-bars i.missing{background:var(--danger)}
+.health-bars i.unknown{background:color-mix(in oklch, var(--fleet-muted-text) 40%, transparent)}
 .detail-top{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:24px}
 .back{margin-bottom:22px}
 .meta{font-size:12px;color:var(--fleet-muted-text);margin:8px 0 12px}
