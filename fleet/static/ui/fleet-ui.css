@@ -196,6 +196,11 @@ tbody tr[data-detail]:hover{background:var(--secondary)}
 .list-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;border-bottom:1px solid var(--line)}
 .list-row:last-child{border-bottom:0}
 .list-row small{display:block;color:var(--fleet-muted-text);font-size:11px;margin-top:3px}
+.list-row small.delivery-failed{display:flex;align-items:center;gap:5px;color:var(--red)}
+.list-row small.delivery-failed svg{width:13px;height:13px;flex:none}
+.notice.undelivered ul{margin:6px 0;padding-left:18px}
+.settings-test{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:16px;scroll-margin-top:90px}
+.settings-test .notice{margin:0}
 .action-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
 .action-grid .button{white-space:normal;justify-content:start;text-align:left}
 .health-bars{display:flex;gap:4px;height:42px;margin:21px 0 8px}

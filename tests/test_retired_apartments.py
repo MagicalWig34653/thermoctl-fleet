@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from fleet.alarms import AlarmNotification, check_absence_alarms
 from fleet.storage import Storage
 from fleet.ui_nav import build_nav_counts
-from fleet.ui_overview import build_overview
+from fleet.ui_overview import build_overview, build_undelivered_alarms
 from protocol.events import Event
 from protocol.zigbee_topology import ZigbeeTopology
 from tests.conftest import assign_device, set_apartment_token
@@ -296,3 +296,15 @@ def test_apartment_page_with_a_network_map_still_says_out_of_operation(
     assert '<div class="notice gray">' in detail
     assert "Betriebsstatus unbekannt" not in detail
     assert "Betriebsdaten zur Heizung stehen noch aus" not in detail
+
+
+def test_undelivered_banner_skips_apartments_out_of_operation(storage: Storage) -> None:
+    set_apartment_token(storage, RETIRED, secrets.token_urlsafe(32))
+    now = datetime.now(UTC).replace(tzinfo=None)
+    alarm = storage.raise_alarm(RETIRED, kind="not_reporting", urgency="high", raised_at=now)
+    assert alarm is not None
+    storage.clear_alarm(alarm.id, now)
+    assert build_undelivered_alarms(storage, now)
+    _retire(storage, RETIRED)
+
+    assert build_undelivered_alarms(storage, now) == []

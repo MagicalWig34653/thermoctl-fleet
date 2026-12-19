@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
@@ -13,7 +14,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import FormData
 
-from fleet.alarms import SMTP_HOST_ENV, SMTP_PASSWORD_ENV, SMTP_USER_ENV
+from fleet.alarms import (
+    SMTP_HOST_ENV,
+    SMTP_PASSWORD_ENV,
+    SMTP_USER_ENV,
+    DeliveryProblem,
+    send_test_notification,
+)
 from fleet.permissions import Permission
 from fleet.server_settings import (
     FIELDS,
@@ -29,6 +36,7 @@ from fleet.server_settings import (
     encode_setting,
     env_value,
     from_display,
+    notification_channels,
     passkey_values,
     to_display,
     valid_field,
@@ -75,6 +83,7 @@ def _render(
     status: int = 200,
     draft: Mapping[str, str] | None = None,
     invalid_field: str | None = None,
+    test_results: list[tuple[bool, str]] | None = None,
 ) -> HTMLResponse:
     try:
         stored = database.fleet_settings(FIELDS.keys())
@@ -116,6 +125,7 @@ def _render(
             "csrf_token": admin.session.csrf_token,
             "sections": sections,
             "saved": saved and not error,
+            "test_results": test_results,
             "error": error,
             "available": status != 503,
             "revision": _revision(stored),
@@ -214,6 +224,56 @@ def _validate_notifications(values: Mapping[str, str]) -> None:
             "Die SMTP-Zugangsdaten kommen aus der Serverkonfiguration. "
             "Hinterlegen Sie dort auch den zugehörigen Mailserver."
         )
+
+
+_CHANNEL_NAMES = {"email": "E-Mail", "webhook": "Webhook"}
+_DELIVERED_TEXTS = {
+    "email": "Testnachricht an den Mailserver übergeben. Prüfen Sie das Postfach.",
+    "webhook": "Testnachricht übergeben.",
+}
+_PROBLEM_TEXTS = {
+    DeliveryProblem.UNREACHABLE: "Der Mailserver ist nicht erreichbar. "
+    "Prüfen Sie Adresse und Port.",
+    DeliveryProblem.LOGIN: "Der Mailserver hat Benutzername oder Passwort abgelehnt.",
+    DeliveryProblem.ENCRYPTION: "Die verschlüsselte Verbindung kam nicht zustande. "
+    "Prüfen Sie Verschlüsselung und Port.",
+    DeliveryProblem.SENDER: "Der Mailserver hat die Absenderadresse abgelehnt.",
+    DeliveryProblem.RECIPIENT: "Der Mailserver hat eine Empfängeradresse abgelehnt.",
+    DeliveryProblem.REJECTED: "Der Mailserver hat die Nachricht abgelehnt.",
+    DeliveryProblem.WEBHOOK: "Mindestens ein Webhook hat die Nachricht nicht angenommen. "
+    "Prüfen Sie die Adressen.",
+    DeliveryProblem.UNKNOWN: "Der Versand ist fehlgeschlagen. Details stehen im Serverprotokoll.",
+}
+
+
+@router.post("/settings/test-notification", response_class=HTMLResponse)
+def settings_test_notification(
+    request: Request, admin: _SettingsAdmin, database: _Db
+) -> HTMLResponse:
+    """Sends one test message with the saved settings and shows the outcome."""
+
+    try:
+        results = send_test_notification(notification_channels(database), datetime.now(UTC))
+    except (ValueError, TotpKeyError):
+        logger.exception("Notification settings are unusable.")
+        outcome = [(False, "Prüfen Sie die Benachrichtigungen. Die Angaben sind unvollständig.")]
+    else:
+        outcome = [
+            (
+                result.problem is None,
+                f"{_CHANNEL_NAMES[result.channel]}: {_DELIVERED_TEXTS[result.channel]}"
+                if result.problem is None
+                else f"{_CHANNEL_NAMES[result.channel]}: Nicht zugestellt. "
+                f"{_PROBLEM_TEXTS[result.problem]}",
+            )
+            for result in results
+        ] or [
+            (
+                False,
+                "Noch kein Mailserver eingerichtet. Tragen Sie ihn oben ein und speichern Sie.",
+            )
+        ]
+    return _render(request, admin, database, test_results=outcome)
 
 
 @router.post("/settings", response_class=HTMLResponse)
