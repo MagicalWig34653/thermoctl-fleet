@@ -75,7 +75,7 @@ def test_format_technical_reason_known_apartment_reason_is_translated() -> None:
 
 def test_format_technical_reason_unknown_apartment_reason_stays_marked() -> None:
     raw = "Wohnung 'musterstr1-we3': unexpected agent error"
-    assert format_technical_reason(raw) == f"Technischer Hinweis (Agent): {raw}"
+    assert format_technical_reason(raw) == f"Meldung im Wortlaut: {raw}"
 
 
 def test_format_technical_reason_known_success_literal_is_translated() -> None:
@@ -93,7 +93,7 @@ def test_format_technical_reason_unknown_value_is_marked_technical_not_silently_
     # present (nothing lost) but explicitly marked as a technical pass-
     # through.
     assert raw in result
-    assert "Technischer Hinweis" in result
+    assert "Meldung im Wortlaut" in result
     assert result != raw
 
 
@@ -101,8 +101,8 @@ def test_format_technical_reason_unknown_value_already_german_still_marked() -> 
     # Even an already-German raw reason that happens not to be in the
     # fixed translation table is marked, not guessed at -- this function
     # does not attempt to detect language, only known literal matches.
-    raw = "Kein aktueller Sollzustand mehr vorhanden."
-    assert format_technical_reason(raw) == f"Technischer Hinweis (Agent): {raw}"
+    raw = "Ein unbekannter deutscher Satz."
+    assert format_technical_reason(raw) == f"Meldung im Wortlaut: {raw}"
 
 
 def test_no_fleet_module_keeps_its_own_time_helper_copy() -> None:

@@ -42,9 +42,9 @@
     <div class="metric-cards">
         {% for label, glyph, value, total, foot, ok in [
             ("Wohnungen", "home", m.apartment_count, none, m.property_text, none),
-            ("Erreichbar", "wifi", m.reachable_count, m.apartment_count, m.reachable_foot, m.reachable_ok),
+            ("Erreichbar", "wifi", m.reachable_count, m.monitored_count, m.reachable_foot, m.reachable_ok),
             ("Handlungsbedarf", "alert", m.attention_count, none, m.attention_foot, m.attention_ok),
-            ("Letzte Sicherungen", "shield", m.backup_count, m.apartment_count, m.backup_foot, m.backup_ok),
+            ("Letzte Sicherungen", "shield", m.backup_count, m.monitored_count, m.backup_foot, m.backup_ok),
         ] %}
         <div data-slot="card" class="ring-foreground/10 bg-card text-card-foreground overflow-hidden rounded-xl py-(--card-spacing) text-sm ring-1 [--card-spacing:--spacing(4)] flex flex-col gap-1 px-4">
             <div class="metric-label text-sm">{{ label }} {{ lucide.icon(glyph, "size-4") }}</div>
@@ -68,7 +68,7 @@
     </div>
     {% else %}
     {# "Empty inbox = calm confirmation" -- the plain sentence, no alarm colour. #}
-    <p class="attention-empty">{{ cards.calm_text(overview.apartment_count) }}</p>
+    <p class="attention-empty">{{ cards.calm_text(overview.apartment_count, overview.metrics.monitored_count) }}</p>
     {% endif %}
 </section>
 

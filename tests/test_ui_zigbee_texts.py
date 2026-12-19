@@ -125,7 +125,7 @@ def test_overview_explains_missing_values(
     assert "nicht eingeschaltet" not in page
     assert "stündliche" not in page
     assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT" not in page
-    assert "Für die Einrichtung:" not in page
+    assert "wird nicht hier in Fleet" not in page
 
 
 def test_apartment_page_explains_the_missing_map(
@@ -139,8 +139,8 @@ def test_apartment_page_explains_the_missing_map(
 
     assert "noch keine Netzkarte geschickt" in section
     assert "Nächster Schritt" in section
-    assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json" in section
-    assert "/var/lib/thermoctl" in section
+    assert "docs/EINRICHTUNG.md#zigbee-netzkarte-einschalten" in section
+    assert "THERMOCTL" not in section and "/var/lib" not in section
 
 
 def test_gateway_handbook_names_the_same_step() -> None:
@@ -229,11 +229,11 @@ def test_reporting_base_station_without_map_gets_the_opt_in_hint(
 
     assert "noch nie gemeldet" not in section
     assert "Diese Basisstation meldet sich, hat aber noch keine Netzkarte geschickt" in section
-    # Der Haupttext kommt ohne Fachwissen aus; Variable und Pfad stehen abgesetzt darunter.
+    # Card 002C3792: no variable or path at all; the separate note names who switches it on.
     setup = re.search(r'<p class="[^"]*zigbee-setup[^"]*">(.*?)</p>', raw, re.S)
     assert setup, "abgesetzter Zusatz „Für die Einrichtung“ fehlt"
-    assert _text(setup.group(1)).strip().startswith("Für die Einrichtung:")
-    assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json" in setup.group(1)
+    assert "wird nicht hier in Fleet" in _text(setup.group(1))
+    assert "THERMOCTL" not in setup.group(1)
     main = _text(raw.split('class="subtitle zigbee-setup')[0])
     assert "THERMOCTL" not in main and "/data" not in main and "Container" not in main
 
@@ -248,7 +248,7 @@ def test_overview_marks_never_reported_base_stations(
     section = _text(html[html.index("signal-unknown-heading"):])
 
     assert "w-never · hat sich noch nie gemeldet" in section
-    assert "Für die Einrichtung:" not in section
+    assert "wird nicht hier in Fleet" not in section
 
 
 def test_overview_gives_the_opt_in_hint_only_for_a_reporting_base_station_without_map(
@@ -272,8 +272,8 @@ def test_overview_gives_the_opt_in_hint_only_for_a_reporting_base_station_withou
     assert "1 Basisstation meldet sich, hat aber noch keine Netzkarte geschickt" in no_map
     assert "nicht eingeschaltet" in no_map
     assert "Nächster Schritt" in no_map
-    assert "THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json" in no_map
-    assert "Für die Einrichtung:" in no_map
+    assert "docs/EINRICHTUNG.md#zigbee-netzkarte-einschalten" in match.group(0)
+    assert "THERMOCTL" not in no_map
     # Unter „Keine Angabe“ bleibt es bei der Ursache der nie gemeldeten Basisstation.
     assert "w-quiet" not in unknown
     assert "nicht eingeschaltet" not in unknown

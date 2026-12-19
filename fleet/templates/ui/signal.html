@@ -45,14 +45,22 @@
 {# Only base stations that report without a map can have the map switched off. #}
 <section aria-labelledby="signal-no-map-heading" class="signal-no-map">
     <h2 id="signal-no-map-heading">Ohne Netzkarte</h2>
-    {% set count = view.without_map | length %}
+    {% set silent = view.without_map | selectattr("stale_hint") | list | length %}
+    {% set count = (view.without_map | length) - silent %}
+    {% if count %}
     <p class="subtitle">{{ count }} {{ "Basisstation meldet sich, hat" if count == 1 else "Basisstationen melden sich, haben" }} aber noch keine Netzkarte geschickt. Bis dahin wird der Empfang nicht eingestuft; daneben steht nur ein grober Signalwert aus der Statusmeldung (0 bis 100, nicht mit LQI vergleichbar), ein „!“ markiert einen Wert unter 30. Entweder ist die Netzkarte dort nicht eingeschaltet, oder der erste stündliche Scan steht noch aus. <strong>Nächster Schritt:</strong> die Netzkarte einschalten und bis zu einer Stunde warten.</p>
+    {% endif %}
+    {% if silent %}
+    <p class="subtitle">{{ silent }} {{ "Basisstation meldet sich gerade nicht" if silent == 1 else "Basisstationen melden sich gerade nicht" }} und {{ "hat" if silent == 1 else "haben" }} bisher keine Netzkarte geschickt. <strong>Nächster Schritt:</strong> vor Ort Strom und Netzwerk prüfen.</p>
+    {% endif %}
     <ul class="list-plain">
         {% for row in view.without_map %}
         <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %} · {% if row.signal_quality is none %}<span class="muted">Signal unbekannt</span>{% elif row.signal_alarm %}<span class="badge error"><span aria-hidden="true">!</span> Signal {{ row.signal_quality }} von 100</span>{% else %}<span class="muted">Signal {{ row.signal_quality }} von 100</span>{% endif %}{% if row.stale_hint %}<br><small>{{ row.stale_hint }}</small>{% endif %}</li>
         {% endfor %}
     </ul>
-    <p class="subtitle zigbee-setup">Für die Einrichtung: im thermoctl-Container der Basisstation <code>THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json</code> setzen (<code>/data</code> ist im Container das Verzeichnis <code>/var/lib/thermoctl</code> der Basisstation). Anleitung im Handbuch der Basisstation unter „Zigbee-Netzkarte“.</p>
+    {% if count %}
+    <p class="subtitle zigbee-setup">Die Netzkarte wird nicht hier in Fleet eingeschaltet, sondern an der Heizungssteuerung der Basisstation. Das macht, wer die Basisstation eingerichtet hat, mit der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#zigbee-netzkarte-einschalten" rel="noopener">Anleitung „Zigbee-Netzkarte einschalten“</a>.</p>
+    {% endif %}
 </section>
 {% endif %}
 

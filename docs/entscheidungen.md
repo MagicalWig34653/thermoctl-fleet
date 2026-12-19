@@ -20,16 +20,41 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   behält die englischen Schlüssel.
 - Grund: Mails lesen Menschen, den Webhook liest ein Programm.
 
+## 2026-12-19: Die Netzkarte hat keine Stelle in der Oberfläche, die Variable steht in der Anleitung (Karte 002C3792)
+
+- Entscheidung: Die Oberfläche sagt, dass die Netzkarte an der Heizungssteuerung der Basisstation eingeschaltet wird,
+  und verlinkt `docs/EINRICHTUNG.md`, Abschnitt „Zigbee-Netzkarte einschalten“. Kein Schalter in Fleet.
+- Grund: Weder Fleet noch thermoctl haben dafür einen Schalter (nur Umgebungsvariable); Fleet darf den
+  thermoctl-Container nicht umstellen (CLAUDE.md, kein zweiter Regler).
+
+## 2026-12-19: „In Betrieb“ ist an einer Stelle bestimmt (Karte BB17D150)
+
+- Entscheidung: `Storage.get_inactive_apartments` (Zustand „retired“ oder keine offene Zuordnung) speist Alarmlauf,
+  Aufgaben, Zähler und Anzeige. Solche Wohnungen bleiben grau sichtbar („Außer Betrieb“ / „Kein Gerät“), statt
+  zu verschwinden. Offene Alarme werden beendet und wie jeder Alarm entwarnt (Spezifikation Abschnitt 8).
+  Tests geben einer Wohnung mit Token immer auch eine Zuordnung (`ensure_assigned`, `tests/conftest.py`).
+- Grund: Eine Regel je Ansicht liefe auseinander; wer sie wieder in Betrieb nehmen will, muss sie finden. Ein
+  Token gibt es im Betrieb nur mit Zuordnung.
+
 ## 2026-12-19: „Nicht zugestellt“ kommt aus den vorhandenen Versandmerkern (Karte B1C6A570)
 
 - Entscheidung: Kein neues Feld, keine Migration. Offen ohne `raise_notified` heißt nicht zugestellt; bei beendeten
   Alarmen zählen Alarm und Entwarnung, in der Übersicht 7 Tage lang. „Testnachricht senden“ (nur Einstellungen) nutzt
-  dieselben Kanäle und denselben Versandweg wie die Alarme und prüft die gespeicherten Werte.
+  dieselben Kanäle und denselben Versandweg wie die Alarme. Der Knopf heißt „Speichern und Testnachricht senden“: er
+  speichert das Formular auf demselben Weg wie „Einstellungen speichern“ und prüft dann. So geht keine Eingabe verloren,
+  und geprüft wird nie ein anderer Wert als der sichtbare.
 - Grund: Ein gesetzter Merker heißt schon „alle Kanäle haben angenommen“. Ohne eingerichteten Kanal gilt weiter der
   Hinweis „Alarme gehen noch nirgends hin“; diese Alarme werden nicht zusätzlich als nicht zugestellt geführt.
 - Nicht gebaut: kein MCP-Werkzeug (der MCP-Server von Fleet bedient nur die Fernwartung). Lehnt der Mailserver bei
   einem Alarm nur einen von mehreren Empfängern ab, gilt der Alarm als zugestellt (sonst bekämen die übrigen die Mail
   jede Minute neu); die Testnachricht meldet die abgelehnte Adresse.
+
+## 2026-12-19: Der Ablehnungs-Hinweis eines Rollout-Starts steht oben auf der Prüfseite (Karte E6815845)
+
+- Entscheidung: Direkt unter der Überschrift, vor Warnung, Zielstand und Wohnungsliste. Kein Skript, kein Scrollen
+  per Anker.
+- Grund: Die Seite lädt nach dem Klick neu und steht ganz oben; unter einer langen Wohnungsliste sieht man sonst
+  keinen Unterschied.
 
 ## 2026-12-19: Ablehnungen des Speichers tragen einen Code, den Text macht die Oberfläche (Karte E6815845)
 

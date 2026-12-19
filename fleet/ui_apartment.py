@@ -1152,12 +1152,13 @@ def _detail_status(
     outdated: bool,
     thermoctl_unreachable: bool = False,
     stalled: bool = False,
+    inactive: str | None = None,
 ) -> tuple[str, str, str | None]:
     """Status key plus its already-rendered label/next-step text (all from
     `fleet.ui_house`, the single source of truth for ranking and wording),
     so the chip never disagrees with the tile that linked to this page."""
 
-    status = status_key(
+    status = inactive or status_key(
         has_open_alarm=has_open_alarm,
         never_reported=never_reported,
         thermoctl_unreachable=thermoctl_unreachable,
@@ -1197,6 +1198,7 @@ def build_apartment_detail(
         return None
     label = apartment.label
     retired = apartment.state == "retired"
+    inactive = storage.get_inactive_apartments().get(apartment_id)
     commands = build_command_history(storage, apartment_id, now)
     backups = build_backup_history(storage, apartment_id)
 
@@ -1267,7 +1269,7 @@ def build_apartment_detail(
 
     open_faults = (
         [_open_fault_display(fault) for fault in latest.heartbeat.open_faults]
-        if latest is not None
+        if latest is not None and inactive is None
         else []
     )
 
@@ -1322,6 +1324,7 @@ def build_apartment_detail(
 
     if latest is None:
         status, status_label, next_step_text = _detail_status(
+            inactive=inactive,
             never_reported=True,
             has_open_alarm=has_open_alarm,
             open_fault_count=len(open_faults),
@@ -1376,6 +1379,7 @@ def build_apartment_detail(
     heartbeat = latest.heartbeat
     devices, control = heartbeat.devices, heartbeat.control
     status, status_label, next_step_text = _detail_status(
+            inactive=inactive,
         never_reported=False,
         has_open_alarm=has_open_alarm,
         open_fault_count=len(open_faults),

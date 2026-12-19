@@ -8,9 +8,26 @@ Alarme deutsch. Offen auf derselben Karte: Störung offen > 2 h, Batterie, Signa
 Uhrabweichung. Offen außerdem: der Herzschlag nennt die Zykluslänge nicht (thermoctl erlaubt 5 bis 3600 s),
 gerechnet wird mit den 60 s Standard. Tests: `tests/test_control_stalled.py`.
 
+## 2026-12-19: Klartext statt Technikjargon in der Oberfläche (Karte 002C3792)
+
+„Basisstation vorbereitet“ verweist auf Einstellungen → Adresse und Proxy, Zuordnen und „Wohnung bearbeiten“ ohne Pfad
+und Befehlsnamen, Update-Hinweise verweisen auf Einrichtung → Wohnung bearbeiten, bekannte Ablehnungen der
+Basisstation sind übersetzt. Zigbee-Netzkarte: keine Variable mehr in der Oberfläche, Link auf `docs/EINRICHTUNG.md`;
+eine ausgefallene Basisstation gilt dort nicht mehr als „meldet sich“. Tests: `tests/test_ui_plain_wording.py`.
+Offen: Weitere Stellen mit „Agent“ (Kasten „Warum unbekannt?“, Anmeldung beim ersten Start, „Agent neu starten“).
+
+## 2026-12-19: Außer Betrieb alarmiert nicht mehr (Karte BB17D150)
+
+Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme
+enden mit Entwarnung, sie erzeugt keine Aufgabe und zählt nicht in „Erreichbar“, „Letzte Sicherungen“ und
+„Zigbee-Netz“. Sie bleibt in Listen und Gebäuden grau als „Außer Betrieb“ bzw. „Kein Gerät“ sichtbar.
+Ein neu zugeordnetes Gerät hat erst die übliche Wartezeit, bevor es als stumm gilt. Auch das Banner „nicht zugestellt“ lässt solche Wohnungen weg. Die eine Regel: `Storage.get_inactive_apartments`. Tests: `tests/test_retired_apartments.py`.
+Offen (bestand schon): Ein Rollout lässt sich auch für eine Wohnung ohne Gerät anlegen (nur „Außer Betrieb“ ist
+ausgeschlossen).
+
 ## 2026-12-19: Testnachricht und nicht zugestellte Alarme (Karte B1C6A570)
 
-Einstellungen, Benachrichtigungen: „Testnachricht senden“ mit Ergebnis je Kanal in Klartext. Eine nicht zugestellte
+Einstellungen, Benachrichtigungen: „Speichern und Testnachricht senden“ mit Ergebnis je Kanal in Klartext. Eine nicht zugestellte
 Alarm-Nachricht steht am Alarm der Wohnung und als Hinweis oben in der Übersicht. Tests:
 `tests/test_alarm_delivery.py`, `tests/test_alarm_delivery_browser.py`. Offen: abgelehnter Einzelempfänger bei
 echten Alarmen (siehe `docs/entscheidungen.md`).
@@ -21,6 +38,8 @@ Statt der Rohfehlerseite zeigt „Rollout starten“ die Prüfseite mit deutsche
 einem Link je Wohnung (ohne Berechtigung `desired_state.edit` mit Erklärung). `Storage.create_rollout` wirft dafür
 `RolloutRefused` (Code und Wohnungen), die Texte stehen in `fleet/ui_rollout.py`. Tests: `tests/test_ui_rollout.py`,
 `tests/test_ui_theme_browser.py`.
+Nacharbeit nach Abnahme: Der Hinweis steht oben unter der Überschrift, damit er auch bei allen Wohnungen (1280 und
+390 px) ohne Scrollen im Fenster ist; die Wohnungen nennt nur noch die Liste, nicht zusätzlich der Fließtext.
 
 ## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
 

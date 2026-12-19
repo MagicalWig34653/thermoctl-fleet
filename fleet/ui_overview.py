@@ -400,8 +400,11 @@ def build_undelivered_alarms(storage: Storage, now: datetime) -> list[Undelivere
         )
         for entry in storage.list_apartments()
     }
+    idle = storage.get_inactive_apartments()
     result: list[UndeliveredAlarm] = []
     for alarm in alarms:
+        if alarm.apartment_id in idle:
+            continue
         kind = ALARM_KIND_LABELS.get(alarm.kind, alarm.kind)
         if alarm.cleared_at is not None and alarm.raise_notified:
             kind = f"Entwarnung: {kind}"

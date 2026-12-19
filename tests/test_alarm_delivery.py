@@ -3,6 +3,7 @@ message could not be delivered."""
 
 from __future__ import annotations
 
+import re
 import smtplib
 import ssl
 from collections.abc import Iterator
@@ -16,7 +17,7 @@ from fleet.alarms import SmtpNotifier, WebhookNotifier, check_absence_alarms
 from fleet.permissions import Permission
 from fleet.server_settings import notification_channels
 from fleet.storage import Storage, create_storage, get_storage, upgrade
-from tests.conftest import ensure_admin_role, login_with_role
+from tests.conftest import ensure_admin_role, ensure_assigned, login_with_role
 from tests.fake_smtp import FakeSmtp
 from tests.test_ui_account_settings import csrf
 from tests.test_ui_overview import _make_heartbeat
@@ -199,6 +200,7 @@ def _silent_apartment(database: Storage, age: timedelta) -> datetime:
         pilot_mode=False,
     )
     seen = datetime.now(UTC) - age
+    ensure_assigned(database, APARTMENT)
     database.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=seen), seen)
     return datetime.now(UTC)
 
@@ -251,3 +253,77 @@ def test_failed_all_clear_is_named_as_such(client: TestClient, database: Storage
     page = client.get(f"/ui/apartments/{APARTMENT}?ansicht=ueberblick").text
     assert "Entwarnung nicht zugestellt" in page
     assert "Entwarnung: Meldet sich nicht" in client.get("/ui/").text
+
+
+# -- testing freshly typed values (acceptance finding) --------------------------------
+
+
+def _form(client: TestClient, **values: str) -> dict[str, str]:
+    html = client.get("/ui/settings").text
+    revision = re.search(r'name="revision" value="([a-f0-9]{64})"', html)
+    assert revision is not None
+    return {"csrf_token": csrf(html), "revision": revision[1], **values}
+
+
+def test_test_button_belongs_to_the_settings_form(
+    client: TestClient, database: Storage
+) -> None:
+    _login_admin(client, database)
+    html = client.get("/ui/settings").text
+    form = re.search(r'<form class="settings-form".*?</form>', html, re.DOTALL)
+    assert form is not None
+    assert 'formaction="/ui/settings/test-notification#test-notification"' in form[0]
+    # Enter in a field must keep meaning "save", not "send a mail".
+    first_button = re.search(r"<button[^>]*>", form[0])
+    assert first_button is not None and "formaction" not in first_button[0]
+
+
+def test_unsaved_values_are_saved_and_then_tested(
+    client: TestClient, database: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login_admin(client, database)
+    monkeypatch.setenv("FLEET_ALERT_SMTP_TLS_MODE", "plaintext")
+    monkeypatch.setenv("FLEET_ALERT_SMTP_ALLOW_PLAINTEXT", "true")
+    with FakeSmtp() as server:
+        data = _form(
+            client,
+            FLEET_ALERT_SMTP_HOST="127.0.0.1",
+            FLEET_ALERT_SMTP_PORT=str(server.port),
+            FLEET_ALERT_SMTP_FROM="fleet@example.test",
+            FLEET_ALERT_SMTP_TO="owner@example.test",
+        )
+        html = client.post("/ui/settings/test-notification", data=data).text
+    assert "Einstellungen gespeichert." in html
+    assert "Testnachricht an den Mailserver übergeben" in html
+    assert 'value="127.0.0.1"' in html
+    assert len(server.messages) == 1
+
+
+def test_invalid_input_is_neither_saved_nor_tested(
+    client: TestClient, database: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _login_admin(client, database)
+    sent: list[str] = []
+    monkeypatch.setattr(SmtpNotifier, "notify_raw", lambda *args: sent.append("x"))
+    data = _form(client, FLEET_ALERT_SMTP_HOST="mail.example.test")
+    response = client.post("/ui/settings/test-notification", data=data)
+    assert response.status_code == 400
+    assert "Nicht gespeichert und nicht getestet." in response.text
+    assert 'value="mail.example.test"' in response.text
+    assert sent == []
+
+
+def test_nothing_changed_is_not_reported_as_saved(
+    client: TestClient, database: Storage
+) -> None:
+    _login_admin(client, database)
+    # A browser also submits the prefilled defaults, as displayed.
+    page = client.get("/ui/settings").text
+    field = r'id="(FLEET_[A-Z_]+)" name="[^"]+"\s+type="[^"]+"\s+value="([^"]*)"'
+    defaults = dict(re.findall(field, page))
+    assert "Europe/Berlin" in defaults.values()
+    derived = ("PASSKEY", "WEBAUTHN")
+    data = _form(client, **{k: v for k, v in defaults.items() if not any(d in k for d in derived)})
+    html = client.post("/ui/settings/test-notification", data=data).text
+    assert "Noch kein Mailserver eingerichtet." in html
+    assert "Einstellungen gespeichert." not in html

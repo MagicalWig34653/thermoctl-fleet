@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import ensure_assigned
 from tests.fake_smtp import FakeSmtp
 from tests.test_ui_account_browser import Instance, _login, instance  # noqa: F401
 from tests.test_ui_overview import _make_heartbeat
@@ -65,17 +66,30 @@ def test_test_message_and_undelivered_alarm(
         button = page.get_by_role("button", name="Testnachricht senden")
 
         page.goto(instance.url + "/ui/settings")
+        button.click()
+        expect(page.get_by_text("Noch kein Mailserver eingerichtet.")).to_be_visible()
+        _shot(page, f"test-none-{suffix}")
+
+        # Typed but not saved: the button saves first, nothing gets lost.
+        page.goto(instance.url + "/ui/settings")
         page.get_by_label("Mailserver (SMTP)").fill("127.0.0.1")
         page.get_by_label("SMTP-Port").fill(str(server.port))
         page.get_by_label("Absenderadresse").fill("fleet@example.org")
         page.get_by_label("Empfängeradressen").fill("verwaltung@example.org")
-        page.get_by_role("button", name="Einstellungen speichern").click()
-        expect(page.get_by_text("Einstellungen gespeichert.")).to_be_visible()
+        button.evaluate("element => element.scrollIntoView({block: 'end'})")
+        _shot(page, f"unsaved-before-{suffix}")
         button.click()
         expect(page.get_by_text("Testnachricht an den Mailserver übergeben")).to_be_visible()
+        expect(page.locator("#test-notification")).to_contain_text("Einstellungen gespeichert.")
+        expect(page.get_by_label("Mailserver (SMTP)")).to_have_value("127.0.0.1")
         assert len(server.messages) == 1
         _fits(page)
         _shot(page, f"test-sent-{suffix}")
+
+        # Enter in a field saves and sends nothing.
+        page.get_by_label("Empfängeradressen").press("Enter")
+        expect(page.get_by_text("Einstellungen gespeichert.")).to_be_visible()
+        assert len(server.messages) == 1
 
         server.close()
         button.click()
@@ -96,6 +110,7 @@ def test_test_message_and_undelivered_alarm(
             pilot_mode=False,
         )
         seen = datetime.now(UTC) - timedelta(minutes=20)
+        ensure_assigned(storage, APARTMENT)
         storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=seen), seen)
 
         link = page.get_by_role("link", name="Dachgeschoss")

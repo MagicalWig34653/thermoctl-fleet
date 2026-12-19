@@ -23,7 +23,14 @@ from urllib.parse import quote
 
 from fleet.storage import Storage
 from fleet.ui_format import format_activity_time
-from fleet.ui_house import FAULT_KIND_LABELS, ApartmentTile, PropertyGroup, place_name, status_tone
+from fleet.ui_house import (
+    FAULT_KIND_LABELS,
+    INACTIVE_STATUSES,
+    ApartmentTile,
+    PropertyGroup,
+    place_name,
+    status_tone,
+)
 from fleet.ui_inventory import apartment_href
 from fleet.ui_rollout import RolloutListEntry
 from protocol.heartbeat import FaultKind
@@ -39,7 +46,7 @@ _UNREACHABLE_STATUSES = frozenset({"alarm", "unreachable", "never_reported"})
 
 _MAX_WINDOWS_PER_ROW = 4
 # Window colours, worst last.
-TONE_RANK = {"": 0, "warn": 1, "error": 2}
+TONE_RANK = {"gray": 0, "": 0, "warn": 1, "error": 2}
 _HOUSE_VARIANTS = ("", "two", "three")
 
 
@@ -109,7 +116,11 @@ def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
         titles.insert(0, tile.status_label)
     return WindowView(
         href=apartment_href(tile.apartment_id),
-        state=max(own_state, task_state, key=TONE_RANK.__getitem__),
+        state=(
+            own_state
+            if own_state == "gray"
+            else max(own_state, task_state, key=TONE_RANK.__getitem__)
+        ),
         label=f"{name}{floor}: {', '.join(titles)}",
     )
 
@@ -138,6 +149,8 @@ def _summary(
             silent.append((1, tile.status_label, name))
     entries = sorted(rows + silent, key=lambda entry: entry[0])  # red rows first
     if not entries:
+        if states and all(state == "gray" for state in states):
+            return "– Nicht in Betrieb", "gray", ""
         return "✓ Alles in Ordnung", "", ""
     reason = f"{entries[0][1]}: {entries[0][2]}"
     tone = "error" if "error" in states else "warn"
@@ -223,6 +236,8 @@ _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
 @dataclass(frozen=True)
 class PortfolioMetrics:
     apartment_count: int
+    # Apartments in operation: the base of every ratio and of the calm text.
+    monitored_count: int
     property_text: str
     reachable_count: int
     reachable_foot: str
@@ -260,30 +275,36 @@ def build_metrics(
     backup_times: dict[str, datetime],
     now: datetime,
 ) -> PortfolioMetrics:
-    total = len(tiles)
-    reachable = sum(1 for t in tiles if t.status not in _UNREACHABLE_STATUSES)
+    monitored = [t for t in tiles if t.status not in INACTIVE_STATUSES]
+    total = len(monitored)
+    idle = len(tiles) - total
+    reachable = sum(1 for t in monitored if t.status not in _UNREACHABLE_STATUSES)
     attention = sum(kind_counts.values())
     aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    known = {t.apartment_id for t in tiles}
+    known = {t.apartment_id for t in monitored}
     recent = sum(
         1
         for apartment_id, created in backup_times.items()
         if apartment_id in known and aware_now - created <= RECENT_BACKUP_MAX_AGE
     )
+    none_text = "Keine Wohnung in Betrieb" if tiles else "Noch keine Wohnung"
     if total == 0:
-        backup_foot, backup_ok = "Noch keine Wohnung", False
+        backup_foot, backup_ok = none_text, False
     elif recent == total:
         backup_foot, backup_ok = "Alle unter 24 Stunden", True
-    elif not backup_times:
+    elif not known & backup_times.keys():
         backup_foot, backup_ok = "Noch keine Sicherung", False
     else:
         backup_foot, backup_ok = f"{total - recent} ohne Sicherung unter 24 Stunden", False
     return PortfolioMetrics(
-        apartment_count=total,
-        property_text="in " + plural(len(groups), "Liegenschaft", "Liegenschaften"),
+        apartment_count=len(tiles),
+        monitored_count=total,
+        property_text="in "
+        + plural(len(groups), "Liegenschaft", "Liegenschaften")
+        + (f" · {idle} nicht in Betrieb" if idle else ""),
         reachable_count=reachable,
         reachable_foot=(
-            f"{german_percent(reachable, total)} % verbunden" if total else "Noch keine Wohnung"
+            f"{german_percent(reachable, total)} % verbunden" if total else none_text
         ),
         reachable_ok=total > 0 and reachable == total,
         attention_count=attention,
@@ -348,7 +369,10 @@ def build_activity(
 
     for apartment_id, backup in storage.list_recent_backups(limit):
         add(backup.created_at, "check", "", "Sicherung erfolgreich", apartment_id)
-    for alarm in storage.list_recent_alarm_changes(limit):
+    # An apartment out of operation has no alarms and faults to tell about --
+    # and its ended alarm did not "report again".
+    idle = {t.apartment_id for t in tiles if t.status in INACTIVE_STATUSES}
+    for alarm in storage.list_recent_alarm_changes(limit, exclude=idle):
         texts = _ACTIVITY_ALARMS.get(alarm.kind)
         if texts is None:
             continue
@@ -357,7 +381,7 @@ def build_activity(
             add(alarm.cleared_at, "wifi", "", cleared, alarm.apartment_id)
         else:
             add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
-    for event in storage.list_recent_fault_events(limit):
+    for event in storage.list_recent_fault_events(limit, exclude=idle):
         if event.fault_kind is None:  # pragma: no cover -- the query only returns mapped kinds
             continue
         try:

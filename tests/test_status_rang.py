@@ -41,7 +41,9 @@ def _overview(
             open_faults=[object()] * faults,
         )
         latest = SimpleNamespace(heartbeat=heartbeat, outdated=outdated)
-    return SimpleNamespace(open_alarm=object() if alarm else None, latest=latest)
+    return SimpleNamespace(
+        inactive=None, open_alarm=object() if alarm else None, latest=latest
+    )
 
 
 @pytest.mark.parametrize(
@@ -80,4 +82,6 @@ def test_rank_is_the_order_of_the_statuses() -> None:
         "outdated",
         "never_reported",
         "ok",
+        "retired",
+        "no_device",
     ]
