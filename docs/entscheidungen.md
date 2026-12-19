@@ -26,6 +26,13 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   einem Alarm nur einen von mehreren Empfängern ab, gilt der Alarm als zugestellt (sonst bekämen die übrigen die Mail
   jede Minute neu); die Testnachricht meldet die abgelehnte Adresse.
 
+## 2026-12-19: Der Ablehnungs-Hinweis eines Rollout-Starts steht oben auf der Prüfseite (Karte E6815845)
+
+- Entscheidung: Direkt unter der Überschrift, vor Warnung, Zielstand und Wohnungsliste. Kein Skript, kein Scrollen
+  per Anker.
+- Grund: Die Seite lädt nach dem Klick neu und steht ganz oben; unter einer langen Wohnungsliste sieht man sonst
+  keinen Unterschied.
+
 ## 2026-12-19: Ablehnungen des Speichers tragen einen Code, den Text macht die Oberfläche (Karte E6815845)
 
 - Entscheidung: `Storage.create_rollout` wirft `RolloutRefused` (ein `ValueError`) mit `code` und `apartment_ids`; die

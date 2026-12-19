@@ -51,8 +51,9 @@ _REFUSAL_TEXTS: dict[str, str] = {
     "unknown_apartment": "Nicht mehr vorhanden: {apartments}.",
     "retired_apartment": "Stillgelegt: {apartments}.",
     "no_desired_state": (
-        "Für {apartments} ist noch kein Sollzustand gespeichert. Er legt fest, welche "
-        "Software dort laufen soll. Bitte erst eintragen, dann den Rollout neu starten."
+        "Unten steht, wo noch kein Sollzustand gespeichert ist. "
+        "Er legt fest, welche Software dort laufen soll. "
+        "Bitte erst eintragen, dann den Rollout neu starten."
     ),
     "test_apartment": (
         "Die markierte Testwohnung muss eine der ausgewählten Wohnungen sein."
@@ -66,7 +67,7 @@ _REFUSAL_TEXTS: dict[str, str] = {
 @dataclass(frozen=True)
 class RolloutRefusal:
     text: str
-    #: Apartments the confirm page links to their desired state (id, label).
+    #: Apartments without a desired state (id, label), listed below the text.
     missing_desired_state: list[tuple[str, str]] = field(default_factory=list)
     link_to_rollouts: bool = False
 

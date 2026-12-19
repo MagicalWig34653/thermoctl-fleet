@@ -1518,3 +1518,45 @@ def test_starting_an_update_without_desired_state_names_what_is_missing(
         link.click()
         page.wait_for_url("**/ui/apartments/lindenstr12-w06/desired-state/edit")
         browser.close()
+
+
+@pytest.mark.parametrize(("width", "height"), [(1280, 900), (390, 844)])
+def test_refusal_of_an_update_for_all_apartments_is_visible_without_scrolling(
+    demo_server: BrowserDemo, width: int, height: int,
+) -> None:
+    """Card E6815845: a long selection must not push the refusal out of the window."""
+
+    shots = os.environ.get("ROLLOUT_REFUSAL_SHOTS")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": height})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+
+        page.goto(demo_server.base + "/ui/rollouts/new")
+        page.fill("#version", "1.4.0")
+        page.fill("#digest", "sha256:" + "c" * 64)
+        boxes = page.locator('input[name="apartment_ids"]')
+        for index in range(boxes.count()):
+            boxes.nth(index).check()
+        page.get_by_role("button", name="Weiter").click()
+        page.fill("#reason", "Monatliches Update")
+        page.get_by_role("button", name="Rollout starten").click()
+
+        alert = page.locator(".notice.error")
+        expect(alert).to_contain_text("Der Rollout wurde nicht gestartet")
+        page.wait_for_timeout(500)  # the sidebar slides out on narrow screens
+        if shots:
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme)
+                page.wait_for_timeout(500)  # colour transitions
+                page.screenshot(path=str(Path(shots) / f"window-{scheme}-{width}.png"))
+        assert page.evaluate("window.scrollY") == 0
+        box = alert.bounding_box()
+        assert box is not None and box["y"] >= 0
+        assert box["y"] + box["height"] <= height, box
+        browser.close()
