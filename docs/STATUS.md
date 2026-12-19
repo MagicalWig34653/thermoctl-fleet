@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-19: Außer Betrieb alarmiert nicht mehr (Karte BB17D150)
+
+Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme
+enden mit Entwarnung, sie erzeugt keine Aufgabe und zählt nicht in „Erreichbar“, „Letzte Sicherungen“ und
+„Zigbee-Netz“. Sie bleibt in Listen und Gebäuden grau als „Außer Betrieb“ bzw. „Kein Gerät“ sichtbar.
+Die eine Regel: `Storage.get_inactive_apartments`. Tests: `tests/test_retired_apartments.py`.
+
 ## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
 
 Gerät aufnehmen geht; Konfigurieren, Update, Ausfall und Entfernen gehen halb. Schwerste Befunde (offen): eine

@@ -6,6 +6,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-19: „In Betrieb“ ist an einer Stelle bestimmt (Karte BB17D150)
+
+- Entscheidung: `Storage.get_inactive_apartments` (Zustand „retired“ oder keine offene Zuordnung) speist Alarmlauf,
+  Aufgaben, Zähler und Anzeige. Solche Wohnungen bleiben grau sichtbar („Außer Betrieb“ / „Kein Gerät“), statt
+  zu verschwinden. Offene Alarme werden beendet und wie jeder Alarm entwarnt (Spezifikation Abschnitt 8).
+  Tests geben einer Wohnung mit Token immer auch eine Zuordnung (`ensure_assigned`, `tests/conftest.py`).
+- Grund: Eine Regel je Ansicht liefe auseinander; wer sie wieder in Betrieb nehmen will, muss sie finden. Ein
+  Token gibt es im Betrieb nur mit Zuordnung.
+
 ## 2026-12-17: CSRF prüft die Anmelde-Abhängigkeit, `no-store` die Middleware (Karte 59E27F04)
 
 - Entscheidung: `require_ui_user` (und damit `require_permission`) verlangt bei jeder Anfrage außer GET/HEAD/OPTIONS das

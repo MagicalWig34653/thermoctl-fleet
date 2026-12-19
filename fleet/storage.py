@@ -1580,6 +1580,9 @@ class ApartmentOverview:
     property_name: str | None = None
     property_address: str | None = None
     zigbee_topology: ZigbeeTopology | None = None
+    # `None` while the apartment is in operation, else why it is not (see
+    # `Storage.get_inactive_apartments`).
+    inactive: str | None = None
 
 
 def naive_utc(value: datetime) -> datetime:
@@ -2050,6 +2053,31 @@ class Storage:
 
         with self.session() as session:
             return list(session.scalars(select(ApartmentRecord.id)).all())
+
+    def get_inactive_apartments(self) -> dict[str, str]:
+        """`apartment_id -> "retired" | "no_device"` for every apartment that
+        is out of operation: retired, or without an open device assignment.
+        Such an apartment raises no alarm and produces no task or count
+        (card BB17D150). The one definition of "in operation"."""
+
+        assigned = (
+            select(AssignmentRecord.id)
+            .where(
+                AssignmentRecord.apartment_id == ApartmentRecord.id,
+                AssignmentRecord.ended_at.is_(None),
+            )
+            .exists()
+        )
+        with self.session() as session:
+            rows = session.execute(
+                select(ApartmentRecord.id, ApartmentRecord.state).where(
+                    or_(ApartmentRecord.state == "retired", ~assigned)
+                )
+            ).all()
+        return {
+            apartment_id: "retired" if state == "retired" else "no_device"
+            for apartment_id, state in rows
+        }
 
     # -- commands (P5.1, sections 3, 7) -------------------------------------------
 
@@ -4592,11 +4620,13 @@ class Storage:
                 )
             )
         open_alarms = self._get_open_not_reporting_alarms()
+        inactive = self.get_inactive_apartments()
         return [
             ApartmentOverview(
                 apartment_id=apartment_id,
                 latest=self.get_latest_heartbeat(apartment_id),
                 open_alarm=open_alarms.get(apartment_id),
+                inactive=inactive.get(apartment_id),
                 label=label,
                 floor=floor,
                 orientation=orientation,

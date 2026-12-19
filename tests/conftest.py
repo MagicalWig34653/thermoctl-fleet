@@ -20,17 +20,20 @@ import re
 import secrets
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pyotp
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from fleet.permissions import ADMIN_ROLE_NAME, ALL_PERMISSIONS, Permission
 from fleet.storage import (
     AdminOutcome,
     ApartmentRecord,
+    AssignmentRecord,
+    DeviceRecord,
+    DeviceRegistrationRecord,
     EventRecord,
     HeartbeatRecord,
     InventoryAuditLogRecord,
@@ -155,11 +158,31 @@ def running_clock_from(start: datetime) -> Callable[[], datetime]:
     return lambda: start + timedelta(seconds=time.monotonic() - started)
 
 
+def ensure_assigned(storage: Storage, apartment_id: str) -> None:
+    """An apartment is only in operation with an open device assignment; gives
+    an existing, not retired one a stand-in device if it has none."""
+
+    record = storage.get_apartment(apartment_id)
+    assert record is not None
+    if record.state == "retired" or storage.get_current_assignment(apartment_id) is not None:
+        return
+    device_id = f"{_STAND_IN_PREFIX}{apartment_id}"
+    storage.register_device(
+        device_id,
+        model="rpi4",
+        acquisition_date=date(2026, 1, 1),
+        image_version="1",
+        watchdog_version="1",
+    )
+    assign_device(storage, device_id, apartment_id)
+
+
 def set_apartment_token(storage: Storage, apartment_id: str, token: str) -> None:
     """Gives `apartment_id` a known bearer token (only its hash is stored),
-    creating a bare apartment row if there is none. In operation a token only
-    arises through device registration (`Storage.issue_device_token`); this is
-    the test shortcut past that."""
+    creating the apartment if there is none. In operation a token only exists
+    together with an open device assignment (`Storage.issue_device_token`), so
+    an unassigned apartment that is not retired gets one here, the way the
+    service assigns a device (`assign_device`)."""
 
     with storage.session() as session:
         record = session.get(ApartmentRecord, apartment_id)
@@ -172,6 +195,10 @@ def set_apartment_token(storage: Storage, apartment_id: str, token: str) -> None
                 pilot_mode=False,
             )
             session.add(record)
+    ensure_assigned(storage, apartment_id)
+    with storage.session() as session:
+        record = session.get(ApartmentRecord, apartment_id)
+        assert record is not None
         record.token_hash = hash_token(token)
 
 
@@ -236,6 +263,23 @@ def list_audit_log_for_entity(
         return rows
 
 
+# The device `set_apartment_token` assigns on its own; a test that assigns a
+# device of its choice afterwards replaces it without a trace.
+_STAND_IN_PREFIX = "test-device-"
+
+
+def _drop_stand_in_assignment(storage: Storage, apartment_id: str) -> None:
+    stand_in = f"{_STAND_IN_PREFIX}{apartment_id}"
+    with storage.session() as session:
+        for model, column in (
+            (AssignmentRecord, AssignmentRecord.device_id),
+            (DeviceRegistrationRecord, DeviceRegistrationRecord.device_id),
+            (DeviceRecord, DeviceRecord.id),
+        ):
+            session.execute(delete(model).where(column == stand_in))
+        session.execute(delete(InventoryAuditLogRecord).where(InventoryAuditLogRecord.entity_id.like(f"%{stand_in}")))
+
+
 def assign_device(
     storage: Storage,
     device_id: str,
@@ -252,6 +296,8 @@ def assign_device(
     registration confirmed; there is no second route that skips the
     verification code (card 0DE1BB96)."""
 
+    if device_id != f"{_STAND_IN_PREFIX}{apartment_id}":
+        _drop_stand_in_assignment(storage, apartment_id)
     raw_code = storage.prepare_device(
         device_id, ui_username=ui_user, confirmed_reset=False, now=now
     )

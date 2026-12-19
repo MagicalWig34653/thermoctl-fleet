@@ -128,6 +128,8 @@ h1,h2,h3,p{margin:0}
 .window .window-dot{width:5px;height:5px;background:var(--success);border-radius:50%;position:absolute;right:4px;top:4px;z-index:2}
 .window.error .window-dot{background:var(--danger)}
 .window.warn .window-dot{background:var(--warning)}
+.window.gray{background:var(--muted);border-style:dashed}
+.window.gray .window-dot{background:var(--fleet-muted-text)}
 .house.two{width:179px;height:117px;background:var(--muted)}
 .house.three{width:150px;height:100px;background:var(--muted)}
 .tree{position:absolute;left:24px;bottom:25px;width:1px;height:42px;background:color-mix(in oklch, var(--muted), var(--foreground) 12%)}
@@ -143,6 +145,7 @@ h1,h2,h3,p{margin:0}
 .status-bar span{height:100%;border-radius:2px;background:var(--success);flex:1}
 .status-bar .error{background:var(--danger)}
 .status-bar .warn{background:var(--warning)}
+.status-bar .gray{background:var(--border)}
 .building-status .badge{white-space:normal}
 .building-reason{font-size:10px;margin-top:10px;overflow-wrap:anywhere}
 .bottom-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:20px;margin-top:27px}
@@ -355,6 +358,8 @@ code.digest{font-size:.85rem}
 .notice.warn{background:var(--amberbg);border-color:var(--warning)}
 .notice.warn svg{color:var(--amber)}
 .notice.warn p{color:var(--warning)}
+.notice.gray{background:var(--muted);border-color:var(--border)}
+.notice.gray svg{color:var(--fleet-muted-text)}
 .notice.success{background:var(--mint);border-color:var(--success)}
 .notice.success svg{color:var(--green)}
 .notice b{font-weight:600}

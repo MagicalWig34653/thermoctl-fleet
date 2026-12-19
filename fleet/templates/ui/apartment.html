@@ -70,7 +70,7 @@
     {% if topology and detail.never_reported %}
     <span class="badge gray">Betriebsstatus unbekannt</span>
     {% else %}
-    <span class="badge{% if tone %} {{ tone }}{% endif %}">{{ "!" if tone == "error" else "◔" if tone == "warn" else "✓" }} {{ detail.status_label }}</span>
+    <span class="badge{% if tone %} {{ tone }}{% endif %}">{{ "!" if tone == "error" else "◔" if tone == "warn" else "–" if tone == "gray" else "✓" }} {{ detail.status_label }}</span>
     {% endif %}
 </div>
 
@@ -84,7 +84,7 @@
 {% if topology and detail.never_reported %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% elif detail.status != "ok" and detail.next_step_text %}
-<div class="notice{% if tone == 'error' %} error{% endif %}">
+<div class="notice{% if tone == 'error' %} error{% elif tone == 'gray' %} gray{% endif %}">
     {{ icons.icon({"unreachable": "unplug", "alarm": "offline"}.get(detail.status, "alert")) }}
     <div>
         <b>{{ detail.status_label }}</b>
@@ -92,7 +92,8 @@
     </div>
 </div>
 {% endif %}
-{% if topology %}{% include "_zigbee_topology.html" %}{% endif %}
+{% set out_of_operation = tone == "gray" %}
+{% if topology and not out_of_operation %}{% include "_zigbee_topology.html" %}{% endif %}
 
 <div class="split align-start">
 
@@ -230,14 +231,14 @@
     {% for alarm in detail.alarms %}
     <div class="list-row">
         <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small></span>
-        {% if alarm.open %}<span class="badge error">offen</span>{% else %}<span class="badge gray">behoben</span>{% endif %}
+        {% if alarm.open %}<span class="badge error">offen</span>{% else %}<span class="badge gray">{{ "beendet" if tone == "gray" else "behoben" }}</span>{% endif %}
     </div>
     {% endfor %}
     {% else %}
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine Alarme.</p></div>
     {% endif %}
 </section>
-{% if not topology %}
+{% if not topology and not out_of_operation %}
 {% include "_zigbee_topology.html" %}
 {% endif %}
 

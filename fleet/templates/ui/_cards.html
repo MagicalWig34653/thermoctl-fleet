@@ -43,7 +43,7 @@ caller's imports.
                     </a>
                 </td>
                 <td class="muted-cell">{{ row.property_name or "Ohne Liegenschaft" }}</td>
-                <td class="status-cell"><span class="badge{% if row.tone %} {{ row.tone }}{% endif %}">{% if thin_icons %}<span aria-hidden="true">{{ "!" if row.tone == "error" else "◔" if row.tone == "warn" else "✓" }}</span>{% else %}{{ "!" if row.tone == "error" else "◔" if row.tone == "warn" else "✓" }}{% endif %} {{ row.status_label }}</span></td>
+                <td class="status-cell"><span class="badge{% if row.tone %} {{ row.tone }}{% endif %}">{% if thin_icons %}<span aria-hidden="true">{{ "!" if row.tone == "error" else "◔" if row.tone == "warn" else "–" if row.tone == "gray" else "✓" }}</span>{% else %}{{ "!" if row.tone == "error" else "◔" if row.tone == "warn" else "–" if row.tone == "gray" else "✓" }}{% endif %} {{ row.status_label }}</span></td>
                 <td class="storage-cell"><span class="cell-label">Datenträger</span><span class="badge{% if row.storage_tone %} {{ row.storage_tone }}{% endif %}">{% if thin_icons %}<span aria-hidden="true">{{ "!" if row.storage_tone == "error" else "◔" if row.storage_tone == "warn" else "–" if row.storage_tone == "gray" else "✓" }}</span>{% else %}{{ "!" if row.storage_tone == "error" else "◔" if row.storage_tone == "warn" else "–" if row.storage_tone == "gray" else "✓" }}{% endif %} {{ row.storage_label }}</span></td>
                 <td class="muted">{{ row.last_contact_text }}</td>
                 <td class="chevron-cell"><a href="{{ row.href }}" tabindex="-1" aria-hidden="true">{{ glyphs.icon("chevron") }}</a></td>
@@ -57,6 +57,6 @@ caller's imports.
 {%- endmacro %}
 
 {# The calm "nothing to do" sentence of the Übersicht and Aufgaben. #}
-{% macro calm_text(apartment_count) -%}
-{% if apartment_count == 0 %}Nichts zu tun – es ist noch keine Wohnung eingerichtet.{% elif apartment_count == 1 %}Nichts zu tun – die Wohnung ist in Ordnung.{% else %}Nichts zu tun – alle {{ apartment_count }} Wohnungen sind in Ordnung.{% endif %}
+{% macro calm_text(apartment_count, monitored_count) -%}
+{% if apartment_count == 0 %}Nichts zu tun – es ist noch keine Wohnung eingerichtet.{% elif monitored_count == 0 %}Nichts zu tun – zurzeit ist keine Wohnung in Betrieb.{% elif monitored_count == 1 %}Nichts zu tun – die Wohnung{% if apartment_count > 1 %} in Betrieb{% endif %} ist in Ordnung.{% else %}Nichts zu tun – alle {{ monitored_count }} Wohnungen{% if apartment_count > monitored_count %} in Betrieb{% endif %} sind in Ordnung.{% endif %}
 {%- endmacro %}

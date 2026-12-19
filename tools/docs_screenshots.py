@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -48,7 +49,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -75,6 +76,9 @@ class DemoApartment:
 # Fictional throughout -- no real apartment, tenant, or address. The shape
 # follows the owner's design draft: three properties with 6 / 6 / 4
 # apartments, almost all of them reachable.
+if TYPE_CHECKING:
+    from fleet.storage import Storage
+
 PROPERTIES = [
     DemoProperty("Lindenstraße 12", "Lindenstraße 12, 12345 Musterstadt"),
     DemoProperty("Gartenweg 8", "Gartenweg 8, 12345 Musterstadt"),
@@ -152,6 +156,30 @@ def _wait_for_server(url: str, timeout_s: float = 20.0) -> None:
     raise RuntimeError(f"Server at {url} did not come up in time.")
 
 
+def _assign_gateway(storage: Storage, apartment_id: str, now: datetime) -> None:
+    device_id = f"gateway-{apartment_id}"
+    storage.register_device(
+        device_id,
+        model="rpi4",
+        acquisition_date=now.date(),
+        image_version="1",
+        watchdog_version="1",
+    )
+    code = storage.prepare_device(device_id, ui_username="demo", confirmed_reset=False, now=now)
+    verification = secrets.token_hex(4)
+    storage.record_device_report(code, f"pubkey-{device_id}", verification, now)
+    storage.confirm_device(
+        device_id,
+        apartment_id,
+        verification,
+        ui_user="demo",
+        reason="Erstinbetriebnahme",
+        replace_previous=False,
+        previous_device_target_state=None,
+        now=now,
+    )
+
+
 def seed(database_url: str) -> None:
     """Builds the demo fleet in the shape of the design draft: three
     properties (6 / 6 / 4 apartments), fresh heartbeats for all but one
@@ -194,6 +222,8 @@ def seed(database_url: str) -> None:
             heating_circuits=entry.heating_circuits,
             pilot_mode=False,
         )
+        # An apartment is only in operation with an assigned gateway.
+        _assign_gateway(storage, entry.id, now - timedelta(days=90))
 
     def heartbeat(
         open_faults: list[OpenFault],
