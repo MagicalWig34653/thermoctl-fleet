@@ -20,6 +20,17 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   behält die englischen Schlüssel.
 - Grund: Mails lesen Menschen, den Webhook liest ein Programm.
 
+## 2026-12-19: „Nicht zugestellt“ kommt aus den vorhandenen Versandmerkern (Karte B1C6A570)
+
+- Entscheidung: Kein neues Feld, keine Migration. Offen ohne `raise_notified` heißt nicht zugestellt; bei beendeten
+  Alarmen zählen Alarm und Entwarnung, in der Übersicht 7 Tage lang. „Testnachricht senden“ (nur Einstellungen) nutzt
+  dieselben Kanäle und denselben Versandweg wie die Alarme und prüft die gespeicherten Werte.
+- Grund: Ein gesetzter Merker heißt schon „alle Kanäle haben angenommen“. Ohne eingerichteten Kanal gilt weiter der
+  Hinweis „Alarme gehen noch nirgends hin“; diese Alarme werden nicht zusätzlich als nicht zugestellt geführt.
+- Nicht gebaut: kein MCP-Werkzeug (der MCP-Server von Fleet bedient nur die Fernwartung). Lehnt der Mailserver bei
+  einem Alarm nur einen von mehreren Empfängern ab, gilt der Alarm als zugestellt (sonst bekämen die übrigen die Mail
+  jede Minute neu); die Testnachricht meldet die abgelehnte Adresse.
+
 ## 2026-12-19: Ablehnungen des Speichers tragen einen Code, den Text macht die Oberfläche (Karte E6815845)
 
 - Entscheidung: `Storage.create_rollout` wirft `RolloutRefused` (ein `ValueError`) mit `code` und `apartment_ids`; die

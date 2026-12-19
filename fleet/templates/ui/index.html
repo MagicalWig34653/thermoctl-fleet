@@ -29,6 +29,15 @@
 <div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Alarme gehen noch nirgends hin.</b><p>Meldet sich eine Wohnung nicht mehr, sieht man das nur hier. {% if can_manage_settings %}Eine Alarm-Mail richten Sie unter <a href="/ui/settings#settings-3">Einstellungen, Benachrichtigungen</a> ein.{% else %}Eine Alarm-Mail richtet die Administration unter Einstellungen, Benachrichtigungen ein.{% endif %}</p></div></div>
 {% endif %}
 
+{% if undelivered %}
+<div class="notice error undelivered" role="status">{{ icons.icon("alert") }}<div><b>{{ undelivered | length }} {{ "Alarm-Nachricht wurde" if undelivered | length == 1 else "Alarm-Nachrichten wurden" }} nicht zugestellt.</b>
+    <ul>
+        {% for entry in undelivered[:5] %}<li><a href="{{ entry.href }}">{{ entry.text }}</a></li>{% endfor %}
+        {% if undelivered | length > 5 %}<li>und {{ undelivered | length - 5 }} weitere</li>{% endif %}
+    </ul>
+    <p>{% if can_manage_settings %}Prüfen Sie den Versand mit einer <a href="/ui/settings#settings-3">Testnachricht in den Einstellungen</a>.{% else %}Bitten Sie die Administration, den Versand unter Einstellungen mit einer Testnachricht zu prüfen.{% endif %}</p></div></div>
+{% endif %}
+
 <section id="fleet-metrics" aria-label="Portfolio in Zahlen">
     <div class="metric-cards">
         {% for label, glyph, value, total, foot, ok in [

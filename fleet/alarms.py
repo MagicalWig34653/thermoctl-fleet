@@ -356,28 +356,33 @@ class SmtpNotifier:
         self._send(message)
 
     def notify_raw(self, subject: str, payload: Mapping[str, str]) -> None:
-        self._send(self._build_message(subject, payload))
+        refused = self._send(self._build_message(subject, payload))
+        if refused:
+            raise smtplib.SMTPRecipientsRefused(refused)
 
-    def _send(self, message: EmailMessage) -> None:
+    def _send(self, message: EmailMessage) -> dict[str, tuple[int, bytes]]:
+        """Returns the recipients the server refused while accepting others."""
         cfg = self._config
         context = ssl.create_default_context()
         if cfg.tls_mode is SmtpTlsMode.IMPLICIT:
             with smtplib.SMTP_SSL(
                 cfg.host, cfg.port, context=context, timeout=cfg.timeout_s
             ) as smtp:
-                self._login_and_send(smtp, message)
+                return self._login_and_send(smtp, message)
         elif cfg.tls_mode is SmtpTlsMode.STARTTLS:
             with smtplib.SMTP(cfg.host, cfg.port, timeout=cfg.timeout_s) as smtp:
                 smtp.starttls(context=context)
-                self._login_and_send(smtp, message)
+                return self._login_and_send(smtp, message)
         else:
             with smtplib.SMTP(cfg.host, cfg.port, timeout=cfg.timeout_s) as smtp:
-                self._login_and_send(smtp, message)
+                return self._login_and_send(smtp, message)
 
-    def _login_and_send(self, smtp: smtplib.SMTP, message: EmailMessage) -> None:
+    def _login_and_send(
+        self, smtp: smtplib.SMTP, message: EmailMessage
+    ) -> dict[str, tuple[int, bytes]]:
         if self._config.user:
             smtp.login(self._config.user, self._config.password or "")
-        smtp.send_message(message)
+        return smtp.send_message(message)
 
     def _build_message(self, subject: str, payload: Mapping[str, str | None]) -> EmailMessage:
         message = EmailMessage()
@@ -532,6 +537,75 @@ def load_notifiers_from_env(
             SMTP_HOST_ENV,
         )
     return [LogNotifier()]
+
+
+# -- test message -----------------------------------------------------------------
+
+
+class DeliveryProblem(StrEnum):
+    UNREACHABLE = "unreachable"
+    LOGIN = "login"
+    ENCRYPTION = "encryption"
+    SENDER = "sender"
+    RECIPIENT = "recipient"
+    REJECTED = "rejected"
+    WEBHOOK = "webhook"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class ChannelResult:
+    channel: Literal["email", "webhook"]
+    problem: DeliveryProblem | None = None
+
+
+def _delivery_problem(error: Exception) -> DeliveryProblem:
+    # Order matters: `SMTPException` and `ssl.SSLError` are `OSError`s.
+    match error:
+        case WebhookDeliveryError():
+            return DeliveryProblem.WEBHOOK
+        case smtplib.SMTPAuthenticationError():
+            return DeliveryProblem.LOGIN
+        case smtplib.SMTPNotSupportedError() | ssl.SSLError():
+            return DeliveryProblem.ENCRYPTION
+        case smtplib.SMTPSenderRefused():
+            return DeliveryProblem.SENDER
+        case smtplib.SMTPRecipientsRefused():
+            return DeliveryProblem.RECIPIENT
+        case smtplib.SMTPServerDisconnected() | smtplib.SMTPConnectError():
+            return DeliveryProblem.UNREACHABLE
+        case smtplib.SMTPException():
+            return DeliveryProblem.REJECTED
+        case OSError():
+            return DeliveryProblem.UNREACHABLE
+        case _:
+            return DeliveryProblem.UNKNOWN
+
+
+def send_test_notification(notifiers: Sequence[Notifier], now: datetime) -> list[ChannelResult]:
+    """Sends one test message through every real channel (the log-only
+    fallback is not a channel) and reports the outcome per channel."""
+
+    payload = {
+        "alarm_kind": "test",
+        "message": "Dies ist eine Testnachricht von thermoctl-fleet. Alarme kommen hier an.",
+        "sent_at": _as_utc(now).isoformat(),
+    }
+    results: list[ChannelResult] = []
+    for notifier in notifiers:
+        if isinstance(notifier, LogNotifier):
+            continue
+        channel: Literal["email", "webhook"] = (
+            "webhook" if isinstance(notifier, WebhookNotifier) else "email"
+        )
+        try:
+            notifier.notify_raw("[thermoctl-fleet] Testnachricht", payload)
+        except Exception as error:
+            logger.exception("Test notification failed (%s)", channel)
+            results.append(ChannelResult(channel, _delivery_problem(error)))
+        else:
+            results.append(ChannelResult(channel))
+    return results
 
 
 # -- the check itself -----------------------------------------------------------

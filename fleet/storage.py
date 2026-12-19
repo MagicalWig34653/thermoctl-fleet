@@ -4448,6 +4448,31 @@ class Storage:
                 session.expunge(row)
             return row
 
+    def list_undelivered_alarms(self, cleared_since: datetime) -> list[AlarmRecord]:
+        """Alarms whose message did not get out: open ones without a sent
+        raise, and ones cleared since `cleared_since` missing either message.
+        Newest first."""
+
+        raise_missing = AlarmRecord.raise_notified.is_(False)
+        with self.session() as session:
+            rows = list(
+                session.scalars(
+                    select(AlarmRecord)
+                    .where(
+                        or_(
+                            and_(AlarmRecord.cleared_at.is_(None), raise_missing),
+                            and_(
+                                AlarmRecord.cleared_at >= naive_utc(cleared_since),
+                                or_(raise_missing, AlarmRecord.clear_notified.is_(False)),
+                            ),
+                        )
+                    )
+                    .order_by(AlarmRecord.raised_at.desc(), AlarmRecord.id.desc())
+                )
+            )
+            session.expunge_all()
+            return rows
+
     def raise_alarm(
         self, apartment_id: str, kind: str, urgency: str, raised_at: datetime
     ) -> AlarmRecord | None:

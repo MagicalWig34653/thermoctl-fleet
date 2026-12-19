@@ -8,6 +8,13 @@ Alarme deutsch. Offen auf derselben Karte: Störung offen > 2 h, Batterie, Signa
 Uhrabweichung. Offen außerdem: der Herzschlag nennt die Zykluslänge nicht (thermoctl erlaubt 5 bis 3600 s),
 gerechnet wird mit den 60 s Standard. Tests: `tests/test_control_stalled.py`.
 
+## 2026-12-19: Testnachricht und nicht zugestellte Alarme (Karte B1C6A570)
+
+Einstellungen, Benachrichtigungen: „Testnachricht senden“ mit Ergebnis je Kanal in Klartext. Eine nicht zugestellte
+Alarm-Nachricht steht am Alarm der Wohnung und als Hinweis oben in der Übersicht. Tests:
+`tests/test_alarm_delivery.py`, `tests/test_alarm_delivery_browser.py`. Offen: abgelehnter Einzelempfänger bei
+echten Alarmen (siehe `docs/entscheidungen.md`).
+
 ## 2026-12-19: Abgelehnter Rollout-Start bleibt auf der Prüfseite (Karte E6815845)
 
 Statt der Rohfehlerseite zeigt „Rollout starten“ die Prüfseite mit deutschem Hinweis; fehlt der Sollzustand, mit

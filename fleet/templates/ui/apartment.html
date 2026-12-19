@@ -229,7 +229,7 @@
     {{ list_paging(detail, "alarms") }}
     {% for alarm in detail.alarms %}
     <div class="list-row">
-        <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small></span>
+        <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small>{% if alarm.delivery_note %}<small class="delivery-failed">{{ icons.icon("alert") }}{{ alarm.delivery_note }}</small>{% endif %}</span>
         {% if alarm.open %}<span class="badge error">offen</span>{% else %}<span class="badge gray">behoben</span>{% endif %}
     </div>
     {% endfor %}
