@@ -127,7 +127,7 @@ from fleet.ui_nav import (
     nav_context,
     remember_overview,
 )
-from fleet.ui_overview import build_overview
+from fleet.ui_overview import build_overview, build_undelivered_alarms
 from fleet.ui_rollout import (
     ROLLOUT_SERVICE_LABELS,
     RolloutRefusal,
@@ -945,6 +945,7 @@ def index(
             "overview": overview,
             "list_view": list_view,
             "alerts_nowhere": not _alert_channel_configured(storage),
+            "undelivered": build_undelivered_alarms(storage, now),
             "can_manage_settings": Permission.SETTINGS_MANAGE in authenticated.permissions,
         },
     )

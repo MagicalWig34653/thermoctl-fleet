@@ -49,9 +49,23 @@
             </div>
             {% endfor %}
         </div>
+        {% if title == "Benachrichtigungen" %}
+        <div class="settings-test" id="test-notification">
+            {% if test_results is not none %}
+            {% for ok, text in test_results %}
+            <p class="notice {{ 'notice--success' if ok else 'error' }}" role="{{ 'status' if ok else 'alert' }}">{{ text }}</p>
+            {% endfor %}
+            {% endif %}
+            <button class="button" type="submit" form="test-notification-form">Testnachricht senden</button>
+            <small class="field-help">Prüft die gespeicherten Einstellungen. Speichern Sie Änderungen zuerst. Der Versand kann einige Sekunden dauern.</small>
+        </div>
+        {% endif %}
     </section>
     {% endfor %}
     <button class="button primary" type="submit">Einstellungen speichern</button>
+</form>
+<form id="test-notification-form" method="post" action="/ui/settings/test-notification#test-notification">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 </form>
 {% endif %}
 {% endblock %}

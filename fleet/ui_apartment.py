@@ -805,6 +805,7 @@ class AlarmDisplay:
     open: bool
     raised_text: str
     cleared_text: str | None
+    delivery_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1114,6 +1115,21 @@ def _alarm_kind_label(kind: str) -> str:
     return ALARM_KIND_LABELS.get(kind, kind)
 
 
+def _delivery_note(alarm: AlarmRecord) -> str | None:
+    """Plain words for a message that did not get out, else `None`."""
+
+    if alarm.cleared_at is None:
+        if alarm.raise_notified:
+            return None
+        return "Nicht zugestellt. Fleet versucht es automatisch erneut."
+    missing = [
+        name
+        for name, sent in (("Alarm", alarm.raise_notified), ("Entwarnung", alarm.clear_notified))
+        if not sent
+    ]
+    return f"{' und '.join(missing)} nicht zugestellt." if missing else None
+
+
 def _build_alarm_display(alarm: AlarmRecord, now: datetime) -> AlarmDisplay:
     return AlarmDisplay(
         kind_label=_alarm_kind_label(alarm.kind),
@@ -1124,6 +1140,7 @@ def _build_alarm_display(alarm: AlarmRecord, now: datetime) -> AlarmDisplay:
             if alarm.cleared_at is not None
             else None
         ),
+        delivery_note=_delivery_note(alarm),
     )
 
 
