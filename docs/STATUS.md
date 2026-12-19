@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-19: Abgelehnter Rollout-Start bleibt auf der Prüfseite (Karte E6815845)
+
+Statt der Rohfehlerseite zeigt „Rollout starten“ die Prüfseite mit deutschem Hinweis; fehlt der Sollzustand, mit
+einem Link je Wohnung (ohne Berechtigung `desired_state.edit` mit Erklärung). `Storage.create_rollout` wirft dafür
+`RolloutRefused` (Code und Wohnungen), die Texte stehen in `fleet/ui_rollout.py`. Tests: `tests/test_ui_rollout.py`,
+`tests/test_ui_theme_browser.py`.
+
 ## 2026-12-18: Abläufe aus Nutzersicht durchgespielt (Karte 1637342F)
 
 Gerät aufnehmen geht; Konfigurieren, Update, Ausfall und Entfernen gehen halb. Schwerste Befunde (offen): eine

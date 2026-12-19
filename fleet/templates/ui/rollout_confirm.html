@@ -22,12 +22,26 @@
 
 <ol class="rollout-confirm-list">
     {% for apartment_id in ordered_apartment_ids %}
-    <li>{{ apartment_id }}{% if apartment_id == test_apartment_id %} (Testwohnung){% endif %}</li>
+    <li>{{ apartment_names.get(apartment_id, apartment_id) }}{% if apartment_id == test_apartment_id %} (Testwohnung){% endif %}</li>
     {% endfor %}
 </ol>
 
-{% if error %}
-<p class="error" role="alert">{{ error }}</p>
+{% if refusal %}
+<div class="notice error" role="alert">{{ icons.icon("shield") }}<div>
+    <p><strong>Der Rollout wurde nicht gestartet.</strong> {{ refusal.text }}</p>
+    {% if refusal.missing_desired_state %}
+    {% if can_edit_desired_state %}
+    <ul>
+        {% for apartment_id, label in refusal.missing_desired_state %}
+        <li><a href="/ui/apartments/{{ apartment_id | urlpath }}/desired-state/edit">Sollzustand für {{ label }} eintragen</a></li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p>Ihnen fehlt die Berechtigung, den Sollzustand zu bearbeiten. Bitte wenden Sie sich an die Verwaltung der Nutzerkonten.</p>
+    {% endif %}
+    {% endif %}
+    {% if refusal.link_to_rollouts %}<p><a href="/ui/rollouts">Zu den laufenden Rollouts</a></p>{% endif %}
+</div></div>
 {% endif %}
 
 <form class="ui-form panel" method="post" action="/ui/rollouts/confirm">
@@ -42,7 +56,7 @@
     {% endfor %}
     <input type="hidden" name="test_apartment_id" value="{{ test_apartment_id }}">
     <label for="reason"><span class="field-label-text">Grund<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-        <input type="text" id="reason" name="reason" required>
+        <input type="text" id="reason" name="reason" value="{{ reason }}" required>
     </label>
     <button class="button primary" type="submit">Rollout starten</button>
 </form>
