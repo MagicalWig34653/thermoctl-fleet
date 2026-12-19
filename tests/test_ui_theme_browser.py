@@ -1477,3 +1477,44 @@ def test_the_active_menu_entry_is_readable_and_the_sidebar_fills_a_long_page(
         scrolled = page.locator(".sidebar").bounding_box()
         assert scrolled is not None and scrolled["y"] == 0
         browser.close()
+
+
+def test_starting_an_update_without_desired_state_names_what_is_missing(
+    demo_server: BrowserDemo,
+) -> None:
+    """Card E6815845: the refusal stays on the confirm page and links the fix."""
+
+    shots = os.environ.get("ROLLOUT_REFUSAL_SHOTS")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.goto(demo_server.base + "/ui/login")
+        page.fill("#username", "demo")
+        page.fill("#password", demo_server.password)
+        page.click("#step-next")
+        page.locator("#totp_code").press_sequentially(unused_totp(demo_server.totp))
+        page.wait_for_url("**/ui/")
+
+        page.goto(demo_server.base + "/ui/rollouts/new")
+        page.fill("#version", "1.4.0")
+        page.fill("#digest", "sha256:" + "c" * 64)
+        page.check('input[name="apartment_ids"][value="lindenstr12-w06"]')
+        page.get_by_role("button", name="Weiter").click()
+        page.fill("#reason", "Monatliches Update")
+        page.get_by_role("button", name="Rollout starten").click()
+
+        alert = page.locator(".notice.error")
+        expect(alert).to_contain_text("noch kein Sollzustand gespeichert")
+        expect(page.locator("#reason")).to_have_value("Monatliches Update")
+        link = alert.get_by_role("link", name=re.compile("Sollzustand für .* eintragen"))
+        if shots:
+            for scheme in ("light", "dark"):
+                for width in (1440, 390):
+                    page.emulate_media(color_scheme=scheme)
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_timeout(500)  # the sidebar slides out on narrow screens
+                    demo._shoot_full_page(page, Path(shots) / f"refusal-{scheme}-{width}.png",
+                                          width)
+        link.click()
+        page.wait_for_url("**/ui/apartments/lindenstr12-w06/desired-state/edit")
+        browser.close()

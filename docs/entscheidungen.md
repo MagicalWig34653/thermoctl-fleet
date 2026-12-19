@@ -15,6 +15,12 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Eine Regel je Ansicht liefe auseinander; wer sie wieder in Betrieb nehmen will, muss sie finden. Ein
   Token gibt es im Betrieb nur mit Zuordnung.
 
+## 2026-12-19: Ablehnungen des Speichers tragen einen Code, den Text macht die Oberfläche (Karte E6815845)
+
+- Entscheidung: `Storage.create_rollout` wirft `RolloutRefused` (ein `ValueError`) mit `code` und `apartment_ids`; die
+  deutschen Sätze stehen in `fleet/ui_rollout.py`. Fehlende Sollzustände werden alle auf einmal genannt.
+- Grund: Die Meldung des Speichers ist englisch und für Protokolle; Text abgleichen wäre zerbrechlich.
+
 ## 2026-12-17: CSRF prüft die Anmelde-Abhängigkeit, `no-store` die Middleware (Karte 59E27F04)
 
 - Entscheidung: `require_ui_user` (und damit `require_permission`) verlangt bei jeder Anfrage außer GET/HEAD/OPTIONS das

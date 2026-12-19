@@ -54,7 +54,14 @@ from fleet.server_settings import (
     notification_channels,
     read_settings,
 )
-from fleet.storage import COMMAND_EXPIRY, DeviceExistsError, Storage, UiUserRecord, get_storage
+from fleet.storage import (
+    COMMAND_EXPIRY,
+    DeviceExistsError,
+    RolloutRefused,
+    Storage,
+    UiUserRecord,
+    get_storage,
+)
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
@@ -123,8 +130,11 @@ from fleet.ui_nav import (
 from fleet.ui_overview import build_overview
 from fleet.ui_rollout import (
     ROLLOUT_SERVICE_LABELS,
+    RolloutRefusal,
+    apartment_names,
     build_rollout_detail,
     build_rollout_list,
+    describe_refusal,
 )
 from fleet.ui_signal import build_signal_view
 from fleet.ui_users import accept_invitation, get_open_invitation
@@ -2654,28 +2664,63 @@ def rollout_new_submit(
         a for a in ordered_ids if a != chosen_test_apartment_id
     ]
 
-    response = templates.TemplateResponse(
+    return _rollout_confirm_response(
+        request,
+        authenticated,
+        storage,
+        service=service,
+        version=version.strip(),
+        digest=digest.strip(),
+        stagger_hours=stagger_hours_value,
+        timeout_hours=timeout_hours_value,
+        apartment_ids=ordered_ids,
+        test_apartment_id=chosen_test_apartment_id,
+    )
+
+
+def _rollout_confirm_response(
+    request: Request,
+    authenticated: AuthenticatedUiSession,
+    storage: Storage,
+    *,
+    service: str,
+    version: str,
+    digest: str,
+    stagger_hours: float,
+    timeout_hours: float,
+    apartment_ids: list[str],
+    test_apartment_id: str,
+    reason: str = "",
+    refusal: RolloutRefusal | None = None,
+) -> HTMLResponse:
+    return templates.TemplateResponse(
         request,
         "rollout_confirm.html",
         {
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "service": service,
-            "service_label": ROLLOUT_SERVICE_LABELS[service],
-            "version": version.strip(),
-            "digest": digest.strip(),
-            "stagger_hours": stagger_hours_value,
-            "timeout_hours": timeout_hours_value,
-            "ordered_apartment_ids": ordered_ids,
-            "test_apartment_id": chosen_test_apartment_id,
-            "error": None,
+            "service_label": ROLLOUT_SERVICE_LABELS.get(service, service),
+            "version": version,
+            "digest": digest,
+            "stagger_hours": stagger_hours,
+            "timeout_hours": timeout_hours,
+            "ordered_apartment_ids": apartment_ids,
+            "apartment_names": apartment_names(storage),
+            "test_apartment_id": test_apartment_id,
+            "reason": reason,
+            "refusal": refusal,
+            "can_edit_desired_state": has_permission(
+                authenticated, Permission.DESIRED_STATE_EDIT
+            ),
         },
+        status_code=200 if refusal is None else 400,
     )
-    return response
 
 
 @router.post("/rollouts/confirm")
 def rollout_confirm_submit(
+    request: Request,
     reason: str = Form(...),
     service: str = Form(""),
     version: str = Form(""),
@@ -2696,13 +2741,8 @@ def rollout_confirm_submit(
     (where it was already resolved to an explicit value, never left
     blank, see `rollout_new_submit`'s own docstring) and passed straight
     through to `Storage.create_rollout`, which re-validates it against
-    `apartment_ids` itself."""
-
-    if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        raise HTTPException(status_code=400, detail=length_error)
+    `apartment_ids` itself. A refusal shows the confirmation page again,
+    in German, instead of an error response."""
 
     try:
         stagger_hours_value = float(stagger_hours)
@@ -2711,6 +2751,26 @@ def rollout_confirm_submit(
         raise HTTPException(
             status_code=400, detail="Wartezeit und Zeitüberschreitung müssen Zahlen sein."
         ) from error
+
+    def _refused(refusal: RolloutRefusal) -> HTMLResponse:
+        return _rollout_confirm_response(
+            request,
+            authenticated,
+            storage,
+            service=service,
+            version=version.strip(),
+            digest=digest.strip(),
+            stagger_hours=stagger_hours_value,
+            timeout_hours=timeout_hours_value,
+            apartment_ids=list(apartment_ids),
+            test_apartment_id=test_apartment_id.strip(),
+            reason=reason,
+            refusal=refusal,
+        )
+
+    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if length_error is not None:
+        return _refused(RolloutRefusal(length_error))
 
     try:
         rollout = storage.create_rollout(
@@ -2725,8 +2785,8 @@ def rollout_confirm_submit(
             test_apartment_id=test_apartment_id.strip() or None,
             now=datetime.now(UTC),
         )
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+    except RolloutRefused as error:
+        return _refused(describe_refusal(storage, error))
 
     return RedirectResponse(
         url=f"/ui/rollouts/{quote(rollout.id, safe='')}", status_code=303
