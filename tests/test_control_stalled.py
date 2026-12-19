@@ -6,6 +6,7 @@ told to people in plain German (card B6895EC3)."""
 from __future__ import annotations
 
 import email
+import re
 from datetime import UTC, datetime, timedelta
 from email import policy
 
@@ -212,6 +213,8 @@ def test_stalled_control_end_to_end_over_http_and_mail(
         assert page.status_code == 200, url
         assert "Regelung steht" in page.text, url
         assert "control_stalled" not in page.text, url
+    tasks_page = client.get("/ui/tasks").text
+    assert re.search(r"Verbindung &amp; Störungen.{0,120}1 offen", tasks_page, re.DOTALL)
 
     report(_FRESH)
 
