@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -246,43 +247,23 @@ _PROBLEM_TEXTS = {
 }
 
 
-@router.post("/settings/test-notification", response_class=HTMLResponse)
-def settings_test_notification(
-    request: Request, admin: _SettingsAdmin, database: _Db
-) -> HTMLResponse:
-    """Sends one test message with the saved settings and shows the outcome."""
-
-    try:
-        results = send_test_notification(notification_channels(database), datetime.now(UTC))
-    except (ValueError, TotpKeyError):
-        logger.exception("Notification settings are unusable.")
-        outcome = [(False, "Prüfen Sie die Benachrichtigungen. Die Angaben sind unvollständig.")]
-    else:
-        outcome = [
-            (
-                result.problem is None,
-                f"{_CHANNEL_NAMES[result.channel]}: {_DELIVERED_TEXTS[result.channel]}"
-                if result.problem is None
-                else f"{_CHANNEL_NAMES[result.channel]}: Nicht zugestellt. "
-                f"{_PROBLEM_TEXTS[result.problem]}",
-            )
-            for result in results
-        ] or [
-            (
-                False,
-                "Noch kein Mailserver eingerichtet. Tragen Sie ihn oben ein und speichern Sie.",
-            )
-        ]
-    return _render(request, admin, database, test_results=outcome)
+@dataclass(frozen=True)
+class _SaveFailure:
+    error: str
+    status: int
+    draft: Mapping[str, str] | None = None
+    invalid_field: str | None = None
 
 
-@router.post("/settings", response_class=HTMLResponse)
-def settings_submit(
-    request: Request,
-    admin: _SettingsAdmin,
-    database: _Db,
-    form: Annotated[FormData, Depends(_form_data)],
-) -> Response:
+def _values_in_effect(database: Storage) -> dict[str, str]:
+    stored = database.fleet_settings(FIELDS.keys())
+    return effective_values(tuple(FIELDS), stored, reveal=True)
+
+
+def _save(database: Storage, form: FormData) -> bool | _SaveFailure:
+    """Stores the submitted values; `True` if a value in effect changed. Storing
+    the prefilled default of an untouched field is no change for the person."""
+
     def validate(previous: dict[str, str], candidate: dict[str, str]) -> None:
         if _revision(previous) != form.get("revision"):
             raise SettingsChanged(
@@ -306,36 +287,103 @@ def settings_submit(
 
     try:
         changes = _changes(form)
+        changed = False
         if changes:
+            before = _values_in_effect(database)
             database.change_fleet_settings(changes, validate)
+            changed = _values_in_effect(database) != before
     except SettingsChanged as exc:
-        return _render(request, admin, database, error=str(exc), status=409)
+        return _SaveFailure(error=str(exc), status=409)
     except InputError as exc:
-        return _render(
-            request,
-            admin,
-            database,
+        return _SaveFailure(
             error=str(exc),
             status=400,
             draft=_safe_draft(form),
             invalid_field=exc.field,
         )
     except TotpKeyError:
-        return _render(
-            request,
-            admin,
-            database,
+        return _SaveFailure(
             error="Der Server kann Geheimnisse derzeit nicht speichern.",
             status=503,
         )
     except SQLAlchemyError:
         logger.error("Server settings could not be saved.")
-        return _render(
-            request,
-            admin,
-            database,
+        return _SaveFailure(
             error="Speichern fehlgeschlagen. Versuchen Sie es erneut.",
             status=500,
             draft=_safe_draft(form),
         )
+    return changed
+
+
+def _render_failure(
+    request: Request,
+    admin: AuthenticatedUiSession,
+    database: Storage,
+    failure: _SaveFailure,
+    test_results: list[tuple[bool, str]] | None = None,
+) -> HTMLResponse:
+    return _render(
+        request,
+        admin,
+        database,
+        error=failure.error,
+        status=failure.status,
+        draft=failure.draft,
+        invalid_field=failure.invalid_field,
+        test_results=test_results,
+    )
+
+
+@router.post("/settings", response_class=HTMLResponse)
+def settings_submit(
+    request: Request,
+    admin: _SettingsAdmin,
+    database: _Db,
+    form: Annotated[FormData, Depends(_form_data)],
+) -> Response:
+    saved = _save(database, form)
+    if isinstance(saved, _SaveFailure):
+        return _render_failure(request, admin, database, saved)
     return RedirectResponse("/ui/settings?saved=1", status_code=303)
+
+
+@router.post("/settings/test-notification", response_class=HTMLResponse)
+def settings_test_notification(
+    request: Request,
+    admin: _SettingsAdmin,
+    database: _Db,
+    form: Annotated[FormData, Depends(_form_data)],
+) -> HTMLResponse:
+    """Saves what was typed, then sends one test message with it, so the
+    test never checks other values than the ones on the screen."""
+
+    saved = _save(database, form)
+    if isinstance(saved, _SaveFailure):
+        note = f"Nicht gespeichert und nicht getestet. {saved.error}"
+        return _render_failure(request, admin, database, saved, [(False, note)])
+
+    try:
+        results = send_test_notification(notification_channels(database), datetime.now(UTC))
+    except (ValueError, TotpKeyError):
+        logger.exception("Notification settings are unusable.")
+        outcome = [(False, "Prüfen Sie die Benachrichtigungen. Die Angaben sind unvollständig.")]
+    else:
+        outcome = [
+            (
+                result.problem is None,
+                f"{_CHANNEL_NAMES[result.channel]}: {_DELIVERED_TEXTS[result.channel]}"
+                if result.problem is None
+                else f"{_CHANNEL_NAMES[result.channel]}: Nicht zugestellt. "
+                f"{_PROBLEM_TEXTS[result.problem]}",
+            )
+            for result in results
+        ] or [
+            (
+                False,
+                "Noch kein Mailserver eingerichtet. Tragen Sie ihn oben ein.",
+            )
+        ]
+    if saved:
+        outcome.insert(0, (True, "Einstellungen gespeichert."))
+    return _render(request, admin, database, test_results=outcome)

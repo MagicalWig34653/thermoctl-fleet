@@ -10,7 +10,9 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 
 - Entscheidung: Kein neues Feld, keine Migration. Offen ohne `raise_notified` heißt nicht zugestellt; bei beendeten
   Alarmen zählen Alarm und Entwarnung, in der Übersicht 7 Tage lang. „Testnachricht senden“ (nur Einstellungen) nutzt
-  dieselben Kanäle und denselben Versandweg wie die Alarme und prüft die gespeicherten Werte.
+  dieselben Kanäle und denselben Versandweg wie die Alarme. Der Knopf heißt „Speichern und Testnachricht senden“: er
+  speichert das Formular auf demselben Weg wie „Einstellungen speichern“ und prüft dann. So geht keine Eingabe verloren,
+  und geprüft wird nie ein anderer Wert als der sichtbare.
 - Grund: Ein gesetzter Merker heißt schon „alle Kanäle haben angenommen“. Ohne eingerichteten Kanal gilt weiter der
   Hinweis „Alarme gehen noch nirgends hin“; diese Alarme werden nicht zusätzlich als nicht zugestellt geführt.
 - Nicht gebaut: kein MCP-Werkzeug (der MCP-Server von Fleet bedient nur die Fernwartung). Lehnt der Mailserver bei

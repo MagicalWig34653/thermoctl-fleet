@@ -9,6 +9,8 @@
 <form class="settings-form" method="post" action="/ui/settings">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="revision" value="{{ revision }}">
+    {# Default button: Enter in a field saves, it never sends a test message. #}
+    <button type="submit" hidden></button>
     {% for title, rows in sections %}
     <section class="panel account-card settings-section" aria-labelledby="settings-{{ loop.index }}">
         <h2 id="settings-{{ loop.index }}">{{ title }}</h2>
@@ -56,16 +58,13 @@
             <p class="notice {{ 'notice--success' if ok else 'error' }}" role="{{ 'status' if ok else 'alert' }}">{{ text }}</p>
             {% endfor %}
             {% endif %}
-            <button class="button" type="submit" form="test-notification-form">Testnachricht senden</button>
-            <small class="field-help">Prüft die gespeicherten Einstellungen. Speichern Sie Änderungen zuerst. Der Versand kann einige Sekunden dauern.</small>
+            <button class="button" type="submit" formaction="/ui/settings/test-notification#test-notification">Speichern und Testnachricht senden</button>
+            <small class="field-help">Speichert zuerst Ihre Eingaben und prüft sie dann. Der Versand kann einige Sekunden dauern.</small>
         </div>
         {% endif %}
     </section>
     {% endfor %}
     <button class="button primary" type="submit">Einstellungen speichern</button>
-</form>
-<form id="test-notification-form" method="post" action="/ui/settings/test-notification#test-notification">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 </form>
 {% endif %}
 {% endblock %}

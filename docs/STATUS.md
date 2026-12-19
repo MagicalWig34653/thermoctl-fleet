@@ -2,7 +2,7 @@
 
 ## 2026-12-19: Testnachricht und nicht zugestellte Alarme (Karte B1C6A570)
 
-Einstellungen, Benachrichtigungen: „Testnachricht senden“ mit Ergebnis je Kanal in Klartext. Eine nicht zugestellte
+Einstellungen, Benachrichtigungen: „Speichern und Testnachricht senden“ mit Ergebnis je Kanal in Klartext. Eine nicht zugestellte
 Alarm-Nachricht steht am Alarm der Wohnung und als Hinweis oben in der Übersicht. Tests:
 `tests/test_alarm_delivery.py`, `tests/test_alarm_delivery_browser.py`. Offen: abgelehnter Einzelempfänger bei
 echten Alarmen (siehe `docs/entscheidungen.md`).
