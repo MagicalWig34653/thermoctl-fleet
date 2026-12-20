@@ -187,8 +187,10 @@ def _tile_item(tile: ApartmentTile) -> InboxItem:
     assert tile.status in _TILE_ICONS
     label = place_name(tile)
     since_text = tile.alarm_since_text if tile.status == _KIND_ALARM else tile.last_contact_text
-    if tile.status in (_KIND_UNREACHABLE, _KIND_STALLED):
+    if tile.status == _KIND_UNREACHABLE:
         since_text = f"gemeldet {tile.last_contact_text}"
+    if tile.status == _KIND_STALLED:
+        since_text = tile.stalled_since_text
     return InboxItem(
         kind=tile.status,
         title=tile.status_label,

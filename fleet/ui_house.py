@@ -44,7 +44,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 from fleet.alarms import CONTROL_STALLED_NEXT_STEP, control_stalled
-from fleet.storage import ApartmentOverview, Storage
+from fleet.storage import ApartmentOverview, Storage, place_text
 from fleet.ui_format import relative_duration
 from fleet.ui_storage_wear import list_badge
 from protocol import FaultKind
@@ -107,14 +107,6 @@ def place_name(tile: ApartmentTile) -> str:
     return place_text(tile.property_name, tile.label, tile.apartment_id)
 
 
-def place_text(property_name: str | None, label: str | None, apartment_id: str) -> str:
-    """`place_name` for callers that have the three parts but no tile (the
-    apartment page): `"Property · Label"`, else the label, else the id."""
-
-    name = label or apartment_id
-    return f"{property_name} · {name}" if property_name and label else name
-
-
 def status_tone(status: str) -> str:
     """The draft's visual tone of a tile status: `""` (fine), `"warn"`
     (amber -- only an outdated version), `"gray"` (out of operation) or
@@ -147,7 +139,7 @@ class FaultDisplay:
 # accessibility rule.
 STATUS_LABELS: dict[str, str] = {
     "alarm": "Meldet sich nicht",
-    "unreachable": "thermoctl nicht erreichbar",
+    "unreachable": "Heizungssteuerung nicht erreichbar",
     "stalled": "Regelung steht",
     "fault": "Störung",
     "outdated": "Veraltete Version",
@@ -164,7 +156,7 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
     "alarm": "Vor Ort prüfen: Strom und Netzwerk der Basisstation.",
     "unreachable": (
         "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
-        "Auf der Basisstation prüfen, ob thermoctl läuft und der Agent einen Zugang "
+        "Auf der Basisstation prüfen, ob die Heizungssteuerung läuft und der Agent einen Zugang "
         "dazu hat."
     ),
     "stalled": CONTROL_STALLED_NEXT_STEP,
@@ -216,6 +208,8 @@ class ApartmentTile:
     # Card 027AE586: the "Speicher" column of the apartments list.
     storage_label: str = "Nicht gemeldet"
     storage_tone: str = "gray"
+    # Only for status "stalled": how long ago the last control decision was.
+    stalled_since_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -378,9 +372,16 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
     latest = overview.latest
     heartbeat = latest.heartbeat
     storage_label, storage_tone = list_badge(heartbeat.storage)
+    stalled_since_text = None
+    decision = heartbeat.control.last_decision if heartbeat.control else None
+    if status == "stalled" and decision is not None:
+        # The age is taken on the base station's own clock (see `control_stalled`).
+        age = heartbeat.sent_at - decision
+        stalled_since_text = f"seit {relative_duration(now, latest.received_at - age)}"
     return ApartmentTile(
         storage_label=storage_label,
         storage_tone=storage_tone,
+        stalled_since_text=stalled_since_text,
         apartment_id=overview.apartment_id,
         label=overview.label,
         alarm_since_text=alarm_since_text,

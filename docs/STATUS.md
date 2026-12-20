@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-20: Alarmregeln „Störung offen“ und „Batterie“ (Karte B6895EC3, zweiter Teil)
+
+Eine Störung, die länger als 2 Stunden offen ist (mittel), und eine Batterie unter 20 % (niedrig) lösen je Wohnung
+einen Alarm aus und später eine Entwarnung (Mail, Webhook, „Letzte Aktivitäten“, Alarmliste der Wohnung). Alarm-Mails
+nennen die Wohnung beim Namen; „thermoctl“ heißt in Mail und Oberfläche „Heizungssteuerung“. Offen auf der Karte:
+Signal, Versionsabstand, Platte voll, Uhrabweichung. Tests: `tests/test_fault_battery_alarms.py`.
+
 ## 2026-12-20: Kleinigkeiten aus der Ablaufliste (Karte DAAB0A00)
 
 Erfolgsmeldung nach Zuordnen, Ausbauen und Bearbeiten mit dem Wohnungsnamen; Rollout-Seite mit Namen (Kennung klein

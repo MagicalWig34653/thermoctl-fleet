@@ -80,8 +80,9 @@ here, and no event `titel`/`text` is read at all (not stored since P1.3).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 
+from fleet.alarms import BATTERY_LOW_PERCENT, FAULT_OPEN_THRESHOLD
 from fleet.storage import ApartmentOverview, Storage
 from fleet.storage_wear import WearLight, wear_light
 from fleet.ui_format import naive_utc, relative_duration
@@ -90,15 +91,6 @@ from fleet.ui_inventory import apartment_href
 from fleet.ui_storage_wear import wear_task_summary, wear_task_title
 from fleet.ui_zigbee import STALE_AFTER, classify_lqi, weak_summary
 from protocol.heartbeat import OpenFault
-
-# Section 8: "Battery low: weakest cell under 20%, collected until the
-# battery round" -- strictly under, matching the table's own wording.
-BATTERY_LOW_PERCENT = 20
-
-# Section 8: "Fault open: one of the six kinds, longer than 2 h" -- strictly
-# longer than, matching the table's own wording (exactly 2 h is not yet
-# "longer than").
-FAULT_OPEN_THRESHOLD = timedelta(hours=2)
 
 # Funkempfang (Karte "Zigbee-Netzkarte", Schritt Fleet). `worst_signal_quality`
 # is thermoctl's own aggregate over all Zigbee devices of an apartment, 0-100

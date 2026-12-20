@@ -122,10 +122,10 @@ def test_alarm_appears_in_recent_activity_raised_and_cleared(storage: Storage) -
         now = datetime.now(UTC)
         return [e.title for e in build_activity(storage, build_house_overview(storage, now), now)]
 
-    assert "thermoctl nicht erreichbar" in titles()
+    assert "Heizungssteuerung nicht erreichbar" in titles()
     _save(storage, at=start + timedelta(minutes=2))
     check_absence_alarms(storage, start + timedelta(minutes=2, seconds=10), [])
-    assert "thermoctl wieder erreichbar" in titles()
+    assert "Heizungssteuerung wieder erreichbar" in titles()
 
 
 def test_mode_is_german(

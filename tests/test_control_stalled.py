@@ -26,7 +26,7 @@ from fleet.storage import Storage
 from fleet.ui_house import build_house_overview
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
-from tests.conftest import set_apartment_token
+from tests.conftest import ensure_assigned, set_apartment_token
 from tests.test_alarms import smtp_server  # noqa: F401 -- fixture
 from tests.test_ui_faults import (  # noqa: F401 -- fixtures
     APARTMENT,
@@ -181,7 +181,19 @@ def test_stalled_control_end_to_end_over_http_and_mail(
             tls_mode=SmtpTlsMode.PLAINTEXT,
         )
     )
-    _make_apartment(storage)
+    property_ = storage.create_property("Gartenweg 8", "Gartenweg 8")
+    storage.create_apartment(
+        APARTMENT,
+        property_id=property_.id,
+        label="Wohnung 01",
+        floor=None,
+        orientation=None,
+        state="occupied",
+        heating_circuits=1,
+        pilot_mode=False,
+    )
+    ensure_assigned(storage, APARTMENT)
+    place = "Gartenweg 8 · Wohnung 01"
     set_apartment_token(storage, APARTMENT, "device-token")
     headers = {"Authorization": "Bearer device-token"}
 
@@ -202,7 +214,10 @@ def test_stalled_control_end_to_end_over_http_and_mail(
     report(_STALE)
 
     ((subject, body),) = messages()
-    assert subject == f"[thermoctl-fleet] Alarm: Regelung steht – {APARTMENT}"
+    assert subject == f"Alarm: Regelung steht – {place}"
+    assert f"Wohnung: {place}" in body
+    assert APARTMENT not in subject + body
+    assert "thermoctl" not in subject + body
     assert "Dringlichkeit: hoch" in body
     assert "Bitte prüfen" in body
     assert "control_stalled" not in body
@@ -214,13 +229,45 @@ def test_stalled_control_end_to_end_over_http_and_mail(
         assert "Regelung steht" in page.text, url
         assert "control_stalled" not in page.text, url
     tasks_page = client.get("/ui/tasks").text
+    # How long nothing has been controlled, not when the station last reported.
+    for url in ("/ui/", "/ui/tasks"):
+        assert "seit 10 Min." in client.get(url).text, url
     assert re.search(r"Verbindung &amp; Störungen.{0,120}1 offen", tasks_page, re.DOTALL)
 
     report(_FRESH)
 
     subject, body = messages()[-1]
     assert len(messages()) == 2
-    assert subject == f"[thermoctl-fleet] Entwarnung: Regelung läuft wieder – {APARTMENT}"
+    assert subject == f"Entwarnung: Regelung läuft wieder – {place}"
     assert "Beendet:" in body
+    assert "Dringlichkeit" not in body
     assert "Regelung läuft wieder" in client.get("/ui/").text
     assert build_house_overview(storage, datetime.now(UTC))[0].status == "ok"
+
+
+def test_unreachable_heating_control_mail_uses_no_system_name(
+    smtp_server,  # type: ignore[no-untyped-def]
+) -> None:
+    host, port, handler = smtp_server
+    SmtpNotifier(
+        SmtpConfig(
+            host=host,
+            port=port,
+            from_addr="fleet@example.invalid",
+            to_addrs=("landlord@example.invalid",),
+            tls_mode=SmtpTlsMode.PLAINTEXT,
+        )
+    ).notify(
+        AlarmNotification(
+            apartment_id=APARTMENT,
+            kind=AlarmKind.THERMOCTL_UNREACHABLE,
+            urgency=Urgency.HIGH,
+            event="raised",
+            raised_at=datetime.now(UTC),
+        )
+    )
+
+    (envelope,) = handler.envelopes
+    message = email.message_from_bytes(envelope.content, policy=policy.default)
+    assert str(message["Subject"]).startswith("Alarm: Heizungssteuerung nicht erreichbar – ")
+    assert "thermoctl" not in str(message["Subject"]) + message.get_content()
