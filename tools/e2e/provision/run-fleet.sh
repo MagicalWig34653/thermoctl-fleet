@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-docker rm -f thermoctl-e2e-fleet >/dev/null 2>&1 || true
+docker rm -fv thermoctl-e2e-fleet >/dev/null 2>&1 || true
 mkdir -p /var/lib/thermoctl-e2e/fleet-db
 chmod 777 /var/lib/thermoctl-e2e/fleet-db  # the fleet container runs as uid 10001
 docker run -d --name thermoctl-e2e-fleet \

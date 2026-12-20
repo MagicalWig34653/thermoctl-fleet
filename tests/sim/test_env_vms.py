@@ -334,7 +334,7 @@ def test_enroll_confirms_with_the_code_from_the_fleet_database(tmp_path, monkeyp
     assert confirm[0]["device_id"] == "sim-d01" and confirm[0]["apartment"] == "sim-a01"
     joined = run.joined()
     assert any("agent register" in c for c in joined)  # the REAL registration, detached
-    assert joined[-1].endswith("docker rm -f thermoctl-agent-register")
+    assert joined[-1].endswith("docker rm -fv thermoctl-agent-register")
 
 
 def test_enroll_refuses_to_confirm_when_the_codes_differ(tmp_path, monkeypatch):

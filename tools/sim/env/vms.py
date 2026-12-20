@@ -377,7 +377,7 @@ def enroll(
     own output, and the device is confirmed as `sim-admin`; the agent then fetches its token
     by the signed challenge on its own."""
     device_id = apartment.replace("-a", "-d")
-    run(sudo_argv(apartment, "docker", "rm", "-f", REGISTER_CONTAINER), check=False)
+    run(sudo_argv(apartment, "docker", "rm", "-fv", REGISTER_CONTAINER), check=False)
     run(register_argv(apartment, faketime_lib))
 
     def reported() -> bool:
@@ -405,7 +405,7 @@ def enroll(
     wait_until("the agent's token", finished, timeout_s=timeout_s, sleep=sleep)
     if not is_enrolled(run, apartment):
         raise RuntimeError(f"{apartment}: register exited 0 but no agent token was stored")
-    run(sudo_argv(apartment, "docker", "rm", "-f", REGISTER_CONTAINER), check=False)
+    run(sudo_argv(apartment, "docker", "rm", "-fv", REGISTER_CONTAINER), check=False)
     return code
 
 
