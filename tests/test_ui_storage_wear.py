@@ -56,7 +56,7 @@ def test_green_emmc_with_projection() -> None:
     assert display.light == "green"
     assert display.badge == ""
     assert display.state_label == "In Ordnung"
-    assert display.medium_text == "eMMC"
+    assert display.medium_text == "Speicherchip"
     assert display.life_a_text == "unter 10 %"
     assert display.pre_eol_text == "normal"
     assert display.projection_text is not None
@@ -74,7 +74,12 @@ def test_green_emmc_with_projection() -> None:
         (_emmc(10, 1, 1), "red", "error", "Austausch planen"),
         (_emmc(1, 1, 3), "red", "error", "Austausch planen"),
         (_emmc(None, None, None), "no_values", "gray", "Keine Verschleißwerte"),
-        (StorageReport(medium=StorageMedium.SD), "not_emmc", "gray", "Kein eMMC-Speicher"),
+        (
+            StorageReport(medium=StorageMedium.SD),
+            "not_emmc",
+            "gray",
+            "Kein eingebauter Speicherchip",
+        ),
         (None, "no_report", "gray", "Nicht gemeldet"),
     ],
 )
@@ -217,8 +222,8 @@ def test_detail_of_an_older_agent_still_has_the_panel(storage: Storage) -> None:
 @pytest.mark.parametrize(
     ("report", "expected"),
     [
-        (_emmc(8, 2, 1), ("eMMC verschleißt", "warn")),
-        (_emmc(1, 1, 3), ("eMMC fast verbraucht", "error")),
+        (_emmc(8, 2, 1), ("Speicherchip verschleißt", "warn")),
+        (_emmc(1, 1, 3), ("Speicherchip fast verbraucht", "error")),
         (_emmc(), None),
         (StorageReport(medium=StorageMedium.SD), None),
         (None, None),
@@ -250,7 +255,7 @@ def test_inbox_entry_from_yellow_on(
         (_emmc(8, 1, 1), "Austausch vormerken", "warn"),
         (_emmc(1, 1, 3), "Austausch planen", "error"),
         (_emmc(None, None, None), "Keine Verschleißwerte", "gray"),
-        (StorageReport(medium=StorageMedium.OTHER), "Kein eMMC-Speicher", "gray"),
+        (StorageReport(medium=StorageMedium.OTHER), "Kein eingebauter Speicherchip", "gray"),
         (None, "Nicht gemeldet", "gray"),
     ],
 )
@@ -437,7 +442,7 @@ def test_sd_card_with_a_finding_still_says_it_has_no_wear_values() -> None:
         _filled(StorageReport(medium=StorageMedium.SD), free=3), [], TODAY
     )
     assert display.state_label == "Datenbereich fast voll"
-    assert "nicht von einer eMMC" in display.explanation
+    assert "nicht von einem eingebauten Speicherchip" in display.explanation
 
 
 def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
@@ -507,7 +512,7 @@ def test_detail_marks_the_panel_stale_while_the_absence_alarm_is_open(storage: S
 
 def test_older_agent_hint_names_the_next_step() -> None:
     display = build_storage_wear_display(None, [], TODAY)
-    assert "Agent aktualisieren" in display.explanation
+    assert "Programm aktualisieren" in display.explanation
 
 
 def test_filesystem_error_row_matches_the_reset_by_a_check() -> None:

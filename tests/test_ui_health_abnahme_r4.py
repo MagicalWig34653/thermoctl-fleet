@@ -91,7 +91,10 @@ def test_device_list_names_unreachable_thermoctl_as_the_reason(
 
     text = _text(client, "ueberblick")
 
-    assert "Keine Angaben je Gerät, solange der Agent thermoctl nicht erreicht." in text
+    assert (
+        "Keine Angaben je Gerät, solange das Programm auf der Basisstation thermoctl nicht "
+        "erreicht." in text
+    )
     assert "sendet diese Liste noch nicht" not in text
 
 

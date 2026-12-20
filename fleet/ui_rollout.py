@@ -21,7 +21,7 @@ ROLLOUT_SERVICE_LABELS: dict[str, str] = {
     "thermoctl": "thermoctl",
     "zigbee2mqtt": "Zigbee2MQTT",
     "mosquitto": "Mosquitto",
-    "agent": "Agent",
+    "agent": "Programm auf der Basisstation",
 }
 
 _ROLLOUT_STATE_LABELS: dict[str, str] = {

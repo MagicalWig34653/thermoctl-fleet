@@ -6,6 +6,18 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-20: Drei Alltagsbegriffe in der Oberfläche (Karte 5295138B)
+
+- Entscheidung: „Programm auf der Basisstation“ (Agent), „Statusmeldung“ (Herzschlag), „Speicherchip“ (eMMC). Vergangene
+  Störungen nennen statt des Ereignisschlüssels nur den Ort daraus („Sensor in Zone 3“, „Gerät Nr. 5“). Das
+  Konsolenmenü der Basisstation behält seinen Eintrag „Agent“; die Oberfläche nennt ihn mit seiner Nummer
+  (Punkt 5, dann Punkt 1). MCP-Texte bleiben, die lesen KI-Assistenten.
+- Grund: Die Oberfläche lesen Betreiber. Den Menüeintrag umzubenennen bräuchte ein neues Abbild; ein Test hält die
+  Nummern am Skript fest. Wächter: `tests/test_ui_plain_wording.py`.
+- Ergebnismeldungen von Befehlen kommen von der Basisstation: Die neuen Texte sind Klartext; alte Texte noch nicht
+  aktualisierter Basisstationen ersetzt die Oberfläche beim Anzeigen (`fleet.ui_format.plain_command_text`,
+  dieselbe Liste wie die übrigen Basisstations-Meldungen). Grund: Die Aktualisierung aus der Ferne ist abgeschaltet.
+
 ## 2026-12-20: „Störung offen“ und „Batterie“ melden einmal je Wohnung (Karte B6895EC3)
 
 - Entscheidung: Je Wohnung und Regel ein offener Alarm, weitere Störungen oder Batterien kommen nicht erneut.

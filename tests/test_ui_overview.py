@@ -314,7 +314,7 @@ def test_rollout_waiting_for_decision_produces_an_inbox_item(storage: Storage) -
     assert rollout_items[0].action_label == "Ansehen und entscheiden"
     assert rollout_items[0].action_href == f"/ui/rollouts/{rollout.id}"
     assert rollout_items[0].stale_hint == (
-        f"Wohnung {APARTMENT_A}: Vom Agenten abgelehnt."
+        f"Wohnung {APARTMENT_A}: Vom Programm auf der Basisstation abgelehnt."
     )
 
 

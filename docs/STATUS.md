@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-20: Alltagswörter statt „Agent“ und „Herzschlag“ (Karte 5295138B)
+
+Die Oberfläche sagt „Programm auf der Basisstation“, „Statusmeldung“ und „Speicherchip“; vergangene Störungen zeigen den
+Ort statt des rohen Ereignisschlüssels. Auch die Ergebnismeldungen der Befehle (von der Basisstation, alte wie neue)
+sind in Klartext. Tests: `tests/test_ui_plain_wording.py`.
+
 ## 2026-12-20: Alarmregeln „Störung offen“ und „Batterie“ (Karte B6895EC3, zweiter Teil)
 
 Eine Störung, die länger als 2 Stunden offen ist (mittel), und eine Batterie unter 20 % (niedrig) lösen je Wohnung

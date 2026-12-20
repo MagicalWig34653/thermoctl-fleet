@@ -116,6 +116,7 @@ from fleet.ui_format import (
     format_local_datetime,
     format_technical_reason,
     naive_utc,
+    plain_command_text,
     relative_duration,
 )
 from fleet.ui_house import (
@@ -172,6 +173,14 @@ ALARM_KIND_LABELS: dict[str, str] = {
 # same "other report" reading `fleet/storage.py`/`protocol/events.py` use.
 _OTHER_REPORT_LABEL = "sonstige Meldung"
 
+# The event key (section 22.1) is internal; only the place in it is shown.
+_FAULT_PLACE: dict[str, str] = {
+    "sensor": "Sensor in Zone {}",
+    "fenster": "Zone {}",
+    "tenant-report": "Zone {}",
+    "schaltbefehl": "Gerät Nr. {}",
+}
+
 # P5.1b, section 9: "the four to seven allowed commands as buttons with
 # confirmation" -- German label per `protocol.commands.CommandType` value.
 # **Covers exactly the enum, tested directly**
@@ -184,7 +193,7 @@ COMMAND_TYPE_LABELS: dict[CommandType, str] = {
     CommandType.REPORT_NOW: "Sofort melden",
     CommandType.FETCH_LOGS: "Logs abrufen",
     CommandType.BACKUP_NOW: "Sicherung jetzt anstoßen",
-    CommandType.AGENT_RESTART: "Agent neu starten",
+    CommandType.AGENT_RESTART: "Programm auf der Basisstation neu starten",
     CommandType.DIAGNOSTIC_BUNDLE: "Diagnosepaket erstellen",
 }
 
@@ -228,7 +237,7 @@ DESIRED_STATE_SERVICE_LABELS: dict[str, str] = {
     "thermoctl": "thermoctl",
     "zigbee2mqtt": "Zigbee2MQTT",
     "mosquitto": "Mosquitto",
-    "agent": "Agent",
+    "agent": "Programm auf der Basisstation",
 }
 
 
@@ -511,7 +520,9 @@ def _build_command_display(
             else None
         ),
         error_text=(
-            _truncate_error_text(record.error_text) if record.error_text else None
+            _truncate_error_text(plain_command_text(record.error_text))
+            if record.error_text
+            else None
         ),
         log_excerpt=_build_log_excerpt_display(storage, record),
         bundle=_build_diagnostic_bundle_display(storage, record),
@@ -735,7 +746,7 @@ SEVERITY_LABELS: dict[str, str] = {
 @dataclass(frozen=True)
 class PastFaultDisplay:
     kind_label: str
-    key: str
+    place: str
     severity: str
     received_text: str
     severity_label: str = ""
@@ -1124,6 +1135,15 @@ def _fault_kind_label(fault_kind: str | None) -> str:
     return FAULT_KIND_LABELS[FaultKind(fault_kind)]
 
 
+def _fault_place(key: str) -> str:
+    """The zone or device a past fault names, empty if the key carries none."""
+
+    prefix, _, rest = key.partition(":")
+    number = rest.partition(":")[0]
+    template = _FAULT_PLACE.get(prefix)
+    return template.format(number) if template and number.isdigit() else ""
+
+
 def _alarm_kind_label(kind: str) -> str:
     return ALARM_KIND_LABELS.get(kind, kind)
 
@@ -1306,7 +1326,7 @@ def build_apartment_detail(
     past_faults = [
         PastFaultDisplay(
             kind_label=_fault_kind_label(event.fault_kind),
-            key=event.schluessel,
+            place=_fault_place(event.schluessel),
             severity=event.schwere,
             received_text=f"vor {relative_duration(now, event.received_at)}",
             severity_label=SEVERITY_LABELS.get(event.schwere, event.schwere),

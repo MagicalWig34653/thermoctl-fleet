@@ -156,8 +156,8 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
     "alarm": "Vor Ort prüfen: Strom und Netzwerk der Basisstation.",
     "unreachable": (
         "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
-        "Auf der Basisstation prüfen, ob die Heizungssteuerung läuft und der Agent einen Zugang "
-        "dazu hat."
+        "Prüfen, ob die Heizungssteuerung läuft und das Programm auf der Basisstation darauf "
+        "zugreifen darf."
     ),
     "stalled": CONTROL_STALLED_NEXT_STEP,
     "fault": "Störung ansehen und, falls erledigt, quittieren.",

@@ -993,7 +993,7 @@ def test_every_section_renders_from_real_stored_data(
     assert "kueche" in overview_body
     # past faults (from the events table) -- never titel/text
     assert "Fensteralarm" in overview_body  # derived kind from the "fenster:" prefix
-    assert "fenster:bad" in overview_body
+    assert "fenster:bad" not in overview_body  # the event key stays internal
     # The severity is shown as a German label, never the raw protocol tag,
     # and the last heartbeat's age is the "Letzter Kontakt" row.
     assert '<span class="badge gray">Warnung</span>' in overview_body
@@ -1052,7 +1052,7 @@ def test_events_never_show_titel_or_text_even_with_no_prefix_match(
 
     assert apartment_response.status_code == 200
     assert "sonstige Meldung" in apartment_response.text
-    assert "unbekannt:xyz" in apartment_response.text
+    assert "unbekannt:xyz" not in apartment_response.text  # the event key stays internal
     assert "GEHEIMER_TITEL" not in apartment_response.text
     assert "GEHEIMER_TEXT" not in apartment_response.text
 
@@ -1383,8 +1383,8 @@ def test_single_heartbeat_is_not_pluralised(
 
     body = client.get(f"/ui/apartments/{APARTMENT}?ansicht=ueberblick").text
 
-    assert "1 Herzschlag<" in body
-    assert "1 Herzschläge" not in body
+    assert "1 Statusmeldung<" in body
+    assert "1 Statusmeldungen" not in body
 
 
 # -- fleet path: main/fallback address (card B307C101) -----------------------
@@ -1527,7 +1527,7 @@ def _seed_events(storage: Storage, count: int) -> None:
     for index in range(count):
         storage.save_event(
             APARTMENT,
-            Event(schluessel=f"fenster:zone{index:03d}", schwere="warnung", titel="t", text="x"),
+            Event(schluessel=f"fenster:{100 + index}", schwere="warnung", titel="t", text="x"),
             RECENT_TIME - timedelta(minutes=index),
         )
 
@@ -1576,7 +1576,7 @@ def test_long_alarm_and_fault_lists_show_a_hint_and_page_to_older_entries(
     assert "Neuere anzeigen" not in alarms
     faults = first[first.index("Vergangen") : first.index('id="devices-heading"')]
     assert "Zeige die letzten 50 von 60" in faults
-    assert "fenster:zone049" in faults and "fenster:zone050" not in faults
+    assert "Zone 149 ·" in faults and "Zone 150 ·" not in faults
     assert "Ältere anzeigen" in faults
 
     # The "Ältere anzeigen" link of the alarm list keeps tab and days, and
@@ -1599,7 +1599,7 @@ def test_long_alarm_and_fault_lists_show_a_hint_and_page_to_older_entries(
     ).text
     faults3 = third[third.index("Vergangen") : third.index('id="devices-heading"')]
     assert "Zeige 51–60 von 60" in faults3
-    assert "fenster:zone050" in faults3 and "fenster:zone049" not in faults3
+    assert "Zone 150 ·" in faults3 and "Zone 149 ·" not in faults3
     assert "Neuere anzeigen" in faults3 and "Ältere anzeigen" not in faults3
 
 
@@ -1692,7 +1692,7 @@ def test_is_apartment_silent_ignores_cleared_and_other_apartments(storage: Stora
         ),
         (
             {"medium": "sd", "written_bytes_since_boot": 5},
-            ["Datenträger", "Kein eMMC-Speicher", "SD-Karte", "Schreibvolumen",
+            ["Datenträger", "Kein eingebauter Speicherchip", "SD-Karte", "Schreibvolumen",
              "Datenbereich", "Schreibvolumen und Füllstand"],
         ),
         (
@@ -1701,7 +1701,7 @@ def test_is_apartment_silent_ignores_cleared_and_other_apartments(storage: Stora
                 "Datenträger",
                 "Nicht gemeldet",
                 "meldet noch keine Speicherwerte",
-                "Agent aktualisieren",
+                "Programm aktualisieren",
             ],
         ),
     ],
