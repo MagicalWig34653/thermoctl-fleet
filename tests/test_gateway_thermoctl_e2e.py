@@ -168,7 +168,7 @@ def gateway_host() -> Iterator[None]:
         yield
     finally:
         _compose("down", "--volumes", "--remove-orphans", check=False)
-        _run("docker", "rm", "-f", "thermoctl", check=False)
+        _run("docker", "rm", "-fv", "thermoctl", check=False)
         for path in reversed(created):
             if path.is_dir():
                 shutil.rmtree(path, ignore_errors=True)

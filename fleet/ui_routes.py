@@ -61,6 +61,7 @@ from fleet.storage import (
     Storage,
     UiUserRecord,
     get_storage,
+    place_text,
 )
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
@@ -101,7 +102,7 @@ from fleet.ui_auth import (
     webauthn_begin_throttle_threshold,
 )
 from fleet.ui_format import display_timezone, format_local_datetime
-from fleet.ui_house import place_text, status_tone
+from fleet.ui_house import status_tone
 from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,

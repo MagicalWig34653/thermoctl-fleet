@@ -42,8 +42,8 @@ cleanup() {
     docker service ps --no-trunc "${stack}_fleet" >&2 || true
     docker service logs --tail 50 "${stack}_fleet" >&2 || true
   fi
-  docker rm -f "$proxy" "$probe" >/dev/null 2>&1 || true
-  docker rm -f -v "$db_server" >/dev/null 2>&1 || true
+  docker rm -fv "$proxy" "$probe" >/dev/null 2>&1 || true
+  docker rm -fv -v "$db_server" >/dev/null 2>&1 || true
   docker stack rm --detach=false "$stack" >/dev/null 2>&1 || true
   docker service rm "${stack}_db-import" >/dev/null 2>&1 || true
   for secret in totp_v1 totp_v2 alerts_v1 alerts_broken database_v1 alerts_v2 db_password db_password_v2 db_password_v3 db_password_v4 \

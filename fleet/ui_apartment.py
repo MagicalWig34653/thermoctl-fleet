@@ -161,8 +161,10 @@ MAX_HISTORY_DAYS = 14
 # here (`KeyError`) instead of silently showing the raw enum value.
 ALARM_KIND_LABELS: dict[str, str] = {
     AlarmKind.NOT_REPORTING.value: "Meldet sich nicht",
-    AlarmKind.THERMOCTL_UNREACHABLE.value: "thermoctl nicht erreichbar",
+    AlarmKind.THERMOCTL_UNREACHABLE.value: "Heizungssteuerung nicht erreichbar",
     AlarmKind.CONTROL_STALLED.value: "Regelung steht",
+    AlarmKind.FAULT_OPEN.value: "Störung seit über 2 Stunden offen",
+    AlarmKind.BATTERY_LOW.value: "Batterie fast leer",
 }
 
 # "Sonstige Meldung" (section 18.1/22.1: an unknown event-key prefix, or the
@@ -1329,7 +1331,7 @@ def build_apartment_detail(
     ]
     # The status chip must see an open alarm even when only an older page
     # is on screen, so it asks the database instead of the visible page. Only
-    # the absence alarm: "thermoctl nicht erreichbar" follows the heartbeat.
+    # the absence alarm: "Heizungssteuerung nicht erreichbar" follows the heartbeat.
     has_open_alarm = storage.is_apartment_silent(apartment_id)
 
     if latest is None:

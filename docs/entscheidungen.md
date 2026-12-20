@@ -6,6 +6,16 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-20: „Störung offen“ und „Batterie“ melden einmal je Wohnung (Karte B6895EC3)
+
+- Entscheidung: Je Wohnung und Regel ein offener Alarm, weitere Störungen oder Batterien kommen nicht erneut.
+  Die Batterie-Mail geht sofort raus, ohne Sammeltermin und ohne Puffer um die 20 %. Eine quittierte Störung
+  alarmiert trotzdem, die Entwarnung kommt erst, wenn keine mehr länger als 2 Stunden offen ist. Kann die
+  Basisstation nichts sagen (Heizungssteuerung nicht erreichbar, kein Batteriewert), bleibt alles, wie es ist.
+  Die Schwellen stehen einmal in `fleet/alarms.py` und gelten auch für die Aufgaben.
+- Grund: Spezifikation Abschnitt 8 (bündeln, Batterie „gesammelt“, jede Meldung mit Entwarnung). Einen
+  Batterierunden-Termin gibt es nicht; Quittieren behebt nichts.
+
 ## 2026-12-20: Zurückgemeldete Basisstation gilt sofort als erreichbar (Karte DAAB0A00)
 
 - Entscheidung: Die Seiten zeigen „Meldet sich nicht“ nur, solange seit dem Alarm kein Lebenszeichen kam
