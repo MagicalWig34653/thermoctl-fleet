@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from fleet.storage import Storage
+from fleet.ui_inventory import apartment_phrase
 from tests.conftest import assign_device
 from tests.test_ui_device_registration import (  # noqa: F401, F811 -- fixtures
     _extract_hidden_field,
@@ -238,3 +240,11 @@ def test_a_station_that_is_back_is_no_longer_shown_as_silent(
     for path in ("/ui/apartments", f"/ui/apartments/{APARTMENT}"):
         assert badge not in client.get(path).text, path
     assert storage.get_house_overview()[0].open_alarm is None
+
+
+@pytest.mark.parametrize(
+    ("label", "phrase"),
+    [("3. OG links", "Wohnung 3. OG links"), ("Wohnung 06", "Wohnung 06")],
+)
+def test_the_word_wohnung_is_not_doubled(label: str, phrase: str) -> None:
+    assert apartment_phrase(label) == phrase

@@ -15,6 +15,7 @@ from datetime import datetime
 
 from fleet.storage import RolloutApartmentRecord, RolloutRefused, Storage
 from fleet.ui_format import format_local_datetime, format_technical_reason
+from fleet.ui_inventory import apartment_phrase
 
 ROLLOUT_SERVICE_LABELS: dict[str, str] = {
     "thermoctl": "thermoctl",
@@ -109,7 +110,7 @@ def _with_apartment_names(reason: str | None, labels: dict[str, str]) -> str | N
     if reason is None:
         return None
     for apartment_id, label in labels.items():
-        reason = reason.replace(f"Wohnung {apartment_id!r}", f"Wohnung {label}")
+        reason = reason.replace(f"Wohnung {apartment_id!r}", apartment_phrase(label))
     return reason
 
 

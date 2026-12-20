@@ -522,6 +522,12 @@ def build_inventory_view(storage: Storage, device_filter: str | None) -> Invento
     )
 
 
+def apartment_phrase(label: str) -> str:
+    """"Wohnung <label>" without doubling labels such as "Wohnung 06"."""
+
+    return label if label.startswith("Wohnung ") else f"Wohnung {label}"
+
+
 def apartment_display_name(storage: Storage, apartment: ApartmentRecord) -> str:
     """Label plus property name: labels such as "Wohnung 06" repeat across
     buildings."""
@@ -542,8 +548,8 @@ class SuccessLine:
 
 def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLine | None:
     """The line above "Einrichtung" after a redirect. The query string only
-    says what to look up; every name and state comes from the database, and a
-    made-up address shows nothing."""
+    says what to look up; every name and state comes from the database, and
+    unknown ids or a device that is still installed show nothing."""
 
     if device_id := params.get("assigned"):
         assignment = storage.get_current_assignment_for_device(device_id)
@@ -553,8 +559,8 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
         if apartment is None:
             return None
         return SuccessLine(
-            f"Gerät {device_id} ist jetzt der Wohnung "
-            f"{apartment_display_name(storage, apartment)} zugeordnet.",
+            f"Gerät {device_id} ist jetzt der "
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} zugeordnet.",
             "Als verbunden erscheint die Wohnung, sobald sich die Basisstation zum ersten "
             "Mal meldet, meist innerhalb weniger Minuten.",
             apartment_href(apartment.id),
@@ -569,8 +575,8 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
         ):
             return None
         return SuccessLine(
-            f"Gerät {device_id} ist aus der Wohnung "
-            f"{apartment_display_name(storage, apartment)} ausgebaut.",
+            f"Gerät {device_id} ist aus der "
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} ausgebaut.",
             f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
             apartment_href(apartment.id),
         )
@@ -579,8 +585,8 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
         if apartment is None:
             return None
         return SuccessLine(
-            f"Änderungen an der Wohnung {apartment_display_name(storage, apartment)} "
-            "gespeichert.",
+            f"Änderungen an der "
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} gespeichert.",
             apartment_href=apartment_href(apartment.id),
         )
     return None
