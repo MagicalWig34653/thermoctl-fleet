@@ -147,14 +147,40 @@ _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
         "Geladen, geprüft, an den Watchdog übergeben."
     ),
     "swap confirmed healthy.": "Wechsel bestätigt, Dienst ist gesund.",
+    # Already German, written by the fleet's own rollout code.
+    "Kein aktueller Sollzustand mehr vorhanden.": "Kein aktueller Sollzustand mehr vorhanden.",
+    "Zeitüberschreitung: keine bestätigte Rückmeldung.": (
+        "Zeitüberschreitung: keine bestätigte Rückmeldung."
+    ),
 }
+
+# The agent's rejections carry variable details; matched by their fixed beginning.
+_KNOWN_REASON_PREFIXES: dict[str, str] = {
+    "pilot_mode is not set for this apartment": (
+        "Nicht ausgeführt: Die Wohnung ist nicht im Pilotbetrieb "
+        "(Einrichtung → Wohnung bearbeiten)."
+    ),
+    "thermoctl control health could not be confirmed": (
+        "Nicht ausgeführt: Ob die Heizungssteuerung läuft, ließ sich nicht prüfen."
+    ),
+    "outdoor temperature could not be read": (
+        "Nicht ausgeführt: Die Außentemperatur ließ sich nicht lesen."
+    ),
+}
+
+
+def _translate_reason(reason: str) -> str | None:
+    for prefix, translated in _KNOWN_REASON_PREFIXES.items():
+        if reason.startswith(prefix):
+            return translated
+    return _KNOWN_REASON_TRANSLATIONS.get(reason)
 
 
 def format_technical_reason(raw: str) -> str:
     """`raw` (an agent-echoed `reason`/`stopped_reason`/`error_text`, not
     a landlord-authored one) -> a known German translation for the small,
     fixed set of literal strings in `_KNOWN_REASON_TRANSLATIONS`, or the
-    unmodified raw value with an explicit "technical text" marker so it is
+    unmodified raw value marked as quoted verbatim so it is
     never mistaken for polished German UI copy. The caller decides whether
     `raw` reaches this function at all -- a human-entered "Grund" (desired
     state, rollout start/resume/cancel) never does."""
@@ -162,14 +188,14 @@ def format_technical_reason(raw: str) -> str:
     apartment_reason = re.fullmatch(r"Wohnung '([^']+)': (.+)", raw)
     if apartment_reason is not None:
         apartment_id, reason = apartment_reason.groups()
-        translated_reason = _KNOWN_REASON_TRANSLATIONS.get(reason)
+        translated_reason = _translate_reason(reason)
         if translated_reason is not None:
             return f"Wohnung {apartment_id}: {translated_reason}"
 
-    translated = _KNOWN_REASON_TRANSLATIONS.get(raw)
+    translated = _translate_reason(raw)
     if translated is not None:
         return translated
-    return f"Technischer Hinweis (Agent): {raw}"
+    return f"Meldung im Wortlaut: {raw}"
 
 
 __all__ = [
