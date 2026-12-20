@@ -153,7 +153,7 @@ _MAIL_TEXTS: dict[str, tuple[str, str, str]] = {
     "control_stalled": ("Regelung steht", "Regelung läuft wieder", CONTROL_STALLED_NEXT_STEP),
     "fault_open": (
         "Störung seit über 2 Stunden offen",
-        "Keine Störung mehr seit über 2 Stunden offen",
+        "Keine lange offene Störung mehr",
         "Bitte auf der Seite der Wohnung nachsehen, welche Störung offen ist, "
         "und sie vor Ort beheben.",
     ),

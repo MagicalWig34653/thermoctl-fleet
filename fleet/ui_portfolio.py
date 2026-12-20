@@ -348,7 +348,7 @@ _ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
     "fault_open": (
         "alert",
         "Störung seit über 2 Stunden offen",
-        "Keine Störung mehr seit über 2 Stunden offen",
+        "Keine lange offene Störung mehr",
     ),
     "battery_low": ("battery", "Batterie fast leer", "Batterie wieder in Ordnung"),
 }

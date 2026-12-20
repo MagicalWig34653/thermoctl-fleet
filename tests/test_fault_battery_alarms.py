@@ -208,12 +208,12 @@ def test_end_to_end_over_http_and_mail(
 
     cleared = set(mails()) - set(raised)
     assert cleared == {
-        f"Entwarnung: Keine Störung mehr seit über 2 Stunden offen – {place}",
+        f"Entwarnung: Keine lange offene Störung mehr – {place}",
         f"Entwarnung: Batterie wieder in Ordnung – {place}",
     }
     assert len(handler.envelopes) == 4
     overview = client.get("/ui/").text
     assert "Batterie wieder in Ordnung" in overview
-    assert "Keine Störung mehr seit über 2 Stunden offen" in overview
+    assert "Keine lange offene Störung mehr" in overview
     detail = client.get(f"/ui/apartments/{APARTMENT}").text
     assert "behoben" in detail or "beendet" in detail
