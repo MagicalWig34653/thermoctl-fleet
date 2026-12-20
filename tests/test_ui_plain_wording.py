@@ -341,3 +341,14 @@ def test_update_notices_use_one_title_and_the_outcome_is_not_said_twice() -> Non
     assert "Nicht ausgeführt" not in format_technical_reason(
         "outdoor temperature could not be read -- x"
     )
+
+
+def test_rollout_pages_count_and_format_like_a_person(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    pages = _rollout_pages(client, storage)
+
+    for name in ("list", "detail"):
+        text = _visible(pages[name])
+        assert "1 Wohnung " in text and "1 Wohnungen" not in text, name
+    assert "48.0" not in _visible(pages["detail"]) and "48 h" in _visible(pages["detail"])
