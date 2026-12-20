@@ -23,7 +23,9 @@ printf 'FROM %s\nUSER root\nRUN python /dev/stdin <<"PY"\n%s\nPY\nUSER fleet\n' 
 from pathlib import Path
 from fleet.storage import _alembic_config
 script = ScriptDirectory.from_config(_alembic_config("sqlite://"))
-Path(script.versions, "ffff_swarm_smoke.py").write_text(f"""import sqlalchemy as sa
+Path(script.versions, "ffff_swarm_smoke.py").write_text(f"""import time
+
+import sqlalchemy as sa
 from alembic import op
 
 revision = "ffffsmoke0001"
@@ -32,6 +34,8 @@ branch_labels = depends_on = None
 
 
 def upgrade():
+    # Longer than the image healthcheck tolerates (about 70 s): the migration job must survive it.
+    time.sleep(100)
     op.create_table("swarm_smoke_migration", sa.Column("id", sa.Integer, primary_key=True))
 
 

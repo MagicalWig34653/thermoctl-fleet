@@ -833,3 +833,9 @@ fehlte dann immer.
 Eine Einheit für Rot und Gelb: die Zeilen der Aufgabenliste, Farbe nach der schlimmsten. Rote Wohnungen ohne rote
 Zeile (frische oder quittierte Störung) kommen als „Störung“ dazu, damit das Schild sie nicht verschweigt und nichts
 als Aufgabe zählt, was nicht in der Liste steht.
+
+## 2026-12-20: Einmal-Jobs im Swarm ohne Healthcheck (Karte 1E9AA423)
+- Entscheidung: `migrate` setzt `healthcheck: disable`. Das Warten in `swarm-deploy.sh` bleibt bei `complete`.
+- Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
+  als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
+
