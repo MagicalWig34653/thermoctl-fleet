@@ -826,7 +826,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .backup-entry{padding:10px 0;border-bottom:1px solid var(--border)}
 .backup-entry:last-child{border-bottom:0}
 .backup-entry .list-row{padding:4px 0}
-.metric-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:27px}
+.metric-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:27px}
 .metric-cards .metric-number{color:var(--foreground)}
 .metric-cards .metric-foot{margin:0}
 .appearance-dialog{width:min(360px,calc(100vw - 32px));padding:20px;border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);color:var(--foreground);background:var(--background)}
@@ -842,7 +842,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
   .menu-open .menu-shade,.sidebar:target+.menu-shade{display:block;position:fixed;inset:0;background:var(--shade);z-index:19}
 }
 @media(max-width:900px){.main{padding:24px 16px}.topbar{padding-inline:16px}}
-@media(max-width:760px){.metric-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.metric-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-cards>:last-child{grid-column:1/-1}}
 .list-paging{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:10px 0 4px;font-size:13px}
 .list-paging-hint{color:var(--fleet-muted-text)}
 .list-paging-links{display:flex;flex-wrap:wrap;gap:6px 16px}
@@ -1031,3 +1031,11 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
 /* The label keeps its word whole; the long digest beside it wraps instead. */
 .rollout-meta .list-row > span { flex: none; }
 .rollout-meta code { min-width: 0; overflow-wrap: anywhere; }
+/* Card 93E655F3: shorter task cards on the Übersicht, "Keine Alarme" as one line. */
+.issues .issue-top{margin-bottom:8px}
+.issues .issue-bottom{margin-top:10px;padding-top:8px}
+.panel-line{padding-block:14px}
+.panel-line h2{display:flex;align-items:center;gap:8px;margin:0;font-size:14px}
+.panel-line h2 svg{width:18px;height:18px;color:var(--fleet-muted-text)}
+/* One column: an open fault comes before the reachability history. */
+@media(max-width:900px){.split>.has-open-faults{order:-1}}

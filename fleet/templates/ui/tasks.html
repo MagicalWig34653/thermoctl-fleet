@@ -30,7 +30,7 @@
 <div class="split">
     <section class="task-list" aria-label="Offene Aufgaben">
         {% for item in overview.inbox %}
-        {{ cards.issue_card(item) }}
+        {{ cards.issue_card(item, detailed=true) }}
         {% else %}
         <p class="attention-empty">Nichts fällig.</p>
         {% endfor %}

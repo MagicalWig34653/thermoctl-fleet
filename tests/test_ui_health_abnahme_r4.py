@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from fleet.alarms import check_absence_alarms
 from fleet.storage import Storage
 from fleet.ui_house import build_house_overview
-from fleet.ui_overview import _tile_item, build_overview
-from fleet.ui_portfolio import attention_breakdown, build_activity
+from fleet.ui_overview import _tile_item
+from fleet.ui_portfolio import build_activity
 from protocol import Heartbeat
 from protocol.version import PROTOCOL_VERSION
 from tests.test_ui_faults import (  # noqa: F401 -- fixtures
@@ -173,18 +173,6 @@ def test_technik_numbers_are_german(
 
     assert "Laufzeit seit 11 Tagen" in text
     assert "Uhrabweichung 0,4 s" in text
-
-
-def test_attention_breakdown_adds_up_to_the_total(storage: Storage) -> None:
-    _make_apartment(storage)
-    _save(storage)
-    counts = build_overview(storage, datetime.now(UTC)).kind_counts
-    kinds = {*counts, "alarm", "fault", "unreachable", "storage_wear"}
-
-    foot = attention_breakdown({kind: 2 for kind in kinds})
-
-    shown = sum(int(n) for n in re.findall(r"(?:^|· |\+ )(\d+) ", foot))
-    assert shown == 2 * len(kinds), foot
 
 
 def test_zigbee_setup_hint_comes_after_the_values(

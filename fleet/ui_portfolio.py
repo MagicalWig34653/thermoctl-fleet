@@ -219,20 +219,6 @@ def build_building_cards(
 
 # -- metrics -------------------------------------------------------------------
 
-_ATTENTION_LABELS: dict[str, tuple[str, str]] = {
-    "alarm": ("meldet sich nicht", "melden sich nicht"),
-    "unreachable": ("Heizungssteuerung nicht erreichbar", "Heizungssteuerung nicht erreichbar"),
-    "stalled": ("Regelung steht", "Regelung steht"),
-    "fault": ("Störung", "Störungen"),
-    "battery": ("Batterie", "Batterien"),
-    "weak_signal": ("schwacher Empfang", "schwacher Empfang"),
-    "update": ("veraltete Version", "veraltete Versionen"),
-    "never_reported": ("ohne Meldung", "ohne Meldung"),
-    "rollout": ("Rollout wartet", "Rollouts warten"),
-    "storage_wear": ("Datenträger", "Datenträger"),
-}
-
-
 @dataclass(frozen=True)
 class PortfolioMetrics:
     apartment_count: int
@@ -242,36 +228,14 @@ class PortfolioMetrics:
     reachable_count: int
     reachable_foot: str
     reachable_ok: bool
-    attention_count: int
-    attention_foot: str
-    attention_ok: bool
     backup_count: int
     backup_foot: str
     backup_ok: bool
 
 
-def attention_breakdown(kind_counts: dict[str, int], max_parts: int = 2) -> str:
-    """`"2 Störungen · 1 Batterie"` -- the largest groups first, at most
-    `max_parts` of them, the rest folded into `"+ N weitere"` so the small
-    metric card never grows into a paragraph."""
-
-    parts = [
-        (count, plural(count, *_ATTENTION_LABELS[kind]))
-        for kind, count in kind_counts.items()
-        if count and kind in _ATTENTION_LABELS
-    ]
-    parts.sort(key=lambda part: -part[0])
-    shown = [text for _, text in parts[:max_parts]]
-    hidden = sum(count for count, _ in parts[max_parts:])
-    if hidden:
-        shown.append(f"+ {hidden} weitere")
-    return " · ".join(shown)
-
-
 def build_metrics(
     tiles: list[ApartmentTile],
     groups: list[PropertyGroup],
-    kind_counts: dict[str, int],
     backup_times: dict[str, datetime],
     now: datetime,
 ) -> PortfolioMetrics:
@@ -279,7 +243,6 @@ def build_metrics(
     total = len(monitored)
     idle = len(tiles) - total
     reachable = sum(1 for t in monitored if t.status not in _UNREACHABLE_STATUSES)
-    attention = sum(kind_counts.values())
     aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
     known = {t.apartment_id for t in monitored}
     recent = sum(
@@ -307,9 +270,6 @@ def build_metrics(
             f"{german_percent(reachable, total)} % verbunden" if total else none_text
         ),
         reachable_ok=total > 0 and reachable == total,
-        attention_count=attention,
-        attention_foot=attention_breakdown(kind_counts) or "Nichts zu tun",
-        attention_ok=attention == 0,
         backup_count=recent,
         backup_foot=backup_foot,
         backup_ok=backup_ok,
@@ -460,7 +420,6 @@ __all__ = [
     "RolloutCard",
     "WindowView",
     "active_rollout_count",
-    "attention_breakdown",
     "build_activity",
     "build_building_cards",
     "build_metrics",

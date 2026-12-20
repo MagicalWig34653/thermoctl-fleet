@@ -242,7 +242,7 @@ def test_inbox_entry_from_yellow_on(
     assert item.title == title
     assert item.warn is (tone == "warn")
     assert item.action_href.endswith("ansicht=technik#speicher")
-    assert "Austausch" in item.subtitle
+    assert item.detail is not None and "Austausch" in item.detail
 
 
 # -- apartments list column ---------------------------------------------------------------
@@ -476,7 +476,7 @@ def test_inbox_entry_for_fill_level_and_errors(
     storage.save_heartbeat(APARTMENT, _with_storage(report), NOW)
     [item] = [item for item in build_overview(storage, NOW).inbox if item.kind == "storage_wear"]
     assert item.title == title
-    assert summary_part in item.subtitle
+    assert item.detail is not None and summary_part in item.detail
     assert item.action_href.endswith("#speicher")
 
 
