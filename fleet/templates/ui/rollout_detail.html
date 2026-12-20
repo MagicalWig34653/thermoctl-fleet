@@ -54,7 +54,7 @@
         {% for apartment in detail.apartments %}
         <tr>
             <td data-label="Position">{{ apartment.position }}</td>
-            <td data-label="Wohnung"><a href="/ui/apartments/{{ apartment.apartment_id | urlpath }}">{{ apartment.apartment_id }}</a></td>
+            <td data-label="Wohnung"><a href="/ui/apartments/{{ apartment.apartment_id | urlpath }}"><strong>{{ apartment.label }}</strong></a><small>{{ apartment.apartment_id }}</small></td>
             <td data-label="Testwohnung">{% if apartment.is_pilot %}ja{% else %}nein{% endif %}</td>
             <td data-label="Status"><span class="badge {{ 'gray' if apartment.status == 'queued' else 'error' if apartment.status in ('failed', 'timed_out') else 'warn' if apartment.status == 'in_progress' else '' }}">{{ apartment.status_label }}</span></td>
             <td data-label="Revision">{{ apartment.revision if apartment.revision is not none else "–" }}</td>

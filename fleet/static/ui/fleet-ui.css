@@ -1025,6 +1025,8 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .account-confirm .button:not(.primary){
   border-color:var(--account-control-line);
 }
+p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-radius:8px;background:var(--redbg);color:var(--red)}
+.rollout-table td[data-label="Wohnung"]{white-space:nowrap}
 
 /* The label keeps its word whole; the long digest beside it wraps instead. */
 .rollout-meta .list-row > span { flex: none; }

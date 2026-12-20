@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from urllib.parse import quote
@@ -110,7 +111,11 @@ DEFAULT_APARTMENT_STATE = ApartmentState.OCCUPIED.value
 
 FILTER_IN_STORAGE = DeviceLifecycle.IN_STORAGE.value
 FILTER_FAULTY = DeviceLifecycle.FAULTY.value
-VALID_DEVICE_FILTERS = {FILTER_IN_STORAGE, FILTER_FAULTY}
+VALID_DEVICE_FILTERS = {
+    FILTER_IN_STORAGE,
+    FILTER_FAULTY,
+    DeviceLifecycle.DECOMMISSIONED.value,
+}
 
 
 def apartment_href(apartment_id: str) -> str:
@@ -492,7 +497,12 @@ def build_inventory_view(storage: Storage, device_filter: str | None) -> Invento
         _device_row(device)
         for device in storage.list_devices()
         if device.state != DeviceLifecycle.IN_SERVICE.value
-        and (active_filter is None or device.state == active_filter)
+        # "Außer Dienst" is not stock: it has its own filter.
+        and (
+            device.state == active_filter
+            if active_filter is not None
+            else device.state != DeviceLifecycle.DECOMMISSIONED.value
+        )
     ]
 
     registered = sorted(storage.list_devices(), key=lambda d: (d.acquisition_date, d.id))
@@ -514,6 +524,76 @@ def build_inventory_view(storage: Storage, device_filter: str | None) -> Invento
             (state.value, APARTMENT_STATE_LABELS[state.value]) for state in ApartmentState
         ],
     )
+
+
+def apartment_phrase(label: str) -> str:
+    """"Wohnung <label>" without doubling labels such as "Wohnung 06"."""
+
+    return label if label.startswith("Wohnung ") else f"Wohnung {label}"
+
+
+def apartment_display_name(storage: Storage, apartment: ApartmentRecord) -> str:
+    """Label plus property name: labels such as "Wohnung 06" repeat across
+    buildings."""
+
+    label = apartment.label or apartment.id
+    for property_ in storage.list_properties():
+        if property_.id == apartment.property_id:
+            return f"{label} ({property_.name})"
+    return label
+
+
+@dataclass(frozen=True)
+class SuccessLine:
+    title: str
+    text: str = ""
+    apartment_href: str | None = None
+
+
+def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLine | None:
+    """The line above "Einrichtung" after a redirect. The query string only
+    says what to look up; every name and state comes from the database, and
+    unknown ids or a device that is still installed show nothing."""
+
+    if device_id := params.get("assigned"):
+        assignment = storage.get_current_assignment_for_device(device_id)
+        apartment = (
+            storage.get_apartment(assignment.apartment_id) if assignment is not None else None
+        )
+        if apartment is None:
+            return None
+        return SuccessLine(
+            f"Gerät {device_id} ist jetzt der "
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} zugeordnet.",
+            "Als verbunden erscheint die Wohnung, sobald sich die Basisstation zum ersten "
+            "Mal meldet, meist innerhalb weniger Minuten.",
+            apartment_href(apartment.id),
+        )
+    if device_id := params.get("removed"):
+        device = storage.get_device(device_id)
+        apartment = storage.get_apartment(params.get("removed_from", ""))
+        if (
+            device is None
+            or apartment is None
+            or storage.get_current_assignment_for_device(device_id) is not None
+        ):
+            return None
+        return SuccessLine(
+            f"Gerät {device_id} ist aus der "
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} ausgebaut.",
+            f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
+            apartment_href(apartment.id),
+        )
+    if apartment_id := params.get("saved"):
+        apartment = storage.get_apartment(apartment_id)
+        if apartment is None:
+            return None
+        return SuccessLine(
+            f"Änderungen an der "
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} gespeichert.",
+            apartment_href=apartment_href(apartment.id),
+        )
+    return None
 
 
 def build_replace_device_view(storage: Storage, apartment_id: str) -> ReplaceDeviceView | None:

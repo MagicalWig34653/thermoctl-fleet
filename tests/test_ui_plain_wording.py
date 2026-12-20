@@ -17,7 +17,7 @@ from tests.conftest import ensure_admin_role
 from tests.test_ui_desired_state import _valid_form
 from tests.test_ui_rollout import _make_apartment as _make_rollout_apartment
 from tests.test_ui_rollout import _new_form
-from tests.test_ui_zigbee_texts import _gateway, _reporting, _text, _zigbee_section
+from tests.test_ui_zigbee_texts import _gateway, _heartbeat, _reporting, _text, _zigbee_section
 
 ROOT = Path(__file__).resolve().parents[1]
 HANDBOOK_LINK = "docs/EINRICHTUNG.md#zigbee-netzkarte-einschalten"
@@ -69,7 +69,11 @@ def _register(storage: Storage, device_id: str) -> None:
 def _silent(storage: Storage, apartment: str) -> None:
     """Reported once, now with an open "not reporting" alarm."""
 
-    _reporting(storage, apartment)
+    _gateway(storage, apartment)
+    # Before the alarm: a later heartbeat would mean it is back.
+    storage.save_heartbeat(
+        apartment, _heartbeat(apartment, 80), datetime.now(UTC) - timedelta(hours=5)
+    )
     storage.raise_alarm(
         apartment, "not_reporting", "high", datetime.now(UTC) - timedelta(hours=4)
     )

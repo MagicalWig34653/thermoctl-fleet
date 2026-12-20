@@ -30,7 +30,6 @@ from fleet.ui_apartment import (
     MAX_HISTORY_DAYS,
     ApartmentDetail,
     TimelineEntry,
-    _absence_alarm_open,
     build_apartment_detail,
     build_desired_state_outcome_display,
     clamp_history_days,
@@ -1662,17 +1661,17 @@ def test_build_list_paging_hint_and_links() -> None:
     assert (last.hint, last.older_page, last.newer_page) == ("Zeige 101–120 von 120", None, 2)
 
 
-def test_absence_alarm_open_ignores_cleared_and_other_apartments(storage: Storage) -> None:
+def test_is_apartment_silent_ignores_cleared_and_other_apartments(storage: Storage) -> None:
     set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     set_apartment_token(storage, "other", secrets.token_urlsafe(32))
-    assert _absence_alarm_open(storage, APARTMENT) is False
+    assert storage.is_apartment_silent(APARTMENT) is False
     storage.raise_alarm("other", "not_reporting", "high", BASE_TIME)
-    assert _absence_alarm_open(storage, APARTMENT) is False
+    assert storage.is_apartment_silent(APARTMENT) is False
     alarm = storage.raise_alarm(APARTMENT, "not_reporting", "high", BASE_TIME)
     assert alarm is not None
-    assert _absence_alarm_open(storage, APARTMENT) is True
+    assert storage.is_apartment_silent(APARTMENT) is True
     storage.clear_alarm(alarm.id, BASE_TIME + timedelta(minutes=1))
-    assert _absence_alarm_open(storage, APARTMENT) is False
+    assert storage.is_apartment_silent(APARTMENT) is False
 
 
 # -- eMMC wear panel (card 027AE586) -------------------------------------------

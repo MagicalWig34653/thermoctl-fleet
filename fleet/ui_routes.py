@@ -122,6 +122,7 @@ from fleet.ui_inventory import (
     build_confirm_view,
     build_inventory_view,
     build_replace_device_view,
+    build_success_line,
 )
 from fleet.ui_nav import (
     nav_context,
@@ -1088,15 +1089,11 @@ def _inventory_response(
             bereich = "basisstationen"
         else:
             bereich = "objekte"
-    # The success line after "Bestätigen und zuweisen" comes from the stored
-    # assignment, never from the query string itself.
-    assigned_id = request.query_params.get("zugeordnet")
-    assigned = storage.get_current_assignment_for_device(assigned_id) if assigned_id else None
     response = templates.TemplateResponse(
         request,
         "inventory.html",
         {
-            "assigned": assigned,
+            "success": build_success_line(storage, request.query_params),
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "view": view,
@@ -1453,7 +1450,10 @@ def apartment_edit_submit(
         ui_username=authenticated.user.username,
         reason=reason.strip(),
     )
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&saved={quote(apartment_id, safe='')}",
+        status_code=303,
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -1680,7 +1680,7 @@ def device_confirm_submit(
         )
 
     return RedirectResponse(
-        url=f"/ui/inventory?bereich=objekte&zugeordnet={quote(device_id, safe='')}",
+        url=f"/ui/inventory?bereich=objekte&assigned={quote(device_id, safe='')}",
         status_code=303,
     )
 
@@ -1808,6 +1808,7 @@ def replace_device_submit(
     if length_error is not None:
         return _error(length_error)
 
+    assignment = storage.get_current_assignment(apartment_id)
     try:
         storage.remove_device(
             apartment_id,
@@ -1820,7 +1821,13 @@ def replace_device_submit(
     except ValueError as exc:
         return _error(str(exc))
 
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    url = "/ui/inventory?bereich=objekte"
+    if assignment is not None:
+        url += (
+            f"&removed={quote(assignment.device_id, safe='')}"
+            f"&removed_from={quote(apartment_id, safe='')}"
+        )
+    return RedirectResponse(url=url, status_code=303)
 
 
 @router.post("/inventory/devices/{device_id}/state")
@@ -2802,6 +2809,8 @@ def rollout_detail_view(
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> HTMLResponse:
     detail = build_rollout_detail(storage, rollout_id)
+    if detail is None:
+        raise HTTPException(status_code=404)  # the app's "Diese Seite gibt es nicht."
     response = templates.TemplateResponse(
         request,
         "rollout_detail.html",
@@ -2810,7 +2819,6 @@ def rollout_detail_view(
             "csrf_token": authenticated.session.csrf_token,
             "detail": detail,
         },
-        status_code=200 if detail is not None else 404,
     )
     return response
 

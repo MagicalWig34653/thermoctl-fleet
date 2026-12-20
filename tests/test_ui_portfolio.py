@@ -148,7 +148,9 @@ def test_attention_breakdown_shows_two_largest_groups_and_folds_the_rest() -> No
 def test_building_card_has_one_window_per_apartment_top_floor_first(storage: Storage) -> None:
     prop = storage.create_property("Lindenstraße 12", "Berlin")
     _add_apartment(storage, "a1", prop.id, "EG")
-    _add_apartment(storage, "a2", prop.id, "1. OG")
+    _add_apartment(storage, "a2", prop.id, "1. OG", heartbeat=False)
+    old = NOW - timedelta(hours=1)
+    storage.save_heartbeat("a2", _heartbeat("a2", old), old)
     _add_apartment(storage, "a3", prop.id, "1. OG")
     storage.raise_alarm("a2", "not_reporting", "high", NOW - timedelta(minutes=30))
 

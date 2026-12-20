@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-20: Kleinigkeiten aus der Ablaufliste (Karte DAAB0A00)
+
+Erfolgsmeldung nach Zuordnen, Ausbauen und Bearbeiten mit dem Wohnungsnamen; Rollout-Seite mit Namen (Kennung klein
+darunter). Fehlermeldungen in der App sehen wie Fehler aus. „Außer Dienst“ steht nicht mehr im Lager (eigener Filter).
+Unbekannter Rollout: „Diese Seite gibt es nicht.“ Zurückgemeldete Basisstation ohne veraltetes „Meldet sich nicht“.
+Tests: `tests/test_ui_checklist_fixes.py`, `tests/test_ui_checklist_fixes_browser.py`.
+Offen (bestand schon): Auf der Rollout-Seite steht vor Rückmeldungen „Technischer Hinweis (Agent):“, auch wenn die
+Cloud den Text erzeugt hat.
+
 ## 2026-12-20: Klartext, Nacharbeit nach der Abnahme (Karte 002C3792)
 
 Eine vorbereitete Basisstation bekommt direkt einen neuen Code (der Verweis auf „Basisstation vorbereitet“ führt damit
@@ -316,7 +325,6 @@ einer nicht leeren Vorgabe aus der Serverumgebung bleiben in der Oberfläche ges
 „Mein Konto“ bündelt Profil, Passkeys, Authenticator-App, Passwort und angemeldete Geräte. Eine
 erneute Bestätigung gilt fünf Minuten pro Gerät. Passwortwechsel beendet alle Sitzungen.
 Bei einem neuen Authenticator-Schlüssel bleibt der alte bis zum erfolgreich bestätigten Code aktiv.
-
 
 Last updated: 2026-12-11.
 

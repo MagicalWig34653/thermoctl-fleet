@@ -1132,7 +1132,7 @@ def test_apartment_edit_submit_success_writes_entity_and_audit_entry(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte"
+    assert response.headers["location"] == "/ui/inventory?bereich=objekte&saved=house7-a03"
     apartment = storage.get_apartment("house7-a03")
     assert apartment is not None
     assert apartment.label == "Neu"
@@ -1555,7 +1555,7 @@ def test_replace_device_submit_success_closes_assignment_and_revokes_token(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte"
+    assert response.headers["location"].startswith("/ui/inventory?bereich=objekte&removed=")
     assert storage.get_current_assignment("house7-a03") is None
     device = storage.get_device("sn-1")
     assert device is not None
