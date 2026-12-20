@@ -822,7 +822,8 @@ def test_smtp_notifier_sends_a_message_over_plaintext_to_a_real_local_server(
     envelope = handler.envelopes[0]
     content = envelope.content.decode("utf-8")  # type: ignore[attr-defined]
     assert APARTMENT in content
-    assert "not_reporting" in content
+    assert "Wohnung meldet sich nicht" in content
+    assert "not_reporting" not in content
     # No section-6/titel/text style content anywhere in the message body.
     assert "titel" not in content
     assert "schluessel" not in content

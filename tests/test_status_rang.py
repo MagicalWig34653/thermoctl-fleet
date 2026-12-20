@@ -1,8 +1,9 @@
-"""Eine Quelle fuer den Statusrang: Haus-Kachel und Wohnungsseite liefern fuer
-jede Kombination denselben Status (Befund 3, Pflege-Bericht 12.12.)."""
+"""One source for the status rank: house tile and apartment page deliver the
+same status for every combination (finding 3, maintenance report 12.12.)."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from itertools import product
 from types import SimpleNamespace
 
@@ -12,22 +13,31 @@ from fleet import ui_house
 from fleet.ui_apartment import _detail_status
 from fleet.ui_house import STATUS_RANK, status_key
 
-# (offener Alarm, hat Herzschlag, erreichbar, Stoerungen, veraltet)
+# (open alarm, has heartbeat, reachable, control stalled, faults, outdated)
 _COMBINATIONS = [
-    (alarm, reported, reachable, faults, outdated)
-    for alarm, reported, reachable, faults, outdated in product(
-        (False, True), (False, True), (False, True), (0, 2), (False, True)
+    (alarm, reported, reachable, stalled, faults, outdated)
+    for alarm, reported, reachable, stalled, faults, outdated in product(
+        (False, True), (False, True), (False, True), (False, True), (0, 2), (False, True)
     )
-    # Ohne Herzschlag gibt es weder Erreichbarkeit noch Stoerungen noch "veraltet".
-    if reported or (reachable and not faults and not outdated)
+    # Without a heartbeat there is no reachability, fault or "outdated", and a
+    # control state can only be judged while thermoctl answers.
+    if (reported or (reachable and not faults and not outdated))
+    and (not stalled or (reported and reachable))
 ]
 
 
-def _overview(alarm: bool, reported: bool, reachable: bool, faults: int, outdated: bool):
+def _overview(
+    alarm: bool, reported: bool, reachable: bool, stalled: bool, faults: int, outdated: bool
+):
     latest = None
     if reported:
+        now = datetime.now(UTC)
+        age = timedelta(minutes=10 if stalled else 0)
         heartbeat = SimpleNamespace(
+            sent_at=now,
             thermoctl=SimpleNamespace(reachable=reachable),
+            control=SimpleNamespace(last_decision=now - age) if reachable else None,
+            system=SimpleNamespace(uptime_s=None),
             open_faults=[object()] * faults,
         )
         latest = SimpleNamespace(heartbeat=heartbeat, outdated=outdated)
@@ -36,11 +46,13 @@ def _overview(alarm: bool, reported: bool, reachable: bool, faults: int, outdate
     )
 
 
-@pytest.mark.parametrize(("alarm", "reported", "reachable", "faults", "outdated"), _COMBINATIONS)
-def test_kachel_und_wohnungsseite_liefern_denselben_status(
-    alarm: bool, reported: bool, reachable: bool, faults: int, outdated: bool
+@pytest.mark.parametrize(
+    ("alarm", "reported", "reachable", "stalled", "faults", "outdated"), _COMBINATIONS
+)
+def test_tile_and_apartment_page_deliver_the_same_status(
+    alarm: bool, reported: bool, reachable: bool, stalled: bool, faults: int, outdated: bool
 ) -> None:
-    overview = _overview(alarm, reported, reachable, faults, outdated)
+    overview = _overview(alarm, reported, reachable, stalled, faults, outdated)
     tile_status = ui_house._status(overview)  # type: ignore[arg-type]
     detail_status, _, _ = _detail_status(
         never_reported=not reported,
@@ -48,6 +60,7 @@ def test_kachel_und_wohnungsseite_liefern_denselben_status(
         open_fault_count=faults,
         outdated=outdated,
         thermoctl_unreachable=reported and not reachable,
+        stalled=stalled,
     )
     direct = status_key(
         has_open_alarm=alarm,
@@ -55,14 +68,16 @@ def test_kachel_und_wohnungsseite_liefern_denselben_status(
         thermoctl_unreachable=reported and not reachable,
         open_fault_count=faults,
         outdated=outdated,
+        stalled=stalled,
     )
     assert tile_status == detail_status == direct
 
 
-def test_rang_ist_die_reihenfolge_der_status() -> None:
+def test_rank_is_the_order_of_the_statuses() -> None:
     assert sorted(STATUS_RANK, key=STATUS_RANK.__getitem__) == [
         "alarm",
         "unreachable",
+        "stalled",
         "fault",
         "outdated",
         "never_reported",

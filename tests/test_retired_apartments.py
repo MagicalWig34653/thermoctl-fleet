@@ -111,6 +111,7 @@ def test_open_alarms_are_ended_once(storage: Storage, take_out: str) -> None:
     notifier = _Recorder()
     check_absence_alarms(storage, start + timedelta(minutes=10), [notifier])
     storage.raise_alarm(RETIRED, "thermoctl_unreachable", "high", start)
+    storage.raise_alarm(RETIRED, "control_stalled", "high", start)
     if take_out == "retire":
         _retire(storage, RETIRED)
     else:
@@ -121,10 +122,11 @@ def test_open_alarms_are_ended_once(storage: Storage, take_out: str) -> None:
     check_absence_alarms(storage, start + timedelta(minutes=13), [notifier])
 
     assert sorted(notifier.sent) == [
+        (RETIRED, "control_stalled", "cleared"),
         (RETIRED, "not_reporting", "cleared"),
         (RETIRED, "thermoctl_unreachable", "cleared"),
     ]
-    for kind in ("not_reporting", "thermoctl_unreachable"):
+    for kind in ("control_stalled", "not_reporting", "thermoctl_unreachable"):
         alarm = storage.get_latest_alarm(RETIRED, kind)
         assert alarm is not None
         assert alarm.cleared_at is not None
