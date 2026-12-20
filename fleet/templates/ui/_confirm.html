@@ -15,3 +15,8 @@ macros so the pages cannot drift apart in wording or markup.
 {% macro pilot_place(apartment_id, permissions) -%}
 {% if "inventory.manage" in permissions %}<a class="inline-link" href="/ui/inventory/apartments/{{ apartment_id | urlpath }}/edit">Einrichtung → Wohnung bearbeiten</a>{% else %}Einrichtung → Wohnung bearbeiten{% endif %}
 {%- endmacro %}
+
+{# Why no rollout gets past the test apartment yet: the same words on every rollout page. #}
+{% macro rollouts_off(permissions) -%}
+Ein Rollout wird bei der Testwohnung gestoppt: Die Basisstation kann noch nicht prüfen, ob Heizung und Außentemperatur eine Aktualisierung erlauben. Außerdem muss die Wohnung im Pilotbetrieb sein (einschalten unter {% if "inventory.manage" in permissions %}<a class="inline-link" href="/ui/inventory">Einrichtung → Wohnung bearbeiten</a>{% else %}Einrichtung → Wohnung bearbeiten{% endif %}).
+{%- endmacro %}

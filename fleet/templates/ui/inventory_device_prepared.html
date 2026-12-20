@@ -22,7 +22,7 @@
 </section>
 
 <section class="panel" aria-labelledby="file-heading">
-    <h2 id="file-heading">Inhalt für agent-registration.json</h2>
+    <h2 id="file-heading">Registrierungsdatei für die Basisstation</h2>
     {% if registration_file_json %}
     <pre class="inventory-code">{{ registration_file_json }}</pre>
     <button type="button" class="button small copy-button" data-copy="{{ registration_file_json }}" aria-label="Inhalt der Datei kopieren">Kopieren</button>
@@ -33,7 +33,7 @@
         {% if "settings.manage" in ui_session.permissions %}Tragen Sie beides unter
         <a class="inline-link" href="/ui/settings#settings-1">Einstellungen → Adresse und Proxy</a> ein{% else %}Bitten Sie eine Person mit Zugriff auf die Einstellungen, beides unter
         Einstellungen → Adresse und Proxy einzutragen{% endif %} und
-        <a class="inline-link" href="/ui/inventory/devices/{{ device_id | urlpath }}/prepare">bereiten Sie das Gerät danach erneut vor</a>.</p>
+        <a class="inline-link" href="/ui/inventory/devices/{{ device_id | urlpath }}/prepare">erzeugen Sie danach einen neuen Code</a>.</p>
     </div></div>
     {% endif %}
 </section>
@@ -41,7 +41,7 @@
 <section class="panel" aria-labelledby="next-heading">
     <h2 id="next-heading">So geht es weiter</h2>
     <ol class="steps">
-        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: <code>python -m tools.flash_tui</code> (auf Ihrem Arbeitsrechner, aus dem Projekt-Branch <code>main</code>) fragt Adresse, Fingerabdruck und Code ab. Eine schon laufende Basisstation bekommt die Datei als <code>/boot/firmware/agent-registration.json</code>.</p></div></li>
+        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: Das Flash-Werkzeug auf Ihrem Arbeitsrechner fragt Adresse, Fingerabdruck und Registrierungscode ab. Wie das geht und wie die Datei auf eine schon laufende Basisstation kommt, steht in der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#registrierungsdatei-auf-die-basisstation-bringen" rel="noopener">Anleitung „Registrierungsdatei auf die Basisstation bringen“</a>.</p></div></li>
         <li class="step"><div><h3>Basisstation einschalten</h3><p>Mit Strom und Netzwerkkabel (oder dem im Flash-Werkzeug eingetragenen WLAN) verbinden. Sie meldet sich bei Fleet und erzeugt dabei einen Bestätigungscode.</p></div></li>
         <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code lesen Sie an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“, dann „Agent“ wählen. Die LEDs zeigen ihn nicht.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
     </ol>

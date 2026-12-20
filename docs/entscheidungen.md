@@ -20,6 +20,21 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   zeigt sie.
 - Grund: Sie sind kein Bestand, dürfen aber nicht spurlos verschwinden.
 
+## 2026-12-20: Ein vorbereitetes Gerät bekommt ohne Umweg einen neuen Code (Karte 002C3792)
+
+- Entscheidung: „Vorbereiten“ geht auch im Zustand „Vorbereitet“ (nicht mehr ab „Gemeldet“). Der bisherige Code wird
+  dabei ungültig. Recht wie bisher (`inventory.manage`), mit Eintrag im Verlauf.
+- Grund: Fehlten Adresse oder Fingerabdruck, führte der Verweis zum erneuten Vorbereiten in eine Absage. Derselbe
+  Schritt ging schon über „Im Lager“; der Umweg schützte nichts.
+
+## 2026-12-20: Zeit ohne Daten heißt „Keine Angaben“, nie erreichbar (Karte 4A0358DE)
+
+- Entscheidung: Der Erreichbarkeits-Balken deckt immer das gewählte Fenster ab. Zeit vor der ersten und nach der letzten
+  Statusmeldung (länger als die Alarmschwelle) ist grau und steht als Zeile „Keine Angaben“ in der Liste. Die noch laufende
+  Stille am Ende bleibt ausdrücklich keine „Lücke“: sie meldet schon der Alarm „meldet sich nicht“.
+- Grund: Eine Minute nach der Zuordnung war der Balken drei Tage lang grün. Den Beginn der Achse zu kürzen hätte die
+  Zeiträume 3/7/14 Tage entwertet.
+
 ## 2026-12-19: „Regelung steht“ rechnet mit 60 s Regelzyklus (Karte B6895EC3)
 
 - Entscheidung: Steht, wenn `sent_at - last_decision` über 3 Minuten liegt (beides Uhr der Basisstation). Keine

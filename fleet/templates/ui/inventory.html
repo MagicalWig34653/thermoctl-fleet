@@ -122,7 +122,7 @@
         {% for device in view.devices_not_in_service %}
         <li class="inventory-device-row"><div class="list-row"><span><strong>{{ device.id }}</strong><small>{{ device.model }} · seit {{ device.acquisition_date }} · Image {{ device.image_version }} · Watchdog {{ device.watchdog_version }}</small></span><span class="badge {{ 'error' if device.state_label == 'Defekt' else 'gray' }}">{{ device.state_label }}</span>
             {% if device.prepare_href %}
-            <a class="text-button" href="{{ device.prepare_href }}">Vorbereiten {{ icons.icon("arrow") }}</a>
+            <a class="text-button" href="{{ device.prepare_href }}">{{ "Neu vorbereiten" if device.state == "prepared" else "Vorbereiten" }} {{ icons.icon("arrow") }}</a>
             {% endif %}
             </div>{% if device.allowed_target_states %}
             <h3>Gerätezustand ändern</h3>

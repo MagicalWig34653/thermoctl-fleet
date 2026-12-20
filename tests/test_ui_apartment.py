@@ -28,6 +28,8 @@ from fleet.storage import DesiredStateOutcomeRecord, Storage, create_storage, ge
 from fleet.ui_apartment import (
     DEFAULT_HISTORY_DAYS,
     MAX_HISTORY_DAYS,
+    ApartmentDetail,
+    TimelineEntry,
     build_apartment_detail,
     build_desired_state_outcome_display,
     clamp_history_days,
@@ -91,6 +93,12 @@ def _make_heartbeat(
             "open_faults": open_faults or [],
         }
     )
+
+
+def _known(detail: ApartmentDetail) -> list[TimelineEntry]:
+    """Timeline rows backed by data, without the "Keine Angaben" rows."""
+
+    return [entry for entry in detail.timeline if not entry.is_unknown]
 
 
 @pytest.fixture
@@ -213,8 +221,8 @@ def test_gap_detection_no_gap_at_exactly_the_absence_threshold(storage: Storage)
     assert all(not entry.is_gap for entry in detail.timeline)
     # Both heartbeats belong to the same run (no gap between them) --
     # collapsed into one aggregated row, not two.
-    assert len(detail.timeline) == 1
-    assert detail.timeline[0].heartbeat_count == 2
+    assert len(_known(detail)) == 1
+    assert _known(detail)[0].heartbeat_count == 2
 
 
 def test_gap_detection_gap_just_above_the_absence_threshold(storage: Storage) -> None:
@@ -258,18 +266,15 @@ def test_gap_detection_ignores_data_outside_the_requested_window(storage: Storag
     # spurious one built from the excluded outside_window heartbeat.
     gaps = [entry for entry in detail.timeline if entry.is_gap]
     assert len(gaps) == 1
-    contacts = [entry for entry in detail.timeline if not entry.is_gap]
+    contacts = [entry for entry in _known(detail) if not entry.is_gap]
     assert len(contacts) == 2  # outside_window's heartbeat itself is excluded
 
 
 def test_a_stale_last_heartbeat_is_not_rendered_as_a_trailing_gap(storage: Storage) -> None:
-    """Cross-review round 2 (explicit call-out): an apartment that has gone
-    silent and not reported since must not get a second, trailing "Lücke"
-    row for the still-open interval between its last heartbeat and `now` --
-    that ongoing silence is already surfaced by the open "meldet sich
-    nicht" alarm in the alarms section (see `_build_timeline`'s own
-    docstring). Only a *closed* gap between two heartbeats that both
-    arrived gets its own row."""
+    """Cross-review round 2 (explicit call-out): the still-open silence after
+    the last heartbeat is not a second "Lücke" row -- the open "meldet sich
+    nicht" alarm already reports it. It must not count as reachable either
+    (card 4A0358DE): the time up to `now` is "Keine Angaben"."""
 
     set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     last_heartbeat = BASE_TIME
@@ -281,10 +286,45 @@ def test_a_stale_last_heartbeat_is_not_rendered_as_a_trailing_gap(storage: Stora
     detail = build_apartment_detail(storage, APARTMENT, now, 7)
 
     assert detail is not None
-    assert len(detail.timeline) == 1
-    assert detail.timeline[0].is_gap is False
-    assert detail.timeline[0].heartbeat_count == 1
     assert not any(entry.is_gap for entry in detail.timeline)
+    trailing, run, leading = detail.timeline
+    assert (trailing.is_unknown, run.is_unknown, leading.is_unknown) == (True, False, True)
+    assert (trailing.label, trailing.when_text) == ("Keine Angaben", "seit 2 Tagen")
+    assert leading.when_text == "vor 7 Tagen bis vor 2 Tagen"
+    assert trailing.width_percent == pytest.approx(100 * 2 / 7, abs=3)
+    assert leading.width_percent == pytest.approx(100 * 5 / 7, abs=3)
+
+
+def test_time_before_the_first_heartbeat_is_not_shown_as_reachable(storage: Storage) -> None:
+    """Card 4A0358DE: one report a minute ago must not fill three days green."""
+
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=BASE_TIME), BASE_TIME)
+
+    detail = build_apartment_detail(storage, APARTMENT, BASE_TIME + timedelta(minutes=1), 3)
+
+    assert detail is not None
+    run, leading = detail.timeline
+    assert (run.is_unknown, leading.is_unknown, leading.is_gap) == (False, True, False)
+    assert leading.when_text == "vor 3 Tagen bis vor 1 Min."
+    assert leading.heartbeat_count is None
+    assert leading.width_percent > 90
+
+
+def test_reports_covering_the_whole_window_leave_nothing_unknown(storage: Storage) -> None:
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    now = BASE_TIME + timedelta(days=1)
+    sent_at = BASE_TIME
+    while sent_at <= now:
+        storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at)
+        sent_at += ABSENCE_THRESHOLD
+
+    detail = build_apartment_detail(storage, APARTMENT, now, 1)
+
+    assert detail is not None
+    (run,) = detail.timeline
+    assert run.is_unknown is False
+    assert run.width_percent == pytest.approx(100.0)
 
 
 def test_caught_up_heartbeat_is_marked(storage: Storage) -> None:
@@ -296,8 +336,8 @@ def test_caught_up_heartbeat_is_marked(storage: Storage) -> None:
     detail = build_apartment_detail(storage, APARTMENT, received_at + timedelta(minutes=1), 1)
 
     assert detail is not None
-    assert len(detail.timeline) == 1
-    assert detail.timeline[0].caught_up_count == 1
+    assert len(_known(detail)) == 1
+    assert _known(detail)[0].caught_up_count == 1
 
 
 def test_a_live_heartbeat_is_not_marked_caught_up(storage: Storage) -> None:
@@ -309,7 +349,7 @@ def test_a_live_heartbeat_is_not_marked_caught_up(storage: Storage) -> None:
     detail = build_apartment_detail(storage, APARTMENT, received_at + timedelta(minutes=1), 1)
 
     assert detail is not None
-    assert detail.timeline[0].caught_up_count == 0
+    assert _known(detail)[0].caught_up_count == 0
 
 
 def test_a_long_run_of_heartbeats_collapses_into_one_row(storage: Storage) -> None:
@@ -327,11 +367,11 @@ def test_a_long_run_of_heartbeats_collapses_into_one_row(storage: Storage) -> No
     detail = build_apartment_detail(storage, APARTMENT, last_sent_at + timedelta(minutes=1), 1)
 
     assert detail is not None
-    assert len(detail.timeline) == 1
-    assert detail.timeline[0].is_gap is False
-    assert detail.timeline[0].heartbeat_count == count
-    assert detail.timeline[0].caught_up_count == 0
-    assert "von" in detail.timeline[0].when_text
+    (run,) = _known(detail)
+    assert run.is_gap is False
+    assert run.heartbeat_count == count
+    assert run.caught_up_count == 0
+    assert "von" in run.when_text
 
 
 def test_two_runs_separated_by_a_gap_produce_run_gap_run(storage: Storage) -> None:
@@ -351,11 +391,11 @@ def test_two_runs_separated_by_a_gap_produce_run_gap_run(storage: Storage) -> No
     detail = build_apartment_detail(storage, APARTMENT, last_sent_at + timedelta(minutes=1), 1)
 
     assert detail is not None
-    assert len(detail.timeline) == 3
-    kinds = [entry.is_gap for entry in detail.timeline]
+    assert len(_known(detail)) == 3
+    kinds = [entry.is_gap for entry in _known(detail)]
     assert kinds.count(True) == 1
     assert kinds.count(False) == 2
-    runs = [entry for entry in detail.timeline if not entry.is_gap]
+    runs = [entry for entry in _known(detail) if not entry.is_gap]
     assert {run.heartbeat_count for run in runs} == {3, 4}
     gap = next(entry for entry in detail.timeline if entry.is_gap)
     assert gap.heartbeat_count is None
@@ -375,36 +415,36 @@ def test_timeline_bar_width_percent_is_proportional_to_elapsed_time_and_sums_to_
 
     set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
 
-    # First run: 3 heartbeats, 2 min apart -- spans 4 min.
-    first_run_start = BASE_TIME
-    for i in range(3):
-        sent_at = first_run_start + timedelta(minutes=2 * i)
-        storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at)
+    def report(start: datetime, hours: int) -> datetime:
+        """Heartbeats every 5 minutes for `hours`, returns the last `sent_at`."""
 
-    # A 56-minute gap, then a second run: 4 heartbeats, 2 min apart --
-    # spans 6 min. The gap (56 min) dwarfs both runs (4 min, 6 min).
-    second_run_start = first_run_start + timedelta(hours=1)
-    for i in range(4):
-        sent_at = second_run_start + timedelta(minutes=2 * i)
-        storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at)
+        for i in range(hours * 12 + 1):
+            sent_at = start + timedelta(minutes=5 * i)
+            storage.save_heartbeat(
+                APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at
+            )
+        return start + timedelta(hours=hours)
 
-    last_sent_at = second_run_start + timedelta(minutes=2 * 3)
+    # A 2-hour run, a 14-hour gap, then a 4-hour run.
+    report(BASE_TIME, 2)
+    last_sent_at = report(BASE_TIME + timedelta(hours=16), 4)
+
     detail = build_apartment_detail(storage, APARTMENT, last_sent_at + timedelta(minutes=1), 1)
 
     assert detail is not None
-    assert len(detail.timeline) == 3
+    assert len(_known(detail)) == 3
     percents = [entry.width_percent for entry in detail.timeline]
     assert sum(percents) == pytest.approx(100.0, abs=0.5)
 
     gap = next(entry for entry in detail.timeline if entry.is_gap)
-    runs = [entry for entry in detail.timeline if not entry.is_gap]
-    # The 56-minute gap must be visibly dominant over either 4-/6-minute
+    runs = [entry for entry in _known(detail) if not entry.is_gap]
+    # The 14-hour gap must be visibly dominant over either 2-/4-hour
     # run, not merely "a bit more" -- otherwise this is just row-counting
     # again with extra steps.
     assert gap.width_percent > max(run.width_percent for run in runs) * 2
 
-    longer_run = next(run for run in runs if run.heartbeat_count == 4)  # spans 6 min
-    shorter_run = next(run for run in runs if run.heartbeat_count == 3)  # spans 4 min
+    longer_run = next(run for run in runs if run.heartbeat_count == 49)  # spans 4 h
+    shorter_run = next(run for run in runs if run.heartbeat_count == 25)  # spans 2 h
     assert longer_run.width_percent > shorter_run.width_percent
 
 
@@ -421,8 +461,9 @@ def test_timeline_bar_width_percent_never_collapses_a_single_heartbeat_run_to_ze
     detail = build_apartment_detail(storage, APARTMENT, BASE_TIME + timedelta(minutes=1), 1)
 
     assert detail is not None
-    assert len(detail.timeline) == 1
-    assert detail.timeline[0].width_percent == pytest.approx(100.0)
+    (run,) = _known(detail)
+    assert run.width_percent > 1
+    assert sum(entry.width_percent for entry in detail.timeline) == pytest.approx(100.0)
 
 
 def test_caught_up_count_is_per_run_not_global(storage: Storage) -> None:
@@ -455,7 +496,7 @@ def test_caught_up_count_is_per_run_not_global(storage: Storage) -> None:
 
     assert detail is not None
     runs = sorted(
-        (entry for entry in detail.timeline if not entry.is_gap),
+        (entry for entry in _known(detail) if not entry.is_gap),
         key=lambda entry: entry.heartbeat_count or 0,
     )
     assert len(runs) == 2

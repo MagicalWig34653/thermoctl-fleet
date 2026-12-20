@@ -157,14 +157,14 @@ _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
 # The agent's rejections carry variable details; matched by their fixed beginning.
 _KNOWN_REASON_PREFIXES: dict[str, str] = {
     "pilot_mode is not set for this apartment": (
-        "Nicht ausgeführt: Die Wohnung ist nicht im Pilotbetrieb "
+        "Die Wohnung ist nicht im Pilotbetrieb "
         "(Einrichtung → Wohnung bearbeiten)."
     ),
     "thermoctl control health could not be confirmed": (
-        "Nicht ausgeführt: Ob die Heizungssteuerung läuft, ließ sich nicht prüfen."
+        "Ob die Heizungssteuerung läuft, ließ sich nicht prüfen."
     ),
     "outdoor temperature could not be read": (
-        "Nicht ausgeführt: Die Außentemperatur ließ sich nicht lesen."
+        "Die Außentemperatur ließ sich nicht lesen."
     ),
 }
 

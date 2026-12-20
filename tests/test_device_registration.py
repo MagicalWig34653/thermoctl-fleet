@@ -102,7 +102,7 @@ def test_prepare_device_from_registered_succeeds(storage: Storage) -> None:
 
 
 @pytest.mark.parametrize(
-    "state", ["prepared", "reported", "in_service", "faulty", "decommissioned"]
+    "state", ["reported", "in_service", "faulty", "decommissioned"]
 )
 def test_prepare_device_rejects_ineligible_states(storage: Storage, state: str) -> None:
     _register_device(storage, state=state)

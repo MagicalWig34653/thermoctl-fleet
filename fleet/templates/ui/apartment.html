@@ -115,10 +115,10 @@
        classes in fleet-ui.css. #}
     <div class="health-bars proportional" role="presentation" aria-hidden="true">
         {% for entry in detail.timeline %}
-        <i class="tl-w-{{ [entry.width_percent | round | int, 1] | max }}{% if entry.is_gap %} missing{% endif %}" title="{{ entry.label }}, {{ entry.when_text }}{% if entry.duration_text %} ({{ entry.duration_text }}){% endif %}"></i>
+        <i class="tl-w-{{ [entry.width_percent | round | int, 1] | max }}{% if entry.is_gap %} missing{% elif entry.is_unknown %} unknown{% endif %}" title="{{ entry.label }}, {{ entry.when_text }}{% if entry.duration_text %} ({{ entry.duration_text }}){% endif %}"></i>
         {% endfor %}
     </div>
-    <div class="progress-meta"><span>Jetzt</span><span>vor {{ detail.history_days }} Tagen</span></div>
+    <div class="progress-meta"><span>Jetzt</span>{% if detail.timeline | selectattr("is_unknown") | list %}<span>Grau = keine Angaben</span>{% endif %}<span>vor {{ detail.history_days }} Tagen</span></div>
     {% if detail.last_contact_text %}
     <div class="list-row"><span>Letzter Kontakt</span><b>{{ detail.last_contact_text }}</b></div>
     {% endif %}

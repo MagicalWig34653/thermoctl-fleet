@@ -9,6 +9,17 @@ Tests: `tests/test_ui_checklist_fixes.py`, `tests/test_ui_checklist_fixes_browse
 Offen (bestand schon): Auf der Rollout-Seite steht vor Rückmeldungen „Technischer Hinweis (Agent):“, auch wenn die
 Cloud den Text erzeugt hat.
 
+## 2026-12-20: Klartext, Nacharbeit nach der Abnahme (Karte 002C3792)
+
+Eine vorbereitete Basisstation bekommt direkt einen neuen Code (der Verweis auf „Basisstation vorbereitet“ führt damit
+zur fertigen Datei). Befehle und Pfade zur Registrierungsdatei stehen in `docs/EINRICHTUNG.md`, nicht mehr in der
+Oberfläche. Alle Rollout-Seiten sagen dasselbe in Klartext (`_confirm.html::rollouts_off`).
+
+## 2026-12-20: Erreichbarkeits-Balken zeigt fehlende Daten grau (Karte 4A0358DE)
+
+Zeit ohne Statusmeldung am Anfang oder Ende des gewählten Zeitraums steht als „Keine Angaben“ (grau) in Balken und Liste,
+nicht mehr als erreichbar. Tests: `tests/test_ui_apartment.py`, `tests/test_ui_timeline_browser.py`.
+
 ## 2026-12-19: Alarmregel „Regelung steht“ (Karte B6895EC3, erster Teil)
 
 Ist die letzte Regelentscheidung älter als 3 Minuten, gibt es einen Alarm (hoch) und danach eine Entwarnung; die

@@ -5387,7 +5387,7 @@ class Storage:
     # single preparation.
     _MAX_CONFIRMATION_ATTEMPTS = 5
 
-    _PREPARABLE_DEVICE_STATES = ("registered", "in_storage")
+    _PREPARABLE_DEVICE_STATES = ("registered", "prepared", "in_storage")
 
     def prepare_device(
         self,
@@ -5405,8 +5405,10 @@ class Storage:
         repo, not even in the database" reasoning `ApartmentRecord
         .token_hash`/`hash_token` already apply to the agent token.
 
-        **Eligible states: `registered` or `in_storage`** (section 20.2
-        step 1 / the replacement-device path) -- any other state raises
+        **Eligible states: `registered`, `in_storage`** (section 20.2
+        step 1 / the replacement-device path) **or `prepared`** (a new code
+        for a lost, expired or incomplete one; the old code is invalidated
+        below) -- any other state raises
         `ValueError`. **For `in_storage`, `confirmed_reset` must be `True`**
         (section 20.3 rule 2's "the service demands an explicit
         confirmation" applied here, at the point a device's slate is wiped

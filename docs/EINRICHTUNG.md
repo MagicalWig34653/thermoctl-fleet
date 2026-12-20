@@ -54,11 +54,8 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
    Watchdog-Version dürfen leer bleiben.
 3. **Vorbereiten** am Gerät. Fleet zeigt einmalig den *Registrierungscode* und den fertigen Inhalt der Datei
    `agent-registration.json` (Adresse, Fingerabdruck, Code). Der Code gilt 24 Stunden.
-4. Die Datei kommt auf die Basisstation, am einfachsten beim Beschreiben der Speicherkarte. Das geschieht auf
-   Ihrem Arbeitsrechner aus einem Klon des Branches `main` (im Branch `deploy` liegt das Werkzeug nicht):
-   `python -m tools.flash_tui` (Terminal-Assistent; er fragt Adresse, Fingerabdruck und Code ab) oder
-   `python -m tools.flash_image flash ... --registration-code <Code>` (README, Abschnitt Flash-Tool). Ein
-   bereits laufendes Gerät: die Datei als `/boot/firmware/agent-registration.json` ablegen.
+4. Die Datei kommt auf die Basisstation, siehe
+   [Registrierungsdatei auf die Basisstation bringen](#registrierungsdatei-auf-die-basisstation-bringen).
 5. Basisstation einschalten und ans Netz hängen. Sie meldet sich bei Fleet und erzeugt dabei einen
    **Bestätigungscode**. Den lesen Sie an der Basisstation ab, die LEDs zeigen ihn nicht: mit Bildschirm und
    Tastatur im Konsolenmenü „View logs“, dann „Agent“, oder per SSH mit `docker logs thermoctl-agent`. Er steht
@@ -77,6 +74,14 @@ nur zum Lesen des Zustands aus. Bis dahin meldet sich die Wohnung schon und sagt
 Nur bei einem selbst gebauten Gerät ohne unser Image: in thermoctl ein API-Token mit dem Recht `health.read`
 ausstellen (nichts weiter) und als Datei `/var/lib/thermoctl-agent/thermoctl-token` ablegen (Rechte 0600,
 Besitzer: Benutzer 10002).
+
+## Registrierungsdatei auf die Basisstation bringen
+
+Am einfachsten beim Beschreiben der Speicherkarte. Das geschieht auf Ihrem Arbeitsrechner aus einem Klon des
+Branches `main` (im Branch `deploy` liegt das Werkzeug nicht): `python -m tools.flash_tui` (Terminal-Assistent; er
+fragt Adresse, Fingerabdruck und Code ab) oder `python -m tools.flash_image flash ... --registration-code <Code>`
+(README, Abschnitt Flash-Tool). Auf ein bereits laufendes Gerät: den Inhalt aus Fleet als
+`/boot/firmware/agent-registration.json` ablegen.
 
 ## Zigbee-Netzkarte einschalten
 
