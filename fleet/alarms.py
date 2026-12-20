@@ -49,7 +49,8 @@ are still recorded and logged (`LogNotifier`, the log-only fallback), and
 `load_notifiers_from_env` logs a warning once at startup.
 
 **A notification payload carries only apartment id, alarm kind, urgency,
-and times** -- nothing from section 6 (no room temperature, setpoint,
+and times** (the mail names the apartment by property and label instead of the
+id) -- nothing from section 6 (no room temperature, setpoint,
 schedule, absence period, tenant data) and nothing from an event's
 `titel`/`text` (section 6 forbids these in the cloud outright; this module
 never even reads a `Heartbeat` or `Event` body, only `Storage
