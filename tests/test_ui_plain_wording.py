@@ -351,4 +351,4 @@ def test_rollout_pages_count_and_format_like_a_person(
     for name in ("list", "detail"):
         text = _visible(pages[name])
         assert "1 Wohnung " in text and "1 Wohnungen" not in text, name
-    assert "48.0" not in _visible(pages["detail"]) and "48 h" in _visible(pages["detail"])
+    assert "48.0" not in _visible(pages["detail"]) and "48&nbsp;h" in _visible(pages["detail"])
