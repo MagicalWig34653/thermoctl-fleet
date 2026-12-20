@@ -148,7 +148,11 @@ async def _not_found_handler(request: Request, exc: Exception) -> Response:
         # must stay importable on its own.
         from fleet.ui_routes import templates
 
-        return templates.TemplateResponse(request, "not_found.html", {}, status_code=404)
+        session = getattr(request.state, "ui_session", None)
+        context = (
+            {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
+        )
+        return templates.TemplateResponse(request, "not_found.html", context, status_code=404)
     return await http_exception_handler(request, exc)
 
 

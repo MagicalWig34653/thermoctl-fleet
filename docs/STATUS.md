@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-20: Kleinigkeiten aus der Ablaufliste (Karte DAAB0A00)
+
+Erfolgsmeldung nach Zuordnen, Ausbauen und Bearbeiten mit dem Wohnungsnamen; Rollout-Seite mit Namen (Kennung klein
+darunter). Fehlermeldungen in der App sehen wie Fehler aus. „Außer Dienst“ steht nicht mehr im Lager (eigener Filter).
+Unbekannter Rollout: „Diese Seite gibt es nicht.“ Zurückgemeldete Basisstation ohne veraltetes „Meldet sich nicht“.
+Tests: `tests/test_ui_checklist_fixes.py`, `tests/test_ui_checklist_fixes_browser.py`.
+Offen (bestand schon): Auf der Rollout-Seite steht vor Rückmeldungen „Technischer Hinweis (Agent):“, auch wenn die
+Cloud den Text erzeugt hat.
+
 ## 2026-12-19: Außer Betrieb alarmiert nicht mehr (Karte BB17D150)
 
 Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme

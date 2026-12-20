@@ -412,7 +412,7 @@ def test_confirm_submit_success_redirects_and_assigns(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte&zugeordnet=sn-1"
+    assert response.headers["location"] == "/ui/inventory?bereich=objekte&assigned=sn-1"
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_service"
@@ -760,7 +760,7 @@ def test_after_confirming_the_page_says_that_it_worked_and_what_comes_next(
             "reason": "Erstinstallation",
         },
     )
-    assert "Gerät sn-1 ist jetzt der Wohnung house7-a03 zugeordnet." in response.text
+    assert "Gerät sn-1 ist jetzt der Wohnung A (House 7) zugeordnet." in response.text
     assert "sobald sich die Basisstation zum ersten Mal meldet" in response.text
     assert 'href="/ui/apartments/house7-a03"' in response.text
     assert "1 Wohnung<" in response.text
@@ -772,5 +772,5 @@ def test_the_success_line_is_not_shown_for_a_device_without_an_apartment(
     _register_device(storage)
     _login(client, password, totp_secret)
     for device in ("sn-1", "<script>"):
-        page = client.get("/ui/inventory", params={"zugeordnet": device}).text
+        page = client.get("/ui/inventory", params={"assigned": device}).text
         assert "zugeordnet." not in page

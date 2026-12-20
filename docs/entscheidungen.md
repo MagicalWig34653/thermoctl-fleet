@@ -6,6 +6,20 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-20: Zurückgemeldete Basisstation gilt sofort als erreichbar (Karte DAAB0A00)
+
+- Entscheidung: Die Seiten zeigen „Meldet sich nicht“ nur, solange seit dem Alarm kein Lebenszeichen kam
+  (`Storage._silence_still_holds`, eine Stelle für Listen und Wohnungsseite). Schließen und Entwarnen bleibt Sache des
+  Alarmlaufs.
+- Grund: Sonst steht bis zu 1 Minute „Meldet sich nicht“ neben „Letzter Kontakt vor < 1 Min.“. Entwarnungen aus dem
+  Heartbeat-Endpunkt zu verschicken wäre ein zweiter Versandweg.
+
+## 2026-12-20: „Außer Dienst“ gehört nicht zum Lager, bleibt aber sichtbar (Karte DAAB0A00)
+
+- Entscheidung: Die Liste „Basisstationen im Lager“ lässt ausgemusterte Geräte weg; ein eigener Filter „Außer Dienst“
+  zeigt sie.
+- Grund: Sie sind kein Bestand, dürfen aber nicht spurlos verschwinden.
+
 ## 2026-12-19: „In Betrieb“ ist an einer Stelle bestimmt (Karte BB17D150)
 
 - Entscheidung: `Storage.get_inactive_apartments` (Zustand „retired“ oder keine offene Zuordnung) speist Alarmlauf,

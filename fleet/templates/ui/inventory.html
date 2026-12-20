@@ -13,8 +13,8 @@
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
-{% if assigned %}
-<div class="notice success" role="status">{{ icons.icon("check") }}<div><strong>Gerät {{ assigned.device_id }} ist jetzt der Wohnung {{ assigned.apartment_id }} zugeordnet.</strong><p>Als verbunden erscheint die Wohnung, sobald sich die Basisstation zum ersten Mal meldet, meist innerhalb weniger Minuten. <a href="/ui/apartments/{{ assigned.apartment_id | urlencode }}">Zur Wohnung</a></p></div></div>
+{% if success %}
+<div class="notice success" role="status">{{ icons.icon("check") }}<div><strong>{{ success.title }}</strong>{% if success.apartment_href %}<p>{% if success.text %}{{ success.text }} {% endif %}<a href="{{ success.apartment_href }}">Zur Wohnung</a></p>{% endif %}</div></div>
 {% endif %}
 
 <nav class="inventory-subnav tabs" aria-label="Einrichtung: Bereiche">
@@ -109,11 +109,12 @@
 
 {% elif bereich == "basisstationen" %}
 <section class="panel inventory-device-panel" aria-labelledby="inventory-devices-heading">
-    <div class="section-head"><h2 id="inventory-devices-heading">Basisstationen im Lager</h2><a class="button primary" href="#device-register-form">Gerät registrieren {{ icons.icon("plus") }}</a></div>
+    <div class="section-head"><h2 id="inventory-devices-heading">{{ "Außer Dienst" if view.active_filter == "decommissioned" else "Basisstationen im Lager" }}</h2><a class="button primary" href="#device-register-form">Gerät registrieren {{ icons.icon("plus") }}</a></div>
     <nav class="inventory-filters" aria-label="Filter">
         <a href="/ui/inventory?bereich=basisstationen">Alle</a>
         <a href="/ui/inventory?bereich=basisstationen&amp;filter=in_storage">Im Lager</a>
         <a href="/ui/inventory?bereich=basisstationen&amp;filter=faulty">Defekt</a>
+        <a href="/ui/inventory?bereich=basisstationen&amp;filter=decommissioned">Außer Dienst</a>
     </nav>
     <p><a class="text-button" href="/ui/inventory/devices/confirm">Geräteregistrierungen bestätigen {{ icons.icon("arrow") }}</a></p>
     {% if view.devices_not_in_service %}

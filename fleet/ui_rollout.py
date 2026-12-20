@@ -102,6 +102,17 @@ def _format_timestamp(moment: datetime | None) -> str | None:
     return format_local_datetime(moment)
 
 
+def _with_apartment_names(reason: str | None, labels: dict[str, str]) -> str | None:
+    """A stored stop reason starts "Wohnung '<id>':" (`Storage`); show the
+    label instead, also for rollouts stopped earlier."""
+
+    if reason is None:
+        return None
+    for apartment_id, label in labels.items():
+        reason = reason.replace(f"Wohnung {apartment_id!r}", f"Wohnung {label}")
+    return reason
+
+
 def _format_agent_reason(raw: str | None) -> str | None:
     """`stopped_reason`/`last_outcome_reason` are agent-echoed, not
     landlord-authored (unlike `RolloutDetail.reason`, the "Grund" a human
@@ -164,7 +175,9 @@ def build_rollout_list(storage: Storage) -> list[RolloutListEntry]:
                 version=rollout.version,
                 state=rollout.state,
                 state_label=_ROLLOUT_STATE_LABELS.get(rollout.state, rollout.state),
-                stopped_reason=_format_agent_reason(rollout.stopped_reason),
+                stopped_reason=_with_apartment_names(
+                    _format_agent_reason(rollout.stopped_reason), labels
+                ),
                 created_text=_format_timestamp(rollout.created_at) or "",
                 created_by=rollout.created_by,
                 total_apartments=len(apartments),
@@ -178,6 +191,7 @@ def build_rollout_list(storage: Storage) -> list[RolloutListEntry]:
 @dataclass(frozen=True)
 class RolloutApartmentDisplay:
     apartment_id: str
+    label: str
     position: int
     is_pilot: bool
     status: str
@@ -188,9 +202,12 @@ class RolloutApartmentDisplay:
     last_outcome_reason: str | None
 
 
-def _apartment_display(record: RolloutApartmentRecord) -> RolloutApartmentDisplay:
+def _apartment_display(
+    record: RolloutApartmentRecord, labels: dict[str, str]
+) -> RolloutApartmentDisplay:
     return RolloutApartmentDisplay(
         apartment_id=record.apartment_id,
+        label=labels.get(record.apartment_id) or record.apartment_id,
         position=record.position,
         is_pilot=record.is_pilot,
         status=record.status,
@@ -227,7 +244,8 @@ def build_rollout_detail(storage: Storage, rollout_id: str) -> RolloutDetail | N
     rollout = storage.get_rollout(rollout_id)
     if rollout is None:
         return None
-    apartments = [_apartment_display(a) for a in storage.rollout_apartments(rollout_id)]
+    labels = {apartment.id: apartment.label for apartment in storage.list_apartments()}
+    apartments = [_apartment_display(a, labels) for a in storage.rollout_apartments(rollout_id)]
     return RolloutDetail(
         rollout_id=rollout.id,
         service=rollout.service,
@@ -236,7 +254,9 @@ def build_rollout_detail(storage: Storage, rollout_id: str) -> RolloutDetail | N
         digest=rollout.digest,
         state=rollout.state,
         state_label=_ROLLOUT_STATE_LABELS.get(rollout.state, rollout.state),
-        stopped_reason=_format_agent_reason(rollout.stopped_reason),
+        stopped_reason=_with_apartment_names(
+            _format_agent_reason(rollout.stopped_reason), labels
+        ),
         stagger_hours=rollout.stagger_hours,
         timeout_hours=rollout.timeout_hours,
         pilot_converged_text=_format_timestamp(rollout.pilot_converged_at),

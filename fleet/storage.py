@@ -4619,6 +4619,27 @@ class Storage:
             session.expunge_all()
             return result
 
+    def _silence_still_holds(self, alarm: AlarmRecord | None) -> AlarmRecord | None:
+        """`alarm` for display: `None` once a heartbeat arrived after it was
+        raised. The alarm loop (`fleet.alarms`) closes and announces it up to
+        a minute later; the pages must not say "Meldet sich nicht" next to a
+        fresh last contact in the meantime."""
+
+        if alarm is None:
+            return None
+        received_at = self.get_latest_heartbeat_received_at(alarm.apartment_id)
+        if received_at is not None and naive_utc(received_at) > naive_utc(alarm.raised_at):
+            return None
+        return alarm
+
+    def is_apartment_silent(self, apartment_id: str) -> bool:
+        """Whether the pages show "Meldet sich nicht" for this apartment."""
+
+        latest = self.get_latest_alarm(apartment_id, self._NOT_REPORTING_ALARM_KIND)
+        if latest is None or latest.cleared_at is not None:
+            return False
+        return self._silence_still_holds(latest) is not None
+
     def save_zigbee_topology(self, apartment_id: str, topology: ZigbeeTopology) -> None:
         """Keep only the latest report, including when delivery is retried or reordered."""
         timestamp = naive_utc(topology.taken_at)
@@ -4686,7 +4707,7 @@ class Storage:
             ApartmentOverview(
                 apartment_id=apartment_id,
                 latest=self.get_latest_heartbeat(apartment_id),
-                open_alarm=open_alarms.get(apartment_id),
+                open_alarm=self._silence_still_holds(open_alarms.get(apartment_id)),
                 inactive=inactive.get(apartment_id),
                 label=label,
                 floor=floor,

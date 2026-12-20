@@ -377,14 +377,6 @@ def _format_duration_seconds(duration_s: float) -> str:
     return f"{duration_s:.1f} s".replace(".", ",")
 
 
-def _absence_alarm_open(storage: Storage, apartment_id: str) -> bool:
-    """Whether the "not reporting" alarm of `apartment_id` is open -- other
-    alarm kinds do not make the last heartbeat old."""
-
-    latest = storage.get_latest_alarm(apartment_id, AlarmKind.NOT_REPORTING)
-    return latest is not None and latest.cleared_at is None
-
-
 def _format_timestamp(moment: datetime) -> str:
     """A fixed, unambiguous absolute timestamp (not a relative "vor X" --
     the "Befehle" history is an audit-style list where an exact moment
@@ -1317,7 +1309,7 @@ def build_apartment_detail(
     # The status chip must see an open alarm even when only an older page
     # is on screen, so it asks the database instead of the visible page. Only
     # the absence alarm: "thermoctl nicht erreichbar" follows the heartbeat.
-    has_open_alarm = _absence_alarm_open(storage, apartment_id)
+    has_open_alarm = storage.is_apartment_silent(apartment_id)
 
     if latest is None:
         status, status_label, next_step_text = _detail_status(
@@ -1449,7 +1441,7 @@ def build_apartment_detail(
             wear_day(now),
             reported_at=latest.received_at,
             # Only the absence alarm says the values are old (cross review).
-            stale=_absence_alarm_open(storage, apartment_id),
+            stale=storage.is_apartment_silent(apartment_id),
             protocol_version=heartbeat.protocol_version,
         ),
     )
