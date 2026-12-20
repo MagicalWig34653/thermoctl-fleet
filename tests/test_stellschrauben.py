@@ -26,7 +26,7 @@ from tests.test_ui_account_settings import csrf, settings_revision
 ROOT = Path(__file__).resolve().parents[1]
 
 RETENTION = {
-    "FLEET_RETENTION_HEARTBEAT_DAYS": ("Herzschläge", "90"),
+    "FLEET_RETENTION_HEARTBEAT_DAYS": ("Statusmeldungen", "90"),
     "FLEET_RETENTION_FAULT_DAYS": ("Störungen", "365"),
     "FLEET_LOG_RETENTION_DAYS": ("Logs", "14"),
     "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS": ("Diagnosepakete", "14"),

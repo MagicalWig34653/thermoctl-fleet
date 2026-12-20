@@ -63,13 +63,15 @@ def test_format_local_date_has_no_time_component() -> None:
 
 
 def test_format_technical_reason_known_literal_is_translated() -> None:
-    assert format_technical_reason("agent rejected") == "Vom Agenten abgelehnt."
+    result = format_technical_reason("agent rejected")
+
+    assert result == "Vom Programm auf der Basisstation abgelehnt."
 
 
 def test_format_technical_reason_known_apartment_reason_is_translated() -> None:
     assert (
         format_technical_reason("Wohnung 'musterstr1-we3': agent rejected")
-        == "Wohnung musterstr1-we3: Vom Agenten abgelehnt."
+        == "Wohnung musterstr1-we3: Vom Programm auf der Basisstation abgelehnt."
     )
 
 

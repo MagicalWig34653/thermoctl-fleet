@@ -141,7 +141,7 @@ def format_local_date(value: date) -> str:
 # a technical, unmodified pass-through rather than a polished German
 # sentence -- never silently prints English prose as if it were UI copy.
 _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
-    "agent rejected": "Vom Agenten abgelehnt.",
+    "agent rejected": "Vom Programm auf der Basisstation abgelehnt.",
     "already at the desired revision.": "Bereits auf der gewünschten Revision.",
     "pulled, verified, handed off to the watchdog.": (
         "Geladen, geprüft, an den Watchdog übergeben."

@@ -265,7 +265,8 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
         title="Veraltete Protokollversion",
         subtitle=(
             f"{names.get(task.apartment_id, task.apartment_id)} – "
-            f"Agent {task.agent_version}, thermoctl {task.thermoctl_version or 'unbekannt'}"
+            f"Programm auf der Basisstation {task.agent_version}, "
+            f"thermoctl {task.thermoctl_version or 'unbekannt'}"
         ),
         apartment_id=task.apartment_id,
         since_text=None,

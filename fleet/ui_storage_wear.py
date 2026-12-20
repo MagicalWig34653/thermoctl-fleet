@@ -31,7 +31,7 @@ from protocol.heartbeat import StorageMedium, StorageReport
 HISTORY_DAYS = 14
 
 _LIGHT_TEXT: dict[WearLight, tuple[str, str, str]] = {
-    WearLight.GREEN: ("", "In Ordnung", "Die eMMC ist im normalen Bereich."),
+    WearLight.GREEN: ("", "In Ordnung", "Der Speicherchip ist im normalen Bereich."),
     WearLight.YELLOW: (
         "warn",
         "Austausch vormerken",
@@ -47,25 +47,25 @@ _LIGHT_TEXT: dict[WearLight, tuple[str, str, str]] = {
     WearLight.NO_VALUES: (
         "gray",
         "Keine Verschleißwerte",
-        "Das eingebaute eMMC-Modul meldet keine Verschleißwerte. Fleet sieht nur "
+        "Der eingebaute Speicherchip meldet keine Verschleißwerte. Fleet sieht nur "
         "Schreibvolumen und Füllstand.",
     ),
     WearLight.NOT_EMMC: (
         "gray",
-        "Kein eMMC-Speicher",
-        "Diese Basisstation läuft nicht von einer eMMC. SD-Karten und SSDs melden keine "
+        "Kein Speicherchip",
+        "Diese Basisstation läuft nicht von einem Speicherchip. SD-Karten und SSDs melden keine "
         "Verschleißwerte, Fleet sieht nur Schreibvolumen und Füllstand.",
     ),
     WearLight.NO_REPORT: (
         "gray",
         "Nicht gemeldet",
-        "Der Agent dieser Basisstation ist älter und meldet noch keine Speicherwerte. "
-        "Nächster Schritt: Agent aktualisieren, dann erscheinen die Werte hier.",
+        "Das Programm auf der Basisstation ist älter und meldet noch keine Speicherwerte. "
+        "Nächster Schritt: Programm aktualisieren, dann erscheinen die Werte hier.",
     ),
 }
 
 _MEDIUM_TEXT = {
-    StorageMedium.EMMC: "eMMC",
+    StorageMedium.EMMC: "Speicherchip",
     StorageMedium.SD: "SD-Karte",
     StorageMedium.OTHER: "SSD oder anderer Speicher",
 }
@@ -406,7 +406,7 @@ def wear_task_title(report: StorageReport) -> str:
     finding = storage_findings(report)[0]
     match finding.issue:
         case StorageIssue.WEAR:
-            return "eMMC fast verbraucht" if finding.red else "eMMC verschleißt"
+            return "Speicherchip fast verbraucht" if finding.red else "Speicherchip verschleißt"
         case StorageIssue.DATA_FULL:
             return "Datenbereich fast voll" if finding.red else "Datenbereich wird knapp"
         case StorageIssue.FS_ERRORS:
