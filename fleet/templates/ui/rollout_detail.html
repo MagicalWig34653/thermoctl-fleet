@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_confirm.html" as confirm %}
 
 {% block title %}Rollout {{ detail.rollout_id }} – thermoctl-fleet{% endblock %}
 
@@ -8,7 +9,7 @@
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">Software</div><h1>Rollout im Blick.</h1><p class="subtitle">Fortschritt und Ergebnisse der ausgewählten Wohnungen.</p></div></div>
 <p class="back"><a class="text-button" href="/ui/rollouts">&larr; Zurück zur Übersicht</a></p>
-<div class="notice" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>Die geräteseitige Vorprüfung stoppt diesen Rollout bei der Testwohnung, bis die benötigte Gesundheits- und Außentemperatur-API verfügbar ist. Pilotbetrieb des Geräts ist erforderlich.</p></div></div>
+<div class="notice" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>{{ confirm.rollouts_off(ui_session.permissions) }}</p></div></div>
 {% set converged = detail.apartments | selectattr('status', 'equalto', 'converged') | list | length %}
 <section class="panel rollout-card"><div class="section-head"><span class="badge {{ 'warn' if detail.state == 'stopped' else 'gray' if detail.state == 'cancelled' else '' }}">{{ detail.state_label | capitalize }}</span><span class="tiny muted">Erstellt {{ detail.created_text }}</span></div>
 <div class="rollout-block"><div><h2>{{ detail.service_label }} {{ detail.version }}</h2><p class="subtitle">{{ detail.apartments | length }} Wohnungen · nacheinander</p></div><div class="rollout-metric"><div class="rollout-number">{{ converged }}<small> / {{ detail.apartments | length }} aktualisiert</small></div><progress class="update-progress" value="{{ converged }}" max="{{ detail.apartments | length if detail.apartments else 1 }}">{{ converged }} von {{ detail.apartments | length }}</progress></div></div>

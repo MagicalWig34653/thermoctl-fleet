@@ -19,10 +19,16 @@
 
 <p>Modell: {{ device.model }}, Zustand: {{ device.state | device_state_label }}</p>
 
-{% if device.state not in ("registered", "in_storage") %}
+{% if device.state not in ("registered", "prepared", "in_storage") %}
 <div class="panel">
     <p>Dieses Gerät steht auf „{{ device.state | device_state_label }}“, deshalb gibt es hier keinen neuen Code.</p>
-    <p>Code verloren oder abgelaufen? Unter <a href="/ui/inventory?bereich=basisstationen">Einrichtung &gt; Basisstationen</a> den Zustand auf „Im Lager“ setzen und hier neu vorbereiten.</p>
+    {% if device.state == "reported" %}
+    <p>Es hat sich schon gemeldet: Bestätigen Sie es unter <a href="/ui/inventory/devices/confirm">Registrierung bestätigen</a>.</p>
+    {% elif device.state == "faulty" %}
+    <p>Nach der Prüfung unter <a href="/ui/inventory?bereich=basisstationen">Einrichtung &gt; Basisstationen</a> den Zustand auf „Im Lager“ setzen und hier neu vorbereiten.</p>
+    {% elif device.state == "in_service" %}
+    <p>Es arbeitet gerade in einer Wohnung. Getauscht wird es in der <a href="/ui/inventory">Einrichtung</a> bei dieser Wohnung.</p>
+    {% endif %}
 </div>
 {% else %}
 <form class="ui-form panel" method="post" action="/ui/inventory/devices/{{ device.id | urlpath }}/prepare">
@@ -33,7 +39,10 @@
         Gerät wurde zurückgesetzt (Werkseinstellungen)
     </label>
     {% endif %}
-    <button class="button primary" type="submit">Registrierungscode erzeugen</button>
+    {% if device.state == "prepared" %}
+    <p>Für diese Basisstation gibt es schon einen Code. Ein neuer ist nötig, wenn er verloren oder abgelaufen ist oder wenn Adresse oder Fingerabdruck beim Erzeugen noch fehlten. Der bisherige Code wird dadurch ungültig.</p>
+    {% endif %}
+    <button class="button primary" type="submit">{{ "Neuen Registrierungscode erzeugen" if device.state == "prepared" else "Registrierungscode erzeugen" }}</button>
 </form>
 {% endif %}
 
