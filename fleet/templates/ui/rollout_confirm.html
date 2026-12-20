@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_confirm.html" as confirm %}
 {% import "_icons.html" as icons %}
 
 {% block title %}Rollout bestätigen – thermoctl-fleet{% endblock %}
@@ -26,12 +27,7 @@
 
 <p><a href="/ui/rollouts/new">&larr; Zurück zur Bearbeitung</a></p>
 
-<p class="error" role="alert">
-    Updates werden derzeit nicht ausgeführt: Das Gerät prüft vorher selbst, ob ein Update
-    sicher ist, und dafür muss der Pilotbetrieb eingeschaltet sein. Dieser Rollout hält
-    deshalb bei der Testwohnung an, bis thermoctl die Gesundheits- und
-    Außentemperatur-Schnittstelle liefert.
-</p>
+<div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>{{ confirm.rollouts_off(ui_session.permissions) }}</p></div></div>
 
 <p><strong>{{ service_label }}</strong> &rarr; Version {{ version }}</p>
 <p>Digest: <code class="id-text">{{ digest }}</code></p>

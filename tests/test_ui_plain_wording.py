@@ -15,6 +15,8 @@ from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, up
 from fleet.ui_format import format_technical_reason
 from tests.conftest import ensure_admin_role
 from tests.test_ui_desired_state import _valid_form
+from tests.test_ui_rollout import _make_apartment as _make_rollout_apartment
+from tests.test_ui_rollout import _new_form
 from tests.test_ui_zigbee_texts import _gateway, _reporting, _text, _zigbee_section
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -248,3 +250,105 @@ def test_fleet_authored_german_reasons_are_shown_as_they_are() -> None:
         "Zeitüberschreitung: keine bestätigte Rückmeldung.",
     ):
         assert format_technical_reason(raw) == raw
+
+
+# -- Acceptance findings B1-B5 ---------------------------------------------------------
+
+SETUP_ANCHOR = "docs/EINRICHTUNG.md#registrierungsdatei-auf-die-basisstation-bringen"
+
+
+def _csrf(client: TestClient, path: str) -> str:
+    match = re.search(r'name="csrf_token" value="([^"]+)"', client.get(path).text)
+    assert match
+    return match.group(1)
+
+
+def test_following_the_prepare_link_after_the_settings_gives_the_finished_file(
+    client: TestClient, storage: Storage, admin: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FLEET_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("FLEET_CERT_FINGERPRINT", raising=False)
+    _register(storage, "sn-1")
+    prepare = "/ui/inventory/devices/sn-1/prepare"
+    data = {"csrf_token": _csrf(client, prepare)}
+    first = client.post(prepare, data=data).text
+    old_code = re.search(r'data-copy="([^"]+)"', first)
+    assert old_code and f'href="{prepare}"' in first
+
+    monkeypatch.setenv("FLEET_PUBLIC_URL", "https://fleet.example.org")
+    monkeypatch.setenv("FLEET_CERT_FINGERPRINT", "sha256:" + "a" * 64)
+    form = client.get(prepare).text
+    assert "Neuen Registrierungscode erzeugen</button>" in form
+    assert "bisherige Code wird dadurch ungültig" in form
+    result = client.post(prepare, data=data).text
+
+    assert "https://fleet.example.org" in result and "a" * 64 in result
+    assert not storage.record_device_report(
+        old_code.group(1), "key", "111111", datetime.now(UTC)
+    )
+
+
+def test_prepared_page_needs_no_developer_knowledge(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    _register(storage, "sn-1")
+    prepare = "/ui/inventory/devices/sn-1/prepare"
+
+    html = client.post(prepare, data={"csrf_token": _csrf(client, prepare)}).text
+
+    text = _visible(html)
+    for jargon in ("python", "tools.flash", "main", "Branch", "/boot/"):
+        assert not re.search(rf"(?<!\w){re.escape(jargon)}", text), jargon
+    assert SETUP_ANCHOR in html
+    handbook = (ROOT / "docs/EINRICHTUNG.md").read_text()
+    section = handbook.split("## Registrierungsdatei auf die Basisstation bringen")[1]
+    assert "python -m tools.flash_tui" in section
+    assert "/boot/firmware/agent-registration.json" in section
+
+
+def _rollout_pages(client: TestClient, storage: Storage) -> dict[str, str]:
+    _make_rollout_apartment(storage, "w-pilot", pilot_mode=True)
+    token = _csrf(client, "/ui/rollouts/new")
+    form = _new_form(["w-pilot"])
+    confirm = client.post("/ui/rollouts/new", data={**form, "csrf_token": token}).text
+    detail = client.post(
+        "/ui/rollouts/confirm", data={**form, "csrf_token": token, "reason": "Test"}
+    ).text
+    return {
+        "list": client.get("/ui/rollouts").text,
+        "new": client.get("/ui/rollouts/new").text,
+        "confirm": confirm,
+        "detail": detail,
+    }
+
+
+def test_every_rollout_page_says_the_same_in_plain_words(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    for name, html in _rollout_pages(client, storage).items():
+        text = _visible(html)
+        for jargon in ("geräteseitig", "Vorprüfung", "-API", "Schnittstelle"):
+            assert jargon not in text, (name, jargon)
+        assert "Die Basisstation kann noch nicht prüfen" in text, name
+        assert "Einrichtung → Wohnung bearbeiten" in text, name
+
+
+def test_update_notices_use_one_title_and_the_outcome_is_not_said_twice() -> None:
+    templates = "".join(
+        path.read_text() for path in (ROOT / "fleet/templates/ui").glob("*.html")
+    )
+    assert "derzeit inaktiv" not in templates
+    assert "Nicht ausgeführt" not in format_technical_reason(
+        "outdoor temperature could not be read -- x"
+    )
+
+
+def test_rollout_pages_count_and_format_like_a_person(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    pages = _rollout_pages(client, storage)
+
+    for name in ("list", "detail"):
+        text = _visible(pages[name])
+        assert "1 Wohnung " in text and "1 Wohnungen" not in text, name
+    assert "48.0" not in _visible(pages["detail"]) and "48&nbsp;h" in _visible(pages["detail"])

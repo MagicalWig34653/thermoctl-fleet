@@ -163,7 +163,11 @@ def device_confirm_href(device_id: str) -> str:
 # module is not something this UI module imports its own constants back
 # from" separation `MAX_*_LENGTH` above already follows for `0006
 # _inventory.py`'s column lengths).
-_PREPARABLE_DEVICE_STATES = {DeviceLifecycle.REGISTERED.value, DeviceLifecycle.IN_STORAGE.value}
+_PREPARABLE_DEVICE_STATES = {
+    DeviceLifecycle.REGISTERED.value,
+    DeviceLifecycle.PREPARED.value,
+    DeviceLifecycle.IN_STORAGE.value,
+}
 
 # Text-hygiene pass (UI-redesign stage 2 polish): `ApartmentState`/
 # `DeviceLifecycle` are, by their own docstrings, "Values in English

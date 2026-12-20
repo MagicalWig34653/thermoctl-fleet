@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-20: Ein vorbereitetes Gerät bekommt ohne Umweg einen neuen Code (Karte 002C3792)
+
+- Entscheidung: „Vorbereiten“ geht auch im Zustand „Vorbereitet“ (nicht mehr ab „Gemeldet“). Der bisherige Code wird
+  dabei ungültig. Recht wie bisher (`inventory.manage`), mit Eintrag im Verlauf.
+- Grund: Fehlten Adresse oder Fingerabdruck, führte der Verweis zum erneuten Vorbereiten in eine Absage. Derselbe
+  Schritt ging schon über „Im Lager“; der Umweg schützte nichts.
+
 ## 2026-12-20: Zeit ohne Daten heißt „Keine Angaben“, nie erreichbar (Karte 4A0358DE)
 
 - Entscheidung: Der Erreichbarkeits-Balken deckt immer das gewählte Fenster ab. Zeit vor der ersten und nach der letzten

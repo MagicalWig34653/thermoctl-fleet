@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-20: Klartext, Nacharbeit nach der Abnahme (Karte 002C3792)
+
+Eine vorbereitete Basisstation bekommt direkt einen neuen Code (der Verweis auf „Basisstation vorbereitet“ führt damit
+zur fertigen Datei). Befehle und Pfade zur Registrierungsdatei stehen in `docs/EINRICHTUNG.md`, nicht mehr in der
+Oberfläche. Alle Rollout-Seiten sagen dasselbe in Klartext (`_confirm.html::rollouts_off`).
+
 ## 2026-12-20: Erreichbarkeits-Balken zeigt fehlende Daten grau (Karte 4A0358DE)
 
 Zeit ohne Statusmeldung am Anfang oder Ende des gewählten Zeitraums steht als „Keine Angaben“ (grau) in Balken und Liste,

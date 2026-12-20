@@ -1025,3 +1025,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .account-confirm .button:not(.primary){
   border-color:var(--account-control-line);
 }
+
+/* The label keeps its word whole; the long digest beside it wraps instead. */
+.rollout-meta .list-row > span { flex: none; }
+.rollout-meta code { min-width: 0; overflow-wrap: anywhere; }
