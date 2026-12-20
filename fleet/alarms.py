@@ -1,8 +1,8 @@
 """Absence alarming (P2.2, section 8, layered on P2.1's storage).
 
-Section 8's table lists nine alarm rules; this package builds exactly the
-first one, "apartment not reporting" (three heartbeats missing, 6 minutes,
-urgency high) -- the other eight are separate future work, tracked in
+Section 8's table lists nine alarm rules; this package builds "apartment
+not reporting" (three heartbeats missing, 6 minutes, urgency high) and the
+further rules listed in `AlarmKind` -- the rest is separate future work, tracked in
 `docs/STATUS.md` and `docs/implementation_plan.md`, not invented here.
 `AlarmKind` is a closed enum for the same reason `protocol.commands
 .CommandType` is closed (CLAUDE.md): a new kind is a deliberate addition,
@@ -88,12 +88,16 @@ ABSENCE_THRESHOLD = timedelta(minutes=6)
 # does not carry the cycle length; 60 s is thermoctl's default.
 STALLED_AFTER = 3 * timedelta(seconds=60)
 
+# Section 8 "fault open" (longer than) and "battery low" (weakest cell under).
+FAULT_OPEN_THRESHOLD = timedelta(hours=2)
+BATTERY_LOW_PERCENT = 20
+
 
 class AlarmKind(StrEnum):
     """Closed enum, section 8's alarm-rule table -- built so far: "apartment
-    not reporting", "thermoctl not responding" and "control stalled". The
-    other six (fault open, battery low,
-    signal quality dropping, version gap, disk full, clock drift) are
+    not reporting", "thermoctl not responding", "control stalled", "fault
+    open" and "battery low". The other four
+    (signal quality dropping, version gap, disk full, clock drift) are
     separate future work -- adding a value here without also building its
     check function would be exactly the kind of silent gap this project's
     tests are meant to catch, so none are added ahead of their own package.
@@ -113,6 +117,8 @@ class AlarmKind(StrEnum):
     NOT_REPORTING = "not_reporting"
     THERMOCTL_UNREACHABLE = "thermoctl_unreachable"
     CONTROL_STALLED = "control_stalled"
+    FAULT_OPEN = "fault_open"
+    BATTERY_LOW = "battery_low"
     UI_ACCOUNT_LOCKED = "ui_account_locked"
 
 
@@ -139,12 +145,23 @@ _MAIL_TEXTS: dict[str, tuple[str, str, str]] = {
         "Bitte vor Ort Strom und Netzwerk der Basisstation prüfen.",
     ),
     "thermoctl_unreachable": (
-        "thermoctl nicht erreichbar",
-        "thermoctl wieder erreichbar",
+        "Heizungssteuerung nicht erreichbar",
+        "Heizungssteuerung wieder erreichbar",
         "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
-        "Bitte prüfen, ob thermoctl auf der Basisstation läuft.",
+        "Bitte prüfen, ob die Heizungssteuerung auf der Basisstation läuft.",
     ),
     "control_stalled": ("Regelung steht", "Regelung läuft wieder", CONTROL_STALLED_NEXT_STEP),
+    "fault_open": (
+        "Störung seit über 2 Stunden offen",
+        "Keine Störung mehr seit über 2 Stunden offen",
+        "Bitte auf der Seite der Wohnung nachsehen, welche Störung offen ist, "
+        "und sie vor Ort beheben.",
+    ),
+    "battery_low": (
+        "Batterie fast leer",
+        "Batterie wieder in Ordnung",
+        "Bitte bei der nächsten Batterierunde in der Wohnung die Batterie tauschen.",
+    ),
 }
 
 _URGENCY_TEXTS = {"high": "hoch", "medium": "mittel", "low": "niedrig"}
@@ -165,10 +182,34 @@ def control_stalled(heartbeat: Heartbeat) -> bool | None:
     return _as_utc(heartbeat.sent_at) - _as_utc(decision) > STALLED_AFTER
 
 
+def fault_open(heartbeat: Heartbeat) -> bool | None:
+    """Whether a fault has been open too long, `None` if the heartbeat cannot
+    tell (no fault list without thermoctl). Age on the base station's clock."""
+
+    if not heartbeat.thermoctl.reachable:
+        return None
+    sent_at = _as_utc(heartbeat.sent_at)
+    return any(
+        sent_at - _as_utc(fault.since) > FAULT_OPEN_THRESHOLD for fault in heartbeat.open_faults
+    )
+
+
+def battery_low(heartbeat: Heartbeat) -> bool | None:
+    """Whether the weakest battery is low, `None` if no device reports one."""
+
+    weakest = heartbeat.devices.weakest_battery_percent if heartbeat.devices else None
+    return None if weakest is None else weakest < BATTERY_LOW_PERCENT
+
+
+# Every other kind is urgency high.
+_URGENCIES = {AlarmKind.FAULT_OPEN: Urgency.MEDIUM, AlarmKind.BATTERY_LOW: Urgency.LOW}
+
+
 @dataclass(frozen=True)
 class AlarmNotification:
     """What a `Notifier` is told -- deliberately nothing beyond apartment
-    id, alarm kind, urgency, and times (see the module docstring)."""
+    id and name, alarm kind, urgency, and times (see the module docstring).
+    `place` is only for mail readers; the webhook keeps the id."""
 
     apartment_id: str
     kind: AlarmKind
@@ -176,6 +217,7 @@ class AlarmNotification:
     event: Literal["raised", "cleared"]
     raised_at: datetime
     cleared_at: datetime | None = None
+    place: str | None = None
 
 
 class Notifier(Protocol):
@@ -341,16 +383,17 @@ class SmtpNotifier:
         lines = [
             f"{headline}.",
             "",
-            f"Wohnung: {notification.apartment_id}",
-            f"Dringlichkeit: {_URGENCY_TEXTS[notification.urgency.value]}",
-            f"Seit: {format_local_datetime(notification.raised_at)}",
+            f"Wohnung: {notification.place or notification.apartment_id}",
+            f"Gemeldet: {format_local_datetime(notification.raised_at)}",
         ]
+        if is_raise:
+            lines.insert(3, f"Dringlichkeit: {_URGENCY_TEXTS[notification.urgency.value]}")
         if notification.cleared_at is not None:
             lines.append(f"Beendet: {format_local_datetime(notification.cleared_at)}")
         if is_raise:
             lines += ["", next_step]
         message = self._build_message(
-            f"[thermoctl-fleet] {event_text}: {headline} – {notification.apartment_id}", {}
+            f"{event_text}: {headline} – {notification.place or notification.apartment_id}", {}
         )
         message.set_content("\n".join(lines))
         self._send(message)
@@ -768,11 +811,7 @@ def _end_alarms(
     """Ends the open alarms of an apartment that is out of operation, with the
     all-clear section 8 asks for (retried like any other all-clear)."""
 
-    for kind in (
-        AlarmKind.NOT_REPORTING,
-        AlarmKind.THERMOCTL_UNREACHABLE,
-        AlarmKind.CONTROL_STALLED,
-    ):
+    for kind in AlarmKind:  # an account lock is never stored as an apartment alarm
         alarm = storage.get_latest_alarm(apartment_id, kind.value)
         if alarm is None:
             continue
@@ -791,9 +830,8 @@ def _check_latest_heartbeat(
     received_at: datetime,
     now_naive: datetime,
 ) -> None:
-    """Section 8, "thermoctl not responding" and "control stalled": both are
-    read from the newest heartbeat, and only while the apartment reports -- a
-    silent one says nothing new, so an open alarm stays."""
+    """Section 8's rules that are read from the newest heartbeat, and only
+    while the apartment reports -- a silent one says nothing new, so an open alarm stays."""
 
     latest = storage.get_latest_heartbeat(apartment_id)
     if latest is None:  # newest row no longer validates: nothing to judge
@@ -801,6 +839,8 @@ def _check_latest_heartbeat(
     checks = (
         (AlarmKind.THERMOCTL_UNREACHABLE, not latest.heartbeat.thermoctl.reachable),
         (AlarmKind.CONTROL_STALLED, control_stalled(latest.heartbeat)),
+        (AlarmKind.FAULT_OPEN, fault_open(latest.heartbeat)),
+        (AlarmKind.BATTERY_LOW, battery_low(latest.heartbeat)),
     )
     for kind, is_bad in checks:
         if is_bad is None:  # cannot tell: neither alarm nor all-clear
@@ -824,7 +864,7 @@ def _handle_absent(
 ) -> None:
     if not is_open:
         alarm = storage.raise_alarm(
-            apartment_id, kind.value, Urgency.HIGH.value, now_naive
+            apartment_id, kind.value, _URGENCIES.get(kind, Urgency.HIGH).value, now_naive
         )
         if alarm is None:
             # Lost a concurrent race to `Storage.raise_alarm`'s partial
@@ -888,6 +928,7 @@ def _notify_raise(storage: Storage, notifiers: Sequence[Notifier], alarm: AlarmR
         urgency=Urgency(alarm.urgency),
         event="raised",
         raised_at=alarm.raised_at,
+        place=storage.get_apartment_place(alarm.apartment_id),
     )
     _try_notify(notifiers, notification, lambda: storage.mark_alarm_raise_notified(alarm.id))
 
@@ -902,5 +943,6 @@ def _notify_clear(
         event="cleared",
         raised_at=alarm.raised_at,
         cleared_at=cleared_at,
+        place=storage.get_apartment_place(alarm.apartment_id),
     )
     _try_notify(notifiers, notification, lambda: storage.mark_alarm_clear_notified(alarm.id))

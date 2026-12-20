@@ -596,7 +596,7 @@ def test_tasks_page_without_tasks_is_calm(
 
 
 def test_place_text_prefers_property_and_label_then_label_then_id() -> None:
-    from fleet.ui_house import place_text
+    from fleet.storage import place_text
 
     assert place_text("Lindenstraße 12", "Wohnung 03", "lin-w03") == "Lindenstraße 12 · Wohnung 03"
     assert place_text(None, "Wohnung 03", "lin-w03") == "Wohnung 03"

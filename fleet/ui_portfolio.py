@@ -221,7 +221,7 @@ def build_building_cards(
 
 _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
     "alarm": ("meldet sich nicht", "melden sich nicht"),
-    "unreachable": ("thermoctl nicht erreichbar", "thermoctl nicht erreichbar"),
+    "unreachable": ("Heizungssteuerung nicht erreichbar", "Heizungssteuerung nicht erreichbar"),
     "stalled": ("Regelung steht", "Regelung steht"),
     "fault": ("Störung", "Störungen"),
     "battery": ("Batterie", "Batterien"),
@@ -341,10 +341,16 @@ _ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
     "not_reporting": ("offline", "Meldet sich nicht", "Meldet sich wieder"),
     "thermoctl_unreachable": (
         "unplug",
-        "thermoctl nicht erreichbar",
-        "thermoctl wieder erreichbar",
+        "Heizungssteuerung nicht erreichbar",
+        "Heizungssteuerung wieder erreichbar",
     ),
     "control_stalled": ("alert", "Regelung steht", "Regelung läuft wieder"),
+    "fault_open": (
+        "alert",
+        "Störung seit über 2 Stunden offen",
+        "Keine Störung mehr seit über 2 Stunden offen",
+    ),
+    "battery_low": ("battery", "Batterie fast leer", "Batterie wieder in Ordnung"),
 }
 
 
@@ -378,7 +384,8 @@ def build_activity(
             continue
         raised_icon, raised, cleared = texts
         if alarm.cleared_at is not None:
-            add(alarm.cleared_at, "wifi", "", cleared, alarm.apartment_id)
+            icon = "wifi" if alarm.kind in ("not_reporting", "thermoctl_unreachable") else "check"
+            add(alarm.cleared_at, icon, "", cleared, alarm.apartment_id)
         else:
             add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
     for event in storage.list_recent_fault_events(limit, exclude=idle):

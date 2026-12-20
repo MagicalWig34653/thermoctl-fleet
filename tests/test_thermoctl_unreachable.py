@@ -103,18 +103,18 @@ def test_tile_and_chip_never_say_in_ordnung(
     (tile,) = build_house_overview(storage, now)
     assert (tile.status, tile.status_label, tile.quiet) == (
         "unreachable",
-        "thermoctl nicht erreichbar",
+        "Heizungssteuerung nicht erreichbar",
         False,
     )
 
     check_absence_alarms(storage, now, [])
     _login(client, password, totp_secret)
     page = client.get(f"/ui/apartments/{APARTMENT}?ansicht=ueberblick").text
-    assert "thermoctl nicht erreichbar" in page
+    assert "Heizungssteuerung nicht erreichbar" in page
     assert "In Ordnung" not in page
     assert "Meldet sich nicht" not in page  # the other alarm kind has its own words
-    assert "thermoctl nicht erreichbar" in client.get("/ui/").text
-    assert "thermoctl nicht erreichbar" in client.get("/ui/tasks").text
+    assert "Heizungssteuerung nicht erreichbar" in client.get("/ui/").text
+    assert "Heizungssteuerung nicht erreichbar" in client.get("/ui/tasks").text
 
     technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik").text
     assert "Warum „unbekannt“?" in technik
@@ -180,5 +180,5 @@ def test_each_disorder_has_one_term_one_symbol_and_is_not_counted_reachable(
     item = _tile_item(tiles[0])
 
     assert (metrics.reachable_count, metrics.reachable_ok) == (0, False)
-    assert metrics.attention_foot == "2 melden sich nicht · 1 thermoctl nicht erreichbar"
+    assert metrics.attention_foot == "2 melden sich nicht · 1 Heizungssteuerung nicht erreichbar"
     assert item.icon == "unplug"
