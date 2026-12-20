@@ -6,8 +6,8 @@ Erfolgsmeldung nach Zuordnen, Ausbauen und Bearbeiten mit dem Wohnungsnamen; Rol
 darunter). Fehlermeldungen in der App sehen wie Fehler aus. „Außer Dienst“ steht nicht mehr im Lager (eigener Filter).
 Unbekannter Rollout: „Diese Seite gibt es nicht.“ Zurückgemeldete Basisstation ohne veraltetes „Meldet sich nicht“.
 Tests: `tests/test_ui_checklist_fixes.py`, `tests/test_ui_checklist_fixes_browser.py`.
-Offen (bestand schon): Auf der Rollout-Seite steht vor Rückmeldungen „Technischer Hinweis (Agent):“, auch wenn die
-Cloud den Text erzeugt hat.
+Offen (bestand schon): Auf den Rollout-Seiten steht vor dem Stopp-Grund „Meldung im Wortlaut:“, auch wenn die
+Cloud den Text selbst erzeugt hat.
 
 ## 2026-12-20: Klartext, Nacharbeit nach der Abnahme (Karte 002C3792)
 
