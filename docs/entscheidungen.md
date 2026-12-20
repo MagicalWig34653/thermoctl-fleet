@@ -14,6 +14,20 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Eine Minute nach der Zuordnung war der Balken drei Tage lang grün. Den Beginn der Achse zu kürzen hätte die
   Zeiträume 3/7/14 Tage entwertet.
 
+## 2026-12-19: „Regelung steht“ rechnet mit 60 s Regelzyklus (Karte B6895EC3)
+
+- Entscheidung: Steht, wenn `sent_at - last_decision` über 3 Minuten liegt (beides Uhr der Basisstation). Keine
+  Aussage (weder Alarm noch Entwarnung) ohne Entscheidung, bei nicht erreichbarem thermoctl und in den ersten
+  3 Minuten nach dem Start. `control_stalled` in `fleet/alarms.py` gilt für Alarm und Oberfläche.
+- Grund: Der Herzschlag trägt die Zykluslänge nicht; 60 s ist der thermoctl-Standard und die Obergrenze für PI.
+  Wer länger als 3 Minuten einstellt, bekommt Fehlalarme: dann braucht der Herzschlag die Zykluslänge.
+
+## 2026-12-19: Alarm-Mails sind deutsch, Webhooks bleiben maschinenlesbar (Karte B6895EC3)
+
+- Entscheidung: `SmtpNotifier.notify` schreibt Betreff und Text in Alltagssprache für alle Alarmarten; der Webhook
+  behält die englischen Schlüssel.
+- Grund: Mails lesen Menschen, den Webhook liest ein Programm.
+
 ## 2026-12-19: Die Netzkarte hat keine Stelle in der Oberfläche, die Variable steht in der Anleitung (Karte 002C3792)
 
 - Entscheidung: Die Oberfläche sagt, dass die Netzkarte an der Heizungssteuerung der Basisstation eingeschaltet wird,

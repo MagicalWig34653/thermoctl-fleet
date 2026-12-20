@@ -163,7 +163,7 @@
     </div>
     {% endfor %}
     {% else %}
-    {% if detail.status in ("alarm", "unreachable") %}
+    {% if detail.status in ("alarm", "unreachable", "stalled") %}
     <p class="subtitle">Die Anlage hat keine Störung gemeldet, aber: <a href="#alarms-heading"><b>{{ detail.status_label }}</b></a>.</p>
     {% else %}
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine offenen Störungen.</p></div>

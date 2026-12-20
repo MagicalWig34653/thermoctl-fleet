@@ -5,6 +5,14 @@
 Zeit ohne Statusmeldung am Anfang oder Ende des gewählten Zeitraums steht als „Keine Angaben“ (grau) in Balken und Liste,
 nicht mehr als erreichbar. Tests: `tests/test_ui_apartment.py`, `tests/test_ui_timeline_browser.py`.
 
+## 2026-12-19: Alarmregel „Regelung steht“ (Karte B6895EC3, erster Teil)
+
+Ist die letzte Regelentscheidung älter als 3 Minuten, gibt es einen Alarm (hoch) und danach eine Entwarnung; die
+Wohnung steht auf „Regelung steht“ (Übersicht, Wohnungen, Aufgaben, Wohnungsseite). Alarm-Mails sind jetzt für alle
+Alarme deutsch. Offen auf derselben Karte: Störung offen > 2 h, Batterie, Signal, Versionsabstand, Platte voll,
+Uhrabweichung. Offen außerdem: der Herzschlag nennt die Zykluslänge nicht (thermoctl erlaubt 5 bis 3600 s),
+gerechnet wird mit den 60 s Standard. Tests: `tests/test_control_stalled.py`.
+
 ## 2026-12-19: Klartext statt Technikjargon in der Oberfläche (Karte 002C3792)
 
 „Basisstation vorbereitet“ verweist auf Einstellungen → Adresse und Proxy, Zuordnen und „Wohnung bearbeiten“ ohne Pfad

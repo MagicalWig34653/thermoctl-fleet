@@ -222,6 +222,7 @@ def build_building_cards(
 _ATTENTION_LABELS: dict[str, tuple[str, str]] = {
     "alarm": ("meldet sich nicht", "melden sich nicht"),
     "unreachable": ("thermoctl nicht erreichbar", "thermoctl nicht erreichbar"),
+    "stalled": ("Regelung steht", "Regelung steht"),
     "fault": ("Störung", "Störungen"),
     "battery": ("Batterie", "Batterien"),
     "weak_signal": ("schwacher Empfang", "schwacher Empfang"),
@@ -343,6 +344,7 @@ _ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
         "thermoctl nicht erreichbar",
         "thermoctl wieder erreichbar",
     ),
+    "control_stalled": ("alert", "Regelung steht", "Regelung läuft wieder"),
 }
 
 
