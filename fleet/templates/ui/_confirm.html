@@ -10,3 +10,8 @@ macros so the pages cannot drift apart in wording or markup.
 {% macro required() -%}
 <span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span>
 {%- endmacro %}
+
+{# Where the pilot mode is switched; a link only for those who may open that form. #}
+{% macro pilot_place(apartment_id, permissions) -%}
+{% if "inventory.manage" in permissions %}<a class="inline-link" href="/ui/inventory/apartments/{{ apartment_id | urlpath }}/edit">Einrichtung → Wohnung bearbeiten</a>{% else %}Einrichtung → Wohnung bearbeiten{% endif %}
+{%- endmacro %}

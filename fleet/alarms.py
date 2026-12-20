@@ -72,6 +72,8 @@ from typing import Literal, Protocol
 import httpx
 
 from fleet.storage import AlarmRecord, Storage, naive_utc
+from fleet.ui_format import format_local_datetime
+from protocol import Heartbeat
 
 logger = logging.getLogger(__name__)
 
@@ -82,11 +84,15 @@ logger = logging.getLogger(__name__)
 # other reason to know.
 ABSENCE_THRESHOLD = timedelta(minutes=6)
 
+# Section 8 "control stalled": older than three control cycles. The heartbeat
+# does not carry the cycle length; 60 s is thermoctl's default.
+STALLED_AFTER = 3 * timedelta(seconds=60)
+
 
 class AlarmKind(StrEnum):
     """Closed enum, section 8's alarm-rule table -- built so far: "apartment
-    not reporting" and "thermoctl not responding". The other seven
-    (control stalled, fault open, battery low,
+    not reporting", "thermoctl not responding" and "control stalled". The
+    other six (fault open, battery low,
     signal quality dropping, version gap, disk full, clock drift) are
     separate future work -- adding a value here without also building its
     check function would be exactly the kind of silent gap this project's
@@ -106,6 +112,7 @@ class AlarmKind(StrEnum):
 
     NOT_REPORTING = "not_reporting"
     THERMOCTL_UNREACHABLE = "thermoctl_unreachable"
+    CONTROL_STALLED = "control_stalled"
     UI_ACCOUNT_LOCKED = "ui_account_locked"
 
 
@@ -118,6 +125,44 @@ class Urgency(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"
+
+
+CONTROL_STALLED_NEXT_STEP = (
+    "Die Heizung wird gerade nicht mehr geregelt. Bitte prüfen, ob sie in der Wohnung "
+    "warm wird, und die Basisstation einmal kurz vom Strom trennen."
+)
+
+_MAIL_TEXTS: dict[str, tuple[str, str, str]] = {
+    "not_reporting": (
+        "Wohnung meldet sich nicht",
+        "Wohnung meldet sich wieder",
+        "Bitte vor Ort Strom und Netzwerk der Basisstation prüfen.",
+    ),
+    "thermoctl_unreachable": (
+        "thermoctl nicht erreichbar",
+        "thermoctl wieder erreichbar",
+        "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
+        "Bitte prüfen, ob thermoctl auf der Basisstation läuft.",
+    ),
+    "control_stalled": ("Regelung steht", "Regelung läuft wieder", CONTROL_STALLED_NEXT_STEP),
+}
+
+_URGENCY_TEXTS = {"high": "hoch", "medium": "mittel", "low": "niedrig"}
+
+
+def control_stalled(heartbeat: Heartbeat) -> bool | None:
+    """Whether the last control decision in this heartbeat is too old, `None`
+    if the heartbeat cannot tell. Both times are the base station's own
+    clock, so a clock drift against the fleet does not matter. Right after a
+    boot the last decision predates the outage and says nothing yet."""
+
+    decision = heartbeat.control.last_decision if heartbeat.control else None
+    if not heartbeat.thermoctl.reachable or decision is None:
+        return None
+    uptime = heartbeat.system.uptime_s
+    if uptime is not None and timedelta(seconds=uptime) <= STALLED_AFTER:
+        return None
+    return _as_utc(heartbeat.sent_at) - _as_utc(decision) > STALLED_AFTER
 
 
 @dataclass(frozen=True)
@@ -290,12 +335,25 @@ class SmtpNotifier:
         self._config = config
 
     def notify(self, notification: AlarmNotification) -> None:
-        subject_event = "ALARM" if notification.event == "raised" else "ALL-CLEAR"
-        subject = (
-            f"[thermoctl-fleet] {subject_event}: {notification.kind.value} "
-            f"for {notification.apartment_id}"
+        raised, cleared, next_step = _MAIL_TEXTS[notification.kind.value]
+        is_raise = notification.event == "raised"
+        event_text, headline = ("Alarm", raised) if is_raise else ("Entwarnung", cleared)
+        lines = [
+            f"{headline}.",
+            "",
+            f"Wohnung: {notification.apartment_id}",
+            f"Dringlichkeit: {_URGENCY_TEXTS[notification.urgency.value]}",
+            f"Seit: {format_local_datetime(notification.raised_at)}",
+        ]
+        if notification.cleared_at is not None:
+            lines.append(f"Beendet: {format_local_datetime(notification.cleared_at)}")
+        if is_raise:
+            lines += ["", next_step]
+        message = self._build_message(
+            f"[thermoctl-fleet] {event_text}: {headline} – {notification.apartment_id}", {}
         )
-        self._send(self._build_message(subject, _payload_dict(notification)))
+        message.set_content("\n".join(lines))
+        self._send(message)
 
     def notify_raw(self, subject: str, payload: Mapping[str, str]) -> None:
         refused = self._send(self._build_message(subject, payload))
@@ -698,7 +756,7 @@ def check_absence_alarms(
         else:
             _handle_present(storage, notifiers, latest_alarm, is_open, received_at, now_naive)
             if received_at >= assigned_at:
-                _check_thermoctl(storage, notifiers, apartment_id, received_at, now_naive)
+                _check_latest_heartbeat(storage, notifiers, apartment_id, received_at, now_naive)
 
 
 def _end_alarms(
@@ -710,7 +768,11 @@ def _end_alarms(
     """Ends the open alarms of an apartment that is out of operation, with the
     all-clear section 8 asks for (retried like any other all-clear)."""
 
-    for kind in (AlarmKind.NOT_REPORTING, AlarmKind.THERMOCTL_UNREACHABLE):
+    for kind in (
+        AlarmKind.NOT_REPORTING,
+        AlarmKind.THERMOCTL_UNREACHABLE,
+        AlarmKind.CONTROL_STALLED,
+    ):
         alarm = storage.get_latest_alarm(apartment_id, kind.value)
         if alarm is None:
             continue
@@ -722,29 +784,33 @@ def _end_alarms(
             _notify_clear(storage, notifiers, alarm, alarm.cleared_at)
 
 
-def _check_thermoctl(
+def _check_latest_heartbeat(
     storage: Storage,
     notifiers: Sequence[Notifier],
     apartment_id: str,
     received_at: datetime,
     now_naive: datetime,
 ) -> None:
-    """Section 8, "thermoctl not responding": the agent says in its heartbeat
-    that it cannot reach thermoctl. Only judged while the apartment reports --
-    a silent one says nothing new about thermoctl, so an open alarm stays."""
+    """Section 8, "thermoctl not responding" and "control stalled": both are
+    read from the newest heartbeat, and only while the apartment reports -- a
+    silent one says nothing new, so an open alarm stays."""
 
     latest = storage.get_latest_heartbeat(apartment_id)
     if latest is None:  # newest row no longer validates: nothing to judge
         return
-    alarm = storage.get_latest_alarm(apartment_id, AlarmKind.THERMOCTL_UNREACHABLE.value)
-    is_open = alarm is not None and alarm.cleared_at is None
-    if not latest.heartbeat.thermoctl.reachable:
-        _handle_absent(
-            storage, notifiers, apartment_id, AlarmKind.THERMOCTL_UNREACHABLE,
-            alarm, is_open, now_naive,
-        )
-    else:
-        _handle_present(storage, notifiers, alarm, is_open, received_at, now_naive)
+    checks = (
+        (AlarmKind.THERMOCTL_UNREACHABLE, not latest.heartbeat.thermoctl.reachable),
+        (AlarmKind.CONTROL_STALLED, control_stalled(latest.heartbeat)),
+    )
+    for kind, is_bad in checks:
+        if is_bad is None:  # cannot tell: neither alarm nor all-clear
+            continue
+        alarm = storage.get_latest_alarm(apartment_id, kind.value)
+        is_open = alarm is not None and alarm.cleared_at is None
+        if is_bad:
+            _handle_absent(storage, notifiers, apartment_id, kind, alarm, is_open, now_naive)
+        else:
+            _handle_present(storage, notifiers, alarm, is_open, received_at, now_naive)
 
 
 def _handle_absent(

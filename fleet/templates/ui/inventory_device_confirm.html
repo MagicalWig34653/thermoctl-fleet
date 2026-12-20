@@ -18,7 +18,7 @@
 {% endif %}
 
 {% if rows %}
-<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Er steht an der Basisstation (Bildschirm und Tastatur) im Konsolenmenü unter „View logs“, dann „Agent“, oder in <code>/var/lib/thermoctl-agent/registration_status</code>. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
+<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Sie lesen ihn an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“, dann „Agent“ wählen. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
 {% for row in rows %}
 <article class="inventory-property panel">
     <h2>{{ row.device_id }} ({{ row.model }})</h2>

@@ -27,14 +27,14 @@
     <pre class="inventory-code">{{ registration_file_json }}</pre>
     <button type="button" class="button small copy-button" data-copy="{{ registration_file_json }}" aria-label="Inhalt der Datei kopieren">Kopieren</button>
     {% else %}
-    <p class="error" role="alert">
-        FLEET_PUBLIC_URL und/oder FLEET_CERT_FINGERPRINT sind nicht gesetzt – der
-        vollständige Inhalt für <code>agent-registration.json</code> kann hier
-        nicht angezeigt werden. Bitte diese Einstellungen mit
-        <code>deploy/swarm/settings.sh</code> eintragen und danach das Gerät erneut
-        vorbereiten; oder Adresse, Fingerabdruck und den Registrierungscode von Hand
-        in die Datei schreiben.
-    </p>
+    <div class="notice error" role="alert">{{ icons.icon("alert") }}<div>
+        <b>Adresse oder Zertifikats-Fingerabdruck dieses Servers fehlen.</b>
+        <p>Deshalb kann die Datei hier nicht fertig angezeigt werden.
+        {% if "settings.manage" in ui_session.permissions %}Tragen Sie beides unter
+        <a class="inline-link" href="/ui/settings#settings-1">Einstellungen → Adresse und Proxy</a> ein{% else %}Bitten Sie eine Person mit Zugriff auf die Einstellungen, beides unter
+        Einstellungen → Adresse und Proxy einzutragen{% endif %} und
+        <a class="inline-link" href="/ui/inventory/devices/{{ device_id | urlpath }}/prepare">bereiten Sie das Gerät danach erneut vor</a>.</p>
+    </div></div>
     {% endif %}
 </section>
 

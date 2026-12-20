@@ -9,6 +9,22 @@ Tests: `tests/test_ui_checklist_fixes.py`, `tests/test_ui_checklist_fixes_browse
 Offen (bestand schon): Auf der Rollout-Seite steht vor Rückmeldungen „Technischer Hinweis (Agent):“, auch wenn die
 Cloud den Text erzeugt hat.
 
+## 2026-12-19: Alarmregel „Regelung steht“ (Karte B6895EC3, erster Teil)
+
+Ist die letzte Regelentscheidung älter als 3 Minuten, gibt es einen Alarm (hoch) und danach eine Entwarnung; die
+Wohnung steht auf „Regelung steht“ (Übersicht, Wohnungen, Aufgaben, Wohnungsseite). Alarm-Mails sind jetzt für alle
+Alarme deutsch. Offen auf derselben Karte: Störung offen > 2 h, Batterie, Signal, Versionsabstand, Platte voll,
+Uhrabweichung. Offen außerdem: der Herzschlag nennt die Zykluslänge nicht (thermoctl erlaubt 5 bis 3600 s),
+gerechnet wird mit den 60 s Standard. Tests: `tests/test_control_stalled.py`.
+
+## 2026-12-19: Klartext statt Technikjargon in der Oberfläche (Karte 002C3792)
+
+„Basisstation vorbereitet“ verweist auf Einstellungen → Adresse und Proxy, Zuordnen und „Wohnung bearbeiten“ ohne Pfad
+und Befehlsnamen, Update-Hinweise verweisen auf Einrichtung → Wohnung bearbeiten, bekannte Ablehnungen der
+Basisstation sind übersetzt. Zigbee-Netzkarte: keine Variable mehr in der Oberfläche, Link auf `docs/EINRICHTUNG.md`;
+eine ausgefallene Basisstation gilt dort nicht mehr als „meldet sich“. Tests: `tests/test_ui_plain_wording.py`.
+Offen: Weitere Stellen mit „Agent“ (Kasten „Warum unbekannt?“, Anmeldung beim ersten Start, „Agent neu starten“).
+
 ## 2026-12-19: Außer Betrieb alarmiert nicht mehr (Karte BB17D150)
 
 Eine Wohnung mit Zustand „Außer Betrieb“ oder ohne offene Geräte-Zuordnung löst keinen Alarm aus, offene Alarme
@@ -298,7 +314,6 @@ einer nicht leeren Vorgabe aus der Serverumgebung bleiben in der Oberfläche ges
 „Mein Konto“ bündelt Profil, Passkeys, Authenticator-App, Passwort und angemeldete Geräte. Eine
 erneute Bestätigung gilt fünf Minuten pro Gerät. Passwortwechsel beendet alle Sitzungen.
 Bei einem neuen Authenticator-Schlüssel bleibt der alte bis zum erfolgreich bestätigten Code aktiv.
-
 
 Last updated: 2026-12-11.
 

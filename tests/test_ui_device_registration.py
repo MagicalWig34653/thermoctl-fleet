@@ -317,7 +317,7 @@ def test_prepare_submit_without_fleet_env_vars_shows_a_hint(
     )
 
     assert response.status_code == 200
-    assert "FLEET_PUBLIC_URL" in response.text
+    assert "Einstellungen → Adresse und Proxy" in response.text
     assert "agent-registration.json" in response.text
 
 

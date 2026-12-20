@@ -98,7 +98,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from fleet.alarms import ABSENCE_THRESHOLD, AlarmKind
+from fleet.alarms import ABSENCE_THRESHOLD, AlarmKind, control_stalled
 from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import (
     AlarmRecord,
@@ -162,6 +162,7 @@ MAX_HISTORY_DAYS = 14
 ALARM_KIND_LABELS: dict[str, str] = {
     AlarmKind.NOT_REPORTING.value: "Meldet sich nicht",
     AlarmKind.THERMOCTL_UNREACHABLE.value: "thermoctl nicht erreichbar",
+    AlarmKind.CONTROL_STALLED.value: "Regelung steht",
 }
 
 # "Sonstige Meldung" (section 18.1/22.1: an unknown event-key prefix, or the
@@ -1142,6 +1143,7 @@ def _detail_status(
     open_fault_count: int,
     outdated: bool,
     thermoctl_unreachable: bool = False,
+    stalled: bool = False,
     inactive: str | None = None,
 ) -> tuple[str, str, str | None]:
     """Status key plus its already-rendered label/next-step text (all from
@@ -1152,6 +1154,7 @@ def _detail_status(
         has_open_alarm=has_open_alarm,
         never_reported=never_reported,
         thermoctl_unreachable=thermoctl_unreachable,
+        stalled=stalled,
         open_fault_count=open_fault_count,
         outdated=outdated,
     )
@@ -1374,6 +1377,7 @@ def build_apartment_detail(
         open_fault_count=len(open_faults),
         outdated=latest.outdated,
         thermoctl_unreachable=not heartbeat.thermoctl.reachable,
+        stalled=control_stalled(heartbeat) is True,
     )
     return ApartmentDetail(
         apartment_id=apartment_id,

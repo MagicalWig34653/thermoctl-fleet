@@ -215,12 +215,13 @@ apartment page says
 "Zigbee-Netz" page lists the apartment under "Ohne Netzkarte": not graded as
 weak, medium or good (that page grades by the map's LQI only), with just the raw
 value of the earlier measure (0 to 100) next to it. Both texts name the same two causes and the same
-next step:
+next step (the UI links to docs/EINRICHTUNG.md, "Zigbee-Netzkarte einschalten"):
 
 1. The map is not switched on at the gateway: set
    `THERMOCTL_FLEET_ZIGBEE_SNAPSHOT=/data/zigbee-topology.json` in the thermoctl
    container of the gateway (`/data` in the container is the gateway's
-   `/var/lib/thermoctl`) and restart that container.
+   `/var/lib/thermoctl`) and recreate that container (a restart does not apply it;
+   commands in `docs/EINRICHTUNG.md`).
 2. The first hourly scan is still pending: thermoctl writes the file after its
    next Zigbee scan, and the agent forwards it within 120 seconds. Allow
    up to an hour before looking for another cause.
