@@ -120,7 +120,7 @@ def test_rollout_page_names_apartments_also_in_the_stop_reason(
         assert f"Wohnung {LABEL}: Zeitüberschreitung." in page, path
         assert f"&#39;{APARTMENT}&#39;" not in page, path
     detail = client.get(f"/ui/rollouts/{rollout_id}").text
-    assert f"<strong>{LABEL}</strong></a><small>{APARTMENT}</small>" in detail
+    assert f"<strong>{LABEL}</strong></a><small>Lindenhaus · {APARTMENT}</small>" in detail
 
 
 def test_unknown_rollout_is_not_found(
@@ -248,3 +248,83 @@ def test_a_station_that_is_back_is_no_longer_shown_as_silent(
 )
 def test_the_word_wohnung_is_not_doubled(label: str, phrase: str) -> None:
     assert apartment_phrase(label) == phrase
+
+
+def test_a_rejected_confirmation_keeps_what_was_chosen(
+    client, storage, password, totp_secret, user_id
+) -> None:
+    _register_device(storage)
+    _apartment(storage)
+    _prepare_and_report(storage)
+    csrf = _sign_in(client, password, totp_secret)
+    fresh = client.get("/ui/inventory/devices/confirm").text
+    assert '<option value="" selected disabled>Bitte wählen</option>' in fresh
+
+    page = _confirm(client, csrf, "wrong").text
+
+    assert f'<option value="{APARTMENT}" selected>' in page
+    assert 'name="reason" required value="Erstinstallation"' in page
+
+
+def test_the_apartment_choice_and_the_removal_page_name_the_apartment_first(
+    client, storage, password, totp_secret, user_id
+) -> None:
+    _register_device(storage)
+    _apartment(storage)
+    _prepare_and_report(storage)
+    _register_device(storage, "sn-2")
+    _sign_in(client, password, totp_secret)
+
+    choice = client.get("/ui/inventory/devices/confirm").text
+    assert f">{LABEL} (Lindenhaus) · {APARTMENT}</option>" in choice
+
+    assign_device(storage, "sn-2", APARTMENT)
+    removal = client.get(f"/ui/inventory/apartments/{APARTMENT}/replace-device").text
+    assert f"Gerät ausbauen/tauschen: Wohnung {LABEL} (Lindenhaus)</h2>" in removal
+    assert "Verifizierungscode" not in removal
+
+    edit = client.get(f"/ui/inventory/apartments/{APARTMENT}/edit").text
+    assert f"Wohnung {LABEL} (Lindenhaus) bearbeiten</h2>" in edit
+
+
+@pytest.mark.parametrize(
+    ("device_filter", "heading"),
+    [
+        (None, "Basisstationen im Bestand"),
+        ("in_storage", "Im Lager"),
+        ("faulty", "Defekt"),
+        ("decommissioned", "Außer Dienst"),
+    ],
+)
+def test_each_stock_filter_has_its_own_heading_and_is_marked(
+    client, storage, password, totp_secret, user_id, device_filter: str | None, heading: str
+) -> None:
+    _sign_in(client, password, totp_secret)
+    query = f"&filter={device_filter}" if device_filter else ""
+    page = client.get(f"/ui/inventory?bereich=basisstationen{query}").text
+
+    assert f'<h2 id="inventory-devices-heading">{heading}</h2>' in page
+    nav = page.split('class="inventory-filters"')[1].split("</nav>")[0]
+    assert nav.count('aria-current="page"') == 1
+    assert ">Alle</a>" not in nav
+
+
+def test_not_found_shows_no_status_code(
+    client, storage, password, totp_secret, user_id
+) -> None:
+    _sign_in(client, password, totp_secret)
+    page = client.get("/ui/rollouts/does-not-exist", headers=HTML).text
+
+    assert "404" not in page.split("<main")[1].split("</main>")[0]
+
+
+def test_rollout_table_names_the_building(
+    client, storage, password, totp_secret, user_id
+) -> None:
+    _apartment(storage)
+    rollout_id = _rollout(storage)
+    _sign_in(client, password, totp_secret)
+
+    detail = client.get(f"/ui/rollouts/{rollout_id}").text
+
+    assert f"<small>Lindenhaus · {APARTMENT}</small>" in detail

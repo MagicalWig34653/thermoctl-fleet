@@ -193,6 +193,7 @@ def build_rollout_list(storage: Storage) -> list[RolloutListEntry]:
 class RolloutApartmentDisplay:
     apartment_id: str
     label: str
+    property_name: str | None
     position: int
     is_pilot: bool
     status: str
@@ -204,11 +205,12 @@ class RolloutApartmentDisplay:
 
 
 def _apartment_display(
-    record: RolloutApartmentRecord, labels: dict[str, str]
+    record: RolloutApartmentRecord, labels: dict[str, str], properties: dict[str, str]
 ) -> RolloutApartmentDisplay:
     return RolloutApartmentDisplay(
         apartment_id=record.apartment_id,
         label=labels.get(record.apartment_id) or record.apartment_id,
+        property_name=properties.get(record.apartment_id),
         position=record.position,
         is_pilot=record.is_pilot,
         status=record.status,
@@ -245,8 +247,14 @@ def build_rollout_detail(storage: Storage, rollout_id: str) -> RolloutDetail | N
     rollout = storage.get_rollout(rollout_id)
     if rollout is None:
         return None
-    labels = {apartment.id: apartment.label for apartment in storage.list_apartments()}
-    apartments = [_apartment_display(a, labels) for a in storage.rollout_apartments(rollout_id)]
+    records = storage.list_apartments()
+    labels = {apartment.id: apartment.label for apartment in records}
+    buildings = {property_.id: property_.name for property_ in storage.list_properties()}
+    properties = {a.id: buildings[a.property_id] for a in records if a.property_id in buildings}
+    apartments = [
+        _apartment_display(a, labels, properties)
+        for a in storage.rollout_apartments(rollout_id)
+    ]
     return RolloutDetail(
         rollout_id=rollout.id,
         service=rollout.service,

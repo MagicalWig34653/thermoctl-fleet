@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-20: Nacharbeit nach Abnahme (Karte DAAB0A00)
+
+„Registrierung bestätigen“ behält nach einer Ablehnung Wohnung, Grund und Häkchen; ohne Auswahl steht „Bitte wählen“.
+Wohnungen heißen dort, beim Ausbauen, beim Bearbeiten und im Rollout zuerst beim Namen, mit Haus. Lagerfilter
+„Bestand“, „Im Lager“, „Defekt“, „Außer Dienst“, jeder mit eigener Überschrift. „Nicht gefunden“ ohne Statuscode.
+
 ## 2026-12-20: Kleinigkeiten aus der Ablaufliste (Karte DAAB0A00)
 
 Erfolgsmeldung nach Zuordnen, Ausbauen und Bearbeiten mit dem Wohnungsnamen; Rollout-Seite mit Namen (Kennung klein

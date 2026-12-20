@@ -19,6 +19,7 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Entscheidung: Die Liste „Basisstationen im Lager“ lässt ausgemusterte Geräte weg; ein eigener Filter „Außer Dienst“
   zeigt sie.
 - Grund: Sie sind kein Bestand, dürfen aber nicht spurlos verschwinden.
+- Nachtrag (Abnahme): Der Filter ohne Einschränkung heißt „Bestand“ statt „Alle“, weil er ausgemusterte Geräte nicht zeigt.
 
 ## 2026-12-20: Ein vorbereitetes Gerät bekommt ohne Umweg einen neuen Code (Karte 002C3792)
 
