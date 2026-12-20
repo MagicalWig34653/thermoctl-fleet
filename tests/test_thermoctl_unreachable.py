@@ -176,9 +176,8 @@ def test_each_disorder_has_one_term_one_symbol_and_is_not_counted_reachable(
     _save(storage, False, now - timedelta(seconds=30))
     tiles = build_house_overview(storage, now)
 
-    metrics = build_metrics(tiles, [], {"alarm": 2, "unreachable": 1}, {}, now)
+    metrics = build_metrics(tiles, [], {}, now)
     item = _tile_item(tiles[0])
 
     assert (metrics.reachable_count, metrics.reachable_ok) == (0, False)
-    assert metrics.attention_foot == "2 melden sich nicht · 1 Heizungssteuerung nicht erreichbar"
     assert item.icon == "unplug"

@@ -6,6 +6,14 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-20: Jede Sache einmal auf Übersicht und Wohnungsseite (Karte 93E655F3)
+
+- Entscheidung: Keine Summen-Kennzahl neben „Hier braucht es Sie“. Aufgabenkarten auf der Übersicht zeigen nur, was
+  und wo (`InboxItem.detail` erscheint auf „Aufgaben“). Der Kasten oben auf der Wohnungsseite entfällt nur für
+  „Störung“; bei „Meldet sich nicht“, „Regelung steht“, veraltet oder außer Betrieb bleibt er, dort steht der nächste
+  Schritt sonst nicht. Auf einer Spalte (Handy) steht der Störungs-Abschnitt bei offener Störung zuerst.
+- Grund: Lino hat die Skizze angenommen (Review E8E86E2E); ohne Kasten läge „Was tun?“ am Handy unter dem Verlauf.
+
 ## 2026-12-20: Drei Alltagsbegriffe in der Oberfläche (Karte 5295138B)
 
 - Entscheidung: „Programm auf der Basisstation“ (Agent), „Statusmeldung“ (Herzschlag), „Speicherchip“ (eMMC). Vergangene

@@ -146,11 +146,11 @@ def test_account_and_server_settings_in_browser(
         _login(
             page, instance.url, instance.username, instance.password, instance.totp, previous=True
         )
-        notice = page.get_by_text("Alarme gehen noch nirgends hin.")
+        notice = page.get_by_text("Keine Alarm-Mail eingerichtet.")
         expect(notice).to_be_visible()
-        expect(page.get_by_role("link", name="Einstellungen, Benachrichtigungen")).to_be_visible()
+        expect(page.get_by_role("link", name="Benachrichtigungen einrichten")).to_be_visible()
         assert "settings.sh" not in page.content()
-        decoration = page.get_by_role("link", name="Einstellungen, Benachrichtigungen").evaluate(
+        decoration = page.get_by_role("link", name="Benachrichtigungen einrichten").evaluate(
             "node => getComputedStyle(node).textDecorationLine"
         )
         assert decoration == "underline"

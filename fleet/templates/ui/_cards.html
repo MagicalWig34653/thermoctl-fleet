@@ -9,15 +9,16 @@ caller's imports.
 
 {# One "Hier braucht es Sie" / Aufgaben card for an `InboxItem`
    (fleet.ui_overview). The whole card is one link to the place the action
-   lives -- no state-changing form is cloned here (see ui_overview's note). #}
-{% macro issue_card(item) -%}
+   lives -- no state-changing form is cloned here (see ui_overview's note).
+   `detailed` adds `item.detail`; the Übersicht leaves it off. #}
+{% macro issue_card(item, detailed=false) -%}
 <a class="issue" href="{{ item.action_href }}">
     <div class="issue-top">
         <span class="issue-symbol{% if item.warn %} warn{% endif %}">{{ icons.icon(item.icon) }}</span>
         {% if item.since_text %}<span class="issue-when">{{ item.since_text }}</span>{% endif %}
     </div>
     <h3>{{ item.title }}</h3>
-    <p>{{ item.subtitle }}</p>
+    <p>{{ item.subtitle }}{% if detailed and item.detail %} – {{ item.detail }}{% endif %}</p>
     {% if item.stale_hint %}<p>{{ item.stale_hint }}</p>{% endif %}
     <div class="issue-bottom"><span>{{ item.action_label }}</span>{{ icons.icon("arrow") }}</div>
 </a>

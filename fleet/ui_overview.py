@@ -142,6 +142,8 @@ class InboxItem:
     warn: bool = False
     # The apartment the row is about (None for a rollout row).
     apartment_id: str | None = None
+    # The long part of the card, shown on the task page only.
+    detail: str | None = None
 
 
 @dataclass(frozen=True)
@@ -263,8 +265,8 @@ def _update_item(task: UpdateTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_UPDATE,
         title="Veraltete Protokollversion",
-        subtitle=(
-            f"{names.get(task.apartment_id, task.apartment_id)} – "
+        subtitle=names.get(task.apartment_id, task.apartment_id),
+        detail=(
             f"Programm auf der Basisstation {task.agent_version}, "
             f"thermoctl {task.thermoctl_version or 'unbekannt'}"
         ),
@@ -282,7 +284,8 @@ def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxIte
     return InboxItem(
         kind=_KIND_STORAGE_WEAR,
         title=task.title,
-        subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.summary}",
+        subtitle=names.get(task.apartment_id, task.apartment_id),
+        detail=task.summary,
         apartment_id=task.apartment_id,
         since_text=None,
         action_label="Ansehen",
@@ -361,7 +364,7 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
         property_groups=property_groups,
         apartment_count=len(tiles),
         metrics=build_metrics(
-            tiles, property_groups, kind_counts, storage.latest_backup_at_by_apartment(), now
+            tiles, property_groups, storage.latest_backup_at_by_apartment(), now
         ),
         kind_counts=kind_counts,
         buildings=build_building_cards(property_groups, inbox),

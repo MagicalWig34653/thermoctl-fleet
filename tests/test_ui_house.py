@@ -760,7 +760,7 @@ def test_house_view_with_no_apartments_shows_the_empty_state(
 
 # -- The overview says when no alarm can go anywhere (card F7C96276, M5) ----------
 
-_ALARMS_NOWHERE = "Alarme gehen noch nirgends hin"
+_ALARMS_NOWHERE = "Keine Alarm-Mail eingerichtet"
 
 
 def test_overview_warns_that_alarms_go_nowhere_without_a_channel(

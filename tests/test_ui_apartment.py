@@ -1611,7 +1611,7 @@ def test_short_and_empty_lists_have_no_paging_hint_and_keep_the_empty_state(
     _login(client, password, totp_secret)
 
     empty = client.get(f"/ui/apartments/{APARTMENT}").text
-    assert "Keine Alarme." in empty
+    assert "Keine Alarme" in empty
     assert "Keine vergangenen Meldungen im gewählten Zeitraum." in empty
     assert "Zeige die letzten" not in empty and "Ältere anzeigen" not in empty
 

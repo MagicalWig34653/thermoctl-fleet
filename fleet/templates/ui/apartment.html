@@ -84,7 +84,9 @@
 {% if active_tab == "ueberblick" %}
 {% if topology and detail.never_reported and tone != "gray" %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
-{% elif detail.status != "ok" and detail.next_step_text %}
+{% elif detail.status not in ("ok", "fault") and detail.next_step_text %}
+{# No box for "fault": the Störungen panel below already shows each one with
+   its advice and button. #}
 <div class="notice{% if tone == 'error' %} error{% elif tone == 'gray' %} gray{% endif %}">
     {{ icons.icon({"unreachable": "unplug", "alarm": "offline"}.get(detail.status, "alert")) }}
     <div>
@@ -133,7 +135,7 @@
     {% endif %}
 </section>
 
-<section class="panel" aria-labelledby="faults-heading">
+<section class="panel{% if detail.open_faults %} has-open-faults{% endif %}" aria-labelledby="faults-heading">
     <h2 id="faults-heading">Störungen</h2>
     <h3 class="sub-head">Offen</h3>
     {% if detail.open_faults %}
@@ -225,9 +227,9 @@
     {% endif %}
 </section>
 
-<section class="panel panel-wide" aria-labelledby="alarms-heading">
-    <h2 id="alarms-heading">Alarme</h2>
+<section class="panel panel-wide{% if not detail.alarms %} panel-line{% endif %}" aria-labelledby="alarms-heading">
     {% if detail.alarms %}
+    <h2 id="alarms-heading">Alarme</h2>
     {{ list_paging(detail, "alarms") }}
     {% for alarm in detail.alarms %}
     <div class="list-row">
@@ -236,7 +238,7 @@
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("check") }}<p>Keine Alarme.</p></div>
+    <h2 id="alarms-heading">{{ icons.icon("check") }}Keine Alarme</h2>
     {% endif %}
 </section>
 {% if not topology and not out_of_operation %}

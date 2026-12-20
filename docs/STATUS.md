@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-20: Übersicht und Wohnungsseite ruhiger (Karte 93E655F3)
+
+Übersicht: drei Kennzahlen statt vier („Handlungsbedarf“ entfällt), Aufgabenkarten ohne die langen Einzelheiten (die
+stehen weiter unter „Aufgaben“ und auf der Zielseite), Hinweis zur fehlenden Alarm-Mail kürzer. Wohnungsseite: kein
+Kasten mehr für „Störung“, „Keine Alarme“ als eine Zeile, auf dem Handy steht eine offene Störung zuerst. Tests:
+`tests/test_ui_calm_pages.py`, `tests/test_ui_calm_pages_browser.py`.
+
 ## 2026-12-20: Alltagswörter statt „Agent“ und „Herzschlag“ (Karte 5295138B)
 
 Die Oberfläche sagt „Programm auf der Basisstation“, „Statusmeldung“ und „Speicherchip“; vergangene Störungen zeigen den
