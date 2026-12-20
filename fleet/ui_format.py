@@ -166,6 +166,28 @@ _KNOWN_REASON_PREFIXES: dict[str, str] = {
     "outdoor temperature could not be read": (
         "Die Außentemperatur ließ sich nicht lesen."
     ),
+    # Command results of agents that are not updated yet (card 5295138B).
+    "Herzschlag-Versand ": (
+        "Der Versand der Statusmeldung ist auf diesem Gerät nicht eingerichtet."
+    ),
+    "Herzschlag nicht zugestellt": (
+        "Die Statusmeldung wurde nicht zugestellt; sie wird nachgeliefert."
+    ),
+    "agent_restart abgelehnt: Watchdog-Zustand unbekannt": (
+        "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt."
+    ),
+    "agent_restart abgelehnt: ein Agent-Swap": (
+        "Neustart abgelehnt: Ein Programmwechsel ist noch nicht abgeschlossen."
+    ),
+    "agent_restart abgelehnt: die Sperre": (
+        "Neustart abgelehnt: Ein Programmwechsel oder eine Sicherung läuft noch."
+    ),
+    "backup_now abgelehnt: keine Backup-Konfiguration": (
+        "Sicherung abgelehnt: Auf der Basisstation ist keine Sicherung eingerichtet."
+    ),
+    "diagnostic_bundle abgelehnt: keine Backup-Konfiguration": (
+        "Diagnosepaket abgelehnt: Auf der Basisstation ist keine Sicherung eingerichtet."
+    ),
 }
 
 
@@ -174,6 +196,12 @@ def _translate_reason(reason: str) -> str | None:
         if reason.startswith(prefix):
             return translated
     return _KNOWN_REASON_TRANSLATIONS.get(reason)
+
+
+def plain_command_text(raw: str) -> str:
+    """A command's result text, with an older agent's wording replaced."""
+
+    return _translate_reason(raw) or raw
 
 
 def format_technical_reason(raw: str) -> str:
@@ -207,5 +235,6 @@ __all__ = [
     "format_stand",
     "format_technical_reason",
     "naive_utc",
+    "plain_command_text",
     "relative_duration",
 ]

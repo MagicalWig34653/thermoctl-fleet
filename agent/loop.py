@@ -1228,8 +1228,10 @@ def receive_commands(
     )
 
 
-_REPORT_NOW_NOT_CONFIGURED = "Herzschlag-Versand ist auf diesem Gerät nicht eingerichtet."
-_REPORT_NOW_NOT_DELIVERED = "Herzschlag nicht zugestellt; er wird nachgeliefert."
+_REPORT_NOW_NOT_CONFIGURED = (
+    "Der Versand der Statusmeldung ist auf diesem Gerät nicht eingerichtet."
+)
+_REPORT_NOW_NOT_DELIVERED = "Die Statusmeldung wurde nicht zugestellt; sie wird nachgeliefert."
 
 
 def _handle_report_now(command: Command, ctx: ExecutionContext) -> _HandlerResult:
@@ -1397,8 +1399,8 @@ def _handle_diagnostic_bundle(command: Command, ctx: ExecutionContext) -> _Handl
         return _HandlerResult(
             successful=False,
             error_text=(
-                "diagnostic_bundle abgelehnt: keine Backup-Konfiguration "
-                "(fehlende CLI-Argumente für 'python -m agent run', siehe --help)."
+                "Diagnosepaket abgelehnt: Auf der Basisstation ist keine Sicherung "
+                "eingerichtet."
             ),
         )
     if ctx.client is None:
@@ -1476,8 +1478,7 @@ def _handle_backup_now(command: Command, ctx: ExecutionContext) -> _HandlerResul
         return _HandlerResult(
             successful=False,
             error_text=(
-                "backup_now abgelehnt: keine Backup-Konfiguration (fehlende "
-                "CLI-Argumente für 'python -m agent run', siehe --help)."
+                "Sicherung abgelehnt: Auf der Basisstation ist keine Sicherung eingerichtet."
             ),
         )
 
@@ -1671,9 +1672,8 @@ def _handle_agent_restart(command: Command, ctx: ExecutionContext) -> _HandlerRe
         return _HandlerResult(
             successful=False,
             error_text=(
-                "agent_restart abgelehnt: Watchdog-Zustand unbekannt (Zustandsdatei "
-                "fehlt oder ist unvollständig) -- ein Selbst-Stopp kann nicht "
-                "gefahrlos als 'kein Swap offen' angenommen werden."
+                "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt (Zustandsdatei "
+                "fehlt oder ist unvollständig), ein Neustart wäre nicht sicher."
             ),
         )
     desired, proven = watchdog_state
@@ -1681,10 +1681,8 @@ def _handle_agent_restart(command: Command, ctx: ExecutionContext) -> _HandlerRe
         return _HandlerResult(
             successful=False,
             error_text=(
-                "agent_restart abgelehnt: ein Agent-Swap ist noch offen "
-                "(desired != proven) -- ein Selbst-Stopp jetzt wäre das "
-                "Swap-Signal des Watchdogs (Abschnitt 17, Schritt 3) und "
-                "würde einen laufenden Rollout stören."
+                "Neustart abgelehnt: Ein Programmwechsel ist noch nicht abgeschlossen; "
+                "ein Neustart jetzt würde ihn stören."
             ),
         )
 
@@ -1692,11 +1690,9 @@ def _handle_agent_restart(command: Command, ctx: ExecutionContext) -> _HandlerRe
         return _HandlerResult(
             successful=False,
             error_text=(
-                "agent_restart abgelehnt: die Sperre für Container-/Backup-"
-                f"Operationen wurde nicht innerhalb von "
-                f"{AGENT_RESTART_LOCK_TIMEOUT_S:.0f}s frei -- vermutlich läuft "
-                "gerade ein Desired-State-Swap oder ein Backup; ein Neustart "
-                "jetzt würde diesen unterbrechen."
+                "Neustart abgelehnt: Ein Programmwechsel oder eine Sicherung läuft noch "
+                f"(nach {AGENT_RESTART_LOCK_TIMEOUT_S:.0f} s nicht beendet); ein Neustart jetzt "
+                "würde sie unterbrechen."
             ),
         )
     # **Deliberately never released on this success path** (P5.4d): the

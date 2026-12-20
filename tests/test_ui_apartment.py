@@ -1692,7 +1692,7 @@ def test_is_apartment_silent_ignores_cleared_and_other_apartments(storage: Stora
         ),
         (
             {"medium": "sd", "written_bytes_since_boot": 5},
-            ["Datenträger", "Kein Speicherchip", "SD-Karte", "Schreibvolumen",
+            ["Datenträger", "Kein eingebauter Speicherchip", "SD-Karte", "Schreibvolumen",
              "Datenbereich", "Schreibvolumen und Füllstand"],
         ),
         (

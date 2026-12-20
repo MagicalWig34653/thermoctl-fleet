@@ -52,9 +52,9 @@ _LIGHT_TEXT: dict[WearLight, tuple[str, str, str]] = {
     ),
     WearLight.NOT_EMMC: (
         "gray",
-        "Kein Speicherchip",
-        "Diese Basisstation läuft nicht von einem Speicherchip. SD-Karten und SSDs melden keine "
-        "Verschleißwerte, Fleet sieht nur Schreibvolumen und Füllstand.",
+        "Kein eingebauter Speicherchip",
+        "Diese Basisstation läuft nicht von einem eingebauten Speicherchip. SD-Karten und SSDs "
+        "melden keine Verschleißwerte, Fleet sieht nur Schreibvolumen und Füllstand.",
     ),
     WearLight.NO_REPORT: (
         "gray",

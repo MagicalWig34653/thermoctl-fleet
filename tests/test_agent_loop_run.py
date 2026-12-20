@@ -420,7 +420,7 @@ def test_run_refuses_agent_restart_while_swap_pending_and_keeps_running(
         )
         assert restart_row is not None
         assert restart_row.successful is False
-        assert "desired != proven" in (restart_row.error_text or "")
+        assert "Programmwechsel ist noch nicht" in (restart_row.error_text or "")
 
         second_row = session.scalar(
             select(CommandRecord).where(CommandRecord.command_id == second_restart_command.id)

@@ -238,7 +238,7 @@ def test_backup_now_reports_honest_failure_when_unconfigured(tmp_path: Path) -> 
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "Backup-Konfiguration" in (outcome.result.error_text or "")
+    assert "keine Sicherung eingerichtet" in (outcome.result.error_text or "")
     assert outcome.exit_after_report is False
     assert command.id in state.executed_ids
 
@@ -262,7 +262,7 @@ def test_diagnostic_bundle_reports_honest_failure_when_unconfigured(tmp_path: Pa
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "Backup-Konfiguration" in (outcome.result.error_text or "")
+    assert "keine Sicherung eingerichtet" in (outcome.result.error_text or "")
     assert outcome.exit_after_report is False
     assert command.id in state.executed_ids
 
@@ -444,7 +444,7 @@ def test_agent_restart_refused_while_swap_pending(tmp_path: Path) -> None:
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "desired != proven" in (outcome.result.error_text or "")
+    assert "Programmwechsel ist noch nicht" in (outcome.result.error_text or "")
     assert outcome.exit_after_report is False
 
 
@@ -512,7 +512,7 @@ def test_agent_restart_refused_when_the_lock_cannot_be_acquired_in_time(
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "Sperre" in (outcome.result.error_text or "")
+    assert "läuft noch" in (outcome.result.error_text or "")
     assert outcome.exit_after_report is False
 
 

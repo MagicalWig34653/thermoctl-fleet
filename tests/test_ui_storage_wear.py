@@ -74,7 +74,12 @@ def test_green_emmc_with_projection() -> None:
         (_emmc(10, 1, 1), "red", "error", "Austausch planen"),
         (_emmc(1, 1, 3), "red", "error", "Austausch planen"),
         (_emmc(None, None, None), "no_values", "gray", "Keine Verschleißwerte"),
-        (StorageReport(medium=StorageMedium.SD), "not_emmc", "gray", "Kein Speicherchip"),
+        (
+            StorageReport(medium=StorageMedium.SD),
+            "not_emmc",
+            "gray",
+            "Kein eingebauter Speicherchip",
+        ),
         (None, "no_report", "gray", "Nicht gemeldet"),
     ],
 )
@@ -250,7 +255,7 @@ def test_inbox_entry_from_yellow_on(
         (_emmc(8, 1, 1), "Austausch vormerken", "warn"),
         (_emmc(1, 1, 3), "Austausch planen", "error"),
         (_emmc(None, None, None), "Keine Verschleißwerte", "gray"),
-        (StorageReport(medium=StorageMedium.OTHER), "Kein Speicherchip", "gray"),
+        (StorageReport(medium=StorageMedium.OTHER), "Kein eingebauter Speicherchip", "gray"),
         (None, "Nicht gemeldet", "gray"),
     ],
 )
@@ -437,7 +442,7 @@ def test_sd_card_with_a_finding_still_says_it_has_no_wear_values() -> None:
         _filled(StorageReport(medium=StorageMedium.SD), free=3), [], TODAY
     )
     assert display.state_label == "Datenbereich fast voll"
-    assert "nicht von einem Speicherchip" in display.explanation
+    assert "nicht von einem eingebauten Speicherchip" in display.explanation
 
 
 def test_the_rows_a_finding_points_at_carry_its_tone() -> None:

@@ -13,8 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
-from fleet.ui_format import format_technical_reason
+from fleet.ui_format import _KNOWN_REASON_PREFIXES, format_technical_reason
 from protocol import Event, Heartbeat
+from protocol.commands import CommandResult, CommandType
 from protocol.heartbeat import StorageMedium, StorageReport
 from tests.conftest import ensure_admin_role
 from tests.test_ui_desired_state import _valid_form
@@ -363,7 +364,8 @@ def test_rollout_pages_count_and_format_like_a_person(
 
 # -- Card 5295138B: no "Agent", "Herzschlag", "eMMC" or raw event keys -------------------
 
-INTERNAL_WORDS = re.compile(r"\bAgent(en)?\b|Herzschl|[Hh]eartbeat|eMMC")
+# "thermoctl-agent" is the real name of the container image and stays.
+INTERNAL_WORDS = re.compile(r"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC")
 # Served to AI assistants over MCP, never rendered for a person.
 NOT_UI = {"maintenance_mcp.py"}
 
@@ -406,7 +408,9 @@ def test_no_ui_source_names_internal_parts() -> None:
         if path.name not in NOT_UI
         for value in _string_literals(path)
         # A sentence or label, not an identifier such as "agent_version".
-        if re.search(r"\bAgent(en)?\b|Herzschl|eMMC", value)
+        # The keys match what older agents send; they are never shown.
+        if value not in _KNOWN_REASON_PREFIXES
+        and re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC", value)
     ]
 
     assert not hits, "\n".join(hits)
@@ -515,3 +519,69 @@ def test_console_menu_numbers_named_in_the_ui_exist() -> None:
 
     assert 'say " 5) View logs"' in console
     assert 'say " 1) Agent"' in console
+
+
+# What an agent that has not been updated yet still sends as a command's result text.
+OLD_AGENT_TEXTS = (
+    "Herzschlag-Versand ist auf diesem Gerät nicht eingerichtet.",
+    "Herzschlag nicht zugestellt; er wird nachgeliefert.",
+    "agent_restart abgelehnt: Watchdog-Zustand unbekannt (Zustandsdatei fehlt) -- x",
+    "agent_restart abgelehnt: ein Agent-Swap ist noch offen (desired != proven) -- x",
+    "agent_restart abgelehnt: die Sperre für Container-/Backup-Operationen ist belegt.",
+    "backup_now abgelehnt: keine Backup-Konfiguration (CLI 'python -m agent run').",
+    "diagnostic_bundle abgelehnt: keine Backup-Konfiguration ('python -m agent run').",
+)
+
+
+def test_command_history_rewords_what_older_agents_report(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    _lived_in(storage, "w-lived", reachable=True)
+    now = datetime.now(UTC)
+    for text in OLD_AGENT_TEXTS:
+        command = storage.create_command(
+            "w-lived", CommandType.REPORT_NOW, lines=None, ui_username="landlord", now=now
+        )
+        storage.record_command_result(
+            command.id,
+            "w-lived",
+            CommandResult(id=command.id, successful=False, duration_s=0.1, error_text=text),
+            now,
+        )
+
+    html = client.get("/ui/apartments/w-lived?ansicht=wartung").text
+
+    shown = re.findall(r'<p class="log-error">(.*?)</p>', html, flags=re.S)
+    assert len(shown) == len(OLD_AGENT_TEXTS)
+    for text in shown:
+        assert not INTERNAL_WORDS.search(text), text
+        assert "_" not in text, text
+
+
+def test_agent_result_texts_use_everyday_words() -> None:
+    """`error_text` reaches the command history of the apartment page."""
+
+    tree = ast.parse((ROOT / "agent/loop.py").read_text())
+    values = [
+        keyword.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+        if keyword.arg == "error_text"
+    ]
+    values += [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(getattr(target, "id", "").startswith("_REPORT_NOW_") for target in node.targets)
+    ]
+    texts = [
+        part.value
+        for value in values
+        for part in ast.walk(value)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str)
+    ]
+
+    assert len(texts) > 10
+    hits = [text for text in texts if INTERNAL_WORDS.search(text)]
+    assert not hits, "\n".join(hits)

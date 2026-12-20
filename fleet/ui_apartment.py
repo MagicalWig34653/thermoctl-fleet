@@ -116,6 +116,7 @@ from fleet.ui_format import (
     format_local_datetime,
     format_technical_reason,
     naive_utc,
+    plain_command_text,
     relative_duration,
 )
 from fleet.ui_house import (
@@ -519,7 +520,9 @@ def _build_command_display(
             else None
         ),
         error_text=(
-            _truncate_error_text(record.error_text) if record.error_text else None
+            _truncate_error_text(plain_command_text(record.error_text))
+            if record.error_text
+            else None
         ),
         log_excerpt=_build_log_excerpt_display(storage, record),
         bundle=_build_diagnostic_bundle_display(storage, record),
