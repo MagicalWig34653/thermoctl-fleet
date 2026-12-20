@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_confirm.html" as confirm %}
 
 {% block title %}Neuer Rollout – thermoctl-fleet{% endblock %}
 
@@ -9,7 +10,7 @@
 <div class="page-heading"><div><div class="eyebrow">Software</div><h1>Neuer Rollout.</h1><p class="subtitle">Software kontrolliert und schrittweise verteilen.</p></div></div>
 <p class="back"><a class="text-button" href="/ui/rollouts">&larr; Zurück zur Übersicht</a></p>
 
-<div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>Ein hier angelegter Rollout wird bei der Testwohnung gestoppt: Die Basisstation kann noch nicht prüfen, ob Heizung und Außentemperatur eine Aktualisierung erlauben. Die Wohnung muss außerdem im Pilotbetrieb sein.</p></div></div>
+<div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>{{ confirm.rollouts_off(ui_session.permissions) }}</p></div></div>
 
 <p>Wählen Sie einen Dienst und die Wohnungen für die schrittweise Verteilung aus.</p>
 <details class="rollout-explainer"><summary>So läuft ein Rollout ab</summary><ol>

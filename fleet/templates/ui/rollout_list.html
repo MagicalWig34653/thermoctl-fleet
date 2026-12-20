@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% import "_confirm.html" as confirm %}
 
 {% block title %}Updates – thermoctl-fleet{% endblock %}
 {% block crumb %}Updates{% endblock %}
 
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">Software</div><h1>Updates mit Überblick.</h1><p class="subtitle">Software kontrolliert und schrittweise verteilen.</p></div><a class="button primary" href="/ui/rollouts/new">{{ icons.icon("plus") }} Neuer Rollout</a></div>
-<div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>Die geräteseitige Vorprüfung stoppt einen Rollout bei der Testwohnung, bis die benötigte Gesundheits- und Außentemperatur-API verfügbar ist. Pilotbetrieb des Geräts ist erforderlich.</p></div></div>
+<div class="notice notice--amber" role="status">{{ icons.icon("shield") }}<div><strong>Update-Ausführung derzeit abgeschaltet.</strong><p>{{ confirm.rollouts_off(ui_session.permissions) }}</p></div></div>
 {% if entries %}
 {% for entry in entries %}
 <article class="panel rollout-card">

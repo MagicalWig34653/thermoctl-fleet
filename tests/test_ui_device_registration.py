@@ -19,7 +19,7 @@ import pyotp
 import pytest
 from fastapi.testclient import TestClient
 
-from fleet.storage import Storage, create_storage, get_storage, upgrade
+from fleet.storage import DeviceRecord, Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from tests.conftest import assign_device, ensure_admin_role, store_encrypted_totp_secret
 
@@ -318,7 +318,7 @@ def test_prepare_submit_without_fleet_env_vars_shows_a_hint(
 
     assert response.status_code == 200
     assert "Einstellungen → Adresse und Proxy" in response.text
-    assert "agent-registration.json" in response.text
+    assert "Registrierungsdatei für die Basisstation" in response.text
 
 
 def test_prepare_submit_with_fleet_env_vars_shows_the_registration_file_content(
@@ -645,8 +645,7 @@ def test_the_prepared_page_says_what_to_do_with_the_code_and_what_happens_next(
 
     assert "So geht es weiter" in html
     for step in (
-        "/boot/firmware/agent-registration.json",
-        "tools.flash_tui",
+        "#registrierungsdatei-auf-die-basisstation-bringen",
         "Basisstation einschalten",
         "Bestätigungscode",
         "Registrierung bestätigen",
@@ -674,25 +673,29 @@ def test_the_confirm_page_says_where_the_code_comes_from_and_what_the_reason_is_
     assert "Zurück zur Einrichtung" in html and "Zurück zum Inventar" not in html
 
 
-def test_prepare_page_of_a_prepared_device_offers_no_button_that_cannot_work(
-    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+@pytest.mark.parametrize("state", ["reported", "in_service", "faulty", "decommissioned"])
+def test_prepare_page_offers_no_button_that_cannot_work(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int,
+    state: str,
 ) -> None:
     _register_device(storage)
+    with storage.session() as session:
+        record = session.get(DeviceRecord, "sn-1")
+        assert record is not None
+        record.state = state
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
     )
-    data = {"csrf_token": csrf_token}
-    assert client.post("/ui/inventory/devices/sn-1/prepare", data=data).status_code == 200
 
     form = client.get("/ui/inventory/devices/sn-1/prepare")
-    second = client.post("/ui/inventory/devices/sn-1/prepare", data=data)
+    submitted = client.post(
+        "/ui/inventory/devices/sn-1/prepare", data={"csrf_token": csrf_token}
+    )
 
-    for response in (form, second):
+    for response in (form, submitted):
         assert "Registrierungscode erzeugen</button>" not in response.text
-        assert "'prepared'" not in response.text and "&#39;prepared&#39;" not in response.text
-        assert "Im Lager" in response.text  # the way to a new code
-    assert second.status_code == 400
-    assert "Vorbereitet" in second.text
+        assert f"'{state}'" not in response.text and f"&#39;{state}&#39;" not in response.text
+    assert submitted.status_code == 400
 
 
 def test_the_confirm_page_has_one_name_and_says_what_to_do_while_nothing_waits(
