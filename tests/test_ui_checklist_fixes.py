@@ -328,3 +328,27 @@ def test_rollout_table_names_the_building(
     detail = client.get(f"/ui/rollouts/{rollout_id}").text
 
     assert f"<small>Lindenhaus · {APARTMENT}</small>" in detail
+
+
+def test_a_choice_that_is_no_longer_offered_falls_back_to_please_choose(
+    client, storage, password, totp_secret, user_id
+) -> None:
+    _register_device(storage)
+    _apartment(storage)
+    _prepare_and_report(storage)
+    csrf = _sign_in(client, password, totp_secret)
+    storage.update_apartment(
+        APARTMENT,
+        label=LABEL,
+        floor="3. OG",
+        orientation="links",
+        heating_circuits=2,
+        state="retired",
+        pilot_mode=False,
+        ui_username="tester",
+        reason="retired meanwhile",
+    )
+
+    page = _confirm(client, csrf, "verif-abc").text
+
+    assert '<option value="" selected disabled>Bitte wählen</option>' in page

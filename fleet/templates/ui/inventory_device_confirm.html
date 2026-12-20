@@ -29,7 +29,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="apartment_id_{{ row.device_id }}"><span class="field-label-text">Wohnung<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <select id="apartment_id_{{ row.device_id }}" name="apartment_id" required>
-                <option value="" {% if not kept.apartment_id %}selected {% endif %}disabled>Bitte wählen</option>
+                <option value="" {% if kept.apartment_id not in apartments | map(attribute=0) %}selected {% endif %}disabled>Bitte wählen</option>
                 {% for value, name in apartments %}
                 <option value="{{ value }}"{% if kept.apartment_id == value %} selected{% endif %}>{{ name }}</option>
                 {% endfor %}
