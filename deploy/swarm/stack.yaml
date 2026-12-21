@@ -93,6 +93,9 @@ services:
   migrate:
     <<: *fleet
     command: [migrate]
+    # The image probes /healthz, which this job never serves: Swarm would stop a longer migration as unhealthy.
+    healthcheck:
+      disable: true
     deploy:
       replicas: 0
       placement:
