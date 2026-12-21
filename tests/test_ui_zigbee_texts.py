@@ -435,6 +435,6 @@ def test_reachability_empty_state_refers_to_the_base_station_grammatically(
     login_as(role_id=ensure_admin_role(storage))
 
     text = _text(client.get("/ui/apartments/w-never").text)
-    assert "Keine Statusmeldung (Herzschlag) der Basisstation" in text
+    assert "Keine Statusmeldung der Basisstation" in text
     assert "ist die Basisstation ausgeschaltet, ohne Internet" in text
     assert "ist es ausgeschaltet" not in text

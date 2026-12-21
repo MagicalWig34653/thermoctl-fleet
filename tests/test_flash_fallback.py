@@ -103,8 +103,10 @@ def test_cli_dry_run_reports_the_fallback_and_refuses_a_half_configured_one(
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.flash_image"),
+        patch("tools.flash_image._backend", return_value=_macos_backend),
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("subprocess.run", side_effect=AssertionError("dry run reached a disk")),
+        patch("subprocess.Popen", side_effect=AssertionError("dry run reached a disk")),
     ):
         ok = main(
             _flash_args(
@@ -132,15 +134,15 @@ def test_cli_flash_writes_the_fallback_onto_the_boot_partition(tmp_path: Path) -
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     # CI runs on Linux: pin the macOS backend like tests/test_flash_image.py does,
-    # otherwise the patched module-level names below are not the ones called.
+    # otherwise the patched macOS functions below are not the ones called.
     with (
         patch("tools.flash_image._backend", return_value=_macos_backend),
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.validate_disk_identity"),
-        patch("tools.flash_image.unmount_disk"),
-        patch("tools.flash_image.flash_image", return_value="digest"),
-        patch("tools.flash_image.verify_disk", return_value=True),
-        patch("tools.flash_image.mount_boot_partition", return_value=tmp_path),
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.validate_disk_identity"),
+        patch("tools.flash.macos.unmount_disk"),
+        patch("tools.flash.macos.flash_image", return_value="digest"),
+        patch("tools.flash.macos.verify_disk", return_value=True),
+        patch("tools.flash.macos.mount_boot_partition", return_value=tmp_path),
     ):
         code = main(
             _flash_args(

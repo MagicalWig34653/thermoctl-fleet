@@ -166,11 +166,11 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
         (
             Field(
                 RETENTION_HEARTBEAT_DAYS,
-                "Herzschläge aufbewahren (Tage)",
+                "Statusmeldungen aufbewahren (Tage)",
                 "number",
                 str(HEARTBEAT_RETENTION_DAYS),
                 help=(
-                    "Ältere Herzschläge löscht Fleet beim nächsten stündlichen Lauf endgültig."
+                    "Ältere Statusmeldungen löscht Fleet beim nächsten stündlichen Lauf endgültig."
                     + RETENTION_RANGE_HELP
                 ),
             ),

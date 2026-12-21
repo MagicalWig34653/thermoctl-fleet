@@ -72,7 +72,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-AGE_VENDOR_PACKAGE_NAME = "age-encryption"
 AGE_VENDOR_PACKAGE_VERSION = "0.3.1"
 
 AGE_VENDOR_JS_PATH = (

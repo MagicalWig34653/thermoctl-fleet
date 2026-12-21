@@ -98,7 +98,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from fleet.alarms import ABSENCE_THRESHOLD, AlarmKind, control_stalled
+from fleet.alarms import ABSENCE_THRESHOLD, ALARM_TEXTS, control_stalled
 from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import (
     AlarmRecord,
@@ -116,6 +116,7 @@ from fleet.ui_format import (
     format_local_datetime,
     format_technical_reason,
     naive_utc,
+    plain_command_text,
     relative_duration,
 )
 from fleet.ui_house import (
@@ -152,23 +153,25 @@ BACKUP_KIND_LABELS: dict[BackupKind, str] = {
 DEFAULT_HISTORY_DAYS = 3
 MAX_HISTORY_DAYS = 14
 
-# German label for the one alarm kind this page can actually show today
-# (`fleet.alarms.AlarmKind` is a closed enum with only `NOT_REPORTING` tied
-# to an apartment -- `UI_ACCOUNT_LOCKED` carries no `apartment_id` at all
-# and is never stored in a row `list_alarms_for_apartment` could return, see
-# that method's own docstring). Kept as a mapping, not a single hard-coded
-# string, so a future apartment-scoped `AlarmKind` addition fails loudly
-# here (`KeyError`) instead of silently showing the raw enum value.
+# German title per apartment alarm kind, read from the one table at
+# `fleet.alarms.ALARM_TEXTS` (`UI_ACCOUNT_LOCKED` carries no apartment and is
+# never stored in a row `list_alarms_for_apartment` could return).
 ALARM_KIND_LABELS: dict[str, str] = {
-    AlarmKind.NOT_REPORTING.value: "Meldet sich nicht",
-    AlarmKind.THERMOCTL_UNREACHABLE.value: "thermoctl nicht erreichbar",
-    AlarmKind.CONTROL_STALLED.value: "Regelung steht",
+    kind.value: text.title for kind, text in ALARM_TEXTS.items()
 }
 
 # "Sonstige Meldung" (section 18.1/22.1: an unknown event-key prefix, or the
 # deliberate `sensor:` ambiguity, both map to `fault_kind = None`) -- the
 # same "other report" reading `fleet/storage.py`/`protocol/events.py` use.
 _OTHER_REPORT_LABEL = "sonstige Meldung"
+
+# The event key (section 22.1) is internal; only the place in it is shown.
+_FAULT_PLACE: dict[str, str] = {
+    "sensor": "Sensor in Zone {}",
+    "fenster": "Zone {}",
+    "tenant-report": "Zone {}",
+    "schaltbefehl": "Gerät Nr. {}",
+}
 
 # P5.1b, section 9: "the four to seven allowed commands as buttons with
 # confirmation" -- German label per `protocol.commands.CommandType` value.
@@ -182,7 +185,7 @@ COMMAND_TYPE_LABELS: dict[CommandType, str] = {
     CommandType.REPORT_NOW: "Sofort melden",
     CommandType.FETCH_LOGS: "Logs abrufen",
     CommandType.BACKUP_NOW: "Sicherung jetzt anstoßen",
-    CommandType.AGENT_RESTART: "Agent neu starten",
+    CommandType.AGENT_RESTART: "Programm auf der Basisstation neu starten",
     CommandType.DIAGNOSTIC_BUNDLE: "Diagnosepaket erstellen",
 }
 
@@ -226,7 +229,7 @@ DESIRED_STATE_SERVICE_LABELS: dict[str, str] = {
     "thermoctl": "thermoctl",
     "zigbee2mqtt": "Zigbee2MQTT",
     "mosquitto": "Mosquitto",
-    "agent": "Agent",
+    "agent": "Programm auf der Basisstation",
 }
 
 
@@ -509,7 +512,9 @@ def _build_command_display(
             else None
         ),
         error_text=(
-            _truncate_error_text(record.error_text) if record.error_text else None
+            _truncate_error_text(plain_command_text(record.error_text))
+            if record.error_text
+            else None
         ),
         log_excerpt=_build_log_excerpt_display(storage, record),
         bundle=_build_diagnostic_bundle_display(storage, record),
@@ -733,7 +738,7 @@ SEVERITY_LABELS: dict[str, str] = {
 @dataclass(frozen=True)
 class PastFaultDisplay:
     kind_label: str
-    key: str
+    place: str
     severity: str
     received_text: str
     severity_label: str = ""
@@ -1122,6 +1127,15 @@ def _fault_kind_label(fault_kind: str | None) -> str:
     return FAULT_KIND_LABELS[FaultKind(fault_kind)]
 
 
+def _fault_place(key: str) -> str:
+    """The zone or device a past fault names, empty if the key carries none."""
+
+    prefix, _, rest = key.partition(":")
+    number = rest.partition(":")[0]
+    template = _FAULT_PLACE.get(prefix)
+    return template.format(number) if template and number.isdigit() else ""
+
+
 def _alarm_kind_label(kind: str) -> str:
     return ALARM_KIND_LABELS.get(kind, kind)
 
@@ -1304,7 +1318,7 @@ def build_apartment_detail(
     past_faults = [
         PastFaultDisplay(
             kind_label=_fault_kind_label(event.fault_kind),
-            key=event.schluessel,
+            place=_fault_place(event.schluessel),
             severity=event.schwere,
             received_text=f"vor {relative_duration(now, event.received_at)}",
             severity_label=SEVERITY_LABELS.get(event.schwere, event.schwere),
@@ -1329,7 +1343,7 @@ def build_apartment_detail(
     ]
     # The status chip must see an open alarm even when only an older page
     # is on screen, so it asks the database instead of the visible page. Only
-    # the absence alarm: "thermoctl nicht erreichbar" follows the heartbeat.
+    # the absence alarm: "Heizungssteuerung nicht erreichbar" follows the heartbeat.
     has_open_alarm = storage.is_apartment_silent(apartment_id)
 
     if latest is None:

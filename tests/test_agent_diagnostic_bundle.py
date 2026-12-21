@@ -529,7 +529,7 @@ def test_handle_diagnostic_bundle_reports_honest_failure_without_backup_config(
     result = _handle_diagnostic_bundle(_command(), ctx)
 
     assert result.successful is False
-    assert "Backup-Konfiguration" in (result.error_text or "")
+    assert "keine Sicherung eingerichtet" in (result.error_text or "")
 
 
 def test_handle_diagnostic_bundle_reports_honest_failure_without_client(

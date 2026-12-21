@@ -24,7 +24,6 @@ from fleet.ui_portfolio import (
     BuildingCard,
     WindowView,
     active_rollout_count,
-    attention_breakdown,
     build_activity,
     build_building_cards,
     build_metrics,
@@ -137,12 +136,6 @@ def test_status_tone_maps_the_five_tile_statuses() -> None:
     for trouble in ("alarm", "fault", "never_reported"):
         assert status_tone(trouble) == "error"
 
-
-def test_attention_breakdown_shows_two_largest_groups_and_folds_the_rest() -> None:
-    assert attention_breakdown({}) == ""
-    assert attention_breakdown({"fault": 2, "battery": 1}) == "2 Störungen · 1 Batterie"
-    folded = attention_breakdown({"fault": 3, "battery": 2, "update": 1, "alarm": 1})
-    assert folded == "3 Störungen · 2 Batterien · + 2 weitere"
 
 
 def test_building_card_has_one_window_per_apartment_top_floor_first(storage: Storage) -> None:
@@ -402,7 +395,7 @@ def test_a_fault_alone_is_named_as_such(storage: Storage) -> None:
 # -- metrics -------------------------------------------------------------------
 
 
-def test_metrics_count_reachable_attention_and_recent_backups(storage: Storage) -> None:
+def test_metrics_count_reachable_and_recent_backups(storage: Storage) -> None:
     prop = storage.create_property("P", "x")
     _add_apartment(storage, "m1", prop.id, "EG")
     _add_apartment(storage, "m2", prop.id, "EG")
@@ -411,16 +404,13 @@ def test_metrics_count_reachable_attention_and_recent_backups(storage: Storage) 
     groups = group_tiles_by_property(tiles)
     backups = {"m1": NOW - timedelta(hours=2), "m2": NOW - timedelta(hours=30), "gone": NOW}
 
-    metrics = build_metrics(tiles, groups, {"never_reported": 1}, backups, NOW)
+    metrics = build_metrics(tiles, groups, backups, NOW)
 
     assert metrics.apartment_count == 3
     assert metrics.property_text == "in 1 Liegenschaft"
     assert metrics.reachable_count == 2
     assert metrics.reachable_foot == "66,7 % verbunden"
     assert metrics.reachable_ok is False
-    assert metrics.attention_count == 1
-    assert metrics.attention_foot == "1 ohne Meldung"
-    assert metrics.attention_ok is False
     # Only m1 has a backup younger than 24 h; the unknown apartment is ignored.
     assert metrics.backup_count == 1
     assert metrics.backup_foot == "2 ohne Sicherung unter 24 Stunden"
@@ -433,18 +423,16 @@ def test_metrics_all_good_and_empty_fleet_wording(storage: Storage) -> None:
     tiles = _tiles(storage)
     groups = group_tiles_by_property(tiles)
 
-    good = build_metrics(tiles, groups, {}, {"ok1": NOW - timedelta(hours=1)}, NOW)
+    good = build_metrics(tiles, groups, {"ok1": NOW - timedelta(hours=1)}, NOW)
     assert good.reachable_ok is True
     assert good.reachable_foot == "100 % verbunden"
-    assert good.attention_foot == "Nichts zu tun"
-    assert good.attention_ok is True
     assert good.backup_foot == "Alle unter 24 Stunden"
     assert good.backup_ok is True
 
-    no_backup = build_metrics(tiles, groups, {}, {}, NOW)
+    no_backup = build_metrics(tiles, groups, {}, NOW)
     assert no_backup.backup_foot == "Noch keine Sicherung"
 
-    empty = build_metrics([], [], {}, {}, NOW)
+    empty = build_metrics([], [], {}, NOW)
     assert empty.apartment_count == 0
     assert empty.reachable_foot == "Noch keine Wohnung"
     assert empty.reachable_ok is False
@@ -459,7 +447,6 @@ def test_metrics_accept_a_naive_now(storage: Storage) -> None:
     metrics = build_metrics(
         tiles,
         group_tiles_by_property(tiles),
-        {},
         {"n1": NOW - timedelta(hours=1)},
         NOW.replace(tzinfo=None),
     )

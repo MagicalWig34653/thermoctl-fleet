@@ -34,7 +34,7 @@ from sqlalchemy import DateTime, Integer, String, Text, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import Base, Storage, naive_utc
+from fleet.storage import Base, Storage, aware_utc, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_FIX_GRANT_DURATION,
@@ -59,10 +59,6 @@ _SIGNER_TOKEN_ENV = "FLEET_MAINTENANCE_SIGNER_TOKEN"  # noqa: S105 -- env var na
 _SHELL_OUTPUT_KEPT = timedelta(minutes=2)
 _shell_outputs: dict[str, tuple[datetime, str]] = {}
 _shell_outputs_lock = threading.Lock()
-
-
-def _aware(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC)
 
 
 class MaintenanceGrantRecord(Base):
@@ -260,7 +256,7 @@ class MaintenanceStore:
             user_id=record.user_id,
             username=record.username,
             reason=record.reason,
-            expires_at=_aware(record.expires_at),
+            expires_at=aware_utc(record.expires_at),
             signed=SignedGrant(payload=record.payload, signature=record.signature),
             classes=tuple(ToolClass(value) for value in record.classes.split(",")),
         )
@@ -415,7 +411,7 @@ class MaintenanceStore:
             )
             session.add(record)
             session.flush()
-            info = TokenInfo(record.id, _aware(record.created_at), _aware(record.expires_at))
+            info = TokenInfo(record.id, aware_utc(record.created_at), aware_utc(record.expires_at))
         return raw, info
 
     def user_for_token(self, raw: str, now: datetime) -> int | None:
@@ -445,7 +441,7 @@ class MaintenanceStore:
                 )
                 .order_by(MaintenanceTokenRecord.id)
             ).all()
-            return [TokenInfo(r.id, _aware(r.created_at), _aware(r.expires_at)) for r in rows]
+            return [TokenInfo(r.id, aware_utc(r.created_at), aware_utc(r.expires_at)) for r in rows]
 
     def revoke_token(self, token_id: int, user_id: int, now: datetime) -> bool:
         with self._storage.session() as session:
@@ -492,7 +488,7 @@ class MaintenanceStore:
             ).all()
             return [
                 AuditEntry(
-                    _aware(r.at),
+                    aware_utc(r.at),
                     r.person,
                     r.apartment_id,
                     r.grant_id,

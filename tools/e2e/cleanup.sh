@@ -14,7 +14,7 @@ fi
 if limactl list --format '{{.Status}}' --name "$VM_NAME" 2>/dev/null | grep -qi running || \
    limactl list 2>/dev/null | grep "$VM_NAME" | grep -qi running; then
   echo "== removing thermoctl-e2e-* containers/images inside the VM =="
-  lima_sudo docker rm -f thermoctl-e2e-fleet thermoctl-e2e-registry thermoctl-agent 2>/dev/null || true
+  lima_sudo docker rm -fv thermoctl-e2e-fleet thermoctl-e2e-registry thermoctl-agent 2>/dev/null || true
   lima_sudo docker image prune -af --filter 'label!=keep' >/dev/null 2>&1 || true
 fi
 

@@ -41,10 +41,10 @@ from __future__ import annotations
 
 import re
 from contextvars import ContextVar
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from fleet.storage import BERLIN, naive_utc
+from fleet.storage import BERLIN, aware_utc, naive_utc
 
 display_timezone: ContextVar[ZoneInfo] = ContextVar("fleet_display_timezone", default=BERLIN)
 
@@ -52,8 +52,7 @@ display_timezone: ContextVar[ZoneInfo] = ContextVar("fleet_display_timezone", de
 def _local(moment: datetime) -> datetime:
     """Converts stored UTC to the requested display time zone."""
 
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    return aware.astimezone(display_timezone.get())
+    return aware_utc(moment).astimezone(display_timezone.get())
 
 
 def format_local_datetime(moment: datetime) -> str:
@@ -141,7 +140,7 @@ def format_local_date(value: date) -> str:
 # a technical, unmodified pass-through rather than a polished German
 # sentence -- never silently prints English prose as if it were UI copy.
 _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
-    "agent rejected": "Vom Agenten abgelehnt.",
+    "agent rejected": "Vom Programm auf der Basisstation abgelehnt.",
     "already at the desired revision.": "Bereits auf der gewünschten Revision.",
     "pulled, verified, handed off to the watchdog.": (
         "Geladen, geprüft, an den Watchdog übergeben."
@@ -166,6 +165,28 @@ _KNOWN_REASON_PREFIXES: dict[str, str] = {
     "outdoor temperature could not be read": (
         "Die Außentemperatur ließ sich nicht lesen."
     ),
+    # Command results of agents that are not updated yet (card 5295138B).
+    "Herzschlag-Versand ": (
+        "Der Versand der Statusmeldung ist auf diesem Gerät nicht eingerichtet."
+    ),
+    "Herzschlag nicht zugestellt": (
+        "Die Statusmeldung wurde nicht zugestellt; sie wird nachgeliefert."
+    ),
+    "agent_restart abgelehnt: Watchdog-Zustand unbekannt": (
+        "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt."
+    ),
+    "agent_restart abgelehnt: ein Agent-Swap": (
+        "Neustart abgelehnt: Ein Programmwechsel ist noch nicht abgeschlossen."
+    ),
+    "agent_restart abgelehnt: die Sperre": (
+        "Neustart abgelehnt: Ein Programmwechsel oder eine Sicherung läuft noch."
+    ),
+    "backup_now abgelehnt: keine Backup-Konfiguration": (
+        "Sicherung abgelehnt: Auf der Basisstation ist keine Sicherung eingerichtet."
+    ),
+    "diagnostic_bundle abgelehnt: keine Backup-Konfiguration": (
+        "Diagnosepaket abgelehnt: Auf der Basisstation ist keine Sicherung eingerichtet."
+    ),
 }
 
 
@@ -174,6 +195,12 @@ def _translate_reason(reason: str) -> str | None:
         if reason.startswith(prefix):
             return translated
     return _KNOWN_REASON_TRANSLATIONS.get(reason)
+
+
+def plain_command_text(raw: str) -> str:
+    """A command's result text, with an older agent's wording replaced."""
+
+    return _translate_reason(raw) or raw
 
 
 def format_technical_reason(raw: str) -> str:
@@ -207,5 +234,6 @@ __all__ = [
     "format_stand",
     "format_technical_reason",
     "naive_utc",
+    "plain_command_text",
     "relative_duration",
 ]

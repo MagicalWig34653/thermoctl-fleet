@@ -378,7 +378,7 @@ def test_access_refusal_occurs_before_unmount_in_shared_flow(tmp_path: Path) -> 
     backend.flash_image.assert_not_called()
 
 
-def test_cli_backend_dispatch_and_native_boot_suffix() -> None:
+def test_cli_backend_dispatch() -> None:
     from tools import flash_image as cli
 
     with patch("tools.flash_image.sys.platform", "linux"):
@@ -387,12 +387,6 @@ def test_cli_backend_dispatch_and_native_boot_suffix() -> None:
         assert cli._backend() is windows
     with patch("tools.flash_image.sys.platform", "darwin"):
         assert cli._backend().__name__ == "tools.flash.macos"
-    with (
-        patch("tools.flash_image._backend", return_value=linux),
-        patch("tools.flash.linux.mount_boot_partition", return_value=Path("/media/boot")) as mount,
-    ):
-        assert cli.mount_boot_partition("/dev/sdb") == Path("/media/boot")
-    mount.assert_called_once_with("/dev/sdb")
 
 
 def test_linux_refuses_when_root_disk_cannot_be_identified() -> None:
@@ -431,9 +425,9 @@ def test_cli_verify_rechecks_identity_and_never_opens_writer(tmp_path: Path) -> 
     disk = RemovableDisk("/dev/disk4", "/dev/rdisk4", "USB card", 1000)
     with (
         patch("tools.flash_image._backend", return_value=macos),
-        patch("tools.flash_image.list_removable_disks", return_value=[disk]),
-        patch("tools.flash_image.validate_disk_identity") as probe,
-        patch("tools.flash_image.verify_disk", return_value=True) as readback,
+        patch("tools.flash.macos.list_removable_disks", return_value=[disk]),
+        patch("tools.flash.macos.validate_disk_identity") as probe,
+        patch("tools.flash.macos.verify_disk", return_value=True) as readback,
         patch("tools.flash.macos.subprocess.Popen") as popen,
     ):
         assert cli.main(["verify", "--image", str(image), "--disk", disk.device]) == 0

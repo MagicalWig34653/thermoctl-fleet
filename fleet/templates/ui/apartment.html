@@ -84,7 +84,9 @@
 {% if active_tab == "ueberblick" %}
 {% if topology and detail.never_reported and tone != "gray" %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
-{% elif detail.status != "ok" and detail.next_step_text %}
+{% elif detail.status not in ("ok", "fault") and detail.next_step_text %}
+{# No box for "fault": the Störungen panel below already shows each one with
+   its advice and button. #}
 <div class="notice{% if tone == 'error' %} error{% elif tone == 'gray' %} gray{% endif %}">
     {{ icons.icon({"unreachable": "unplug", "alarm": "offline"}.get(detail.status, "alert")) }}
     <div>
@@ -124,16 +126,16 @@
     {% endif %}
     {% for entry in detail.timeline %}
     <div class="list-row{% if entry.is_gap %} is-gap{% endif %}">
-        <span>{{ entry.label }}<small>{{ entry.when_text }}{% if entry.duration_text %} · {{ entry.duration_text }}{% endif %}{% if entry.heartbeat_count is not none %} · {{ entry.heartbeat_count }} {{ "Herzschlag" if entry.heartbeat_count == 1 else "Herzschläge" }}{% endif %}</small></span>
+        <span>{{ entry.label }}<small>{{ entry.when_text }}{% if entry.duration_text %} · {{ entry.duration_text }}{% endif %}{% if entry.heartbeat_count is not none %} · {{ entry.heartbeat_count }} {{ "Statusmeldung" if entry.heartbeat_count == 1 else "Statusmeldungen" }}{% endif %}</small></span>
         {% if entry.is_gap %}<span class="badge error">Keine Rückmeldung</span>{% elif entry.caught_up_count %}<span class="badge gray">{{ entry.caught_up_count }} nachgeliefert</span>{% endif %}
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung (Herzschlag) der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist die Basisstation ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
+    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist die Basisstation ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
     {% endif %}
 </section>
 
-<section class="panel" aria-labelledby="faults-heading">
+<section class="panel{% if detail.open_faults %} has-open-faults{% endif %}" aria-labelledby="faults-heading">
     <h2 id="faults-heading">Störungen</h2>
     <h3 class="sub-head">Offen</h3>
     {% if detail.open_faults %}
@@ -175,7 +177,7 @@
     {{ list_paging(detail, "faults") }}
     {% for fault in detail.past_faults %}
     <div class="list-row">
-        <span>{{ fault.kind_label }}<small>{{ fault.key }} · {{ fault.received_text }}</small></span>
+        <span>{{ fault.kind_label }}<small>{% if fault.place %}{{ fault.place }} · {% endif %}{{ fault.received_text }}</small></span>
         <span class="badge gray">{{ fault.severity_label or fault.severity }}</span>
     </div>
     {% endfor %}
@@ -217,17 +219,17 @@
     {% endfor %}
     {% else %}
     {% if not detail.thermoctl_reachable %}
-    <p class="subtitle">Keine Angaben je Gerät, solange der Agent thermoctl nicht erreicht.</p>
+    <p class="subtitle">Keine Angaben je Gerät, solange das Programm auf der Basisstation thermoctl nicht erreicht.</p>
     {% else %}
-    <p class="subtitle">Keine Angaben je Gerät (der Agent dieser Wohnung sendet diese Liste noch nicht).</p>
+    <p class="subtitle">Keine Angaben je Gerät (das Programm auf der Basisstation sendet diese Liste noch nicht).</p>
     {% endif %}
     {% endif %}
     {% endif %}
 </section>
 
-<section class="panel panel-wide" aria-labelledby="alarms-heading">
-    <h2 id="alarms-heading">Alarme</h2>
+<section class="panel panel-wide{% if not detail.alarms %} panel-line{% endif %}" aria-labelledby="alarms-heading">
     {% if detail.alarms %}
+    <h2 id="alarms-heading">Alarme</h2>
     {{ list_paging(detail, "alarms") }}
     {% for alarm in detail.alarms %}
     <div class="list-row">
@@ -236,7 +238,7 @@
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("check") }}<p>Keine Alarme.</p></div>
+    <h2 id="alarms-heading">{{ icons.icon("check") }}Keine Alarme</h2>
     {% endif %}
 </section>
 {% if not topology and not out_of_operation %}
@@ -508,7 +510,7 @@
         <h2 id="desired-state-heading">Software &amp; Sollzustand</h2>
     </div>
     {% if not detail.never_reported %}
-    <div class="list-row"><span>Agent</span><span>{{ detail.agent_version }}</span></div>
+    <div class="list-row"><span>Programm auf der Basisstation</span><span>{{ detail.agent_version }}</span></div>
     <div class="list-row"><span>thermoctl</span><span>{{ detail.thermoctl_version if detail.thermoctl_version is not none else "unbekannt" }}</span></div>
     <div class="list-row"><span>Protokollversion</span><span>{{ detail.protocol_version }}{% if detail.outdated %} <span class="badge warn">veraltete Protokollversion</span>{% endif %}</span></div>
     {% endif %}

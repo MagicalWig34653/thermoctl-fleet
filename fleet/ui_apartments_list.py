@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from fleet.ui_house import ApartmentTile, status_tone
+from fleet.ui_house import STATUS_LABELS, ApartmentTile, status_tone
 from fleet.ui_inventory import apartment_href
 from fleet.ui_overview import InboxItem
 from fleet.ui_portfolio import TONE_RANK, task_tone
@@ -32,15 +32,7 @@ _STORAGE_FINDING_TONES = ("warn", "error")
 _ROW_TASK_KINDS = ("storage_wear", "battery", "weak_signal")
 
 _STATE_FILTER_LABELS: dict[str, str] = {
-    "alarm": "Meldet sich nicht",
-    "unreachable": "thermoctl nicht erreichbar",
-    "stalled": "Regelung steht",
-    "fault": "Störung",
-    "outdated": "Veraltete Version",
-    "never_reported": "Noch nie gemeldet",
-    "ok": "In Ordnung",
-    "retired": "Außer Betrieb",
-    "no_device": "Kein Gerät",
+    **STATUS_LABELS,
     # Not a tile status: matches every row whose storage light is yellow or red,
     # whatever its status (acceptance check round 3, card 027AE586, B4).
     _STORAGE_FILTER: "Datenträger prüfen",

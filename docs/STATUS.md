@@ -9,6 +9,37 @@ auf `Shutdown`; genau dieses Randbild ließ sich nicht nachstellen. Schnelle Lä
 war CI grün. Fix: `healthcheck: disable` am Job.
 Tests: `tests/test_swarm_scripts.py`, `tools/swarm-check.sh` (Migration mit 100 s Laufzeit im echten Swarm).
 
+## Aufräumen: eine UTC-Hilfe (2026-12-21, Karte 22B484A6)
+
+`fleet.storage.aware_utc` ersetzt die Kopien in `alarms`, `maintenance`, `ui_format`, `ui_portfolio` und `storage`;
+die tote Konstante `AGE_VENDOR_PACKAGE_NAME` ist entfernt. Verhalten unverändert, nichts Sichtbares.
+
+## 2026-12-21: Flash-Werkzeug mit einem Aufrufweg für alle Systeme (Karte 391008C2)
+
+`tools/flash_image.py` ruft macOS, Linux und Windows nur noch über `_backend()` auf; die Zweige `backend is macos`
+und die Wiederexporte für Tests sind weg. Nicht auf echten Datenträgern ausgeführt, nur mit ersetzten Aufrufen
+getestet. Offen: `_run_flash` bildet die Schreibfolge neben `core.execute_flash` (Assistent) noch ein zweites Mal ab.
+
+## 2026-12-20: Übersicht und Wohnungsseite ruhiger (Karte 93E655F3)
+
+Übersicht: drei Kennzahlen statt vier („Handlungsbedarf“ entfällt), Aufgabenkarten ohne die langen Einzelheiten (die
+stehen weiter unter „Aufgaben“ und auf der Zielseite), Hinweis zur fehlenden Alarm-Mail kürzer. Wohnungsseite: kein
+Kasten mehr für „Störung“, „Keine Alarme“ als eine Zeile, auf dem Handy steht eine offene Störung zuerst. Tests:
+`tests/test_ui_calm_pages.py`, `tests/test_ui_calm_pages_browser.py`.
+
+## 2026-12-20: Alltagswörter statt „Agent“ und „Herzschlag“ (Karte 5295138B)
+
+Die Oberfläche sagt „Programm auf der Basisstation“, „Statusmeldung“ und „Speicherchip“; vergangene Störungen zeigen den
+Ort statt des rohen Ereignisschlüssels. Auch die Ergebnismeldungen der Befehle (von der Basisstation, alte wie neue)
+sind in Klartext. Tests: `tests/test_ui_plain_wording.py`.
+
+## 2026-12-20: Alarmregeln „Störung offen“ und „Batterie“ (Karte B6895EC3, zweiter Teil)
+
+Eine Störung, die länger als 2 Stunden offen ist (mittel), und eine Batterie unter 20 % (niedrig) lösen je Wohnung
+einen Alarm aus und später eine Entwarnung (Mail, Webhook, „Letzte Aktivitäten“, Alarmliste der Wohnung). Alarm-Mails
+nennen die Wohnung beim Namen; „thermoctl“ heißt in Mail und Oberfläche „Heizungssteuerung“. Offen auf der Karte:
+Signal, Versionsabstand, Platte voll, Uhrabweichung. Tests: `tests/test_fault_battery_alarms.py`.
+
 ## 2026-12-20: Kleinigkeiten aus der Ablaufliste (Karte DAAB0A00)
 
 Erfolgsmeldung nach Zuordnen, Ausbauen und Bearbeiten mit dem Wohnungsnamen; Rollout-Seite mit Namen (Kennung klein

@@ -145,6 +145,14 @@ class Base(DeclarativeBase):
     """
 
 
+def place_text(property_name: str | None, label: str | None, apartment_id: str) -> str:
+    """`place_name` for callers that have the three parts but no tile (the
+    apartment page): `"Property · Label"`, else the label, else the id."""
+
+    name = label or apartment_id
+    return f"{property_name} · {name}" if property_name and label else name
+
+
 class ApartmentRecord(Base):
     __tablename__ = "apartments"
 
@@ -1610,6 +1618,12 @@ def naive_utc(value: datetime) -> datetime:
     return value
 
 
+def aware_utc(value: datetime) -> datetime:
+    """Reads a naive value as UTC; an aware one is returned unchanged."""
+
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 # The one local zone of the fleet UI (every absolute time a landlord reads,
 # and the calendar day the eMMC write history counts). `fleet.ui_format`
 # re-exports it for the UI modules.
@@ -1624,8 +1638,7 @@ def wear_day(moment: datetime) -> date:
     check round 5, B1). Lives here rather than in `fleet.storage_wear`, which
     `fleet.storage` imports and which therefore cannot import `BERLIN`."""
 
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    return aware.astimezone(BERLIN).date()
+    return aware_utc(moment).astimezone(BERLIN).date()
 
 
 def _insert_heartbeats_ignoring_conflicts(
@@ -5155,6 +5168,18 @@ class Storage:
             session.refresh(record)
             session.expunge(record)
             return record
+
+    def get_apartment_place(self, apartment_id: str) -> str:
+        """The apartment's name for people (`place_text`)."""
+
+        apartment = self.get_apartment(apartment_id)
+        if apartment is None:
+            return apartment_id
+        property_ = (
+            self.get_property(apartment.property_id) if apartment.property_id is not None else None
+        )
+        name = property_.name if property_ else None
+        return place_text(name, apartment.label, apartment_id)
 
     def get_apartment(self, apartment_id: str) -> ApartmentRecord | None:
         with self.session() as session:

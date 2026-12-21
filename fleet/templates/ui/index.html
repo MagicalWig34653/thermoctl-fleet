@@ -26,7 +26,7 @@
 </div>
 
 {% if alerts_nowhere %}
-<div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Alarme gehen noch nirgends hin.</b><p>Meldet sich eine Wohnung nicht mehr, sieht man das nur hier. {% if can_manage_settings %}Eine Alarm-Mail richten Sie unter <a href="/ui/settings#settings-3">Einstellungen, Benachrichtigungen</a> ein.{% else %}Eine Alarm-Mail richtet die Administration unter Einstellungen, Benachrichtigungen ein.{% endif %}</p></div></div>
+<div class="notice warn" role="status">{{ icons.icon("alert") }}<div><b>Keine Alarm-Mail eingerichtet.</b><p>Störungen sehen Sie nur hier. {% if can_manage_settings %}<a href="/ui/settings#settings-3">Benachrichtigungen einrichten</a>{% else %}Einrichten kann das die Administration.{% endif %}</p></div></div>
 {% endif %}
 
 {% if undelivered %}
@@ -43,7 +43,6 @@
         {% for label, glyph, value, total, foot, ok in [
             ("Wohnungen", "home", m.apartment_count, none, m.property_text, none),
             ("Erreichbar", "wifi", m.reachable_count, m.monitored_count, m.reachable_foot, m.reachable_ok),
-            ("Handlungsbedarf", "alert", m.attention_count, none, m.attention_foot, m.attention_ok),
             ("Letzte Sicherungen", "shield", m.backup_count, m.monitored_count, m.backup_foot, m.backup_ok),
         ] %}
         <div data-slot="card" class="ring-foreground/10 bg-card text-card-foreground overflow-hidden rounded-xl py-(--card-spacing) text-sm ring-1 [--card-spacing:--spacing(4)] flex flex-col gap-1 px-4">

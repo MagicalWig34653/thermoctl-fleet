@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import shutil as shutil
-import subprocess as subprocess
+import os
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import cast
 
 from pydantic import ValidationError
 
@@ -31,6 +29,7 @@ from tools.flash.core import (
 from tools.flash.core import (
     generate_emergency_key,
     image_size,
+    stream_image,
     validate_settings,
     write_emergency_key,
 )
@@ -45,24 +44,6 @@ from tools.flash.core import (
 )
 from tools.flash.core import (
     write_wifi_config as write_wifi_config,
-)
-from tools.flash.macos import (
-    _diskutil as _diskutil,
-)
-from tools.flash.macos import (
-    _diskutil_plist as _diskutil_plist,
-)
-from tools.flash.macos import (
-    _stable_id as _stable_id,
-)
-from tools.flash.macos import (
-    _volume_summary as _volume_summary,
-)
-from tools.flash.macos import (
-    flash_image as flash_image,
-)
-from tools.flash.macos import (
-    verify_disk as verify_disk,
 )
 
 
@@ -80,23 +61,10 @@ def _backend() -> ModuleType:
     raise FlashError(f"unsupported platform: {sys.platform}")
 
 
-def list_removable_disks() -> list[RemovableDisk]:
-    return cast(list[RemovableDisk], _backend().list_removable_disks())
-
-
-def validate_disk_identity(disk: RemovableDisk) -> None:
-    _backend().validate_disk_identity(disk)
-
-
-def unmount_disk(disk: RemovableDisk) -> None:
-    _backend().unmount_disk(disk)
-
-
-def mount_boot_partition(disk_device: str, *, partition_suffix: str | None = None) -> Path:
-    backend = _backend()
-    if partition_suffix is None:
-        return cast(Path, backend.mount_boot_partition(disk_device))
-    return cast(Path, backend.mount_boot_partition(disk_device, partition_suffix=partition_suffix))
+def _image_digest(image_path: Path) -> str:
+    """Decompress and hash the whole image without touching any disk."""
+    with open(os.devnull, "wb") as sink:
+        return stream_image(image_path, sink)
 
 
 def _add_flash_arguments(parser: argparse.ArgumentParser) -> None:
@@ -155,7 +123,8 @@ def _run_flash(args: argparse.Namespace) -> int:
         print(f"tools/flash_image.py: {error}", file=sys.stderr)  # noqa: T201
         return 1
 
-    disks = {disk.device: disk for disk in list_removable_disks()}
+    backend = _backend()
+    disks = {disk.device: disk for disk in backend.list_removable_disks()}
     disk = disks.get(args.disk)
     if disk is None:
         print(  # noqa: T201
@@ -181,27 +150,21 @@ def _run_flash(args: argparse.Namespace) -> int:
         print(f"[dry-run] backup recipients: {len(args.backup_recipients)}")  # noqa: T201
         if args.wifi_ssid:
             print(f"[dry-run] Wi-Fi SSID: {args.wifi_ssid}; password=<redacted>")  # noqa: T201
-        flash_image(image_path, disk.raw_device, dry_run=True)
+        print(  # noqa: T201
+            f"[dry-run] would write {_image_digest(image_path)} ({image_path}) "
+            f"to {disk.raw_device}"
+        )
         return 0
 
-    backend = _backend()
     backend.require_write_access()
-    validate_disk_identity(disk)
-    unmount_disk(disk)
-    validate_disk_identity(disk)
-    digest = (
-        flash_image(image_path, disk.raw_device)
-        if backend is macos
-        else backend.flash_image(image_path, disk.raw_device)
-    )
+    backend.validate_disk_identity(disk)
+    backend.unmount_disk(disk)
+    backend.validate_disk_identity(disk)
+    digest = backend.flash_image(image_path, disk.raw_device)
     byte_count = image_size(image_path)
 
-    validate_disk_identity(disk)
-    if not (
-        verify_disk(disk.raw_device, digest, byte_count)
-        if backend is macos
-        else backend.verify_disk(disk.raw_device, digest, byte_count)
-    ):
+    backend.validate_disk_identity(disk)
+    if not backend.verify_disk(disk.raw_device, digest, byte_count):
         print(
             "tools/flash_image.py: verification FAILED -- disk does not match image.",
             file=sys.stderr,
@@ -212,7 +175,7 @@ def _run_flash(args: argparse.Namespace) -> int:
     boot_mount_point = (
         Path(args.boot_mount_point)
         if getattr(args, "boot_mount_point", None)
-        else mount_boot_partition(disk.device)
+        else backend.mount_boot_partition(disk.device)
     )
     write_registration_file(
         boot_mount_point,
@@ -258,27 +221,22 @@ def main(argv: list[str] | None = None) -> int:
     verify_parser.add_argument("--image", required=True)
     args = parser.parse_args(argv)
     if args.command == "list-disks":
-        for disk in list_removable_disks():
+        for disk in _backend().list_removable_disks():
             print(f"{disk.device}  {disk.size_human:>10}  {disk.name}")  # noqa: T201
         return 0
     if args.command == "verify":
         try:
-            verify_disk_target = next(
-                (d for d in list_removable_disks() if d.device == args.disk), None
-            )
-            if verify_disk_target is None or verify_disk_target.size_bytes > 256_000_000_000:
-                raise FlashError("disk is not an eligible external disk up to 256 GB")
-            disk = verify_disk_target
-            validate_disk_identity(disk)
-            digest = flash_image(Path(args.image), disk.raw_device, dry_run=True)
-            size = image_size(Path(args.image))
-            validate_disk_identity(disk)
             backend = _backend()
-            ok = (
-                verify_disk(disk.raw_device, digest, size)
-                if backend is macos
-                else backend.verify_disk(disk.raw_device, digest, size)
+            disk = next(
+                (d for d in backend.list_removable_disks() if d.device == args.disk), None
             )
+            if disk is None or disk.size_bytes > 256_000_000_000:
+                raise FlashError("disk is not an eligible external disk up to 256 GB")
+            backend.validate_disk_identity(disk)
+            digest = _image_digest(Path(args.image))
+            size = image_size(Path(args.image))
+            backend.validate_disk_identity(disk)
+            ok = backend.verify_disk(disk.raw_device, digest, size)
             return 0 if ok else 1
         except FlashError as exc:
             print(f"tools/flash_image.py: {exc}", file=sys.stderr)  # noqa: T201

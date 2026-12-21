@@ -6,6 +6,49 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-21: Alarmnamen stehen einmal, als `alarms.ALARM_TEXTS` (Karte FC855CCA)
+
+- Entscheidung: Je Alarmart eine Zeile (Titel, Entwarnungstitel, nächster Schritt; Mail-Titel nur, wo er abweicht).
+  Wohnungsseite, Aktivität, Mails, `_end_alarms` und die Statusnamen der Wohnungsliste lesen daraus. Die Symbole der
+  Aktivität bleiben in `ui_portfolio`, sie sind Oberfläche, kein Name.
+- Grund: Dreifach geführt; eine neue Art fehlte sonst still in einer der Listen. Wächter: `tests/test_alarm_names.py`.
+
+## 2026-12-21: „Naiv heißt UTC“ steht einmal, als `storage.aware_utc` (Karte 22B484A6)
+
+- Entscheidung: `fleet.storage.aware_utc` ist die eine Umwandlung neben `naive_utc`; sie lässt Werte mit Zeitzone
+  unverändert. Die unbedingten `replace(tzinfo=UTC)` auf Datenbankspalten in `storage.py` bleiben.
+- Grund: Es gab sechs Kopien. Wächter: `test_fleet_has_exactly_one_aware_utc_helper`.
+
+## 2026-12-20: Jede Sache einmal auf Übersicht und Wohnungsseite (Karte 93E655F3)
+
+- Entscheidung: Keine Summen-Kennzahl neben „Hier braucht es Sie“. Aufgabenkarten auf der Übersicht zeigen nur, was
+  und wo (`InboxItem.detail` erscheint auf „Aufgaben“). Der Kasten oben auf der Wohnungsseite entfällt nur für
+  „Störung“; bei „Meldet sich nicht“, „Regelung steht“, veraltet oder außer Betrieb bleibt er, dort steht der nächste
+  Schritt sonst nicht. Auf einer Spalte (Handy) steht der Störungs-Abschnitt bei offener Störung zuerst.
+- Grund: Lino hat die Skizze angenommen (Review E8E86E2E); ohne Kasten läge „Was tun?“ am Handy unter dem Verlauf.
+
+## 2026-12-20: Drei Alltagsbegriffe in der Oberfläche (Karte 5295138B)
+
+- Entscheidung: „Programm auf der Basisstation“ (Agent), „Statusmeldung“ (Herzschlag), „Speicherchip“ (eMMC). Vergangene
+  Störungen nennen statt des Ereignisschlüssels nur den Ort daraus („Sensor in Zone 3“, „Gerät Nr. 5“). Das
+  Konsolenmenü der Basisstation behält seinen Eintrag „Agent“; die Oberfläche nennt ihn mit seiner Nummer
+  (Punkt 5, dann Punkt 1). MCP-Texte bleiben, die lesen KI-Assistenten.
+- Grund: Die Oberfläche lesen Betreiber. Den Menüeintrag umzubenennen bräuchte ein neues Abbild; ein Test hält die
+  Nummern am Skript fest. Wächter: `tests/test_ui_plain_wording.py`.
+- Ergebnismeldungen von Befehlen kommen von der Basisstation: Die neuen Texte sind Klartext; alte Texte noch nicht
+  aktualisierter Basisstationen ersetzt die Oberfläche beim Anzeigen (`fleet.ui_format.plain_command_text`,
+  dieselbe Liste wie die übrigen Basisstations-Meldungen). Grund: Die Aktualisierung aus der Ferne ist abgeschaltet.
+
+## 2026-12-20: „Störung offen“ und „Batterie“ melden einmal je Wohnung (Karte B6895EC3)
+
+- Entscheidung: Je Wohnung und Regel ein offener Alarm, weitere Störungen oder Batterien kommen nicht erneut.
+  Die Batterie-Mail geht sofort raus, ohne Sammeltermin und ohne Puffer um die 20 %. Eine quittierte Störung
+  alarmiert trotzdem, die Entwarnung kommt erst, wenn keine mehr länger als 2 Stunden offen ist. Kann die
+  Basisstation nichts sagen (Heizungssteuerung nicht erreichbar, kein Batteriewert), bleibt alles, wie es ist.
+  Die Schwellen stehen einmal in `fleet/alarms.py` und gelten auch für die Aufgaben.
+- Grund: Spezifikation Abschnitt 8 (bündeln, Batterie „gesammelt“, jede Meldung mit Entwarnung). Einen
+  Batterierunden-Termin gibt es nicht; Quittieren behebt nichts.
+
 ## 2026-12-20: Zurückgemeldete Basisstation gilt sofort als erreichbar (Karte DAAB0A00)
 
 - Entscheidung: Die Seiten zeigen „Meldet sich nicht“ nur, solange seit dem Alarm kein Lebenszeichen kam
@@ -833,6 +876,11 @@ fehlte dann immer.
 Eine Einheit für Rot und Gelb: die Zeilen der Aufgabenliste, Farbe nach der schlimmsten. Rote Wohnungen ohne rote
 Zeile (frische oder quittierte Störung) kommen als „Störung“ dazu, damit das Schild sie nicht verschweigt und nichts
 als Aufgabe zählt, was nicht in der Liste steht.
+
+## 2026-12-21: Das Flash-Werkzeug erreicht jedes System nur über `_backend()` (Karte 391008C2)
+
+- Entscheidung: `tools/flash_image.py` hat keine Wiederexporte und keine Zwischenfunktionen für macOS mehr; Tests patchen `tools.flash.macos` direkt. Der Prüfsummenlauf ohne Schreiben (`--dry-run`, `verify`) läuft für alle Systeme über `core.stream_image`, `dry_run` in `macos.flash_image` entfällt.
+- Grund: ein Aufrufweg je Aktion; die Sonderzweige für macOS gab es nur für die Tests.
 
 ## 2026-12-20: Einmal-Jobs im Swarm ohne Healthcheck (Karte 1E9AA423)
 - Entscheidung: `migrate` setzt `healthcheck: disable`. Das Warten in `swarm-deploy.sh` bleibt bei `complete`.

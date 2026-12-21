@@ -18,23 +18,26 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import tools.flash_image as _cli_module  # noqa: E402
-from tools.flash_image import (
-    WIFI_CONFIG_RELATIVE_PATH,
-    FlashError,
-    RemovableDisk,
+from tools.flash import macos
+from tools.flash.macos import (
     _diskutil,
     _diskutil_plist,
     _stable_id,
     _volume_summary,
-    confirm_disk,
     flash_image,
     list_removable_disks,
-    main,
     mount_boot_partition,
     unmount_disk,
     validate_disk_identity,
-    validate_wifi_credentials,
     verify_disk,
+)
+from tools.flash_image import (
+    WIFI_CONFIG_RELATIVE_PATH,
+    FlashError,
+    RemovableDisk,
+    confirm_disk,
+    main,
+    validate_wifi_credentials,
     write_backup_recipients,
     write_registration_file,
     write_wifi_config,
@@ -54,11 +57,8 @@ def _diskutil_on_path(request: pytest.FixtureRequest) -> Iterator[None]:
         yield
         return
     with (
-        patch("tools.flash_image.shutil.which", return_value="/usr/sbin/diskutil"),
-        patch(
-            "tools.flash_image._backend",
-            return_value=__import__("tools.flash.macos", fromlist=["macos"]),
-        ),
+        patch("tools.flash.macos.shutil.which", return_value="/usr/sbin/diskutil"),
+        patch("tools.flash_image._backend", return_value=macos),
     ):
         yield
 
@@ -82,7 +82,7 @@ def test_list_removable_disks_parses_diskutil_output() -> None:
         stderr=b"",
     )
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         side_effect=[
             list_result,
             info_result,
@@ -103,7 +103,7 @@ def test_list_removable_disks_parses_diskutil_output() -> None:
 def test_list_removable_disks_raises_on_diskutil_failure() -> None:
     failure = MagicMock(returncode=1, stdout=b"", stderr=b"no such device")
     with (
-        patch("tools.flash_image.subprocess.run", return_value=failure),
+        patch("tools.flash.macos.subprocess.run", return_value=failure),
         pytest.raises(FlashError, match="diskutil list failed"),
     ):
         list_removable_disks()
@@ -112,7 +112,7 @@ def test_list_removable_disks_raises_on_diskutil_failure() -> None:
 def test_list_removable_disks_raises_on_unparseable_plist() -> None:
     garbled = MagicMock(returncode=0, stdout=b"not a plist", stderr=b"")
     with (
-        patch("tools.flash_image.subprocess.run", return_value=garbled),
+        patch("tools.flash.macos.subprocess.run", return_value=garbled),
         pytest.raises(FlashError, match="could not parse"),
     ):
         list_removable_disks()
@@ -127,7 +127,7 @@ def test_list_removable_disks_skips_a_disk_diskutil_cannot_describe() -> None:
         returncode=0, stdout=_plist_bytes({"MediaName": "Good Disk", "TotalSize": 1000}), stderr=b""
     )
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         side_effect=[
             list_result,
             broken_info,
@@ -178,13 +178,13 @@ def _write_image(path: Path, payload: bytes) -> None:
         compressed.write(payload)
 
 
-def test_flash_image_dry_run_never_starts_dd(tmp_path: Path) -> None:
+def test_image_digest_hashes_the_whole_image_without_starting_dd(tmp_path: Path) -> None:
     payload = b"thermoctl" * 1000
     image_path = tmp_path / "test.img.xz"
     _write_image(image_path, payload)
 
-    with patch("tools.flash_image.subprocess.Popen") as popen:
-        digest = flash_image(image_path, "/dev/rdisk4", dry_run=True)
+    with patch("subprocess.Popen") as popen:
+        digest = _cli_module._image_digest(image_path)
         popen.assert_not_called()
     assert digest == hashlib.sha256(payload).hexdigest()
 
@@ -203,8 +203,8 @@ def test_flash_image_writes_decompressed_chunks_to_dd_stdin(tmp_path: Path) -> N
     fake_process.__enter__.return_value = fake_process
     fake_process.__exit__.return_value = False
 
-    with patch("tools.flash_image.subprocess.Popen", return_value=fake_process) as popen:
-        digest = flash_image(image_path, "/dev/rdisk4", dry_run=False, use_sudo=True)
+    with patch("tools.flash.macos.subprocess.Popen", return_value=fake_process) as popen:
+        digest = flash_image(image_path, "/dev/rdisk4", use_sudo=True)
         command = popen.call_args.args[0]
     assert command[0] == "sudo"
     assert "of=/dev/rdisk4" in command
@@ -223,7 +223,7 @@ def test_flash_image_raises_on_nonzero_dd_exit(tmp_path: Path) -> None:
     fake_process.__exit__.return_value = False
 
     with (
-        patch("tools.flash_image.subprocess.Popen", return_value=fake_process),
+        patch("tools.flash.macos.subprocess.Popen", return_value=fake_process),
         pytest.raises(FlashError, match="dd exited with status 1"),
     ):
         flash_image(image_path, "/dev/rdisk4")
@@ -236,7 +236,7 @@ def test_verify_disk_matches_expected_digest() -> None:
     fake_result.stdout = io.BytesIO(payload)
     fake_result.wait.return_value = 0
     fake_result.__enter__.return_value = fake_result
-    with patch("tools.flash_image.subprocess.Popen", return_value=fake_result):
+    with patch("tools.flash.macos.subprocess.Popen", return_value=fake_result):
         assert verify_disk("/dev/rdisk4", expected, len(payload))
 
 
@@ -245,7 +245,7 @@ def test_verify_disk_detects_mismatch() -> None:
     fake_result.stdout = io.BytesIO(b"different data entirely")
     fake_result.wait.return_value = 0
     fake_result.__enter__.return_value = fake_result
-    with patch("tools.flash_image.subprocess.Popen", return_value=fake_result):
+    with patch("tools.flash.macos.subprocess.Popen", return_value=fake_result):
         assert not verify_disk("/dev/rdisk4", "0" * 64, 10)
 
 
@@ -255,7 +255,7 @@ def test_verify_disk_raises_on_dd_failure() -> None:
     fake_result.wait.return_value = 1
     fake_result.__enter__.return_value = fake_result
     with (
-        patch("tools.flash_image.subprocess.Popen", return_value=fake_result),
+        patch("tools.flash.macos.subprocess.Popen", return_value=fake_result),
         pytest.raises(FlashError, match="status 1"),
     ):
         verify_disk("/dev/rdisk4", "0" * 64, 10)
@@ -269,7 +269,7 @@ def test_verify_disk_raises_on_dd_failure() -> None:
 def test_mount_boot_partition_returns_mount_point() -> None:
     mount_result = MagicMock(returncode=0)
     info_result = MagicMock(returncode=0, stdout=_plist_bytes({"MountPoint": "/Volumes/bootfs"}))
-    with patch("tools.flash_image.subprocess.run", side_effect=[mount_result, info_result]):
+    with patch("tools.flash.macos.subprocess.run", side_effect=[mount_result, info_result]):
         mount_point = mount_boot_partition("/dev/disk4")
     assert mount_point == Path("/Volumes/bootfs")
 
@@ -278,7 +278,7 @@ def test_mount_boot_partition_raises_if_info_fails() -> None:
     mount_result = MagicMock(returncode=0)
     info_result = MagicMock(returncode=1, stdout=b"")
     with (
-        patch("tools.flash_image.subprocess.run", side_effect=[mount_result, info_result]),
+        patch("tools.flash.macos.subprocess.run", side_effect=[mount_result, info_result]),
         pytest.raises(FlashError, match="diskutil info failed"),
     ):
         mount_boot_partition("/dev/disk4")
@@ -288,7 +288,7 @@ def test_mount_boot_partition_raises_if_no_mount_point() -> None:
     mount_result = MagicMock(returncode=0)
     info_result = MagicMock(returncode=0, stdout=_plist_bytes({}))
     with (
-        patch("tools.flash_image.subprocess.run", side_effect=[mount_result, info_result]),
+        patch("tools.flash.macos.subprocess.run", side_effect=[mount_result, info_result]),
         pytest.raises(FlashError, match="no mount point"),
     ):
         mount_boot_partition("/dev/disk4")
@@ -379,8 +379,8 @@ def test_main_flash_rejects_invalid_wifi_before_touching_any_disk(
 ) -> None:
     image = tmp_path / "base.img.xz"
     image.write_bytes(lzma.compress(b"image"))
-    with patch("tools.flash_image.subprocess.run") as run, patch(
-        "tools.flash_image.subprocess.Popen"
+    with patch("tools.flash.macos.subprocess.run") as run, patch(
+        "tools.flash.macos.subprocess.Popen"
     ) as popen:
         code = main(
             [
@@ -404,7 +404,7 @@ def test_main_flash_rejects_invalid_wifi_before_touching_any_disk(
 
 def test_main_list_disks_prints_nothing_on_empty_list(capsys: pytest.CaptureFixture[str]) -> None:
     list_result = MagicMock(returncode=0, stdout=_plist_bytes({"WholeDisks": []}), stderr=b"")
-    with patch("tools.flash_image.subprocess.run", return_value=list_result):
+    with patch("tools.flash.macos.subprocess.run", return_value=list_result):
         exit_code = main(["list-disks"])
     assert exit_code == 0
     assert capsys.readouterr().out == ""
@@ -419,7 +419,7 @@ def test_main_flash_refuses_unknown_disk(tmp_path: Path) -> None:
     image_path = tmp_path / "test.img.xz"
     _write_image(image_path, b"data")
     list_result = MagicMock(returncode=0, stdout=_plist_bytes({"WholeDisks": []}), stderr=b"")
-    with patch("tools.flash_image.subprocess.run", return_value=list_result):
+    with patch("tools.flash.macos.subprocess.run", return_value=list_result):
         exit_code = main(
             [
                 "flash",
@@ -475,7 +475,7 @@ def test_main_flash_dry_run_end_to_end_is_read_only(
         returncode=0, stdout=_plist_bytes({"MediaName": "Test", "TotalSize": 1000}), stderr=b""
     )
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         side_effect=[
             list_result,
             info_result,
@@ -527,7 +527,7 @@ def test_validate_disk_identity_rejects_changed_media() -> None:
         "WholeDisk": True,
     }
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         return_value=MagicMock(returncode=0, stdout=_plist_bytes(info)),
     ):
         with pytest.raises(FlashError, match="identity"):
@@ -554,7 +554,7 @@ def test_validate_disk_identity_rejects_apfs() -> None:
         tree,
     ]
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         side_effect=[MagicMock(returncode=0, stdout=_plist_bytes(x)) for x in results],
     ):
         with pytest.raises(FlashError, match="APFS"):
@@ -563,7 +563,7 @@ def test_validate_disk_identity_rejects_apfs() -> None:
 
 def test_unmount_disk_fails_closed() -> None:
     disk = RemovableDisk("/dev/disk4", "/dev/rdisk4", "USB", 1000)
-    with patch("tools.flash_image.subprocess.run", return_value=MagicMock(returncode=1)):
+    with patch("tools.flash.macos.subprocess.run", return_value=MagicMock(returncode=1)):
         with pytest.raises(FlashError, match="unmountDisk"):
             unmount_disk(disk)
 
@@ -573,7 +573,7 @@ def test_verify_disk_refuses_short_read() -> None:
     process.stdout = io.BytesIO(b"short")
     process.wait.return_value = 0
     process.__enter__.return_value = process
-    with patch("tools.flash_image.subprocess.Popen", return_value=process):
+    with patch("tools.flash.macos.subprocess.Popen", return_value=process):
         with pytest.raises(FlashError, match="short"):
             verify_disk("/dev/rdisk4", "0" * 64, 100)
 
@@ -585,7 +585,7 @@ def test_stable_id_prefers_disk_uuid() -> None:
 
 
 def test_diskutil_plist_rejects_broken_result() -> None:
-    with patch("tools.flash_image.subprocess.run", return_value=MagicMock(returncode=1)):
+    with patch("tools.flash.macos.subprocess.run", return_value=MagicMock(returncode=1)):
         with pytest.raises(FlashError, match="diskutil"):
             _diskutil_plist("info", "-plist", "/dev/disk4")
 
@@ -603,7 +603,7 @@ def test_volume_summary_includes_names_and_sizes() -> None:
         ]
     }
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         return_value=MagicMock(returncode=0, stdout=_plist_bytes(tree)),
     ):
         assert _volume_summary("disk4") == (("BACKUP", 12345), ("disk4s2", 6789))
@@ -633,7 +633,7 @@ def test_validate_disk_identity_accepts_same_external_disk() -> None:
         tree,
     ]
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         side_effect=[MagicMock(returncode=0, stdout=_plist_bytes(x)) for x in responses],
     ):
         validate_disk_identity(disk)
@@ -651,7 +651,7 @@ def test_validate_disk_identity_rejects_boot_disk() -> None:
     }
     responses: list[dict[str, object]] = [info, {"ParentWholeDisk": "disk4"}]
     with patch(
-        "tools.flash_image.subprocess.run",
+        "tools.flash.macos.subprocess.run",
         side_effect=[MagicMock(returncode=0, stdout=_plist_bytes(x)) for x in responses],
     ):
         with pytest.raises(FlashError, match="boot"):
@@ -660,7 +660,7 @@ def test_validate_disk_identity_rejects_boot_disk() -> None:
 
 def test_unmount_disk_calls_diskutil() -> None:
     disk = RemovableDisk("/dev/disk4", "/dev/rdisk4", "USB", 1000)
-    with patch("tools.flash_image.subprocess.run", return_value=MagicMock(returncode=0)) as run:
+    with patch("tools.flash.macos.subprocess.run", return_value=MagicMock(returncode=0)) as run:
         unmount_disk(disk)
     assert run.call_args.args[0][-2:] == ["unmountDisk", "/dev/disk4"]
 
@@ -674,7 +674,7 @@ def test_main_flash_requires_explicit_overrides(
     listed = MagicMock(returncode=0, stdout=_plist_bytes({"WholeDisks": ["disk4"]}))
     info = MagicMock(returncode=0, stdout=_plist_bytes({"MediaName": "USB", "TotalSize": size}))
     tree = MagicMock(returncode=0, stdout=_plist_bytes({"AllDisksAndPartitions": []}))
-    with patch("tools.flash_image.subprocess.run", side_effect=[listed, info, tree]):
+    with patch("tools.flash.macos.subprocess.run", side_effect=[listed, info, tree]):
         assert main(
             [
                 "flash",
@@ -699,12 +699,12 @@ def test_main_flash_rechecks_before_write_and_readback(tmp_path: Path) -> None:
     disk = RemovableDisk("/dev/disk4", "/dev/rdisk4", "USB", 1000)
     calls = MagicMock()
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[disk]),
-        patch("tools.flash_image.validate_disk_identity") as probe,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image", return_value="digest") as write,
-        patch("tools.flash_image.verify_disk", return_value=True) as verify,
-        patch("tools.flash_image.mount_boot_partition", return_value=tmp_path),
+        patch("tools.flash.macos.list_removable_disks", return_value=[disk]),
+        patch("tools.flash.macos.validate_disk_identity") as probe,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image", return_value="digest") as write,
+        patch("tools.flash.macos.verify_disk", return_value=True) as verify,
+        patch("tools.flash.macos.mount_boot_partition", return_value=tmp_path),
         patch("tools.flash_image.write_registration_file"),
     ):
         calls.attach_mock(probe, "probe")
@@ -783,11 +783,11 @@ def test_flash_refuses_changed_disk_before_unmount_or_write(
     _write_image(image_path, b"image")
     info = {**_safe_info(), **changed}
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.subprocess.run", side_effect=_probe_results(info)) as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.subprocess.run", side_effect=_probe_results(info)) as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     run.assert_called_once()
@@ -801,11 +801,11 @@ def test_flash_refuses_invalid_raw_path_before_probing_or_writing(tmp_path: Path
     _write_image(image_path, b"image")
     disk = RemovableDisk("/dev/disk4", "/dev/rdisk5", "USB", 1000)
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[disk]),
-        patch("tools.flash_image.subprocess.run") as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.list_removable_disks", return_value=[disk]),
+        patch("tools.flash.macos.subprocess.run") as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     run.assert_not_called()
@@ -821,13 +821,13 @@ def test_flash_refuses_system_disk_alias_before_unmount_or_write(
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.subprocess.run", side_effect=_probe_results(
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.subprocess.run", side_effect=_probe_results(
             _safe_info(), {boot_key: "disk4"}
         )),
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     unmount.assert_not_called()
@@ -855,13 +855,13 @@ def test_flash_refuses_unsafe_partition_tree_before_unmount_or_write(
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.subprocess.run", side_effect=_probe_results(
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.subprocess.run", side_effect=_probe_results(
             _safe_info(), {"DeviceIdentifier": "disk1"}, tree
         )),
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     unmount.assert_not_called()
@@ -880,11 +880,11 @@ def test_flash_cli_guards_abort_before_unmount_or_write(
     _write_image(image_path, b"image")
     disk = RemovableDisk("/dev/disk4", "/dev/rdisk4", "USB", size)
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[disk]),
-        patch("tools.flash_image.subprocess.run") as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.list_removable_disks", return_value=[disk]),
+        patch("tools.flash.macos.subprocess.run") as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path, *flags)) == 1
     run.assert_not_called()
@@ -897,12 +897,12 @@ def test_flash_rejected_confirmation_aborts_before_unmount_or_write(tmp_path: Pa
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
         patch("tools.flash_image.confirm_disk", return_value=False),
-        patch("tools.flash_image.subprocess.run") as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.subprocess.run") as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path)) == 1
     run.assert_not_called()
@@ -915,14 +915,14 @@ def test_flash_unmount_failure_aborts_before_write(tmp_path: Path) -> None:
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.subprocess.run", side_effect=[
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.subprocess.run", side_effect=[
             *_probe_results(_safe_info(), {"DeviceIdentifier": "disk1"},
                             {"WholeDisks": ["disk4"]}),
             MagicMock(returncode=1),
         ]) as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.flash_image") as write,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.flash_image") as write,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     assert run.call_count == 4
@@ -934,15 +934,15 @@ def test_flash_verification_failure_skips_registration_files(tmp_path: Path) -> 
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.validate_disk_identity"),
-        patch("tools.flash_image.unmount_disk"),
-        patch("tools.flash_image.flash_image", return_value="digest") as write,
-        patch("tools.flash_image.verify_disk", return_value=False) as verify,
-        patch("tools.flash_image.mount_boot_partition") as mount,
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.validate_disk_identity"),
+        patch("tools.flash.macos.unmount_disk"),
+        patch("tools.flash.macos.flash_image", return_value="digest") as write,
+        patch("tools.flash.macos.verify_disk", return_value=False) as verify,
+        patch("tools.flash.macos.mount_boot_partition") as mount,
         patch("tools.flash_image.write_registration_file") as registration,
-        patch("tools.flash_image.subprocess.run") as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
+        patch("tools.flash.macos.subprocess.run") as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     write.assert_called_once()
@@ -956,7 +956,7 @@ def test_flash_verification_failure_skips_registration_files(tmp_path: Path) -> 
 def test_diskutil_plist_rejects_non_dictionary_and_malformed_data() -> None:
     for payload in (plistlib.dumps(["disk4"]), b"broken plist"):
         with (
-            patch("tools.flash_image.subprocess.run", return_value=MagicMock(
+            patch("tools.flash.macos.subprocess.run", return_value=MagicMock(
                 returncode=0, stdout=payload
             )),
             pytest.raises(FlashError, match="invalid diskutil .* plist"),
@@ -966,7 +966,7 @@ def test_diskutil_plist_rejects_non_dictionary_and_malformed_data() -> None:
 
 def test_diskutil_missing_fails_with_clear_error() -> None:
     with (
-        patch("tools.flash_image.shutil.which", return_value=None),
+        patch("tools.flash.macos.shutil.which", return_value=None),
         pytest.raises(FlashError, match="diskutil not found"),
     ):
         _diskutil()
@@ -975,7 +975,7 @@ def test_diskutil_missing_fails_with_clear_error() -> None:
 def test_list_disks_skips_malformed_info_and_reports_valid_disk(
     capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with patch("tools.flash_image.subprocess.run", side_effect=[
+    with patch("tools.flash.macos.subprocess.run", side_effect=[
         *_probe_results({"WholeDisks": ["disk3", "disk4"]}),
         MagicMock(returncode=0, stdout=b"broken plist"),
         *_probe_results({"MediaName": "USB", "TotalSize": 1024},
@@ -990,7 +990,7 @@ def test_list_disks_skips_malformed_info_and_reports_valid_disk(
 
 def test_mount_boot_partition_rejects_malformed_plist() -> None:
     with (
-        patch("tools.flash_image.subprocess.run", side_effect=[
+        patch("tools.flash.macos.subprocess.run", side_effect=[
             MagicMock(returncode=0), MagicMock(returncode=0, stdout=b"broken plist")
         ]),
         pytest.raises(FlashError, match="could not parse diskutil info"),
@@ -1004,7 +1004,7 @@ def test_verify_disk_uses_exact_block_count_for_aligned_image() -> None:
     process.stdout = io.BytesIO(payload)
     process.wait.return_value = 0
     process.__enter__.return_value = process
-    with patch("tools.flash_image.subprocess.Popen", return_value=process) as popen:
+    with patch("tools.flash.macos.subprocess.Popen", return_value=process) as popen:
         assert verify_disk("/dev/rdisk4", hashlib.sha256(payload).hexdigest(), len(payload))
     assert "count=1" in popen.call_args.args[0]
 
@@ -1013,14 +1013,14 @@ def test_main_flash_writes_optional_configuration_after_verification(tmp_path: P
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.validate_disk_identity"),
-        patch("tools.flash_image.unmount_disk"),
-        patch("tools.flash_image.flash_image", return_value="digest"),
-        patch("tools.flash_image.verify_disk", return_value=True),
-        patch("tools.flash_image.mount_boot_partition", return_value=tmp_path),
-        patch("tools.flash_image.subprocess.run") as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.validate_disk_identity"),
+        patch("tools.flash.macos.unmount_disk"),
+        patch("tools.flash.macos.flash_image", return_value="digest"),
+        patch("tools.flash.macos.verify_disk", return_value=True),
+        patch("tools.flash.macos.mount_boot_partition", return_value=tmp_path),
+        patch("tools.flash.macos.subprocess.run") as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
     ):
         assert main(_flash_args(
             image_path, "--yes", "--i-know-this-erases-the-disk",
@@ -1043,7 +1043,7 @@ def test_validate_disk_identity_ignores_malformed_non_boot_entries() -> None:
             {"Partitions": ["malformed partition", {"MountPoint": "/Volumes/USB"}]},
         ],
     }
-    with patch("tools.flash_image.subprocess.run", side_effect=_probe_results(
+    with patch("tools.flash.macos.subprocess.run", side_effect=_probe_results(
         _safe_info(), {"DeviceIdentifier": "disk1"}, tree
     )):
         validate_disk_identity(_safe_disk())
@@ -1053,10 +1053,10 @@ def test_main_flash_dry_run_without_wifi_never_writes(tmp_path: Path) -> None:
     image_path = tmp_path / "image.img.xz"
     _write_image(image_path, b"image")
     with (
-        patch("tools.flash_image.list_removable_disks", return_value=[_safe_disk()]),
-        patch("tools.flash_image.subprocess.run") as run,
-        patch("tools.flash_image.subprocess.Popen") as popen,
-        patch("tools.flash_image.unmount_disk") as unmount,
+        patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("tools.flash.macos.subprocess.run") as run,
+        patch("tools.flash.macos.subprocess.Popen") as popen,
+        patch("tools.flash.macos.unmount_disk") as unmount,
     ):
         assert main(_flash_args(image_path, "--dry-run", "--yes")) == 0
     run.assert_not_called()
@@ -1089,23 +1089,13 @@ def test_backend_refuses_an_unsupported_platform() -> None:
         _ORIGINAL_BACKEND()
 
 
-def test_mount_boot_partition_passes_an_explicit_partition_suffix() -> None:
-    from tools.flash_image import mount_boot_partition as wrapper_mount
-
-    backend = MagicMock()
-    backend.mount_boot_partition.return_value = Path("/Volumes/bootfs")
-    with patch("tools.flash_image._backend", return_value=backend):
-        assert wrapper_mount("/dev/disk4", partition_suffix="s2") == Path("/Volumes/bootfs")
-    backend.mount_boot_partition.assert_called_once_with("/dev/disk4", partition_suffix="s2")
-
-
 def test_main_flash_rejects_invalid_settings_before_touching_any_disk(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     image = tmp_path / "base.img.xz"
     image.write_bytes(lzma.compress(b"image"))
-    with patch("tools.flash_image.subprocess.run") as run, patch(
-        "tools.flash_image.subprocess.Popen"
+    with patch("tools.flash.macos.subprocess.run") as run, patch(
+        "tools.flash.macos.subprocess.Popen"
     ) as popen:
         code = main(
             [
@@ -1126,7 +1116,7 @@ def test_main_flash_reports_an_empty_required_field_before_touching_any_disk(
 ) -> None:
     image = tmp_path / "base.img.xz"
     image.write_bytes(lzma.compress(b"image"))
-    with patch("tools.flash_image.subprocess.run") as run:
+    with patch("tools.flash.macos.subprocess.run") as run:
         code = main(
             [
                 "flash", "--image", str(image), "--disk", "/dev/disk9",
@@ -1152,9 +1142,8 @@ def test_main_verify_refuses_a_missing_or_oversized_disk(
         else [RemovableDisk("/dev/disk9", "/dev/rdisk9", "Big Disk", size, "uuid-9", ())]
     )
     backend = MagicMock()
-    with patch("tools.flash_image.list_removable_disks", return_value=disks), patch(
-        "tools.flash_image._backend", return_value=backend
-    ):
+    backend.list_removable_disks.return_value = disks
+    with patch("tools.flash_image._backend", return_value=backend):
         code = main(["verify", "--disk", "/dev/disk9", "--image", str(image)])
     assert code == 1
     backend.verify_disk.assert_not_called()
@@ -1202,3 +1191,35 @@ def test_flash_refuses_a_non_https_fleet_address(address: str) -> None:
 
     with pytest.raises(ValueError, match="https"):
         validate_settings(address, "sha256:" + "0" * 64, "PLATZHALTER", [], "", "")
+
+
+def test_cli_flash_reaches_macos_only_through_backend(tmp_path: Path) -> None:
+    """The macOS write sequence is not bound to names imported into the CLI module.
+
+    `subprocess` is blocked and the device does not exist, so a call that
+    bypasses the backend fails instead of reaching a disk."""
+    image_path = tmp_path / "image.img.xz"
+    _write_image(image_path, b"image")
+    disk = RemovableDisk("/dev/disk999", "/dev/rdisk999", "Fake", 1000)
+    blocked = AssertionError("subprocess bypassed the backend")
+    with (
+        patch("subprocess.run", side_effect=blocked),
+        patch("subprocess.Popen", side_effect=blocked),
+        patch("tools.flash.macos.list_removable_disks", return_value=[disk]),
+        patch("tools.flash.macos.validate_disk_identity") as probe,
+        patch("tools.flash.macos.unmount_disk") as unmount,
+        patch("tools.flash.macos.flash_image", return_value="digest") as write,
+        patch("tools.flash.macos.verify_disk", return_value=True) as verify,
+        patch("tools.flash.macos.mount_boot_partition", return_value=tmp_path) as mount,
+    ):
+        code = main(
+            _flash_args(
+                image_path, "--yes", "--i-know-this-erases-the-disk", "--disk", disk.device
+            )
+        )
+    assert code == 0
+    assert probe.call_count == 3
+    unmount.assert_called_once_with(disk)
+    write.assert_called_once_with(image_path, disk.raw_device)
+    verify.assert_called_once_with(disk.raw_device, "digest", 5)
+    mount.assert_called_once_with(disk.device)

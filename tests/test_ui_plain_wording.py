@@ -3,6 +3,7 @@ without variable names, file paths or agent jargon."""
 
 from __future__ import annotations
 
+import ast
 import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -12,7 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
-from fleet.ui_format import format_technical_reason
+from fleet.ui_format import _KNOWN_REASON_PREFIXES, format_technical_reason
+from protocol import Event, Heartbeat
+from protocol.commands import CommandResult, CommandType
+from protocol.heartbeat import StorageMedium, StorageReport
 from tests.conftest import ensure_admin_role
 from tests.test_ui_desired_state import _valid_form
 from tests.test_ui_rollout import _make_apartment as _make_rollout_apartment
@@ -113,7 +117,7 @@ def test_confirm_page_shows_no_device_path(
     text = _visible(client.get("/ui/inventory/devices/confirm").text)
 
     assert "/var/lib" not in text and "registration_status" not in text
-    assert "„View logs“, dann „Agent“" in text
+    assert "„View logs“ (Punkt 5) und dann Punkt 1" in text
 
 
 @pytest.mark.parametrize("page", ["/ui/apartments/w-quiet", "/ui/funk"])
@@ -356,3 +360,228 @@ def test_rollout_pages_count_and_format_like_a_person(
         text = _visible(pages[name])
         assert "1 Wohnung " in text and "1 Wohnungen" not in text, name
     assert "48.0" not in _visible(pages["detail"]) and "48&nbsp;h" in _visible(pages["detail"])
+
+
+# -- Card 5295138B: no "Agent", "Herzschlag", "eMMC" or raw event keys -------------------
+
+# "thermoctl-agent" is the real name of the container image and stays.
+INTERNAL_WORDS = re.compile(r"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC")
+# Served to AI assistants over MCP, never rendered for a person.
+NOT_UI = {"maintenance_mcp.py"}
+
+
+def _template_text(path: Path) -> str:
+    """A template without its Jinja and HTML comments."""
+
+    return re.sub(r"\{#.*?#\}|<!--.*?-->", " ", path.read_text(), flags=re.S)
+
+
+def _string_literals(path: Path) -> Iterator[str]:
+    """Every string literal of a module, docstrings and attribute notes excluded."""
+
+    tree = ast.parse(path.read_text())
+    notes = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in notes:
+            yield node.value
+
+
+def test_no_ui_source_names_internal_parts() -> None:
+    """Also covers branches no page test reaches."""
+
+    hits = [
+        f"{path.name}: {match.group(0)}"
+        for path in sorted((ROOT / "fleet/templates").rglob("*.html"))
+        # "entry.heartbeat_count" and similar names are code, not page text.
+        for match in INTERNAL_WORDS.finditer(
+            re.sub(r"\{[{%].*?[%}]\}", " ", _template_text(path), flags=re.S)
+            + " ".join(re.findall(r'"([^"{}<>]*)"', _template_text(path)))
+        )
+    ]
+    hits += [
+        f"{path.name}: {value!r}"
+        for path in sorted((ROOT / "fleet").glob("*.py"))
+        if path.name not in NOT_UI
+        for value in _string_literals(path)
+        # A sentence or label, not an identifier such as "agent_version".
+        # The keys match what older agents send; they are never shown.
+        if value not in _KNOWN_REASON_PREFIXES
+        and re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC", value)
+    ]
+
+    assert not hits, "\n".join(hits)
+
+
+def _person_reads(html: str) -> str:
+    """Page text plus the attributes a person gets shown or read out."""
+
+    body = re.sub(r"<(script|style)\b.*?</\1>|<!--.*?-->", " ", html, flags=re.S)
+    attributes = re.findall(r'(?:title|aria-label|placeholder|alt)="([^"]*)"', body)
+    return " ".join([_visible(body), *attributes])
+
+
+def _telemetry(apartment: str, *, reachable: bool, minutes_ago: int = 0) -> Heartbeat:
+    data = _heartbeat(apartment, 80).model_dump()
+    data["thermoctl"]["reachable"] = reachable
+    data["storage"] = StorageReport(
+        medium=StorageMedium.EMMC,
+        life_time_a=4,
+        life_time_b=9,
+        pre_eol=3,
+        written_bytes_since_boot=900_000_000,
+        fs_errors=0,
+        data_free_percent=71,
+        staging_used_bytes=0,
+    ).model_dump()
+    data["sent_at"] = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    return Heartbeat.model_validate(data)
+
+
+def _lived_in(storage: Storage, apartment: str, *, reachable: bool) -> None:
+    """Reported twice, worn storage chip, one past fault of every kind of key."""
+
+    _gateway(storage, apartment)
+    now = datetime.now(UTC)
+    for minutes in (2, 1):
+        storage.save_heartbeat(
+            apartment,
+            _telemetry(apartment, reachable=reachable, minutes_ago=minutes),
+            now - timedelta(minutes=minutes),
+        )
+    for key in PAST_FAULT_KEYS:
+        storage.save_event(
+            apartment,
+            Event(schluessel=key, schwere="stoerung", titel="t", text="x"),
+            now - timedelta(hours=2),
+        )
+
+
+PAST_FAULT_KEYS = (
+    "zigbee2mqtt:brücke",
+    "sensor:3",
+    "fenster:4",
+    "schaltbefehl:5",
+    "tenant-report:6:heating",
+    "mystery:raw",
+)
+
+
+@pytest.mark.parametrize("reachable", [True, False])
+def test_pages_use_everyday_words(
+    client: TestClient, storage: Storage, admin: None, reachable: bool
+) -> None:
+    _lived_in(storage, "w-lived", reachable=reachable)
+    _register(storage, "sn-1")
+
+    pages = [
+        "/ui/",
+        "/ui/apartments",
+        "/ui/apartments/w-lived",
+        "/ui/apartments/w-lived?ansicht=wartung",
+        "/ui/apartments/w-lived?ansicht=technik",
+        "/ui/apartments/w-lived/desired-state/edit",
+        "/ui/inventory/apartments/w-lived/edit",
+        "/ui/apartments/w-lived/tenant-change/confirm",
+        "/ui/inventory/devices/confirm",
+        "/ui/rollouts/new",
+        "/ui/settings",
+        "/ui/funk",
+    ]
+    for path in pages:
+        response = client.get(path)
+        assert response.status_code == 200, path
+        found = INTERNAL_WORDS.search(_person_reads(response.text))
+        assert not found, (path, found.string[max(found.start() - 60, 0) : found.end() + 60])
+
+
+def test_past_faults_name_the_place_instead_of_the_event_key(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    _lived_in(storage, "w-lived", reachable=True)
+
+    html = client.get("/ui/apartments/w-lived?ansicht=ueberblick").text
+
+    past = _text(html.split('id="past-faults-heading"')[1].split("</section>")[0])
+    for key in PAST_FAULT_KEYS:
+        assert key not in past
+    for place in ("Sensor in Zone 3", "Zone 4", "Gerät Nr. 5", "Zone 6"):
+        assert place in past, place
+
+
+def test_console_menu_numbers_named_in_the_ui_exist() -> None:
+    """The confirmation code instructions name menu entries by number."""
+
+    console = (ROOT / "image/common/console/thermoctl-console.sh").read_text()
+
+    assert 'say " 5) View logs"' in console
+    assert 'say " 1) Agent"' in console
+
+
+# What an agent that has not been updated yet still sends as a command's result text.
+OLD_AGENT_TEXTS = (
+    "Herzschlag-Versand ist auf diesem Gerät nicht eingerichtet.",
+    "Herzschlag nicht zugestellt; er wird nachgeliefert.",
+    "agent_restart abgelehnt: Watchdog-Zustand unbekannt (Zustandsdatei fehlt) -- x",
+    "agent_restart abgelehnt: ein Agent-Swap ist noch offen (desired != proven) -- x",
+    "agent_restart abgelehnt: die Sperre für Container-/Backup-Operationen ist belegt.",
+    "backup_now abgelehnt: keine Backup-Konfiguration (CLI 'python -m agent run').",
+    "diagnostic_bundle abgelehnt: keine Backup-Konfiguration ('python -m agent run').",
+)
+
+
+def test_command_history_rewords_what_older_agents_report(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    _lived_in(storage, "w-lived", reachable=True)
+    now = datetime.now(UTC)
+    for text in OLD_AGENT_TEXTS:
+        command = storage.create_command(
+            "w-lived", CommandType.REPORT_NOW, lines=None, ui_username="landlord", now=now
+        )
+        storage.record_command_result(
+            command.id,
+            "w-lived",
+            CommandResult(id=command.id, successful=False, duration_s=0.1, error_text=text),
+            now,
+        )
+
+    html = client.get("/ui/apartments/w-lived?ansicht=wartung").text
+
+    shown = re.findall(r'<p class="log-error">(.*?)</p>', html, flags=re.S)
+    assert len(shown) == len(OLD_AGENT_TEXTS)
+    for text in shown:
+        assert not INTERNAL_WORDS.search(text), text
+        assert "_" not in text, text
+
+
+def test_agent_result_texts_use_everyday_words() -> None:
+    """`error_text` reaches the command history of the apartment page."""
+
+    tree = ast.parse((ROOT / "agent/loop.py").read_text())
+    values = [
+        keyword.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+        if keyword.arg == "error_text"
+    ]
+    values += [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(getattr(target, "id", "").startswith("_REPORT_NOW_") for target in node.targets)
+    ]
+    texts = [
+        part.value
+        for value in values
+        for part in ast.walk(value)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str)
+    ]
+
+    assert len(texts) > 10
+    hits = [text for text in texts if INTERNAL_WORDS.search(text)]
+    assert not hits, "\n".join(hits)

@@ -17,11 +17,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from fleet.storage import Storage
+from fleet.alarms import ALARM_TEXTS, AlarmKind
+from fleet.storage import Storage, aware_utc
 from fleet.ui_format import format_activity_time
 from fleet.ui_house import (
     FAULT_KIND_LABELS,
@@ -219,20 +220,6 @@ def build_building_cards(
 
 # -- metrics -------------------------------------------------------------------
 
-_ATTENTION_LABELS: dict[str, tuple[str, str]] = {
-    "alarm": ("meldet sich nicht", "melden sich nicht"),
-    "unreachable": ("thermoctl nicht erreichbar", "thermoctl nicht erreichbar"),
-    "stalled": ("Regelung steht", "Regelung steht"),
-    "fault": ("Störung", "Störungen"),
-    "battery": ("Batterie", "Batterien"),
-    "weak_signal": ("schwacher Empfang", "schwacher Empfang"),
-    "update": ("veraltete Version", "veraltete Versionen"),
-    "never_reported": ("ohne Meldung", "ohne Meldung"),
-    "rollout": ("Rollout wartet", "Rollouts warten"),
-    "storage_wear": ("Datenträger", "Datenträger"),
-}
-
-
 @dataclass(frozen=True)
 class PortfolioMetrics:
     apartment_count: int
@@ -242,36 +229,14 @@ class PortfolioMetrics:
     reachable_count: int
     reachable_foot: str
     reachable_ok: bool
-    attention_count: int
-    attention_foot: str
-    attention_ok: bool
     backup_count: int
     backup_foot: str
     backup_ok: bool
 
 
-def attention_breakdown(kind_counts: dict[str, int], max_parts: int = 2) -> str:
-    """`"2 Störungen · 1 Batterie"` -- the largest groups first, at most
-    `max_parts` of them, the rest folded into `"+ N weitere"` so the small
-    metric card never grows into a paragraph."""
-
-    parts = [
-        (count, plural(count, *_ATTENTION_LABELS[kind]))
-        for kind, count in kind_counts.items()
-        if count and kind in _ATTENTION_LABELS
-    ]
-    parts.sort(key=lambda part: -part[0])
-    shown = [text for _, text in parts[:max_parts]]
-    hidden = sum(count for count, _ in parts[max_parts:])
-    if hidden:
-        shown.append(f"+ {hidden} weitere")
-    return " · ".join(shown)
-
-
 def build_metrics(
     tiles: list[ApartmentTile],
     groups: list[PropertyGroup],
-    kind_counts: dict[str, int],
     backup_times: dict[str, datetime],
     now: datetime,
 ) -> PortfolioMetrics:
@@ -279,8 +244,7 @@ def build_metrics(
     total = len(monitored)
     idle = len(tiles) - total
     reachable = sum(1 for t in monitored if t.status not in _UNREACHABLE_STATUSES)
-    attention = sum(kind_counts.values())
-    aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    aware_now = aware_utc(now)
     known = {t.apartment_id for t in monitored}
     recent = sum(
         1
@@ -307,9 +271,6 @@ def build_metrics(
             f"{german_percent(reachable, total)} % verbunden" if total else none_text
         ),
         reachable_ok=total > 0 and reachable == total,
-        attention_count=attention,
-        attention_foot=attention_breakdown(kind_counts) or "Nichts zu tun",
-        attention_ok=attention == 0,
         backup_count=recent,
         backup_foot=backup_foot,
         backup_ok=backup_ok,
@@ -336,15 +297,14 @@ def _location(tiles_by_id: dict[str, ApartmentTile], apartment_id: str) -> str:
     return place_name(tile)
 
 
-# Alarm kind -> (icon, title when raised, title when cleared).
-_ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
-    "not_reporting": ("offline", "Meldet sich nicht", "Meldet sich wieder"),
-    "thermoctl_unreachable": (
-        "unplug",
-        "thermoctl nicht erreichbar",
-        "thermoctl wieder erreichbar",
-    ),
-    "control_stalled": ("alert", "Regelung steht", "Regelung läuft wieder"),
+# Alarm kind -> (icon when raised, icon when cleared); the titles come from
+# `fleet.alarms.ALARM_TEXTS`.
+_ACTIVITY_ICONS: dict[AlarmKind, tuple[str, str]] = {
+    AlarmKind.NOT_REPORTING: ("offline", "wifi"),
+    AlarmKind.THERMOCTL_UNREACHABLE: ("unplug", "wifi"),
+    AlarmKind.CONTROL_STALLED: ("alert", "check"),
+    AlarmKind.FAULT_OPEN: ("alert", "check"),
+    AlarmKind.BATTERY_LOW: ("battery", "check"),
 }
 
 
@@ -355,7 +315,7 @@ def build_activity(
     entries: list[ActivityEntry] = []
 
     def add(moment: datetime, icon: str, tone: str, title: str, apartment_id: str) -> None:
-        aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+        aware = aware_utc(moment)
         entries.append(
             ActivityEntry(
                 moment=aware,
@@ -373,14 +333,18 @@ def build_activity(
     # and its ended alarm did not "report again".
     idle = {t.apartment_id for t in tiles if t.status in INACTIVE_STATUSES}
     for alarm in storage.list_recent_alarm_changes(limit, exclude=idle):
-        texts = _ACTIVITY_ALARMS.get(alarm.kind)
-        if texts is None:
+        try:
+            kind = AlarmKind(alarm.kind)
+        except ValueError:
             continue
-        raised_icon, raised, cleared = texts
+        text = ALARM_TEXTS.get(kind)
+        if text is None:
+            continue
+        raised_icon, cleared_icon = _ACTIVITY_ICONS[kind]
         if alarm.cleared_at is not None:
-            add(alarm.cleared_at, "wifi", "", cleared, alarm.apartment_id)
+            add(alarm.cleared_at, cleared_icon, "", text.cleared_title, alarm.apartment_id)
         else:
-            add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
+            add(alarm.raised_at, raised_icon, "error", text.title, alarm.apartment_id)
     for event in storage.list_recent_fault_events(limit, exclude=idle):
         if event.fault_kind is None:  # pragma: no cover -- the query only returns mapped kinds
             continue
@@ -453,7 +417,6 @@ __all__ = [
     "RolloutCard",
     "WindowView",
     "active_rollout_count",
-    "attention_breakdown",
     "build_activity",
     "build_building_cards",
     "build_metrics",
