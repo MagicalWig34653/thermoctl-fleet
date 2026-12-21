@@ -210,7 +210,6 @@ def flash_image(
     image_path: Path,
     raw_device: str,
     *,
-    dry_run: bool = False,
     dd_binary: str = "dd",
     use_sudo: bool = True,
     progress: Callable[[int], None] | None = None,
@@ -221,23 +220,10 @@ def flash_image(
     `False` (tests only -- the real tool always needs root to write a raw
     disk device). Returns the sha256 hex digest of every decompressed byte
     actually written, for `verify_disk` to compare against.
-
-    Under `--dry-run`, decompresses and hashes the *entire* file (so a dry
-    run still catches a corrupt `.img.xz` early) but never starts `dd` at
-    all -- returns the digest it *would* have verified against.
     """
 
     hasher = hashlib.sha256()
     written = 0
-    if dry_run:
-        with lzma.open(image_path, "rb") as source:
-            while chunk := source.read(CHUNK_SIZE):
-                hasher.update(chunk)
-        print(  # noqa: T201
-            f"[dry-run] would write {hasher.hexdigest()} ({image_path}) to {raw_device}"
-        )
-        return hasher.hexdigest()
-
     command = [*(["sudo"] if use_sudo else []), dd_binary, f"of={raw_device}", "bs=4m"]
     with subprocess.Popen(  # noqa: S603 -- fixed argument list, no untrusted input
         command, stdin=subprocess.PIPE

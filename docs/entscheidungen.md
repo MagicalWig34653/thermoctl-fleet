@@ -863,3 +863,8 @@ fehlte dann immer.
 Eine Einheit für Rot und Gelb: die Zeilen der Aufgabenliste, Farbe nach der schlimmsten. Rote Wohnungen ohne rote
 Zeile (frische oder quittierte Störung) kommen als „Störung“ dazu, damit das Schild sie nicht verschweigt und nichts
 als Aufgabe zählt, was nicht in der Liste steht.
+
+## 2026-12-21: Das Flash-Werkzeug erreicht jedes System nur über `_backend()` (Karte 391008C2)
+
+- Entscheidung: `tools/flash_image.py` hat keine Wiederexporte und keine Zwischenfunktionen für macOS mehr; Tests patchen `tools.flash.macos` direkt. Der Prüfsummenlauf ohne Schreiben (`--dry-run`, `verify`) läuft für alle Systeme über `core.stream_image`, `dry_run` in `macos.flash_image` entfällt.
+- Grund: ein Aufrufweg je Aktion; die Sonderzweige für macOS gab es nur für die Tests.

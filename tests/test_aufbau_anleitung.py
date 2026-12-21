@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from tools import flash_image
+from tools.flash import macos
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "konzepte" / "aufbau-prototyp" / "anleitung.typ"
@@ -56,7 +57,8 @@ def test_documented_flash_command_runs_against_the_real_tool(
     disk = flash_image.RemovableDisk(
         device="/dev/disk4", raw_device="/dev/rdisk4", name="eMMC", size_bytes=64_000_000_000
     )
-    monkeypatch.setattr(flash_image, "list_removable_disks", lambda: [disk])
+    monkeypatch.setattr(flash_image, "_backend", lambda: macos)
+    monkeypatch.setattr(macos, "list_removable_disks", lambda: [disk])
     (command,) = [c for c in _commands() if "tools.flash_image flash" in c]
     argv = _expand(command, values)
     argv = argv[argv.index("flash") :]

@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-21: Flash-Werkzeug mit einem Aufrufweg für alle Systeme (Karte 391008C2)
+
+`tools/flash_image.py` ruft macOS, Linux und Windows nur noch über `_backend()` auf; die Zweige `backend is macos`
+und die Wiederexporte für Tests sind weg. Nicht auf echten Datenträgern ausgeführt, nur mit ersetzten Aufrufen
+getestet. Offen: `_run_flash` bildet die Schreibfolge neben `core.execute_flash` (Assistent) noch ein zweites Mal ab.
+
 ## 2026-12-20: Übersicht und Wohnungsseite ruhiger (Karte 93E655F3)
 
 Übersicht: drei Kennzahlen statt vier („Handlungsbedarf“ entfällt), Aufgabenkarten ohne die langen Einzelheiten (die

@@ -152,10 +152,7 @@ def test_flash_cli_generates_prints_and_writes_a_key_per_device(
 ) -> None:
     backend, image, disk = _flash_setup(tmp_path)
     boot = tmp_path / "boot"
-    with (
-        patch("tools.flash_image._backend", return_value=backend),
-        patch("tools.flash_image.list_removable_disks", return_value=[disk]),
-    ):
+    with patch("tools.flash_image._backend", return_value=backend):
         exit_code = flash_main(
             [
                 "flash",
