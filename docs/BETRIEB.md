@@ -197,6 +197,16 @@ control probe of thermoctl-fleet-mcp should work on this gateway (thermoctl with
 token itself (`thermoctl-agent-token.timer`, after thermoctl's own first setup); the
 manual step is only needed for self-built devices.
 
+## Signierdienst einrichten
+
+Ohne den Signierdienst erteilt der Wartungszugang keine Freigabe.
+
+1. Schlüssel erzeugen und Dienst starten: `python -m fleet.maintenance_signer keygen --out <Datei>`,
+   dann `python -m fleet.maintenance_signer serve --key <Datei> --audit-log <Datei>`.
+   Für `serve` muss `FLEET_MAINTENANCE_SIGNER_TOKEN` gesetzt sein (mindestens 24 Zeichen).
+2. Beim Fleet-Server `FLEET_MAINTENANCE_SIGNER_URL` (Adresse des Signierdienstes) und
+   denselben `FLEET_MAINTENANCE_SIGNER_TOKEN` setzen (`deploy/compose/.env.example`).
+
 ## TLS reverse proxy
 
 Forward HTTPS traffic from a host-side reverse proxy to
