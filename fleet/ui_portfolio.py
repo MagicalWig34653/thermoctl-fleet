@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from fleet.alarms import ALARM_TEXTS, AlarmKind
 from fleet.storage import Storage, aware_utc
 from fleet.ui_format import format_activity_time
 from fleet.ui_house import (
@@ -296,21 +297,14 @@ def _location(tiles_by_id: dict[str, ApartmentTile], apartment_id: str) -> str:
     return place_name(tile)
 
 
-# Alarm kind -> (icon, title when raised, title when cleared).
-_ACTIVITY_ALARMS: dict[str, tuple[str, str, str]] = {
-    "not_reporting": ("offline", "Meldet sich nicht", "Meldet sich wieder"),
-    "thermoctl_unreachable": (
-        "unplug",
-        "Heizungssteuerung nicht erreichbar",
-        "Heizungssteuerung wieder erreichbar",
-    ),
-    "control_stalled": ("alert", "Regelung steht", "Regelung läuft wieder"),
-    "fault_open": (
-        "alert",
-        "Störung seit über 2 Stunden offen",
-        "Keine lange offene Störung mehr",
-    ),
-    "battery_low": ("battery", "Batterie fast leer", "Batterie wieder in Ordnung"),
+# Alarm kind -> (icon when raised, icon when cleared); the titles come from
+# `fleet.alarms.ALARM_TEXTS`.
+_ACTIVITY_ICONS: dict[AlarmKind, tuple[str, str]] = {
+    AlarmKind.NOT_REPORTING: ("offline", "wifi"),
+    AlarmKind.THERMOCTL_UNREACHABLE: ("unplug", "wifi"),
+    AlarmKind.CONTROL_STALLED: ("alert", "check"),
+    AlarmKind.FAULT_OPEN: ("alert", "check"),
+    AlarmKind.BATTERY_LOW: ("battery", "check"),
 }
 
 
@@ -339,15 +333,18 @@ def build_activity(
     # and its ended alarm did not "report again".
     idle = {t.apartment_id for t in tiles if t.status in INACTIVE_STATUSES}
     for alarm in storage.list_recent_alarm_changes(limit, exclude=idle):
-        texts = _ACTIVITY_ALARMS.get(alarm.kind)
-        if texts is None:
+        try:
+            kind = AlarmKind(alarm.kind)
+        except ValueError:
             continue
-        raised_icon, raised, cleared = texts
+        text = ALARM_TEXTS.get(kind)
+        if text is None:
+            continue
+        raised_icon, cleared_icon = _ACTIVITY_ICONS[kind]
         if alarm.cleared_at is not None:
-            icon = "wifi" if alarm.kind in ("not_reporting", "thermoctl_unreachable") else "check"
-            add(alarm.cleared_at, icon, "", cleared, alarm.apartment_id)
+            add(alarm.cleared_at, cleared_icon, "", text.cleared_title, alarm.apartment_id)
         else:
-            add(alarm.raised_at, raised_icon, "error", raised, alarm.apartment_id)
+            add(alarm.raised_at, raised_icon, "error", text.title, alarm.apartment_id)
     for event in storage.list_recent_fault_events(limit, exclude=idle):
         if event.fault_kind is None:  # pragma: no cover -- the query only returns mapped kinds
             continue
