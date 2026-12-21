@@ -9,6 +9,7 @@ import re
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
+from fleet.storage import aware_utc
 from fleet.ui_format import (
     BERLIN,
     duration_text,
@@ -30,6 +31,11 @@ _COPY_PATTERNS = (
     re.compile(r"astimezone\(UTC\)\s*\.replace\(tzinfo=None\)"),
     re.compile(r"ZoneInfo\(\s*[\"']Europe/Berlin[\"']\s*\)"),
     re.compile(r"[\"']< 1 Min\.[\"']"),
+)
+_AWARE_COPY_PATTERNS = (
+    re.compile(r"tzinfo(?:\s+is\s+not\s+None)?\s+else\s+\w+\.replace\(\s*tzinfo=UTC"),
+    re.compile(r"tzinfo\s+is\s+None:\s*return\s+\w+\.replace\(\s*tzinfo=UTC"),
+    re.compile(r"return\s+value\.replace\(tzinfo=UTC\)"),
 )
 
 
@@ -122,6 +128,19 @@ def test_no_fleet_module_keeps_its_own_time_helper_copy() -> None:
     assert offenders == []
 
 
+def test_fleet_has_exactly_one_aware_utc_helper() -> None:
+    """Card 22B484A6: "naive means UTC" is spelled out once, as
+    `fleet.storage.aware_utc`."""
+
+    hits = [
+        path.name
+        for path in sorted(_FLEET.rglob("*.py"))
+        for pattern in _AWARE_COPY_PATTERNS
+        for _ in pattern.finditer(path.read_text(encoding="utf-8"))
+    ]
+    assert hits == ["storage.py"]
+
+
 def test_storage_does_not_depend_on_ui_modules() -> None:
     """The direction of L2: `ui_format` imports from `storage`, never the
     other way round (also for the storage helper modules)."""
@@ -189,3 +208,9 @@ def test_format_stand_is_local_time_of_now() -> None:
     assert format_stand(datetime(2026, 1, 5, 12, 32, tzinfo=UTC)) == "heute, 13:32"
     assert format_stand(datetime(2026, 1, 5, 12, 32)) == "heute, 13:32"
 
+
+def test_aware_utc_marks_naive_values_and_keeps_aware_ones() -> None:
+    plus_two = timezone(timedelta(hours=2))
+    aware = datetime(2026, 10, 5, 14, 30, tzinfo=plus_two)
+    assert aware_utc(aware) is aware
+    assert aware_utc(datetime(2026, 10, 5, 14, 30)) == datetime(2026, 10, 5, 14, 30, tzinfo=UTC)

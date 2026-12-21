@@ -1,5 +1,10 @@
 # Status
 
+## Aufräumen: eine UTC-Hilfe (2026-12-21, Karte 22B484A6)
+
+`fleet.storage.aware_utc` ersetzt die Kopien in `alarms`, `maintenance`, `ui_format`, `ui_portfolio` und `storage`;
+die tote Konstante `AGE_VENDOR_PACKAGE_NAME` ist entfernt. Verhalten unverändert, nichts Sichtbares.
+
 ## 2026-12-21: Flash-Werkzeug mit einem Aufrufweg für alle Systeme (Karte 391008C2)
 
 `tools/flash_image.py` ruft macOS, Linux und Windows nur noch über `_backend()` auf; die Zweige `backend is macos`

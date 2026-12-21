@@ -65,14 +65,14 @@ import smtplib
 import ssl
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from enum import StrEnum
 from typing import Literal, Protocol
 
 import httpx
 
-from fleet.storage import AlarmRecord, Storage, naive_utc
+from fleet.storage import AlarmRecord, Storage, aware_utc, naive_utc
 from fleet.ui_format import format_local_datetime
 from protocol import Heartbeat
 
@@ -180,7 +180,7 @@ def control_stalled(heartbeat: Heartbeat) -> bool | None:
     uptime = heartbeat.system.uptime_s
     if uptime is not None and timedelta(seconds=uptime) <= STALLED_AFTER:
         return None
-    return _as_utc(heartbeat.sent_at) - _as_utc(decision) > STALLED_AFTER
+    return aware_utc(heartbeat.sent_at) - aware_utc(decision) > STALLED_AFTER
 
 
 def fault_open(heartbeat: Heartbeat) -> bool | None:
@@ -189,9 +189,9 @@ def fault_open(heartbeat: Heartbeat) -> bool | None:
 
     if not heartbeat.thermoctl.reachable:
         return None
-    sent_at = _as_utc(heartbeat.sent_at)
+    sent_at = aware_utc(heartbeat.sent_at)
     return any(
-        sent_at - _as_utc(fault.since) > FAULT_OPEN_THRESHOLD for fault in heartbeat.open_faults
+        sent_at - aware_utc(fault.since) > FAULT_OPEN_THRESHOLD for fault in heartbeat.open_faults
     )
 
 
@@ -238,10 +238,6 @@ class Notifier(Protocol):
     def notify_raw(self, subject: str, payload: Mapping[str, str]) -> None: ...  # pragma: no cover
 
 
-def _as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
 def _payload_dict(notification: AlarmNotification) -> dict[str, str | None]:
     """The exact, minimal payload shape both `WebhookNotifier` and
     `SmtpNotifier`'s body are built from -- kept in one place so a test can
@@ -252,9 +248,9 @@ def _payload_dict(notification: AlarmNotification) -> dict[str, str | None]:
         "alarm_kind": notification.kind.value,
         "urgency": notification.urgency.value,
         "event": notification.event,
-        "raised_at": _as_utc(notification.raised_at).isoformat(),
+        "raised_at": aware_utc(notification.raised_at).isoformat(),
         "cleared_at": (
-            _as_utc(notification.cleared_at).isoformat()
+            aware_utc(notification.cleared_at).isoformat()
             if notification.cleared_at is not None
             else None
         ),
@@ -454,8 +450,8 @@ class LogNotifier:
             notification.apartment_id,
             notification.kind.value,
             notification.urgency.value,
-            _as_utc(notification.raised_at).isoformat(),
-            _as_utc(notification.cleared_at).isoformat() if notification.cleared_at else None,
+            aware_utc(notification.raised_at).isoformat(),
+            aware_utc(notification.cleared_at).isoformat() if notification.cleared_at else None,
         )
 
     def notify_raw(self, subject: str, payload: Mapping[str, str]) -> None:
@@ -633,7 +629,7 @@ def send_test_notification(notifiers: Sequence[Notifier], now: datetime) -> list
     payload = {
         "alarm_kind": "test",
         "message": "Dies ist eine Testnachricht von thermoctl-fleet. Alarme kommen hier an.",
-        "sent_at": _as_utc(now).isoformat(),
+        "sent_at": aware_utc(now).isoformat(),
     }
     results: list[ChannelResult] = []
     for notifier in notifiers:
@@ -721,7 +717,7 @@ def notify_ui_account_locked(
     payload = {
         "alarm_kind": AlarmKind.UI_ACCOUNT_LOCKED.value,
         "username": username,
-        "locked_at": _as_utc(locked_at).isoformat(),
+        "locked_at": aware_utc(locked_at).isoformat(),
     }
     for notifier in notifiers:
         try:

@@ -41,10 +41,10 @@ from __future__ import annotations
 
 import re
 from contextvars import ContextVar
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-from fleet.storage import BERLIN, naive_utc
+from fleet.storage import BERLIN, aware_utc, naive_utc
 
 display_timezone: ContextVar[ZoneInfo] = ContextVar("fleet_display_timezone", default=BERLIN)
 
@@ -52,8 +52,7 @@ display_timezone: ContextVar[ZoneInfo] = ContextVar("fleet_display_timezone", de
 def _local(moment: datetime) -> datetime:
     """Converts stored UTC to the requested display time zone."""
 
-    aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
-    return aware.astimezone(display_timezone.get())
+    return aware_utc(moment).astimezone(display_timezone.get())
 
 
 def format_local_datetime(moment: datetime) -> str:

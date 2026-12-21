@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-21: „Naiv heißt UTC“ steht einmal, als `storage.aware_utc` (Karte 22B484A6)
+
+- Entscheidung: `fleet.storage.aware_utc` ist die eine Umwandlung neben `naive_utc`; sie lässt Werte mit Zeitzone
+  unverändert. Die unbedingten `replace(tzinfo=UTC)` auf Datenbankspalten in `storage.py` bleiben.
+- Grund: Es gab sechs Kopien. Wächter: `test_fleet_has_exactly_one_aware_utc_helper`.
+
 ## 2026-12-20: Jede Sache einmal auf Übersicht und Wohnungsseite (Karte 93E655F3)
 
 - Entscheidung: Keine Summen-Kennzahl neben „Hier braucht es Sie“. Aufgabenkarten auf der Übersicht zeigen nur, was

@@ -17,11 +17,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from fleet.storage import Storage
+from fleet.storage import Storage, aware_utc
 from fleet.ui_format import format_activity_time
 from fleet.ui_house import (
     FAULT_KIND_LABELS,
@@ -243,7 +243,7 @@ def build_metrics(
     total = len(monitored)
     idle = len(tiles) - total
     reachable = sum(1 for t in monitored if t.status not in _UNREACHABLE_STATUSES)
-    aware_now = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    aware_now = aware_utc(now)
     known = {t.apartment_id for t in monitored}
     recent = sum(
         1
@@ -321,7 +321,7 @@ def build_activity(
     entries: list[ActivityEntry] = []
 
     def add(moment: datetime, icon: str, tone: str, title: str, apartment_id: str) -> None:
-        aware = moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+        aware = aware_utc(moment)
         entries.append(
             ActivityEntry(
                 moment=aware,
