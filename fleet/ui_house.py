@@ -43,7 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from fleet.alarms import CONTROL_STALLED_NEXT_STEP, control_stalled
+from fleet.alarms import ALARM_TEXTS, AlarmKind, control_stalled
 from fleet.storage import ApartmentOverview, Storage, place_text
 from fleet.ui_format import relative_duration
 from fleet.ui_storage_wear import list_badge
@@ -138,9 +138,9 @@ class FaultDisplay:
 # next step") -- never colour alone, per this package's existing
 # accessibility rule.
 STATUS_LABELS: dict[str, str] = {
-    "alarm": "Meldet sich nicht",
-    "unreachable": "Heizungssteuerung nicht erreichbar",
-    "stalled": "Regelung steht",
+    "alarm": ALARM_TEXTS[AlarmKind.NOT_REPORTING].title,
+    "unreachable": ALARM_TEXTS[AlarmKind.THERMOCTL_UNREACHABLE].title,
+    "stalled": ALARM_TEXTS[AlarmKind.CONTROL_STALLED].title,
     "fault": "Störung",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
@@ -159,7 +159,7 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
         "Prüfen, ob die Heizungssteuerung läuft und das Programm auf der Basisstation darauf "
         "zugreifen darf."
     ),
-    "stalled": CONTROL_STALLED_NEXT_STEP,
+    "stalled": ALARM_TEXTS[AlarmKind.CONTROL_STALLED].next_step,
     "fault": "Störung ansehen und, falls erledigt, quittieren.",
     "outdated": "Update der Protokollversion einplanen.",
     "retired": "Diese Wohnung ist außer Betrieb. Sie wird nicht überwacht.",

@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-21: Alarmnamen stehen einmal, als `alarms.ALARM_TEXTS` (Karte FC855CCA)
+
+- Entscheidung: Je Alarmart eine Zeile (Titel, Entwarnungstitel, nächster Schritt; Mail-Titel nur, wo er abweicht).
+  Wohnungsseite, Aktivität, Mails, `_end_alarms` und die Statusnamen der Wohnungsliste lesen daraus. Die Symbole der
+  Aktivität bleiben in `ui_portfolio`, sie sind Oberfläche, kein Name.
+- Grund: Dreifach geführt; eine neue Art fehlte sonst still in einer der Listen. Wächter: `tests/test_alarm_names.py`.
+
 ## 2026-12-21: „Naiv heißt UTC“ steht einmal, als `storage.aware_utc` (Karte 22B484A6)
 
 - Entscheidung: `fleet.storage.aware_utc` ist die eine Umwandlung neben `naive_utc`; sie lässt Werte mit Zeitzone

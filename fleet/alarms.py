@@ -139,26 +139,43 @@ CONTROL_STALLED_NEXT_STEP = (
     "warm wird, und die Basisstation einmal kurz vom Strom trennen."
 )
 
-_MAIL_TEXTS: dict[str, tuple[str, str, str]] = {
-    "not_reporting": (
-        "Wohnung meldet sich nicht",
-        "Wohnung meldet sich wieder",
+@dataclass(frozen=True)
+class AlarmText:
+    """The German wording of one apartment alarm kind -- the only place it is
+    written down. Pages, the activity feed and mails all read it."""
+
+    title: str
+    cleared_title: str
+    next_step: str
+    # Mails say "Wohnung ..." where pages are already about one apartment.
+    mail_title: str | None = None
+    mail_cleared_title: str | None = None
+
+
+ALARM_TEXTS: dict[AlarmKind, AlarmText] = {
+    AlarmKind.NOT_REPORTING: AlarmText(
+        "Meldet sich nicht",
+        "Meldet sich wieder",
         "Bitte vor Ort Strom und Netzwerk der Basisstation prüfen.",
+        mail_title="Wohnung meldet sich nicht",
+        mail_cleared_title="Wohnung meldet sich wieder",
     ),
-    "thermoctl_unreachable": (
+    AlarmKind.THERMOCTL_UNREACHABLE: AlarmText(
         "Heizungssteuerung nicht erreichbar",
         "Heizungssteuerung wieder erreichbar",
         "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
         "Bitte prüfen, ob die Heizungssteuerung auf der Basisstation läuft.",
     ),
-    "control_stalled": ("Regelung steht", "Regelung läuft wieder", CONTROL_STALLED_NEXT_STEP),
-    "fault_open": (
+    AlarmKind.CONTROL_STALLED: AlarmText(
+        "Regelung steht", "Regelung läuft wieder", CONTROL_STALLED_NEXT_STEP
+    ),
+    AlarmKind.FAULT_OPEN: AlarmText(
         "Störung seit über 2 Stunden offen",
         "Keine lange offene Störung mehr",
         "Bitte auf der Seite der Wohnung nachsehen, welche Störung offen ist, "
         "und sie vor Ort beheben.",
     ),
-    "battery_low": (
+    AlarmKind.BATTERY_LOW: AlarmText(
         "Batterie fast leer",
         "Batterie wieder in Ordnung",
         "Bitte bei der nächsten Batterierunde in der Wohnung die Batterie tauschen.",
@@ -374,7 +391,10 @@ class SmtpNotifier:
         self._config = config
 
     def notify(self, notification: AlarmNotification) -> None:
-        raised, cleared, next_step = _MAIL_TEXTS[notification.kind.value]
+        texts = ALARM_TEXTS[notification.kind]
+        raised = texts.mail_title or texts.title
+        cleared = texts.mail_cleared_title or texts.cleared_title
+        next_step = texts.next_step
         is_raise = notification.event == "raised"
         event_text, headline = ("Alarm", raised) if is_raise else ("Entwarnung", cleared)
         lines = [
@@ -808,7 +828,7 @@ def _end_alarms(
     """Ends the open alarms of an apartment that is out of operation, with the
     all-clear section 8 asks for (retried like any other all-clear)."""
 
-    for kind in AlarmKind:  # an account lock is never stored as an apartment alarm
+    for kind in ALARM_TEXTS:  # an account lock is never stored as an apartment alarm
         alarm = storage.get_latest_alarm(apartment_id, kind.value)
         if alarm is None:
             continue

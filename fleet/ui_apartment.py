@@ -98,7 +98,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from fleet.alarms import ABSENCE_THRESHOLD, AlarmKind, control_stalled
+from fleet.alarms import ABSENCE_THRESHOLD, ALARM_TEXTS, control_stalled
 from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import (
     AlarmRecord,
@@ -153,19 +153,11 @@ BACKUP_KIND_LABELS: dict[BackupKind, str] = {
 DEFAULT_HISTORY_DAYS = 3
 MAX_HISTORY_DAYS = 14
 
-# German label for the one alarm kind this page can actually show today
-# (`fleet.alarms.AlarmKind` is a closed enum with only `NOT_REPORTING` tied
-# to an apartment -- `UI_ACCOUNT_LOCKED` carries no `apartment_id` at all
-# and is never stored in a row `list_alarms_for_apartment` could return, see
-# that method's own docstring). Kept as a mapping, not a single hard-coded
-# string, so a future apartment-scoped `AlarmKind` addition fails loudly
-# here (`KeyError`) instead of silently showing the raw enum value.
+# German title per apartment alarm kind, read from the one table at
+# `fleet.alarms.ALARM_TEXTS` (`UI_ACCOUNT_LOCKED` carries no apartment and is
+# never stored in a row `list_alarms_for_apartment` could return).
 ALARM_KIND_LABELS: dict[str, str] = {
-    AlarmKind.NOT_REPORTING.value: "Meldet sich nicht",
-    AlarmKind.THERMOCTL_UNREACHABLE.value: "Heizungssteuerung nicht erreichbar",
-    AlarmKind.CONTROL_STALLED.value: "Regelung steht",
-    AlarmKind.FAULT_OPEN.value: "Störung seit über 2 Stunden offen",
-    AlarmKind.BATTERY_LOW.value: "Batterie fast leer",
+    kind.value: text.title for kind, text in ALARM_TEXTS.items()
 }
 
 # "Sonstige Meldung" (section 18.1/22.1: an unknown event-key prefix, or the
