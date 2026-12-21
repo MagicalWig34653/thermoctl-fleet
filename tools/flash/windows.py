@@ -136,9 +136,9 @@ def unmount_disk(disk: RemovableDisk) -> None:
     _powershell(f"Set-Disk -Number {number} -IsOffline $true")
 
 
-def mount_boot_partition(disk_device: str, *, partition_suffix: str = "1") -> Path:
+def mount_boot_partition(disk_device: str) -> Path:
     match = _DEVICE.fullmatch(disk_device)
-    if match is None or partition_suffix != "1":
+    if match is None:
         raise FlashError("invalid boot partition")
     number = int(match.group(1))
     _powershell(f"Set-Disk -Number {number} -IsOffline $false")

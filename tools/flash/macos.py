@@ -171,11 +171,7 @@ def unmount_disk(disk: RemovableDisk) -> None:
         raise FlashError(f"diskutil unmountDisk failed (exit {result.returncode}).")
 
 
-def mount_boot_partition(
-    disk_device: str,
-    *,
-    partition_suffix: str = "s1",
-) -> Path:
+def mount_boot_partition(disk_device: str) -> Path:
     """Mounts (`diskutil mountDisk`, idempotent if already mounted) and
     returns the mount point of `disk_device`'s boot partition -- by
     convention its first partition (`s1`), true for both this
@@ -189,7 +185,7 @@ def mount_boot_partition(
     subprocess.run(  # noqa: S603 -- fixed argument list, no untrusted input
         [_diskutil(), "mountDisk", disk_device], capture_output=True, check=False
     )
-    partition = f"{disk_device}{partition_suffix}"
+    partition = f"{disk_device}s1"
     info_result = subprocess.run(  # noqa: S603 -- fixed argument list, no untrusted input
         [_diskutil(), "info", "-plist", partition], capture_output=True, check=False
     )

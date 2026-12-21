@@ -172,10 +172,10 @@ def unmount_disk(disk: RemovableDisk) -> None:
                 raise FlashError(f"could not unmount {device}")
 
 
-def mount_boot_partition(disk_device: str, *, partition_suffix: str = "1") -> Path:
+def mount_boot_partition(disk_device: str) -> Path:
     if not _DEVICE.fullmatch(disk_device):
         raise FlashError("invalid disk path")
-    suffix = "p1" if disk_device[-1].isdigit() else partition_suffix
+    suffix = "p1" if disk_device[-1].isdigit() else "1"
     partition = disk_device + suffix
     result = subprocess.run(  # noqa: S603 -- validated path
         [_command("udisksctl"), "mount", "-b", partition], capture_output=True, check=False

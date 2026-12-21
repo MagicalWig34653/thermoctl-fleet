@@ -1194,7 +1194,7 @@ def test_flash_refuses_a_non_https_fleet_address(address: str) -> None:
 
 
 def test_cli_flash_reaches_macos_only_through_backend(tmp_path: Path) -> None:
-    """The whole macOS write sequence is looked up on `tools.flash.macos` at call time.
+    """The macOS write sequence is not bound to names imported into the CLI module.
 
     `subprocess` is blocked and the device does not exist, so a call that
     bypasses the backend fails instead of reaching a disk."""

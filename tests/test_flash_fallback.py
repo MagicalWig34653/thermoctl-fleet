@@ -105,6 +105,8 @@ def test_cli_dry_run_reports_the_fallback_and_refuses_a_half_configured_one(
     with (
         patch("tools.flash_image._backend", return_value=_macos_backend),
         patch("tools.flash.macos.list_removable_disks", return_value=[_safe_disk()]),
+        patch("subprocess.run", side_effect=AssertionError("dry run reached a disk")),
+        patch("subprocess.Popen", side_effect=AssertionError("dry run reached a disk")),
     ):
         ok = main(
             _flash_args(
