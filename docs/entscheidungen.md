@@ -881,3 +881,9 @@ als Aufgabe zählt, was nicht in der Liste steht.
 
 - Entscheidung: `tools/flash_image.py` hat keine Wiederexporte und keine Zwischenfunktionen für macOS mehr; Tests patchen `tools.flash.macos` direkt. Der Prüfsummenlauf ohne Schreiben (`--dry-run`, `verify`) läuft für alle Systeme über `core.stream_image`, `dry_run` in `macos.flash_image` entfällt.
 - Grund: ein Aufrufweg je Aktion; die Sonderzweige für macOS gab es nur für die Tests.
+
+## 2026-12-20: Einmal-Jobs im Swarm ohne Healthcheck (Karte 1E9AA423)
+- Entscheidung: `migrate` setzt `healthcheck: disable`. Das Warten in `swarm-deploy.sh` bleibt bei `complete`.
+- Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
+  als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
+

@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-20: Einrichtung bricht bei langsamer Migration nicht mehr ab (Karte 1E9AA423)
+
+Ursache: Das Fleet-Image hat einen `HEALTHCHECK` auf `/healthz`, der Migrationsjob erbte ihn. Er bedient nie HTTP,
+also meldet Docker ihn nach rund 70 s als „unhealthy“, und Swarm stoppt den Task. Nachgestellt: Abbruch mit
+Exit 137. In den roten Laufproben lief die Migration 1 bis 3 Minuten und endete noch mit Exit 0, der Task stand
+auf `Shutdown`; genau dieses Randbild ließ sich nicht nachstellen. Schnelle Läufe waren nie betroffen, deshalb
+war CI grün. Fix: `healthcheck: disable` am Job.
+Tests: `tests/test_swarm_scripts.py`, `tools/swarm-check.sh` (Migration mit 100 s Laufzeit im echten Swarm).
+
 ## Aufräumen: eine UTC-Hilfe (2026-12-21, Karte 22B484A6)
 
 `fleet.storage.aware_utc` ersetzt die Kopien in `alarms`, `maintenance`, `ui_format`, `ui_portfolio` und `storage`;

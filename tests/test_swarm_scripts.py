@@ -738,6 +738,13 @@ def test_stack_has_the_database_in_the_base_file_and_a_migrate_job() -> None:
     assert not (SWARM / "stack.mariadb.yaml").exists()
 
 
+def test_migrate_job_does_not_inherit_the_images_healthcheck() -> None:
+    # The image probes /healthz, which a migration job never serves: Swarm would
+    # stop it as unhealthy after about 70 seconds.
+    assert "HEALTHCHECK" in (ROOT / "docker" / "Dockerfile.fleet").read_text()
+    assert _stack()["services"]["migrate"]["healthcheck"] == {"disable": True}
+
+
 def test_stack_publishes_the_port_through_the_routing_mesh() -> None:
     stack = _stack()
     fleet = stack["services"]["fleet"]
