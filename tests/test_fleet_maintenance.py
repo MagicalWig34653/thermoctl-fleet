@@ -1450,4 +1450,9 @@ def test_without_signer_the_page_says_who_sets_it_up(client: TestClient, ready: 
     ):
         section = _form_section(page)
         assert "Wer den Fleet-Server betreibt" in section
-        assert "FLEET_MAINTENANCE_SIGNER_URL" in section
+        assert "Signierdienst einrichten" in section
+        assert "FLEET_" not in section and "TOKEN" not in section
+    handbook = (Path(__file__).resolve().parents[1] / "docs/BETRIEB.md").read_text()
+    chapter = handbook.split("## Signierdienst einrichten")[1]
+    assert "FLEET_MAINTENANCE_SIGNER_URL" in chapter
+    assert "FLEET_MAINTENANCE_SIGNER_TOKEN" in chapter

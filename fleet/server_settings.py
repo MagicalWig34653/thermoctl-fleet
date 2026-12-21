@@ -186,10 +186,10 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
             ),
             Field(
                 RETENTION_LOG_DAYS,
-                "Logs aufbewahren (Tage)",
+                "Abgerufene Protokolle aufbewahren (Tage)",
                 "number",
                 str(LOG_RETENTION_DAYS),
-                help="Von Wohnungen abgerufene Log-Auszüge." + RETENTION_DELETE_HELP,
+                help="Aus Wohnungen abgerufene Protokoll-Auszüge." + RETENTION_DELETE_HELP,
             ),
             Field(
                 RETENTION_BUNDLE_DAYS,

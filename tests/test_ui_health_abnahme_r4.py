@@ -155,11 +155,11 @@ def test_bridge_state_never_contradicts_an_open_bridge_fault(
     _save(storage, faults=[{"kind": "bridge_fault", "since": since, "zone": ""}])
 
     text = _text(client, "ueberblick")
-    assert "Zigbee-Bridge gestört, siehe Störungen" in text
-    assert "Zigbee-Bridge verbunden" not in text
+    assert "Zigbee-Funk gestört, siehe Störungen" in text
+    assert "Zigbee-Funk verbunden" not in text
 
     _save(storage, bridge="disconnected", at=datetime.now(UTC))
-    assert "Zigbee-Bridge getrennt" in _text(client, "ueberblick")
+    assert "Zigbee-Funk getrennt" in _text(client, "ueberblick")
 
 
 def test_technik_numbers_are_german(

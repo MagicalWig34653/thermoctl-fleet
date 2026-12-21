@@ -487,14 +487,14 @@ def test_retention_periods_are_set_in_the_browser(
         heartbeats = page.get_by_label("Statusmeldungen aufbewahren (Tage)")
         expect(heartbeats).to_have_value("90")
         expect(page.get_by_label("Störungen aufbewahren (Tage)")).to_have_value("365")
-        expect(page.get_by_label("Logs aufbewahren (Tage)")).to_have_value("14")
+        expect(page.get_by_label("Abgerufene Protokolle aufbewahren (Tage)")).to_have_value("14")
         expect(page.get_by_label("Diagnosepakete aufbewahren (Tage)")).to_have_value("14")
         heading.scroll_into_view_if_needed()
         page.evaluate("window.scrollBy(0, -80)")
         capture("10-aufbewahrung")
 
         heartbeats.fill("60")
-        page.get_by_label("Logs aufbewahren (Tage)").fill("7")
+        page.get_by_label("Abgerufene Protokolle aufbewahren (Tage)").fill("7")
         page.get_by_role("button", name="Einstellungen speichern").click()
         expect(page.get_by_text("Einstellungen gespeichert.")).to_be_visible()
         expect(page.get_by_label("Statusmeldungen aufbewahren (Tage)")).to_have_value("60")
@@ -507,7 +507,7 @@ def test_retention_periods_are_set_in_the_browser(
         invalid = page.get_by_label("Statusmeldungen aufbewahren (Tage)")
         expect(invalid).to_have_attribute("aria-invalid", "true")
         expect(invalid).to_be_focused()
-        expect(page.get_by_label("Logs aufbewahren (Tage)")).not_to_have_attribute(
+        expect(page.get_by_label("Abgerufene Protokolle aufbewahren (Tage)")).not_to_have_attribute(
             "aria-invalid", "true"
         )
         page.get_by_role("heading", name="Aufbewahrung").scroll_into_view_if_needed()

@@ -17,11 +17,11 @@
 <div class="stack external-page">
 {% if new_token %}
 <section class="panel" aria-labelledby="new-token-heading" data-mcp-token="{{ new_token }}">
-    <h2 id="new-token-heading">Neues MCP-Token</h2>
+    <h2 id="new-token-heading">Neuer MCP-Zugangsschlüssel</h2>
     <p class="subtitle">Wird nur jetzt angezeigt. Gültig bis {{ new_token_expires }}. Es öffnet nur den Wartungs-MCP, nicht diese Oberfläche.</p>
     <p><code class="mcp-token">{{ new_token }}</code></p>
-    <button type="button" class="button small copy-button" data-copy="{{ new_token }}" aria-label="Token kopieren">Kopieren</button>
-    <p class="tiny muted">MCP-Adresse: <code>{{ mcp_url }}</code>, Anmeldung mit <code>Authorization: Bearer &lt;Token&gt;</code>.</p>
+    <button type="button" class="button small copy-button" data-copy="{{ new_token }}" aria-label="Zugangsschlüssel kopieren">Kopieren</button>
+    <p class="tiny muted">MCP-Adresse: <code>{{ mcp_url }}</code>, Anmeldung mit <code>Authorization: Bearer &lt;Zugangsschlüssel&gt;</code>.</p>
 </section>
 {% endif %}
 
@@ -98,7 +98,7 @@
 </section>
 
 <section class="panel" aria-labelledby="tokens-heading">
-    <h2 id="tokens-heading">Meine MCP-Tokens</h2>
+    <h2 id="tokens-heading">Meine MCP-Zugangsschlüssel</h2>
     {% if tokens %}
     <div class="table-wrap labeled-cards"><table>
         <thead><tr><th>Erstellt</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
@@ -118,16 +118,16 @@
         </tbody>
     </table></div>
     {% else %}
-    <p class="muted">Kein aktives Token.</p>
+    <p class="muted">Kein aktiver Zugangsschlüssel.</p>
     {% endif %}
-    <h3 class="maintenance-subheading">Neues Token</h3>
+    <h3 class="maintenance-subheading">Neuer Zugangsschlüssel</h3>
     <p class="subtitle">Gilt 30 Tage und nur für den Wartungs-MCP. Zur Bestätigung den aktuellen Code aus der Authenticator-App eingeben.</p>
     <form class="ui-form" method="post" action="/ui/maintenance/tokens">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="token-totp"><span class="field-label-text">Code aus der Authenticator-App</span>
             <input type="text" id="token-totp" name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
         </label>
-        <button class="button primary" type="submit">Token erstellen</button>
+        <button class="button primary" type="submit">Zugangsschlüssel erstellen</button>
     </form>
 </section>
 

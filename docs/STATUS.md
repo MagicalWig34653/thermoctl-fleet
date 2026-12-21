@@ -14271,3 +14271,12 @@ selbst und rotieren Swarm-Secrets per versioniertem Namen (`deploy/swarm/secrets
 Stack-Secrets heißen `alert_secrets` und `db_password`; `.env.example` hat nur noch Startwerte.
 Die begründeten Abweichungen vom Regelwerk stehen oben in `deploy/swarm/stack.yaml`.
 Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.
+
+## Alltagssprache in Befehlsverlauf und Zigbee-/Wartungsmeldungen (2026-12-22, Karte 9D351332)
+
+- Ergebnismeldungen zu Protokoll-Abruf und Diagnosepaket ohne Befehlsnamen, Fehlertext und
+  Statuscode (Ursache steht im Log der Basisstation); Meldungen älterer Basisstationen ersetzt
+  Fleet. „Zigbee-Funk“/„Funkfehler“ statt Bridge, „Zugangsschlüssel“ statt Token, „Protokoll“
+  statt Log; Signierdienst-Hinweis ohne Variablennamen (Schritte in `docs/BETRIEB.md`).
+- Offen: Sicherungsmeldungen (`backup_now`) und „unerwarteter Fehler“ tragen noch den rohen
+  Fehlertext.

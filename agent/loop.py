@@ -104,7 +104,12 @@ from agent.commands_channel import (
 from agent.commands_channel import flush_outbox as _flush_outbox
 from agent.commands_channel import receive_commands as _receive_commands
 from agent.commands_channel import report_result as _report_result
-from agent.encryption import DEFAULT_RECIPIENTS_FILE, encrypt_stream, load_recipients
+from agent.encryption import (
+    DEFAULT_RECIPIENTS_FILE,
+    RecipientsError,
+    encrypt_stream,
+    load_recipients,
+)
 from agent.heartbeat_sender import send_heartbeat as _send_heartbeat
 from agent.log_filter import filter_log_lines
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
@@ -1268,6 +1273,9 @@ def run_heartbeat_loop(
         stop_event.wait(timeout=interval_s)
 
 
+_LOG_UPLOAD_FAILED = "Das Protokoll ließ sich nicht hochladen."
+
+
 def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResult:
     """`fetch_logs` (P5.3a, sections 6, 7, 21.5): reads the last
     `command.lines` (falling back to `DEFAULT_FETCH_LOGS_LINES` if somehow
@@ -1299,7 +1307,10 @@ def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResul
     if ctx.client is None:
         return _HandlerResult(
             successful=False,
-            error_text="fetch_logs abgelehnt: kein Fleet-Client konfiguriert.",
+            error_text=(
+                "Protokoll nicht abgerufen: Auf der Basisstation ist die Verbindung zu Fleet "
+                "nicht eingerichtet."
+            ),
         )
 
     requested_lines = command.lines if command.lines is not None else DEFAULT_FETCH_LOGS_LINES
@@ -1307,9 +1318,10 @@ def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResul
     try:
         raw_lines = ctx.log_reader(ctx.thermoctl_container, requested_lines)
     except Exception as error:  # noqa: BLE001 -- any log-source failure is reported, not raised
+        logger.warning("Reading the log for command %s failed: %s", command.id, error)
         return _HandlerResult(
             successful=False,
-            error_text=f"fetch_logs: Log konnte nicht gelesen werden ({error}).",
+            error_text="Das Protokoll der Heizungssteuerung ließ sich nicht lesen.",
         )
 
     filtered = filter_log_lines(raw_lines)
@@ -1326,19 +1338,14 @@ def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResul
             f"/v1/commands/{command.id}/logs", json=excerpt.model_dump(mode="json")
         )
     except httpx.TransportError as error:
-        return _HandlerResult(
-            successful=False,
-            error_text=f"fetch_logs: Hochladen fehlgeschlagen ({error}).",
-        )
+        logger.warning("Uploading the log for command %s failed: %s", command.id, error)
+        return _HandlerResult(successful=False, error_text=_LOG_UPLOAD_FAILED)
 
     if response.status_code != 204:
-        return _HandlerResult(
-            successful=False,
-            error_text=(
-                f"fetch_logs: Hochladen wurde abgelehnt "
-                f"({response.status_code})."
-            ),
+        logger.warning(
+            "Log upload for command %s was rejected: %s", command.id, response.status_code
         )
+        return _HandlerResult(successful=False, error_text=_LOG_UPLOAD_FAILED)
 
     # `protocol.commands.CommandResult` has no separate "summary" field --
     # `error_text` is the only free-text slot the wire model offers, and a
@@ -1406,7 +1413,10 @@ def _handle_diagnostic_bundle(command: Command, ctx: ExecutionContext) -> _Handl
     if ctx.client is None:
         return _HandlerResult(
             successful=False,
-            error_text="diagnostic_bundle abgelehnt: kein Fleet-Client konfiguriert.",
+            error_text=(
+                "Diagnosepaket abgelehnt: Auf der Basisstation ist die Verbindung zu Fleet "
+                "nicht eingerichtet."
+            ),
         )
 
     try:
@@ -1425,17 +1435,23 @@ def _handle_diagnostic_bundle(command: Command, ctx: ExecutionContext) -> _Handl
         # Broad on purpose -- see `_handle_backup_now`'s own docstring for
         # the identical reasoning, applied here to the same class of
         # unanticipated file/tar/cryptography failure.
+        logger.warning("Diagnostic bundle for command %s failed: %s", command.id, error)
+        reason = (
+            " Auf der Basisstation fehlen die Schlüssel zum Verschlüsseln."
+            if isinstance(error, RecipientsError)
+            else ""
+        )
         return _HandlerResult(
             successful=False,
-            error_text=f"diagnostic_bundle fehlgeschlagen: {error}",
+            error_text=f"Das Diagnosepaket ließ sich nicht erstellen.{reason}",
         )
 
     try:
         accepted = upload_diagnostic_bundle(ctx.backup_config.client, command.id, artifact)
     except httpx.HTTPError as error:
+        logger.warning("Uploading the bundle for command %s failed: %s", command.id, error)
         return _HandlerResult(
-            successful=False,
-            error_text=f"diagnostic_bundle: Upload fehlgeschlagen ({error}).",
+            successful=False, error_text="Das Diagnosepaket ließ sich nicht hochladen."
         )
     finally:
         artifact.path.unlink(missing_ok=True)

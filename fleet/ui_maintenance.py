@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 _NEEDS_MAINTENANCE = Depends(require_permission(Permission.MAINTENANCE_MCP))
 _PAGE = "/ui/maintenance"
 _AUDIT_ROWS = 30
-_LOCKED = "Das Konto ist vorübergehend gesperrt. Kein Token erstellt."
+_LOCKED = "Das Konto ist vorübergehend gesperrt. Kein Zugangsschlüssel erstellt."
 
 # The audit stores the internal values (tool names, MCP status, the agent's
 # RejectionReason); people read these. Unknown values are shown as they are.
@@ -149,8 +149,8 @@ def _exit_label(status: str, exit_code: int | None) -> str:
 # Who can fix a missing signer: not the person in front of this page. One text
 # for the page's hint and the refusal.
 _SIGNER_SETUP = (
-    "Wer den Fleet-Server betreibt, richtet ihn ein: Signierdienst starten und "
-    "FLEET_MAINTENANCE_SIGNER_URL und FLEET_MAINTENANCE_SIGNER_TOKEN setzen."
+    "Wer den Fleet-Server betreibt, richtet ihn ein. Die Schritte stehen im "
+    "Betriebshandbuch unter „Signierdienst einrichten“."
 )
 _SIGNER_MISSING = (
     "Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt. "
@@ -395,7 +395,7 @@ def maintenance_token_create(
 
     now = datetime.now(UTC)
     user = authenticated.user
-    failure = "Der Code aus der Authenticator-App stimmt nicht. Kein Token erstellt."
+    failure = "Der Code aus der Authenticator-App stimmt nicht. Kein Zugangsschlüssel erstellt."
     try:
         secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
     except (TotpKeyError, TotpDecryptionError):
@@ -426,5 +426,5 @@ def maintenance_token_revoke(
     if not MaintenanceStore(storage).revoke_token(
         token_id, authenticated.user.id, datetime.now(UTC)
     ):
-        raise HTTPException(status_code=404, detail="Unbekanntes Token.")
+        raise HTTPException(status_code=404, detail="Unbekannter Zugangsschlüssel.")
     return RedirectResponse(_PAGE, status_code=303)

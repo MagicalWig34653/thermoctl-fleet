@@ -554,7 +554,7 @@ def test_handle_diagnostic_bundle_reports_honest_failure_without_client(
     result = _handle_diagnostic_bundle(_command(), ctx)
 
     assert result.successful is False
-    assert "kein Fleet-Client" in (result.error_text or "")
+    assert "Verbindung zu Fleet" in (result.error_text or "")
 
 
 def test_handle_diagnostic_bundle_reports_honest_failure_and_cleans_up_when_recipients_missing(
@@ -589,7 +589,7 @@ def test_handle_diagnostic_bundle_reports_honest_failure_and_cleans_up_when_reci
     result = _handle_diagnostic_bundle(_command(), ctx)
 
     assert result.successful is False
-    assert "fehlgeschlagen" in (result.error_text or "")
+    assert "Schlüssel zum Verschlüsseln" in (result.error_text or "")
     assert _scan_tree_for_marker(tmp_path / "staging") == []
 
 
@@ -780,7 +780,7 @@ def test_diagnostic_bundle_end_to_end_upload_refused_for_unknown_command(
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "diagnostic_bundle" in (outcome.result.error_text or "")
+    assert "ließ sich nicht hochladen" in (outcome.result.error_text or "")
     # Cleaned up even on a refused upload.
     assert list((tmp_path / "staging").iterdir()) == []
 

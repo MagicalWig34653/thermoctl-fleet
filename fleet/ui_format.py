@@ -187,6 +187,20 @@ _KNOWN_REASON_PREFIXES: dict[str, str] = {
     "diagnostic_bundle abgelehnt: keine Backup-Konfiguration": (
         "Diagnosepaket abgelehnt: Auf der Basisstation ist keine Sicherung eingerichtet."
     ),
+    "diagnostic_bundle abgelehnt: kein Fleet-Client": (
+        "Diagnosepaket abgelehnt: Auf der Basisstation ist die Verbindung zu Fleet "
+        "nicht eingerichtet."
+    ),
+    "diagnostic_bundle fehlgeschlagen": "Das Diagnosepaket ließ sich nicht erstellen.",
+    "diagnostic_bundle: Upload": "Das Diagnosepaket ließ sich nicht hochladen.",
+    "fetch_logs abgelehnt: kein Fleet-Client": (
+        "Protokoll nicht abgerufen: Auf der Basisstation ist die Verbindung zu Fleet "
+        "nicht eingerichtet."
+    ),
+    "fetch_logs: Log konnte nicht gelesen werden": (
+        "Das Protokoll der Heizungssteuerung ließ sich nicht lesen."
+    ),
+    "fetch_logs: Hochladen": "Das Protokoll ließ sich nicht hochladen.",
 }
 
 

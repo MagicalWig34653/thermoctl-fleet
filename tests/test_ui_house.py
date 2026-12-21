@@ -668,7 +668,7 @@ def test_house_view_renders_every_stored_apartment(
     assert response.status_code == 200
     assert APARTMENT_A in response.text
     assert APARTMENT_B in response.text
-    assert "Bridge-Fehler" in response.text
+    assert "Funkfehler" in response.text
     assert "noch nie gemeldet" in response.text
     assert f'href="/ui/apartments/{APARTMENT_A}"' in response.text
 

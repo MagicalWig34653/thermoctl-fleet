@@ -65,7 +65,7 @@ def test_apartment_page_says_unbekannt_instead_of_none(
     for label in (
         "Schwächste Batterie",
         "Stille Geräte",
-        "Zigbee-Bridge",
+        "Zigbee-Funk",
         "Modus",
         "Laufzeit",
         "Arbeitsspeicher frei",

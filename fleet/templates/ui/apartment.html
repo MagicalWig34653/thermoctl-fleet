@@ -204,7 +204,7 @@
         <div><span class="muted">Schlechtestes Signal (0–100)</span><b>{{ detail.worst_signal_quality ~ " von 100" if detail.worst_signal_quality is not none else "unbekannt" }}</b></div>
         {% endif %}
         <div><span class="muted">Stille Geräte</span><b>{{ detail.silent_devices if detail.silent_devices is not none else "unbekannt" }}</b></div>
-        <div><span class="muted">Zigbee-Bridge</span><b>{{ detail.zigbee_bridge if detail.zigbee_bridge is not none else "unbekannt" }}</b></div>
+        <div><span class="muted">Zigbee-Funk</span><b>{{ detail.zigbee_bridge if detail.zigbee_bridge is not none else "unbekannt" }}</b></div>
     </div>
     {% include "_unknown_hint.html" %}
     {% if detail.per_device %}
@@ -264,7 +264,7 @@
    from disk; see the server log for which one. #}
 <div class="notice error" role="alert">
     {{ icons.icon("alert") }}
-    <div><b>Mieterwechsel durchgeführt.</b><p>Mindestens eine Diagnose-Sicherung konnte nicht gelöscht werden – siehe Server-Log.</p></div>
+    <div><b>Mieterwechsel durchgeführt.</b><p>Mindestens eine Diagnose-Sicherung konnte nicht gelöscht werden – der Grund steht im Protokoll des Fleet-Servers.</p></div>
 </div>
 {% endif %}
 {% set command_icons = {"report_now": "wifi", "fetch_logs": "list", "diagnostic_bundle": "box", "agent_restart": "update", "backup_now": "plus"} %}
@@ -297,7 +297,7 @@
                 <span>{{ cmd.command_label }}<small>von {{ cmd.created_by }}, erstellt {{ cmd.created_text }}, läuft ab {{ cmd.expires_text }}{% if cmd.duration_text %} · Dauer: {{ cmd.duration_text }}{% endif %}</small></span>
                 <span class="badge{% if cmd.status_label == 'fehlgeschlagen' or cmd.status_label == 'abgelaufen ohne Ergebnis' %} error{% elif cmd.status_label != 'erfolgreich' %} gray{% endif %}">{{ cmd.status_label }}</span>
             </div>
-            {% if cmd.error_text %}<p class="log-error">{{ cmd.error_text }}</p>{% endif %}
+            {% if cmd.error_text %}<p class="{{ 'tiny muted' if cmd.status_label == 'erfolgreich' else 'log-error' }}">{{ cmd.error_text }}</p>{% endif %}
             {% if cmd.log_excerpt %}
             <div class="log-block">
                 <p class="tiny muted">Erfasst {{ cmd.log_excerpt.captured_text }}, Quelle: {{ cmd.log_excerpt.source }} – {{ cmd.log_excerpt.dropped_lines }} Zeile(n) entfernt</p>

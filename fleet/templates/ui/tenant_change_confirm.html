@@ -20,11 +20,11 @@
         wird ein Mieterwechsel durchgeführt:
     </p>
     <ul class="consequence-list">
-        <li>{{ icons.icon("key") }}<span>Das Gerätetoken dieser Wohnung wird sofort ungültig. Das Gerät holt sich über eine
-            signierte Challenge mit seinem vorhandenen Geräteschlüssel automatisch ein neues Token.</span></li>
-        <li>{{ icons.icon("alert") }}<span>Statusmeldungen, Ereignisse, Störungen, Alarme und gespeicherte Log-Auszüge dieser Wohnung
+        <li>{{ icons.icon("key") }}<span>Der Zugangsschlüssel der Basisstation wird sofort ungültig. Die Basisstation holt sich
+            automatisch einen neuen.</span></li>
+        <li>{{ icons.icon("alert") }}<span>Statusmeldungen, Ereignisse, Störungen, Alarme und gespeicherte Protokoll-Auszüge dieser Wohnung
             werden gelöscht.</span></li>
-        <li>{{ icons.icon("shield") }}<span>Sicherungen und das Audit-Log bleiben unverändert erhalten.</span></li>
+        <li>{{ icons.icon("shield") }}<span>Sicherungen und das Änderungsprotokoll bleiben unverändert erhalten.</span></li>
     </ul>
 
     {% if error %}

@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RETENTION = {
     "FLEET_RETENTION_HEARTBEAT_DAYS": ("Statusmeldungen", "90"),
     "FLEET_RETENTION_FAULT_DAYS": ("Störungen", "365"),
-    "FLEET_LOG_RETENTION_DAYS": ("Logs", "14"),
+    "FLEET_LOG_RETENTION_DAYS": ("Protokolle", "14"),
     "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS": ("Diagnosepakete", "14"),
 }
 
@@ -315,7 +315,7 @@ def test_an_invalid_period_says_the_reason_and_marks_the_field(
     result = _save(client, page.text, FLEET_LOG_RETENTION_DAYS="5000")
     assert result.status_code == 400
     assert "ganze Zahl von 1 bis 3650" in result.text
-    assert "„Logs aufbewahren (Tage)“" in result.text
+    assert "„Abgerufene Protokolle aufbewahren (Tage)“" in result.text
     marked = re.findall(r'<input id="(\w+)"[^>]*aria-invalid="true"', result.text)
     assert marked == ["FLEET_LOG_RETENTION_DAYS"]
     assert 'aria-invalid="true"' not in client.get("/ui/settings").text

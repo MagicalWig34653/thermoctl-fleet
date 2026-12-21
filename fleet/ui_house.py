@@ -58,7 +58,7 @@ from protocol.heartbeat import OpenFault
 # every_fault_kind` in tests/test_ui_house.py.
 FAULT_KIND_LABELS: dict[FaultKind, str] = {
     FaultKind.SENSOR_FAULT: "Sensorfehler",
-    FaultKind.BRIDGE_FAULT: "Bridge-Fehler",
+    FaultKind.BRIDGE_FAULT: "Funkfehler",
     FaultKind.COMMAND_FAILURE: "Befehlsfehler",
     FaultKind.STUCK_SENSOR: "Hängender Sensor",
     FaultKind.WINDOW_ALARM: "Fensteralarm",

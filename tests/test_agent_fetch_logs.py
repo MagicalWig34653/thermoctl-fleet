@@ -266,7 +266,7 @@ def test_fetch_logs_reports_honest_failure_when_no_client_is_configured(
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "kein Fleet-Client" in (outcome.result.error_text or "")
+    assert "Verbindung zu Fleet" in (outcome.result.error_text or "")
 
 
 def test_fetch_logs_reports_honest_failure_when_the_log_reader_raises(
@@ -295,7 +295,7 @@ def test_fetch_logs_reports_honest_failure_when_the_log_reader_raises(
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "konnte nicht gelesen werden" in (outcome.result.error_text or "")
+    assert "ließ sich nicht lesen" in (outcome.result.error_text or "")
 
     # Nothing was ever stored -- a failed read must not fabricate an upload.
     assert storage.get_log_excerpt_for_command(command.id) is None
@@ -325,7 +325,7 @@ def test_fetch_logs_reports_honest_failure_when_upload_is_refused(
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "abgelehnt" in (outcome.result.error_text or "")
+    assert "ließ sich nicht hochladen" in (outcome.result.error_text or "")
 
 
 def test_fetch_logs_uses_default_line_count_when_command_lines_is_missing(

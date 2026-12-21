@@ -183,7 +183,7 @@ _FAULT_PLACE: dict[str, str] = {
 # principle 1).
 COMMAND_TYPE_LABELS: dict[CommandType, str] = {
     CommandType.REPORT_NOW: "Sofort melden",
-    CommandType.FETCH_LOGS: "Logs abrufen",
+    CommandType.FETCH_LOGS: "Protokoll der Heizung abrufen",
     CommandType.BACKUP_NOW: "Sicherung jetzt anstoßen",
     CommandType.AGENT_RESTART: "Programm auf der Basisstation neu starten",
     CommandType.DIAGNOSTIC_BUNDLE: "Diagnosepaket erstellen",

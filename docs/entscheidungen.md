@@ -852,6 +852,10 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 - Entscheidung: Methoden, die nur Tests aufrufen (Token setzen, Sperre lesen, Wohnungen je Haus), sind Hilfen in `tests/conftest.py`. Ein Apartment-Token entsteht im Betrieb nur über die Geräte-Anmeldung.
 - Grund: ein Weg je Aufgabe; `set_apartment_token` war ein zweiter Weg zum Token am Anmeldeverfahren vorbei.
 
+## 2026-12-22: Fachwörter der Fleet-Oberfläche und Befehlsmeldungen (Karte 9D351332)
+- Entscheidung: In der Oberfläche steht „Zugangsschlüssel“ statt Token, „Zigbee-Funk“/„Funkfehler“ statt Bridge, „Protokoll“ statt Log. Ergebnismeldungen der Befehle nennen weder Befehlsnamen noch Fehlertext oder Statuscode; die Ursache schreibt die Basisstation in ihr eigenes Log. Meldungen älterer Basisstationen ersetzt `_KNOWN_REASON_PREFIXES` in `fleet/ui_format.py`; `tests/test_ui_plain_wording.py` hält die Wortliste.
+- Grund: eine Stelle je Wort, keine Fachsprache für Vermieter. Zitierte Menüeinträge der Gerätekonsole („View logs“) bleiben wörtlich.
+
 ## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
 - Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.
 - Grund: Die Summe der Zeilen stimmt so immer mit der Überschrift überein; eine Liste aller Arten in der Vorlage wäre ein zweiter Weg, der beim nächsten neuen Typ wieder auseinanderläuft.

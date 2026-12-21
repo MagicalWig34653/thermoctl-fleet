@@ -365,7 +365,14 @@ def test_rollout_pages_count_and_format_like_a_person(
 # -- Card 5295138B: no "Agent", "Herzschlag", "eMMC" or raw event keys -------------------
 
 # "thermoctl-agent" is the real name of the container image and stays.
-INTERNAL_WORDS = re.compile(r"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC")
+# Card 9D351332 adds the technical terms of the radio part, the access keys and the logs.
+# Upper-case "Log" only: the console menu entry „View logs“ is quoted by name.
+JARGON = r"[Bb]ridge|Brücke\b|Tokens?\b|[Gg]erätetokens?\b|\bLogs?\b"
+INTERNAL_WORDS = re.compile(rf"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC|{JARGON}")
+# Command names are identifiers; templates use them as keys, so only texts are checked.
+COMMAND_NAMES = re.compile("|".join(command.value for command in CommandType))
+# Agent-facing API error details, served in English to programs, not rendered.
+API_ONLY = {"app.py", "auth.py"}
 # Served to AI assistants over MCP, never rendered for a person.
 NOT_UI = {"maintenance_mcp.py"}
 
@@ -410,7 +417,11 @@ def test_no_ui_source_names_internal_parts() -> None:
         # A sentence or label, not an identifier such as "agent_version".
         # The keys match what older agents send; they are never shown.
         if value not in _KNOWN_REASON_PREFIXES
-        and re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC", value)
+        and (
+            re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC", value)
+            or (path.name not in API_ONLY and " " in value and re.search(JARGON, value))
+            or value == "Bridge-Fehler"
+        )
     ]
 
     assert not hits, "\n".join(hits)
@@ -490,6 +501,8 @@ def test_pages_use_everyday_words(
         "/ui/rollouts/new",
         "/ui/settings",
         "/ui/funk",
+        "/ui/maintenance",
+        "/ui/users",
     ]
     for path in pages:
         response = client.get(path)
@@ -530,6 +543,13 @@ OLD_AGENT_TEXTS = (
     "agent_restart abgelehnt: die Sperre für Container-/Backup-Operationen ist belegt.",
     "backup_now abgelehnt: keine Backup-Konfiguration (CLI 'python -m agent run').",
     "diagnostic_bundle abgelehnt: keine Backup-Konfiguration ('python -m agent run').",
+    "diagnostic_bundle abgelehnt: kein Fleet-Client konfiguriert.",
+    "diagnostic_bundle fehlgeschlagen: x",
+    "diagnostic_bundle: Upload fehlgeschlagen (x).",
+    "fetch_logs abgelehnt: kein Fleet-Client konfiguriert.",
+    "fetch_logs: Log konnte nicht gelesen werden (x).",
+    "fetch_logs: Hochladen fehlgeschlagen (x).",
+    "fetch_logs: Hochladen wurde abgelehnt (500).",
 )
 
 
@@ -555,6 +575,7 @@ def test_command_history_rewords_what_older_agents_report(
     assert len(shown) == len(OLD_AGENT_TEXTS)
     for text in shown:
         assert not INTERNAL_WORDS.search(text), text
+        assert not COMMAND_NAMES.search(text), text
         assert "_" not in text, text
 
 
@@ -573,7 +594,10 @@ def test_agent_result_texts_use_everyday_words() -> None:
         node.value
         for node in tree.body
         if isinstance(node, ast.Assign)
-        and any(getattr(target, "id", "").startswith("_REPORT_NOW_") for target in node.targets)
+        and any(
+            getattr(target, "id", "").startswith(("_REPORT_NOW_", "_LOG_"))
+            for target in node.targets
+        )
     ]
     texts = [
         part.value
@@ -583,5 +607,49 @@ def test_agent_result_texts_use_everyday_words() -> None:
     ]
 
     assert len(texts) > 10
-    hits = [text for text in texts if INTERNAL_WORDS.search(text)]
+    hits = [t for t in texts if INTERNAL_WORDS.search(t) or COMMAND_NAMES.search(t)]
     assert not hits, "\n".join(hits)
+
+
+@pytest.mark.parametrize("bridge", ["connected", "disconnected"])
+def test_bridge_fault_and_command_buttons_use_everyday_words(
+    client: TestClient, storage: Storage, admin: None, bridge: str
+) -> None:
+    _gateway(storage, "w-radio")
+    data = _heartbeat("w-radio", 80).model_dump()
+    data["devices"]["zigbee_bridge"] = bridge
+    data["open_faults"] = [{"kind": "bridge_fault", "since": datetime.now(UTC), "zone": ""}]
+    storage.save_heartbeat("w-radio", Heartbeat.model_validate(data), datetime.now(UTC))
+
+    for path in (
+        "/ui/",
+        "/ui/apartments",
+        "/ui/tasks",
+        "/ui/apartments/w-radio?ansicht=ueberblick",
+        "/ui/apartments/w-radio?ansicht=technik",
+        "/ui/apartments/w-radio?ansicht=wartung",
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        text = _person_reads(response.text)
+        found = INTERNAL_WORDS.search(text) or COMMAND_NAMES.search(text)
+        assert not found, (path, text[max(found.start() - 60, 0) : found.end() + 60])
+
+
+def test_a_successful_command_text_is_not_shown_as_an_error(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    _lived_in(storage, "w-lived", reachable=True)
+    now = datetime.now(UTC)
+    command = storage.create_command(
+        "w-lived", CommandType.REPORT_NOW, lines=None, ui_username="landlord", now=now
+    )
+    result = CommandResult(
+        id=command.id, successful=True, duration_s=0.1, error_text="Meldung gesendet."
+    )
+    storage.record_command_result(command.id, "w-lived", result, now)
+
+    html = client.get("/ui/apartments/w-lived?ansicht=wartung").text
+
+    assert '<p class="tiny muted">Meldung gesendet.</p>' in html
+    assert '<p class="log-error">' not in html
