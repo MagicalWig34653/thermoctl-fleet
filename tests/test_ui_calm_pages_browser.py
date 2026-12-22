@@ -67,7 +67,8 @@ def test_overview_and_apartment_are_calm(
         expect(page.locator(".notice.error")).to_have_count(0)
         expect(page.get_by_text("Was tun?")).to_be_visible()
         expect(page.get_by_role("button", name="Quittieren")).to_be_visible()
-        assert _box(page, "section[aria-labelledby=alarms-heading]")["height"] <= 70
+        # No "Keine Alarme" line beside an open fault (card 69D05838).
+        expect(page.locator("section[aria-labelledby=alarms-heading]")).to_have_count(0)
         faults = _box(page, "section[aria-labelledby=faults-heading]")
         history = _box(page, "section[aria-labelledby=history-heading]")
         if width == 390:  # without the box, the open fault comes first on a phone
