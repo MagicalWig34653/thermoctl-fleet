@@ -81,6 +81,7 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Entscheidung: Die Liste „Basisstationen im Lager“ lässt ausgemusterte Geräte weg; ein eigener Filter „Außer Dienst“
   zeigt sie.
 - Grund: Sie sind kein Bestand, dürfen aber nicht spurlos verschwinden.
+- Nachtrag (Abnahme): Der Filter ohne Einschränkung heißt „Bestand“ statt „Alle“, weil er ausgemusterte Geräte nicht zeigt.
 
 ## 2026-12-20: Ein vorbereitetes Gerät bekommt ohne Umweg einen neuen Code (Karte 002C3792)
 
@@ -874,6 +875,10 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 ## 2026-12-22: Fachwörter der Fleet-Oberfläche und Befehlsmeldungen (Karte 9D351332)
 - Entscheidung: In der Oberfläche steht „Zugangsschlüssel“ statt Token, „Zigbee-Funk“/„Funkfehler“ statt Bridge, „Protokoll“ statt Log. Ergebnismeldungen aller Befehle (auch Sicherung, unerwarteter Fehler, Ablehnung) nennen weder Befehlsnamen noch Fehlertext oder Statuscode; die Ursache schreibt die Basisstation in ihr eigenes Log. Nur fehlende Schlüssel zum Verschlüsseln werden benannt. Meldungen älterer Basisstationen ersetzt `_KNOWN_REASON_PREFIXES` in `fleet/ui_format.py`; `tests/test_ui_plain_wording.py` hält die Wortliste.
 - Grund: eine Stelle je Wort, keine Fachsprache für Vermieter. Zitierte Menüeinträge der Gerätekonsole („View logs“) bleiben wörtlich.
+
+- Fehlermeldungen im Verlauf nennen den nächsten Schritt: „Bitte noch einmal versuchen.“
+  (nicht, wenn Schlüssel fehlen, da hilft Wiederholen nicht); bei abgelehntem Auftrag
+  „muss aktualisiert werden“.
 
 ## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
 - Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.

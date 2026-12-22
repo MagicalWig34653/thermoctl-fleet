@@ -20,6 +20,7 @@
 {% if rows %}
 <p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Sie lesen ihn an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“ (Punkt 5) und dann Punkt 1 wählen. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
 {% for row in rows %}
+{% set kept = submitted if submitted.device_id == row.device_id else {} %}
 <article class="inventory-property panel">
     <h2>{{ row.device_id }} ({{ row.model }})</h2>
     <p>Schlüssel-Fingerabdruck (zum Abgleich mit dem Fingerabdruck, den die Basisstation ausgibt): {{ row.fingerprint }}</p>
@@ -28,8 +29,9 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="apartment_id_{{ row.device_id }}"><span class="field-label-text">Wohnung<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <select id="apartment_id_{{ row.device_id }}" name="apartment_id" required>
-                {% for apartment in apartments %}
-                <option value="{{ apartment.id }}">{{ apartment.id }}{% if apartment.label and apartment.label != apartment.id %} ({{ apartment.label }}){% endif %}</option>
+                <option value="" {% if kept.apartment_id not in apartments | map(attribute=0) %}selected {% endif %}disabled>Bitte wählen</option>
+                {% for value, name in apartments %}
+                <option value="{{ value }}"{% if kept.apartment_id == value %} selected{% endif %}>{{ name }}</option>
                 {% endfor %}
             </select>
         </label>
@@ -37,18 +39,18 @@
             <input type="text" id="verification_code_{{ row.device_id }}" name="verification_code" required>
         </label>
         <label for="reason_{{ row.device_id }}"><span class="field-label-text">Grund<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="reason_{{ row.device_id }}" name="reason" required placeholder="z. B. Erstinstallation">
+            <input type="text" id="reason_{{ row.device_id }}" name="reason" required{% if kept.reason %} value="{{ kept.reason }}"{% endif %} placeholder="z. B. Erstinstallation">
             <span class="field-note">Kurz festhalten, warum Sie das Gerät zuordnen, z. B. Erstinstallation oder Austausch. Der Grund steht im Verlauf.</span>
         </label>
         <label>
-            <input type="checkbox" name="replace_previous" value="1">
+            <input type="checkbox" name="replace_previous" value="1"{% if kept.replace_previous %} checked{% endif %}>
             Bisheriges Gerät der Wohnung ersetzen (falls dort bereits eines aktiv ist)
         </label>
         <label for="previous_device_target_state_{{ row.device_id }}"><span class="field-label-text">Zielzustand für das bisherige Gerät (nur bei Ersetzen)<span class="field-optional"> (optional)</span></span>
             <select id="previous_device_target_state_{{ row.device_id }}"
                     name="previous_device_target_state">
                 <option value="in_storage">Im Lager</option>
-                <option value="faulty">Defekt</option>
+                <option value="faulty"{% if kept.previous_device_target_state == "faulty" %} selected{% endif %}>Defekt</option>
             </select>
         </label>
         <button class="button primary" type="submit">Bestätigen und zuweisen</button>

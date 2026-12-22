@@ -42,6 +42,14 @@ CLEARED = (
 )
 
 
+def _alarm_card(page: object, name: str) -> None:
+    output = os.environ.get("FLEET_ALARM_SCREENSHOTS")
+    if not output:
+        return
+    card = page.locator("section[aria-labelledby='alarms-heading']")  # type: ignore[attr-defined]
+    card.screenshot(path=str(Path(output) / name))
+
+
 def _mail_picture(browser: object, server: FakeSmtp, name: str) -> None:
     output = os.environ.get("FLEET_ALARM_SCREENSHOTS")
     if not output:
@@ -115,12 +123,14 @@ def test_system_alarms_and_all_clears(
         for text in RAISED:
             assert any(s.startswith(f"Alarm: {text} – ") for s in subjects), subjects
         _check(page, instance, RAISED, RAISED, f"system-alarm-{scheme}-{width}")
+        _alarm_card(page, f"card-alarm-{scheme}-{width}.png")
 
         report(**current)
         subjects = _wait_for_mails(mail_server, 8)
         for text in CLEARED:
             assert any(s.startswith(f"Entwarnung: {text} – ") for s in subjects), subjects
         _check(page, instance, CLEARED, (*RAISED, "beendet"), f"system-cleared-{scheme}-{width}")
+        _alarm_card(page, f"card-cleared-{scheme}-{width}.png")
         if scheme == "light" and width == 1280:
             _mail_picture(browser, mail_server, "system-mails.png")
         browser.close()

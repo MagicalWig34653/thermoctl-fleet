@@ -406,7 +406,8 @@ def test_execute_command_turns_an_unexpected_handler_exception_into_a_failed_res
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "unerwartet gescheitert" in (outcome.result.error_text or "")
+    text = outcome.result.error_text or ""
+    assert "unerwartet gescheitert. Bitte noch einmal versuchen." in text
     assert "an unanticipated handler bug" not in (outcome.result.error_text or "")
     # The detail stays on the base station.
     assert "an unanticipated handler bug" in (tmp_path / "agent.log").read_text()

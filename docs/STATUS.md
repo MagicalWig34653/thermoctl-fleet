@@ -7,6 +7,12 @@ je mit Entwarnung. Damit sind alle neun Regeln gebaut („Regelung steht“ seit
 Auslegungen stehen in `docs/entscheidungen.md`. Offen wie bisher: Heizperiode ist nirgends definiert, eine Wohnung,
 die sich noch nie gemeldet hat, wird nicht alarmiert. Tests: `tests/test_system_alarms.py`. Kein Deploy.
 
+## 2026-12-20: Nacharbeit nach Abnahme (Karte DAAB0A00)
+
+„Registrierung bestätigen“ behält nach einer Ablehnung Wohnung, Grund und Häkchen; ohne Auswahl steht „Bitte wählen“.
+Wohnungen heißen dort, beim Ausbauen, beim Bearbeiten und im Rollout zuerst beim Namen, mit Haus. Lagerfilter
+„Bestand“, „Im Lager“, „Defekt“, „Außer Dienst“, jeder mit eigener Überschrift. „Nicht gefunden“ ohne Statuscode.
+
 ## 2026-12-22: Stummschalten von Alarmen entfernt (Karte D242BBAA)
 
 Halb gebaut und ohne Knopf, deshalb entfernt (Frage 782F8B04). Die Spalte `snoozed_until` bleibt ungenutzt. Ältere

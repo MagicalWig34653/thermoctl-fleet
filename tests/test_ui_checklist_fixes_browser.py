@@ -117,10 +117,19 @@ def test_assign_remove_and_open_a_rollout(
         expect(error).to_have_css("border-top-style", "solid")
         _fits(page)
         _shot(page, f"wrong-code-{suffix}")
-
-        form.locator("select[name=apartment_id]").select_option(APARTMENT)
+        # Only the code is typed again: apartment and reason are still there.
+        select = form.locator("select[name=apartment_id]")
+        expect(select).to_have_value(APARTMENT)
+        expect(form.locator("input[name=reason]")).to_have_value("Erstinstallation")
+        select.scroll_into_view_if_needed()
+        _shot(page, f"wrong-code-kept-{suffix}")
+        # Shown as a list box: an open native drop-down is not in screenshots.
+        select.evaluate(
+            "e => { e.size = 8; e.options[e.selectedIndex].scrollIntoView({block: 'center'}) }"
+        )
+        _shot(page, f"choice-{suffix}")
+        select.evaluate("e => { e.size = 0 }")
         form.get_by_label("Bestätigungscode").fill("verif-abc")
-        form.locator("input[name=reason]").fill("Erstinstallation")
         form.get_by_role("button", name="Bestätigen und zuweisen").click()
         done("assigned", f"der Wohnung {LABEL} (Lindenhaus) zugeordnet")
 
@@ -145,6 +154,7 @@ def test_assign_remove_and_open_a_rollout(
 
         page.goto(f"{instance.url}/ui/inventory/apartments/{APARTMENT}/replace-device")
         page.get_by_label("Grund").fill("Gerät wird getauscht")
+        _shot(page, f"replace-{suffix}")
         page.locator("form.ui-form button[type=submit]").click()
         done("removed", f"aus der Wohnung {LABEL} (Lindenhaus) ausgebaut")
 
@@ -153,7 +163,11 @@ def test_assign_remove_and_open_a_rollout(
         expect(page.get_by_text("sn-0007")).to_have_count(0)
         _fits(page)
         _shot(page, f"stock-{suffix}")
-        page.get_by_role("link", name="Außer Dienst").click()
+        filters = page.get_by_role("navigation", name="Filter")
+        filters.get_by_role("link", name="Defekt").click()
+        expect(page.get_by_role("heading", name="Defekt", exact=True)).to_be_visible()
+        _shot(page, f"faulty-{suffix}")
+        filters.get_by_role("link", name="Außer Dienst").click()
         expect(page.get_by_text("sn-0007").first).to_be_visible()
         _fits(page)
         _shot(page, f"decommissioned-{suffix}")
