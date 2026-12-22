@@ -912,7 +912,7 @@ def test_signer_refuses_a_shell_grant_over_one_hour_or_mixed(
 
 
 def _form_section(page: str) -> str:
-    """The "Gateway freigeben" panel: where a refusal has to be corrected."""
+    """The "Basisstation freigeben" panel: where a refusal has to be corrected."""
 
     start = page.index('id="grant-heading"')
     return page[start : page.index('id="tokens-heading"', start)]
@@ -1233,7 +1233,7 @@ def test_the_probe_grant_is_its_own_kind_and_lasts_at_most_one_hour(
     assert "Ansehen, Prüfen und Stellprobe" in page
     assert 'name="kind" value="probe"' in page
     # The intro names the probe, not "no control" outright.
-    assert "eine Stellprobe (ein Ausgang höchstens 5 Minuten an" in page
+    assert "eine Stellprobe machen: ein Ausgang ist höchstens 5 Minuten an" in page
     assert "Keine Regelung." not in page
 
 
@@ -1381,7 +1381,7 @@ def test_granting_the_same_again_points_at_the_one_already_active(
     assert notice is not None
     text = notice.group(1)
     # Exactly the other shell grant is meant, not the "Ansehen" one.
-    assert "Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv" in text
+    assert "Von Ihnen ist für diese Basisstation schon eine weitere gleiche Freigabe aktiv" in text
     assert "Widerrufen" in text
 
 
@@ -1425,7 +1425,7 @@ def test_two_equal_grants_still_active_read_as_plural(client: TestClient, ready:
     for _ in range(3):
         last = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
     page = client.get(last.headers["location"]).text
-    assert "Von Ihnen sind für dieses Gateway schon 2 weitere gleiche Freigaben aktiv" in page
+    assert "Von Ihnen sind für diese Basisstation schon 2 weitere gleiche Freigaben aktiv" in page
 
 
 def test_a_probe_grant_is_announced_as_such_and_not_as_equal_to_a_viewing_one(
