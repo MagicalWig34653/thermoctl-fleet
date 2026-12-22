@@ -726,11 +726,12 @@ def test_maintenance_access_calls_the_device_basisstation(
         assert word not in text
     assert "KI-Assistent" in text
     assert "MCP" not in text
+    banned = r"Gateway(?!_)\b|Gateways\b|Wartungs-MCP|MCP-Zugang|MCP-Adresse"
     # Also the branches the empty page does not reach (labels, refusals, the right).
     for source in MAINTENANCE_SOURCES:
         path = ROOT / source
         values = [_template_text(path)] if path.suffix == ".html" else _string_literals(path)
-        hits = [v for v in values if re.search(r"Gateway(?!_)\b|Gateways\b|Wartungs-MCP|MCP-Zugang|MCP-Adresse", v)]
+        hits = [v for v in values if re.search(banned, v)]
         assert not hits, f"{source}: {hits[:3]}"
 
 
