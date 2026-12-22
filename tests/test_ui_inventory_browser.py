@@ -25,6 +25,7 @@ def _shot(page: Page, name: str) -> None:
     for scheme, width in (("light", 1280), ("light", 390), ("dark", 1280), ("dark", 390)):
         page.emulate_media(color_scheme=scheme)
         page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(700)  # the side bar slides out after a resize
         page.screenshot(path=str(Path(output) / f"{name}-{scheme}-{width}.png"), full_page=True)
     page.emulate_media(color_scheme="light")
     page.set_viewport_size({"width": 1280, "height": 900})
