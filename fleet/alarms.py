@@ -20,12 +20,6 @@ not a side effect of some other change.
   open alarm is cleared (`Storage.clear_alarm`) and the all-clear is
   notified once. A later, separate outage raises a *new* alarm row, not a
   reopening of the cleared one.
-- **Snooze.** `Storage.set_alarm_snoozed_until` stores a point in time
-  before which a *retried* raise-notification (only reached after a
-  notifier failure -- the normal "already notified" case is bundled
-  regardless of snooze) is suppressed. No HTTP/UI endpoint calls it yet
-  (the fleet-UI auth path does not exist, P3.x) -- open point, see
-  `docs/STATUS.md`.
 - **Never-reporting apartments are not alarmed.** Section 8 is silent on an
   apartment that has never sent a single heartbeat; inventing a rule for it
   here would be exactly the kind of guess CLAUDE.md warns against -- open
@@ -671,10 +665,6 @@ def send_test_notification(notifiers: Sequence[Notifier], now: datetime) -> list
 # -- the check itself -----------------------------------------------------------
 
 
-def _is_snoozed(alarm: AlarmRecord, now_naive_utc: datetime) -> bool:
-    return alarm.snoozed_until is not None and now_naive_utc < alarm.snoozed_until
-
-
 def _try_notify(
     notifiers: Sequence[Notifier],
     notification: AlarmNotification,
@@ -899,8 +889,6 @@ def _handle_absent(
     assert latest_alarm is not None  # `is_open` implies this
     if latest_alarm.raise_notified:
         return  # already notified, later runs while still absent are bundled
-    if _is_snoozed(latest_alarm, now_naive):
-        return
     _notify_raise(storage, notifiers, latest_alarm)
 
 

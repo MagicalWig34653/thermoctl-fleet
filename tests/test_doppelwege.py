@@ -10,11 +10,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import agent.loop
+import fleet.alarms
 import fleet.app
 import fleet.ui_external
 import fleet.ui_zigbee
 from fleet.server_settings import DEFAULT_BACKUP_STALE, DEFAULT_EXTERNAL_STALE
-from fleet.storage import Storage
+from fleet.storage import AlarmRecord, Storage
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -59,3 +60,12 @@ def test_storage_hat_keine_test_zweitwege() -> None:
     ):
         assert not hasattr(Storage, name), name
     assert not hasattr(fleet.app, "_DIAGNOSTIC_BUNDLE_STATUS")
+
+
+def test_alarm_snooze_is_gone_and_only_the_column_remains() -> None:
+    """Card D242BBAA (decision 782F8B04): no button ever set a snooze, so the
+    setter and the check are removed. The column stays (migrations only add)."""
+
+    assert not hasattr(Storage, "set_alarm_snoozed_until")
+    assert not hasattr(fleet.alarms, "_is_snoozed")
+    assert "snoozed_until" in AlarmRecord.__table__.columns

@@ -6,9 +6,8 @@ separate future work, see docs/STATUS.md and docs/implementation_plan.md).
 An open alarm has `cleared_at IS NULL`; clearing it sets `cleared_at` and
 resets `clear_notified` to `false` so the all-clear notification (section
 8: "every alarm has an all-clear") gets its own retry bookkeeping,
-independent of `raise_notified`. `snoozed_until` (section 8, "every alarm
-has ... a snooze") suppresses a *retried* raise-notification (after a
-notifier failure) until that time, not the alarm itself.
+independent of `raise_notified`. `snoozed_until` is unused: the snooze was
+removed (card D242BBAA), the column stays because migrations only add.
 
 Revision ID: 0004
 Revises: 0003

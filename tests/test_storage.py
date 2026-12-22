@@ -800,27 +800,6 @@ def test_mark_alarm_clear_notified_on_an_unknown_id_does_nothing(storage: Storag
     storage.mark_alarm_clear_notified(999999)  # must not raise
 
 
-def test_set_alarm_snoozed_until(storage: Storage) -> None:
-    alarm = storage.raise_alarm(
-        "house7-a03",
-        AlarmKind.NOT_REPORTING.value,
-        Urgency.HIGH.value,
-        datetime(2026, 9, 22, tzinfo=UTC),
-    )
-    assert alarm is not None
-    until = datetime(2026, 9, 23, 8, 0, 0, tzinfo=UTC)
-
-    storage.set_alarm_snoozed_until(alarm.id, until)
-
-    latest = storage.get_latest_alarm("house7-a03", AlarmKind.NOT_REPORTING.value)
-    assert latest is not None
-    assert latest.snoozed_until == until.replace(tzinfo=None)
-
-
-def test_set_alarm_snoozed_until_on_an_unknown_id_does_nothing(storage: Storage) -> None:
-    storage.set_alarm_snoozed_until(999999, datetime(2026, 9, 23, tzinfo=UTC))  # must not raise
-
-
 def test_get_latest_alarm_returns_the_most_recently_raised_of_several(storage: Storage) -> None:
     older = storage.raise_alarm(
         "house7-a03",

@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-22: Stummschalten von Alarmen entfernt (Karte D242BBAA)
+
+Halb gebaut und ohne Knopf, deshalb entfernt (Frage 782F8B04). Die Spalte `snoozed_until` bleibt ungenutzt. Ältere
+Abschnitte weiter unten, die `set_alarm_snoozed_until` oder „Snooze“ als offen nennen, sind damit überholt.
+
 ## 2026-12-20: Einrichtung bricht bei langsamer Migration nicht mehr ab (Karte 1E9AA423)
 
 Ursache: Das Fleet-Image hat einen `HEALTHCHECK` auf `/healthz`, der Migrationsjob erbte ihn. Er bedient nie HTTP,
