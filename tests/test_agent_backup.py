@@ -485,6 +485,7 @@ def test_handle_backup_now_reports_failure_without_recipients(tmp_path: Path) ->
     assert "Betriebsdaten" in (result.error_text or "")
     assert "Betriebsdaten: nicht gesichert. " in (result.error_text or "")
     assert "Schlüssel zum Verschlüsseln" in (result.error_text or "")
+    assert "noch einmal" not in (result.error_text or "")
     assert uploaded_kinds == ["device_config"]
 
 
@@ -531,6 +532,7 @@ def test_handle_backup_now_reports_failure_on_an_http_error_from_the_fleet(
 
     assert result.successful is False
     assert "nicht hochgeladen" in (result.error_text or "")
+    assert (result.error_text or "").endswith("Bitte noch einmal versuchen.")
     # Even a failed upload still removes the staged artifact -- see
     # `_handle_backup_now`'s own `finally: artifact.path.unlink(...)`.
     assert list(staging_dir.iterdir()) == []

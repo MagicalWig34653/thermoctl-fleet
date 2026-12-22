@@ -1275,12 +1275,13 @@ def run_heartbeat_loop(
 
 _LOG_UPLOAD_FAILED = "Das Protokoll ließ sich nicht hochladen."
 _KEYS_MISSING = " Auf der Basisstation fehlen die Schlüssel zum Verschlüsseln."
-_COMMAND_EXPIRED = "Der Auftrag kam zu spät an und wurde nicht mehr ausgeführt."
+_RETRY = "Bitte noch einmal versuchen."
+_COMMAND_EXPIRED = f"Der Auftrag kam zu spät an und wurde nicht mehr ausgeführt. {_RETRY}"
 _COMMAND_REJECTED = (
     "Die Basisstation hat den Auftrag nicht verstanden und nicht ausgeführt. "
-    "Ihr Programm ist vermutlich veraltet."
+    "Ihr Programm ist vermutlich veraltet und muss aktualisiert werden."
 )
-_COMMAND_CRASHED = "Der Auftrag ist auf der Basisstation unerwartet gescheitert."
+_COMMAND_CRASHED = f"Der Auftrag ist auf der Basisstation unerwartet gescheitert. {_RETRY}"
 
 
 def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResult:
@@ -1516,6 +1517,7 @@ def _create_and_upload_both_backups(
 
     summaries: list[str] = []
     all_successful = True
+    retry = False
     for operational_data, label in ((False, "Gerätekonfiguration"), (True, "Betriebsdaten")):
         try:
             artifact = create_backup(
@@ -1551,6 +1553,7 @@ def _create_and_upload_both_backups(
             all_successful = False
             logger.warning("Creating the backup %s failed: %s", label, error)
             reason = _KEYS_MISSING if isinstance(error, RecipientsError) else ""
+            retry = True
             summaries.append(f"{label}: nicht gesichert.{reason}")
             continue
 
@@ -1559,6 +1562,7 @@ def _create_and_upload_both_backups(
         except httpx.HTTPError as error:
             all_successful = False
             logger.warning("Uploading the backup %s failed: %s", label, error)
+            retry = True
             summaries.append(f"{label}: nicht hochgeladen.")
             continue
         finally:
@@ -1570,6 +1574,9 @@ def _create_and_upload_both_backups(
     # (successful or not) -- the work order's own "report success/failure
     # with a short summary", not only a failure message the way every
     # other handler's `error_text` is used.
+    # Retrying does not help while the keys are missing, so do not suggest it then.
+    if retry and not any(_KEYS_MISSING in part for part in summaries):
+        summaries.append(_RETRY)
     return _HandlerResult(successful=all_successful, error_text=" ".join(summaries))
 
 

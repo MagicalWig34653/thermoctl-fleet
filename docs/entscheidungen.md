@@ -864,6 +864,10 @@ Grund: `ubuntu-latest` ist auf 26.04 („resolute") gesprungen, dort hat `qemu-u
 - Entscheidung: In der Oberfläche steht „Zugangsschlüssel“ statt Token, „Zigbee-Funk“/„Funkfehler“ statt Bridge, „Protokoll“ statt Log. Ergebnismeldungen aller Befehle (auch Sicherung, unerwarteter Fehler, Ablehnung) nennen weder Befehlsnamen noch Fehlertext oder Statuscode; die Ursache schreibt die Basisstation in ihr eigenes Log. Nur fehlende Schlüssel zum Verschlüsseln werden benannt. Meldungen älterer Basisstationen ersetzt `_KNOWN_REASON_PREFIXES` in `fleet/ui_format.py`; `tests/test_ui_plain_wording.py` hält die Wortliste.
 - Grund: eine Stelle je Wort, keine Fachsprache für Vermieter. Zitierte Menüeinträge der Gerätekonsole („View logs“) bleiben wörtlich.
 
+- Fehlermeldungen im Verlauf nennen den nächsten Schritt: „Bitte noch einmal versuchen.“
+  (nicht, wenn Schlüssel fehlen, da hilft Wiederholen nicht); bei abgelehntem Auftrag
+  „muss aktualisiert werden“.
+
 ## 2026-12-15: Seitenleiste der Aufgaben rechnet den Rest aus, statt jede Art zu nennen (Karte CDD82D39)
 - Entscheidung: „Weitere Aufgaben“ = Zahl aller Aufgaben minus die benannten Zeilen (Verbindung, Batterien, Speicher). Eine neue Art landet dort, ohne dass die Vorlage angefasst werden muss.
 - Grund: Die Summe der Zeilen stimmt so immer mit der Überschrift überein; eine Liste aller Arten in der Vorlage wäre ein zweiter Weg, der beim nächsten neuen Typ wieder auseinanderläuft.

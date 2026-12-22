@@ -139,6 +139,8 @@ def format_local_date(value: date) -> str:
 # path), and for anything else makes the raw value unmistakably marked as
 # a technical, unmodified pass-through rather than a polished German
 # sentence -- never silently prints English prose as if it were UI copy.
+_RETRY = "Bitte noch einmal versuchen."
+
 _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
     "agent rejected": "Vom Programm auf der Basisstation abgelehnt.",
     "already at the desired revision.": "Bereits auf der gewünschten Revision.",
@@ -147,7 +149,7 @@ _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
     ),
     "swap confirmed healthy.": "Wechsel bestätigt, Dienst ist gesund.",
     # Command results of agents that are not updated yet.
-    "abgelaufen": "Der Auftrag kam zu spät an und wurde nicht mehr ausgeführt.",
+    "abgelaufen": f"Der Auftrag kam zu spät an und wurde nicht mehr ausgeführt. {_RETRY}",
     # Already German, written by the fleet's own rollout code.
     "Kein aktueller Sollzustand mehr vorhanden.": "Kein aktueller Sollzustand mehr vorhanden.",
     "Zeitüberschreitung: keine bestätigte Rückmeldung.": (
@@ -157,7 +159,7 @@ _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
 
 _COMMAND_REJECTED = (
     "Die Basisstation hat den Auftrag nicht verstanden und nicht ausgeführt. "
-    "Ihr Programm ist vermutlich veraltet."
+    "Ihr Programm ist vermutlich veraltet und muss aktualisiert werden."
 )
 
 # The agent's rejections carry variable details; matched by their fixed beginning.
@@ -215,7 +217,7 @@ _KNOWN_REASON_PREFIXES: dict[str, str] = {
     ),
     "agent_restart abgelehnt": "Neustart abgelehnt.",
     "unerwarteter Fehler bei der Ausführung": (
-        "Der Auftrag ist auf der Basisstation unerwartet gescheitert."
+        f"Der Auftrag ist auf der Basisstation unerwartet gescheitert. {_RETRY}"
     ),
     "command protocol_version": _COMMAND_REJECTED,
     "malformed command or unknown command type": _COMMAND_REJECTED,
@@ -234,10 +236,12 @@ def _translate_old_backup(raw: str) -> str | None:
     if not parts or parts[0].start() != 0:
         return None
     sentences = []
+    retry = False
     for index, part in enumerate(parts):
         label, outcome = part.groups()
         end = parts[index + 1].start() if index + 1 < len(parts) else len(raw)
         if outcome.startswith("Upload"):
+            retry = True
             sentences.append(f"{label}: nicht hochgeladen.")
         elif outcome.startswith("fehlgeschlagen"):
             keys = (
@@ -245,9 +249,13 @@ def _translate_old_backup(raw: str) -> str | None:
                 if "recipient" in raw[part.end() : end]
                 else ""
             )
+            retry = True
             sentences.append(f"{label}: nicht gesichert.{keys}")
         else:
             sentences.append(f"{label}: gesichert.")
+    # Retrying does not help while the keys are missing, so do not suggest it then.
+    if retry and not any("Schlüssel" in part for part in sentences):
+        sentences.append(_RETRY)
     return " ".join(sentences)
 
 
