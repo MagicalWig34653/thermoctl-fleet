@@ -42,7 +42,7 @@ def _overview(
         )
         latest = SimpleNamespace(heartbeat=heartbeat, outdated=outdated)
     return SimpleNamespace(
-        inactive=None, open_alarm=object() if alarm else None, latest=latest
+        inactive=None, open_alarm=object() if alarm else None, latest=latest, other_alarms=()
     )
 
 
@@ -79,6 +79,8 @@ def test_rank_is_the_order_of_the_statuses() -> None:
         "unreachable",
         "stalled",
         "fault",
+        "alarm_open",
+        "notice_open",
         "outdated",
         "never_reported",
         "ok",
