@@ -813,3 +813,25 @@ def test_windows_invalid_unmount_and_read_paths_never_open() -> None:
     ):
         windows.verify_disk("C:", "0" * 64, 1)
     raw_open.assert_not_called()
+
+
+@pytest.mark.parametrize(("matches", "code", "stream", "text"), [
+    (True, 0, "out", "verification OK"),
+    (False, 1, "err", "verification FAILED"),
+])
+def test_cli_verify_says_whether_disk_and_image_match(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], matches: bool, code: int,
+    stream: str, text: str,
+) -> None:
+    from tools import flash_image as cli
+
+    image = tmp_path / "image.img.xz"
+    image.write_bytes(lzma.compress(b"payload"))
+    disk = RemovableDisk("/dev/disk999", "/dev/rdisk999", "Fake", 1000)
+    backend = MagicMock()
+    backend.list_removable_disks.return_value = [disk]
+    backend.verify_disk.return_value = matches
+    with patch("tools.flash_image._backend", return_value=backend):
+        assert cli.main(["verify", "--image", str(image), "--disk", disk.device]) == code
+    captured = capsys.readouterr()
+    assert text in getattr(captured, stream)

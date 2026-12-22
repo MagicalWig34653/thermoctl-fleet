@@ -12,9 +12,6 @@ from pydantic import ValidationError
 
 from tools.flash import macos
 from tools.flash.core import (
-    CHUNK_SIZE as CHUNK_SIZE,
-)
-from tools.flash.core import (
     WIFI_CONFIG_RELATIVE_PATH as WIFI_CONFIG_RELATIVE_PATH,
 )
 from tools.flash.core import (
@@ -237,7 +234,14 @@ def main(argv: list[str] | None = None) -> int:
             size = image_size(Path(args.image))
             backend.validate_disk_identity(disk)
             ok = backend.verify_disk(disk.raw_device, digest, size)
-            return 0 if ok else 1
+            if ok:
+                print("tools/flash_image.py: verification OK.")  # noqa: T201
+                return 0
+            print(  # noqa: T201
+                "tools/flash_image.py: verification FAILED -- disk does not match image.",
+                file=sys.stderr,
+            )
+            return 1
         except FlashError as exc:
             print(f"tools/flash_image.py: {exc}", file=sys.stderr)  # noqa: T201
             return 1
