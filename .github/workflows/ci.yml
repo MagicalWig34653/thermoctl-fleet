@@ -243,6 +243,15 @@ jobs:
           python-version: "3.14"
       - run: pip install -e ".[dev,fleet,agent,docs]"
       - run: playwright install --with-deps chromium
+      # Own step first: its pictures are the acceptance evidence.
+      - run: mkdir inventory-shots && pytest -q --no-cov tests/test_ui_inventory_browser.py
+        env:
+          FLEET_INVENTORY_SCREENSHOTS: inventory-shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inventory-shots
+          path: inventory-shots
+          retention-days: 7
       - run: pytest -q --no-cov tests/test_ui_theme_browser.py tests/test_ui_account_browser.py tests/test_ui_passkey_browser.py tests/test_alarm_delivery_browser.py tests/test_fault_battery_browser.py tests/test_ui_calm_pages_browser.py tests/test_ui_checklist_fixes_browser.py tests/test_e2e_system_links.py
 
   docker-build:
