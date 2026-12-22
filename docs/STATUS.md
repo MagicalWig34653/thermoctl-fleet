@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-22: Alarmregeln aus Abschnitt 8 vollständig (Karte B6895EC3, dritter Teil)
+
+Neu: Speicher fast voll und Uhr falsch (mittel), Funkempfang seit 3 Tagen schwach und Software veraltet (niedrig),
+je mit Entwarnung. Damit sind alle neun Regeln gebaut („Regelung steht“ seit 19.12., Störung und Batterie seit 20.12.).
+Auslegungen stehen in `docs/entscheidungen.md`. Offen wie bisher: Heizperiode ist nirgends definiert, eine Wohnung,
+die sich noch nie gemeldet hat, wird nicht alarmiert. Tests: `tests/test_system_alarms.py`. Kein Deploy.
+
 ## 2026-12-20: Nacharbeit nach Abnahme (Karte DAAB0A00)
 
 „Registrierung bestätigen“ behält nach einer Ablehnung Wohnung, Grund und Häkchen; ohne Auswahl steht „Bitte wählen“.
