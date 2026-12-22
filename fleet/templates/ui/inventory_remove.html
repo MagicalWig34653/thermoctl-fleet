@@ -11,7 +11,7 @@
     {% if blockers %}
     <h2 id="remove-heading">Entfernen geht noch nicht</h2>
     <p>Daran hängt noch etwas:</p>
-    <ul role="alert">{% for text in blockers %}<li>{{ text }}</li>{% endfor %}</ul>
+    <div role="alert"><ul>{% for text in blockers %}<li>{{ text }}</li>{% endfor %}</ul></div>
     <p><a class="button" href="/ui/inventory">Zur Einrichtung</a></p>
     {% else %}
     <h2 id="remove-heading">{{ kind }} „{{ name }}“ wirklich entfernen?</h2>
