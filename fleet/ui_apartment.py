@@ -95,10 +95,11 @@ history list (`CommandDisplay`, `build_command_history`).
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
-from fleet.alarms import ABSENCE_THRESHOLD, ALARM_TEXTS, control_stalled
+from fleet.alarms import ABSENCE_THRESHOLD, ALARM_TEXTS, AlarmKind, control_stalled
 from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import (
     AlarmRecord,
@@ -122,9 +123,9 @@ from fleet.ui_format import (
 from fleet.ui_house import (
     FAULT_KIND_LABELS,
     FAULT_NEXT_STEP_TEXT,
-    NEXT_STEP_TEXT,
     STATUS_LABELS,
     status_key,
+    status_wording,
 )
 from fleet.ui_storage_wear import StorageWearDisplay, build_storage_wear_display
 from protocol import FaultKind, Heartbeat
@@ -806,6 +807,7 @@ class AlarmDisplay:
     raised_text: str
     cleared_text: str | None
     delivery_note: str | None = None
+    next_step: str | None = None  # only while open
 
 
 @dataclass(frozen=True)
@@ -1137,7 +1139,7 @@ def _fault_place(key: str) -> str:
 
 
 def _alarm_kind_label(kind: str) -> str:
-    return ALARM_KIND_LABELS.get(kind, kind)
+    return ALARM_KIND_LABELS.get(kind, STATUS_LABELS["alarm_open"])
 
 
 def _delivery_note(alarm: AlarmRecord) -> str | None:
@@ -1166,6 +1168,11 @@ def _build_alarm_display(alarm: AlarmRecord, now: datetime) -> AlarmDisplay:
             else None
         ),
         delivery_note=_delivery_note(alarm),
+        next_step=(
+            ALARM_TEXTS[AlarmKind(alarm.kind)].on_page
+            if alarm.cleared_at is None and alarm.kind in AlarmKind
+            else None
+        ),
     )
 
 
@@ -1177,6 +1184,7 @@ def _detail_status(
     thermoctl_unreachable: bool = False,
     stalled: bool = False,
     inactive: str | None = None,
+    open_alarm_kinds: Collection[str] = (),
 ) -> tuple[str, str, str | None]:
     """Status key plus its already-rendered label/next-step text (all from
     `fleet.ui_house`, the single source of truth for ranking and wording),
@@ -1189,8 +1197,9 @@ def _detail_status(
         stalled=stalled,
         open_fault_count=open_fault_count,
         outdated=outdated,
+        open_alarm_kinds=open_alarm_kinds,
     )
-    return status, STATUS_LABELS[status], NEXT_STEP_TEXT[status]
+    return status, *status_wording(status, open_alarm_kinds)
 
 
 def build_apartment_detail(
@@ -1345,12 +1354,16 @@ def build_apartment_detail(
     # is on screen, so it asks the database instead of the visible page. Only
     # the absence alarm: "Heizungssteuerung nicht erreichbar" follows the heartbeat.
     has_open_alarm = storage.is_apartment_silent(apartment_id)
+    other_alarm_kinds = [
+        alarm.kind for alarm in storage.get_open_other_alarms().get(apartment_id, ())
+    ]
 
     if latest is None:
         status, status_label, next_step_text = _detail_status(
             inactive=inactive,
             never_reported=True,
             has_open_alarm=has_open_alarm,
+            open_alarm_kinds=other_alarm_kinds,
             open_fault_count=len(open_faults),
             outdated=False,
         )
@@ -1406,6 +1419,7 @@ def build_apartment_detail(
             inactive=inactive,
         never_reported=False,
         has_open_alarm=has_open_alarm,
+            open_alarm_kinds=other_alarm_kinds,
         open_fault_count=len(open_faults),
         outdated=latest.outdated,
         thermoctl_unreachable=not heartbeat.thermoctl.reachable,

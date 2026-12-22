@@ -6,6 +6,17 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-22: Offener Alarm färbt die Wohnung, ein Name je Alarm (Karte B6895EC3, Nachbesserung)
+
+- Entscheidung: Jeder offene Alarm bestimmt den Status der Wohnung: Dringlichkeit mittel/hoch rot („Alarm offen“),
+  niedrig gelb („Hinweis offen“); die Anzeige nennt den Alarm selbst. Reihenfolge nach „Störung“, vor „Veraltete
+  Version“. Unter „Aufgaben“ steht je offenem Alarm genau eine Zeile; eine vorhandene Zeile (Batterie, Funk,
+  Datenträger) trägt den Alarmnamen. Eine quittierte Störung kommt nicht wieder auf die Liste.
+- Entscheidung: Der Datenbereich heißt unter 10 % frei „Speicher der Basisstation fast voll“ (wie der Alarm),
+  von 10 bis 15 % „Speicher der Basisstation wird knapp“.
+- Grund: Abnahme f-41e56e25: „In Ordnung“ neben offenem Alarm, Uhr/Version/Systemplatte fehlten in Liste und
+  Aufgaben, zwei Namen für dasselbe. Wächter: `tests/test_ui_open_alarms.py`, `tests/test_open_alarms_browser.py`.
+
 ## 2026-12-22: Entfernen löscht wirklich, aber nur leere Einträge; per MCP am Wartungs-Endpunkt (Karte BC234E56)
 
 - Entscheidung (Lino, Frage DA13719D): Wohnung und Liegenschaft werden gelöscht, wenn nichts mehr daran hängt; das

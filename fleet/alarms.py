@@ -56,7 +56,7 @@ import logging
 import re
 import smtplib
 import ssl
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from email.message import EmailMessage
@@ -153,6 +153,12 @@ class AlarmText:
     # Mails say "Wohnung ..." where pages are already about one apartment.
     mail_title: str | None = None
     mail_cleared_title: str | None = None
+    # Pages word the next step differently where the mail points to the page itself.
+    page_next_step: str | None = None
+
+    @property
+    def on_page(self) -> str:
+        return self.page_next_step or self.next_step
 
 
 ALARM_TEXTS: dict[AlarmKind, AlarmText] = {
@@ -177,6 +183,7 @@ ALARM_TEXTS: dict[AlarmKind, AlarmText] = {
         "Keine lange offene Störung mehr",
         "Bitte auf der Seite der Wohnung nachsehen, welche Störung offen ist, "
         "und sie vor Ort beheben.",
+        page_next_step="Die offene Störung steht unter „Störungen“. Bitte vor Ort beheben.",
     ),
     AlarmKind.BATTERY_LOW: AlarmText(
         "Batterie fast leer",
@@ -354,6 +361,20 @@ _URGENCIES = {
     AlarmKind.SIGNAL_WEAK: Urgency.LOW,
     AlarmKind.VERSION_GAP: Urgency.LOW,
 }
+
+
+def urgency_of(kind: AlarmKind) -> Urgency:
+    """Section 8's urgency column; the three rules without an entry are high."""
+
+    return _URGENCIES.get(kind, Urgency.HIGH)
+
+
+def most_urgent(kinds: Collection[str]) -> AlarmKind | None:
+    """The open alarm a page names first: highest urgency, then table order."""
+
+    rank = list(Urgency)
+    known = [kind for kind in AlarmKind if kind.value in kinds]
+    return min(known, key=lambda kind: rank.index(urgency_of(kind)), default=None)
 
 
 @dataclass(frozen=True)

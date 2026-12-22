@@ -165,7 +165,7 @@
     </div>
     {% endfor %}
     {% else %}
-    {% if detail.status in ("alarm", "unreachable", "stalled") %}
+    {% if detail.status in ("alarm", "unreachable", "stalled", "alarm_open", "notice_open") %}
     <p class="subtitle">Die Anlage hat keine Störung gemeldet, aber: <a href="#alarms-heading"><b>{{ detail.status_label }}</b></a>.</p>
     {% else %}
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine offenen Störungen.</p></div>
@@ -235,7 +235,7 @@
     {{ list_paging(detail, "alarms") }}
     {% for alarm in detail.alarms %}
     <div class="list-row">
-        <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small>{% if alarm.delivery_note %}<small class="delivery-failed">{{ icons.icon("alert") }}{{ alarm.delivery_note }}</small>{% endif %}</span>
+        <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small>{% if alarm.next_step %}<small><b>Was tun?</b> {{ alarm.next_step }}</small>{% endif %}{% if alarm.delivery_note %}<small class="delivery-failed">{{ icons.icon("alert") }}{{ alarm.delivery_note }}</small>{% endif %}</span>
         {% if alarm.open %}<span class="badge error">offen</span>{% else %}<span class="badge gray">{{ "beendet" if tone == "gray" else "behoben" }}</span>{% endif %}
     </div>
     {% endfor %}

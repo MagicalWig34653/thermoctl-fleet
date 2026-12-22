@@ -29,6 +29,10 @@ APARTMENT_B = "house7-a04"
 BASE_TIME = datetime(2026, 9, 22, 12, 0, 0, tzinfo=UTC)
 
 
+_FULL = "Speicher der Basisstation fast voll"
+_LOW = "Speicher der Basisstation wird knapp"
+
+
 def _make_heartbeat(apartment: str, sent_at: datetime, **overrides: object) -> Heartbeat:
     data = {
         "apartment": apartment,
@@ -152,7 +156,7 @@ def _tile_with(storage: Storage, *, status: str, storage_tone: str) -> Apartment
     storage.save_heartbeat(APARTMENT_A, _make_heartbeat(APARTMENT_A, sent_at=BASE_TIME), BASE_TIME)
     (tile,) = build_house_overview(storage, BASE_TIME)
     return replace(
-        tile, status=status, storage_tone=storage_tone, storage_label="Datenbereich fast voll"
+        tile, status=status, storage_tone=storage_tone, storage_label=_FULL
     )
 
 
@@ -164,9 +168,9 @@ def _task(kind: str, title: str, *, warn: bool) -> InboxItem:
 
 
 @pytest.mark.parametrize(("task", "label", "tone"), [
-    (_task("storage_wear", "Datenbereich wird knapp", warn=True), "Datenträger prüfen", "warn"),
-    (_task("storage_wear", "Datenbereich fast voll", warn=False), "Datenträger prüfen", "error"),
-    (_task("battery", "Batterie schwach", warn=True), "Batterie schwach", "warn"),
+    (_task("storage_wear", _LOW, warn=True), "Datenträger prüfen", "warn"),
+    (_task("storage_wear", _FULL, warn=False), _FULL, "error"),
+    (_task("battery", "Batterie fast leer", warn=True), "Batterie fast leer", "warn"),
     (_task("weak_signal", "Schwacher Funkempfang", warn=True), "Schwacher Funkempfang", "warn"),
 ])
 def test_an_open_task_colours_a_fine_row_like_the_task_list(
@@ -205,7 +209,7 @@ def test_the_in_ordnung_filter_leaves_out_a_row_with_an_open_task(storage: Stora
     tile = _tile_with(storage, status="ok", storage_tone="")
 
     view = build_apartments_list_view(
-        [tile], [_task("battery", "Batterie schwach", warn=True)],
+        [tile], [_task("battery", "Batterie fast leer", warn=True)],
         query="", property_filter="", state_filter="ok",
     )
 
@@ -213,7 +217,7 @@ def test_the_in_ordnung_filter_leaves_out_a_row_with_an_open_task(storage: Stora
 
 
 @pytest.mark.parametrize(("devices", "label"), [
-    ({"weakest_battery_percent": 8, "worst_signal_quality": 80}, "Batterie schwach"),
+    ({"weakest_battery_percent": 8, "worst_signal_quality": 80}, "Batterie fast leer"),
     ({"weakest_battery_percent": 90, "worst_signal_quality": 12}, "Schwacher Funkempfang"),
 ])
 @pytest.mark.parametrize("url", ["/ui/apartments", "/ui/?ansicht=liste"])

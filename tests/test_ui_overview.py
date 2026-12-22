@@ -197,7 +197,7 @@ def test_battery_and_weak_signal_name_the_age_of_the_reading(storage: Storage) -
 
 
 def test_red_items_come_before_amber_ones_whatever_their_kind(storage: Storage) -> None:
-    # Self-acceptance 3.12. (card 027AE586): "Datenbereich fast voll" (red)
+    # Self-acceptance 3.12. (card 027AE586): "Speicher der Basisstation fast voll" (red)
     # sat below an amber battery card only because storage rows were appended
     # after the battery group. Within one colour the kind order stays.
     emmc = StorageMedium.EMMC
@@ -412,7 +412,7 @@ def test_overview_shows_inbox_item_with_primary_action(
     response = client.get("/ui/")
 
     assert response.status_code == 200
-    assert "Batterie schwach" in response.text
+    assert "Batterie fast leer" in response.text
     assert "◔ 1 Aufgabe offen" in response.text
     assert "✓ Alles in Ordnung" not in response.text
     expected_href = f'href="/ui/apartments/{quote(APARTMENT_A, safe="")}?ansicht=ueberblick"'
@@ -442,7 +442,7 @@ def test_overview_and_tasks_show_the_age_of_the_reading(
     response = client.get(page)
 
     assert response.status_code == 200
-    assert "Batterie schwach" in response.text and "Schwacher Funkempfang" in response.text
+    assert "Batterie fast leer" in response.text and "Schwacher Funkempfang" in response.text
     assert response.text.count('<span class="issue-when">Stand vor 3 Min.</span>') == 2
 
 
