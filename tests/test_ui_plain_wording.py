@@ -705,3 +705,48 @@ def test_agent_result_texts_carry_no_error_details() -> None:
     ]
 
     assert not raw, "\n".join(raw)
+
+
+MAINTENANCE_SOURCES = (
+    "fleet/templates/ui/maintenance.html",
+    "fleet/maintenance.py",
+    "fleet/ui_maintenance.py",
+    "fleet/ui_users.py",
+)
+
+
+def test_maintenance_access_calls_the_device_basisstation(
+    client: TestClient, admin: None
+) -> None:
+    """Card 69D05838: one word for the device, no internal program names."""
+
+    text = _person_reads(client.get("/ui/maintenance").text)
+
+    for word in ("Gateway", "Wartungs-MCP", "thermoctl-fleet-mcp"):
+        assert word not in text
+    assert "KI-Assistent" in text
+    assert "MCP" not in text
+    banned = r"Gateway(?!_)\b|Gateways\b|Wartungs-MCP|MCP-Zugang|MCP-Adresse"
+    # Also the branches the empty page does not reach (labels, refusals, the right).
+    for source in MAINTENANCE_SOURCES:
+        path = ROOT / source
+        values = [_template_text(path)] if path.suffix == ".html" else _string_literals(path)
+        hits = [v for v in values if re.search(banned, v)]
+        assert not hits, f"{source}: {hits[:3]}"
+
+
+def test_an_open_fault_is_not_followed_by_no_alarms(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    """Card 69D05838: "Keine Alarme" next to an open fault read as "all is well"."""
+
+    _gateway(storage, "w-fault")
+    now = datetime.now(UTC)
+    heartbeat = _heartbeat("w-fault", 80).model_dump()
+    heartbeat["open_faults"] = [{"kind": "sensor_fault", "zone": "bad", "since": now}]
+    storage.save_heartbeat("w-fault", Heartbeat.model_validate(heartbeat), now)
+
+    text = _visible(client.get("/ui/apartments/w-fault").text)
+
+    assert "Störungen" in text and "Quittieren" in text
+    assert "Keine Alarme" not in text

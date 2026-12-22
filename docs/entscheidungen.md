@@ -19,6 +19,14 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Die Spezifikation (Abschnitt 8) lässt Dauer und Bezugsversion offen. Die Fernaktualisierung ist
   abgeschaltet, eine Liste aus Rollouts wäre leer. Die Schwellen stehen in `fleet/alarms.py`.
 
+## 2026-12-22: „KI-Assistent“ im Wartungszugang, keine „Keine Alarme“ neben offener Störung (Karte 69D05838)
+
+- Entscheidung: Die Seite „Wartungszugang“ sagt „Basisstation“ und „KI-Assistent“ statt „Gateway“ und
+  „Wartungs-MCP“. Die Zeile „Keine Alarme“ auf der Wohnungsseite entfällt, solange eine Störung offen ist; ein
+  Alarm erscheint wie bisher. MCP-Texte bleiben, die lesen KI-Assistenten.
+- Grund: Die Oberfläche lesen Betreiber; „Keine Alarme“ neben einer Störung las sich wie „alles gut“.
+  Wächter: `tests/test_ui_plain_wording.py`.
+
 ## 2026-12-22: Kein „bis morgen stumm“ für Alarme (Karte D242BBAA)
 
 - Entscheidung: `Storage.set_alarm_snoozed_until` und die Prüfung `_is_snoozed` sind entfernt, Spezifikation

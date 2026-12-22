@@ -80,7 +80,7 @@ _TOOL_LABELS = {
 }
 # thermoctl's refusal of a control probe, audited as `probe_<code>`.
 _PROBE_REFUSAL_LABELS = {
-    "trockenlauf": "Gateway im Trockenlauf",
+    "trockenlauf": "Basisstation im Trockenlauf",
     "unbekannter_ausgang": "unbekannter Ausgang",
     "probe_laeuft": "es läuft schon eine Stellprobe",
     "pause": "Pause nach der letzten Stellprobe",
@@ -97,7 +97,7 @@ _GRANT_KINDS = {
 _STATUS_LABELS = {
     "ok": "Ausgeführt",
     "no_grant": "Abgewiesen: keine Freigabe",
-    "timeout": "Keine Antwort vom Gateway",
+    "timeout": "Keine Antwort von der Basisstation",
     # Not "15 s": near the grant's end the agent's limit is shorter, and a command
     # that floods or keeps the output open is stopped the same way.
     "command_timeout": "Abgebrochen: Zeitlimit erreicht",
@@ -106,8 +106,8 @@ _GRANT_STATUS_LABELS = {"created": "Freigabe erteilt", "revoked": "Freigabe wide
 _REJECTION_LABELS = {
     RejectionReason.NOT_CONFIGURED: "Wartung dort nicht eingerichtet",
     RejectionReason.BAD_SIGNATURE: "Signatur ungültig",
-    RejectionReason.WRONG_GATEWAY: "Freigabe für ein anderes Gateway",
-    RejectionReason.CLOCK_IMPLAUSIBLE: "Uhrzeit des Gateways unplausibel",
+    RejectionReason.WRONG_GATEWAY: "Freigabe für eine andere Basisstation",
+    RejectionReason.CLOCK_IMPLAUSIBLE: "Uhrzeit der Basisstation unplausibel",
     RejectionReason.NOT_YET_VALID: "Freigabe noch nicht gültig",
     RejectionReason.EXPIRED: "Freigabe abgelaufen",
     RejectionReason.REVOKED: "Freigabe widerrufen",
@@ -131,7 +131,7 @@ def _status_label(tool: str, status: str) -> str:
     if status in _STATUS_LABELS:
         return _STATUS_LABELS[status]
     if status in _REJECTION_LABELS:
-        return "Vom Gateway abgelehnt: " + _REJECTION_LABELS[RejectionReason(status)]
+        return "Von der Basisstation abgelehnt: " + _REJECTION_LABELS[RejectionReason(status)]
     return status
 
 

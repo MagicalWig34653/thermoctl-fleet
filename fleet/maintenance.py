@@ -208,7 +208,7 @@ class MaintenanceStore:
             raise GrantError(message, "hours")
         apartment = self._storage.get_apartment(apartment_id)
         if apartment is None or apartment.state == "retired":
-            raise GrantError("Unbekanntes oder stillgelegtes Gateway.", "apartment_id")
+            raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
         start = now.astimezone(UTC).replace(microsecond=0)
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,

@@ -227,6 +227,8 @@
     {% endif %}
 </section>
 
+{# "Keine Alarme" beside an open fault reads as "all is well". #}
+{% if detail.alarms or not detail.open_faults %}
 <section class="panel panel-wide{% if not detail.alarms %} panel-line{% endif %}" aria-labelledby="alarms-heading">
     {% if detail.alarms %}
     <h2 id="alarms-heading">Alarme</h2>
@@ -241,6 +243,7 @@
     <h2 id="alarms-heading">{{ icons.icon("check") }}Keine Alarme</h2>
     {% endif %}
 </section>
+{% endif %}
 {% if not topology and not out_of_operation %}
 {% include "_zigbee_topology.html" %}
 {% endif %}
