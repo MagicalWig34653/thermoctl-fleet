@@ -409,14 +409,15 @@ def build_undelivered_alarms(storage: Storage, now: datetime) -> list[Undelivere
     idle = storage.get_inactive_apartments()
     result: list[UndeliveredAlarm] = []
     for alarm in alarms:
-        if alarm.apartment_id in idle:
+        # Removed apartments have no page left to link to.
+        if alarm.apartment_id in idle or alarm.apartment_id not in names:
             continue
         kind = ALARM_KIND_LABELS.get(alarm.kind, alarm.kind)
         if alarm.cleared_at is not None and alarm.raise_notified:
             kind = f"Entwarnung: {kind}"
         result.append(
             UndeliveredAlarm(
-                text=f"{names.get(alarm.apartment_id, alarm.apartment_id)}: {kind}",
+                text=f"{names[alarm.apartment_id]}: {kind}",
                 href=_ansicht_href(alarm.apartment_id, ansicht="ueberblick") + "#alarms-heading",
             )
         )

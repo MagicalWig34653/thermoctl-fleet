@@ -28,6 +28,7 @@ from sqlalchemy import text
 from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
+from fleet import inventory_mcp
 from fleet.maintenance import MaintenanceStore, get_grant_signer
 from fleet.maintenance_signer import (
     DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
@@ -294,9 +295,10 @@ def test_initialize_and_tools_list_name_the_closed_tool_list(
 
     tools = _rpc(client, ready, "tools/list").json()["result"]["tools"]
     names = {tool["name"] for tool in tools}
-    assert names == {tool.value for tool in MaintenanceTool} | {"list_gateways"}
+    gateway_tools = {tool.value for tool in MaintenanceTool} | {"list_gateways"}
+    assert names == gateway_tools | inventory_mcp.TOOL_NAMES
     for tool in tools:
-        if tool["name"] != "list_gateways":
+        if tool["name"] in gateway_tools - {"list_gateways"}:
             assert "gateway" in tool["inputSchema"]["required"]
 
     notification = client.post(

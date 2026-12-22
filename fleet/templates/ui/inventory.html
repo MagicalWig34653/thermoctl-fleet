@@ -31,6 +31,7 @@
     <details class="inventory-property">
         <summary class="list-row"><span><strong>{{ group.name }}</strong><small>{{ group.address }} · {{ group.apartments | length }} {{ "Wohnung" if group.apartments | length == 1 else "Wohnungen" }}</small></span><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
         {% if group.notes %}<p class="apartment-detail__note">{{ group.notes }}</p>{% endif %}
+        <p><a class="text-button" href="/ui/inventory/properties/{{ group.id }}/edit">Liegenschaft bearbeiten</a></p>
         {% if group.apartments %}
         <ul class="inventory-apartments">
             {% for apartment in group.apartments %}

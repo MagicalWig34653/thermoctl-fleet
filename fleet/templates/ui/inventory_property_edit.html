@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Liegenschaft bearbeiten – thermoctl-fleet{% endblock %}
+{% block crumb %}Einrichtung{% endblock %}
+
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>Liegenschaft bearbeiten</h1><p class="subtitle">Name, Adresse und Notizen korrigieren.</p></div></div>
+<p class="back"><a class="text-button" href="/ui/inventory">&larr; Zurück zur Einrichtung</a></p>
+
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% endif %}
+
+<form class="ui-form panel" method="post" action="/ui/inventory/properties/{{ property_id }}/edit">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="name"><span class="field-label-text">Name<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
+        <input type="text" id="name" name="name" value="{{ values.name }}" required>
+    </label>
+    <label for="address"><span class="field-label-text">Adresse<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
+        <input type="text" id="address" name="address" value="{{ values.address }}" required>
+    </label>
+    <label for="notes"><span class="field-label-text">Notizen (keine Mieterdaten!)<span class="field-optional"> (optional)</span></span>
+        <input type="text" id="notes" name="notes" value="{{ values.notes }}">
+    </label>
+    <button class="button primary" type="submit">Speichern</button>
+</form>
+<p><a class="button danger" href="/ui/inventory/properties/{{ property_id }}/remove">Liegenschaft entfernen</a></p>
+{% endblock %}
