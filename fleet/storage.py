@@ -432,10 +432,8 @@ class AlarmRecord(Base):
     urgency: Mapped[str] = mapped_column(String(16), nullable=False)
     raised_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
     cleared_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
-    # Section 8: "every alarm has ... a snooze" -- suppresses a *retried*
-    # raise-notification (after a notifier failure) until this time. No
-    # HTTP/UI endpoint sets this yet (the fleet-UI auth path does not exist,
-    # P3.x) -- see docs/STATUS.md.
+    # Unused since the snooze was removed (card D242BBAA). The column stays,
+    # migrations only add (N-1).
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
     raise_notified: Mapped[bool] = mapped_column(Boolean(), nullable=False, default=False)
     clear_notified: Mapped[bool] = mapped_column(Boolean(), nullable=False, default=False)
@@ -4594,16 +4592,6 @@ class Storage:
             record = session.get(AlarmRecord, alarm_id)
             if record is not None:
                 record.clear_notified = True
-
-    def set_alarm_snoozed_until(self, alarm_id: int, until: datetime) -> None:
-        """Section 8: "every alarm has ... a snooze". No HTTP/UI endpoint
-        calls this yet (the fleet-UI auth path does not exist, P3.x) -- see
-        docs/STATUS.md; this is the storage-level primitive for it."""
-
-        with self.session() as session:
-            record = session.get(AlarmRecord, alarm_id)
-            if record is not None:
-                record.snoozed_until = naive_utc(until)
 
     # -- house overview (P3.1, section 9's first view) ---------------------------
 

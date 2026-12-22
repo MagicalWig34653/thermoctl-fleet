@@ -393,8 +393,8 @@ The cloud's value lies in **absence**, not in receiving.
 | Disk full | under 10% free | medium |
 | Clock drift | more than 60 s | medium (schedules run wrong) |
 
-**Against alarm fatigue:** every alarm has an all-clear and a snooze ("until tomorrow
-morning"). Repeated alarms of the same kind for the same apartment are bundled. An alarm
+**Against alarm fatigue:** every alarm has an all-clear. There is no snooze: an alarm is
+notified only once, and only a failed notification is retried. Repeated alarms of the same kind for the same apartment are bundled. An alarm
 without an all-clear is a design flaw, not a feature.
 
 ---

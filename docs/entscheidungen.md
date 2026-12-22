@@ -6,6 +6,14 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-22: Kein „bis morgen stumm“ für Alarme (Karte D242BBAA)
+
+- Entscheidung: `Storage.set_alarm_snoozed_until` und die Prüfung `_is_snoozed` sind entfernt, Spezifikation
+  Abschnitt 8 nennt das Stummschalten nicht mehr. Die Spalte `alarms.snoozed_until` bleibt ungenutzt
+  (Migrationen ergänzen nur). Wächter: `tests/test_doppelwege.py`.
+- Grund: Lino, Frage 782F8B04 (18.12.): Reste entfernen. Es gab nie einen Knopf, und jeder Alarm wird ohnehin
+  nur einmal gemeldet.
+
 ## 2026-12-21: Alarmnamen stehen einmal, als `alarms.ALARM_TEXTS` (Karte FC855CCA)
 
 - Entscheidung: Je Alarmart eine Zeile (Titel, Entwarnungstitel, nächster Schritt; Mail-Titel nur, wo er abweicht).

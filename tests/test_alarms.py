@@ -142,7 +142,7 @@ def _register_and_heartbeat(storage: Storage, apartment: str, received_at: datet
     storage.save_heartbeat(apartment, _make_heartbeat(apartment), received_at)
 
 
-# -- the check itself: raise / bundle / clear / snooze / retry ------------------
+# -- the check itself: raise / bundle / clear / retry --------------------------
 
 
 def test_no_alarm_at_exactly_six_minutes_or_less(storage: Storage) -> None:
@@ -291,28 +291,6 @@ def test_a_heartbeat_genuinely_after_raised_at_still_clears_normally(storage: St
     alarm = storage.get_latest_alarm(APARTMENT, AlarmKind.NOT_REPORTING.value)
     assert alarm is not None
     assert alarm.cleared_at is not None
-
-
-def test_snoozed_alarm_is_not_re_notified_before_the_snooze_expires(storage: Storage) -> None:
-    _register_and_heartbeat(storage, APARTMENT, BASE_TIME)
-    failing = _FailingNotifier()
-
-    # First run: the notifier fails, so the alarm stays un-notified.
-    check_absence_alarms(storage, BASE_TIME + timedelta(minutes=7), [failing])
-    alarm = storage.get_latest_alarm(APARTMENT, AlarmKind.NOT_REPORTING.value)
-    assert alarm is not None
-    assert alarm.raise_notified is False
-    assert failing.calls == 1
-
-    storage.set_alarm_snoozed_until(alarm.id, BASE_TIME + timedelta(hours=12))
-
-    # Still absent, still snoozed -- must not retry the notifier.
-    check_absence_alarms(storage, BASE_TIME + timedelta(minutes=30), [failing])
-    assert failing.calls == 1
-
-    # Past the snooze -- retried again.
-    check_absence_alarms(storage, BASE_TIME + timedelta(hours=13), [failing])
-    assert failing.calls == 2
 
 
 def test_failing_notifier_is_retried_next_run_and_not_marked_sent(storage: Storage) -> None:
