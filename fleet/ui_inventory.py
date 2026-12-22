@@ -287,7 +287,7 @@ class ConfirmView:
     submission)."""
 
     rows: list[ReportedDeviceRow]
-    apartments: list[ApartmentRecord]
+    apartments: list[tuple[str, str]]  # (id, name to choose by)
 
 
 #: Stored when a version was left empty at registration (the card is not written yet then).
@@ -354,6 +354,7 @@ class ReplaceDeviceView:
 
     apartment_id: str
     apartment_label: str
+    apartment_name: str
     current_assignment_id: int
     current_device_id: str
     current_device_model: str
@@ -453,7 +454,13 @@ def build_confirm_view(storage: Storage) -> ConfirmView:
         for apartment in storage.list_apartments()
         if apartment.state != ApartmentState.RETIRED.value
     ]
-    return ConfirmView(rows=rows, apartments=apartments)
+    choices = []
+    for apartment in apartments:
+        name = apartment_display_name(storage, apartment)
+        if apartment.label and apartment.label != apartment.id:
+            name = f"{name} · {apartment.id}"
+        choices.append((apartment.id, name))
+    return ConfirmView(rows=rows, apartments=sorted(choices, key=lambda c: c[1].casefold()))
 
 
 def build_inventory_view(storage: Storage, device_filter: str | None) -> InventoryView:
@@ -635,6 +642,7 @@ def build_replace_device_view(storage: Storage, apartment_id: str) -> ReplaceDev
 
     return ReplaceDeviceView(
         apartment_id=apartment.id,
+        apartment_name=apartment_display_name(storage, apartment),
         apartment_label=apartment.label,
         current_assignment_id=assignment.id,
         current_device_id=device.id,
