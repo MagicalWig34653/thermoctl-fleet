@@ -83,7 +83,7 @@ PERMISSION_LABELS: dict[Permission, tuple[str, str]] = {
     ),
     Permission.MAINTENANCE_MCP: (
         "Wartungszugang",
-        "Gateways befristet für den Wartungs-MCP freigeben (nur Ansehen und Prüfen) "
+        "Basisstationen befristet für einen KI-Assistenten freigeben (nur Ansehen und Prüfen) "
         "und eigene MCP-Zugangsschlüssel erstellen.",
     ),
 }

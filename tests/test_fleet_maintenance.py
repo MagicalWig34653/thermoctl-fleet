@@ -1075,12 +1075,12 @@ def test_the_audit_reads_without_knowing_the_internal_values(
     seen = {(r["Werkzeug"], r["Befehl"], r["Ergebnis"], r["Rückgabe"]) for r in rows}
     assert {
         ("Eingeschränkte Shell", "uptime", "Abgewiesen: keine Freigabe", ""),
-        ("Eingeschränkte Shell", "df -h", "Keine Antwort vom Gateway", ""),
+        ("Eingeschränkte Shell", "df -h", "Keine Antwort von der Basisstation", ""),
         ("Eingeschränkte Shell", "true", "Ausgeführt", "0 · ohne Fehler"),
         ("Eingeschränkte Shell", "ls /x", "Ausgeführt", "2 · Befehl meldet Fehler"),
         ("Eingeschränkte Shell", "sleep 99", "Abgebrochen: Zeitlimit erreicht", "124 · abgebrochen"),  # noqa: E501
         ("Dienste", "", "Ausgeführt", ""),
-        ("Systemprotokoll", "", "Vom Gateway abgelehnt: Signatur ungültig", ""),
+        ("Systemprotokoll", "", "Von der Basisstation abgelehnt: Signatur ungültig", ""),
         ("Freigabe", "", "Freigabe widerrufen", ""),
         ("Freigabe", "", "Freigabe erteilt", ""),
         # A value from a newer release: shown as it is rather than hidden.

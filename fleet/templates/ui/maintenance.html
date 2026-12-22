@@ -8,7 +8,7 @@
 {# Specification section 7, "Maintenance access", and 21.4 (restricted shell).
    Shows grant metadata, token dates and the audit trail (for the shell: command
    and exit code) -- never tool answers or shell output, never tenant data. #}
-<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Befristeter Zugriff für den Wartungs-MCP (thermoctl-fleet-mcp) auf ein einzelnes Gateway: Ansehen und Prüfen, mit eigener Freigabe für höchstens 1 Stunde auch eine eingeschränkte Shell ohne Root oder eine Stellprobe (ein Ausgang höchstens 5 Minuten an, danach regelt das Gateway wieder selbst). Sonst kein Eingriff in die Regelung. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen das Gateway nicht. Das Gateway prüft jede Freigabe selbst.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Hier erlauben Sie einem KI-Assistenten, für begrenzte Zeit eine Basisstation zu untersuchen. Er kann ansehen und prüfen. Nur mit eigener Freigabe für höchstens 1 Stunde darf er zusätzlich eingeschränkte Befehle ausführen (Shell ohne Root) oder eine Stellprobe machen: ein Ausgang ist höchstens 5 Minuten an, danach regelt die Basisstation wieder selbst. Sonst greift er nicht in die Heizungsregelung ein. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen die Basisstation nicht. Die Basisstation prüft jede Freigabe selbst.</p></div></div>
 
 {% if error %}
 <div class="notice error" role="alert">{{ icons.icon("alert") }}<div><b>{{ error }}</b></div></div>
@@ -18,7 +18,7 @@
 {% if new_token %}
 <section class="panel" aria-labelledby="new-token-heading" data-mcp-token="{{ new_token }}">
     <h2 id="new-token-heading">Neuer MCP-Zugangsschlüssel</h2>
-    <p class="subtitle">Wird nur jetzt angezeigt. Gültig bis {{ new_token_expires }}. Es öffnet nur den Wartungs-MCP, nicht diese Oberfläche.</p>
+    <p class="subtitle">Wird nur jetzt angezeigt. Gültig bis {{ new_token_expires }}. Er öffnet nur den Zugang für den KI-Assistenten, nicht diese Oberfläche.</p>
     <p><code class="mcp-token">{{ new_token }}</code></p>
     <button type="button" class="button small copy-button" data-copy="{{ new_token }}" aria-label="Zugangsschlüssel kopieren">Kopieren</button>
     <p class="tiny muted">MCP-Adresse: <code>{{ mcp_url }}</code>, Anmeldung mit <code>Authorization: Bearer &lt;Zugangsschlüssel&gt;</code>.</p>
@@ -28,15 +28,15 @@
 <section class="panel" aria-labelledby="grants-heading">
     <h2 id="grants-heading">Aktive Freigaben</h2>
     {% if created %}{% set g = created.grant %}
-    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {{ g.kind }} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für dieses Gateway schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
+    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {{ g.kind }} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für diese Basisstation schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für diese Basisstation schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
     {% endif %}
     {% if grants %}
     <div class="table-wrap labeled-cards"><table>
-        <thead><tr><th>Gateway</th><th>Art</th><th>Grund</th><th>Erteilt von</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
+        <thead><tr><th>Basisstation</th><th>Art</th><th>Grund</th><th>Erteilt von</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
         <tbody>
         {% for grant in grants %}
         <tr id="grant-{{ grant.grant_id }}"{% if created and created.grant.grant_id == grant.grant_id %} class="is-new"{% endif %}>
-            <td data-label="Gateway"><strong>{{ grant.apartment_id }}</strong>{% if grant.label %}<div class="tiny muted">{{ grant.label }}</div>{% endif %}</td>
+            <td data-label="Basisstation"><strong>{{ grant.apartment_id }}</strong>{% if grant.label %}<div class="tiny muted">{{ grant.label }}</div>{% endif %}</td>
             <td data-label="Art">{{ grant.kind }}</td>
             <td data-label="Grund">{{ grant.reason }}</td>
             <td data-label="Erteilt von">{{ grant.username }}</td>
@@ -52,12 +52,12 @@
         </tbody>
     </table></div>
     {% else %}
-    <p class="muted">Keine aktive Freigabe. Ohne Freigabe beantwortet kein Gateway eine Anfrage.</p>
+    <p class="muted">Keine aktive Freigabe. Ohne Freigabe beantwortet keine Basisstation eine Anfrage.</p>
     {% endif %}
 </section>
 
 <section class="panel" aria-labelledby="grant-heading">
-    <h2 id="grant-heading">Gateway freigeben</h2>
+    <h2 id="grant-heading">Basisstation freigeben</h2>
     {% if not signer_ready and not grant_form.error %}
     <div class="notice error" role="status">{{ icons.icon("lock") }}<div>Der Signierdienst ist nicht eingerichtet. Ohne ihn wird keine Freigabe erteilt.<p>{{ signer_setup }}</p></div></div>
     {% endif %}
@@ -69,11 +69,11 @@
        not to the top of a long page. #}
     <form class="ui-form" method="post" action="/ui/maintenance/grants#grant-heading">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label for="grant-apartment"><span class="field-label-text">Gateway</span>
+        <label for="grant-apartment"><span class="field-label-text">Basisstation</span>
             <select id="grant-apartment" name="apartment_id" required{% if f.field == "apartment_id" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
                 {% if f.apartment_id and f.apartment_id not in gateways | map(attribute="id") %}
-                {# Gone since the page was loaded: never fall back to another gateway silently. #}
-                <option value="" selected disabled>Bitte ein Gateway wählen</option>
+                {# Gone since the page was loaded: never fall back to another base station silently. #}
+                <option value="" selected disabled>Bitte eine Basisstation wählen</option>
                 {% endif %}
                 {% for gateway in gateways %}
                 <option value="{{ gateway.id }}"{% if gateway.id == f.apartment_id %} selected{% endif %}>{{ gateway.id }}{% if gateway.label %} – {{ gateway.label }}{% endif %}</option>
@@ -87,7 +87,7 @@
             <label><input type="radio" name="kind" value="shell"{% if f.kind == "shell" %} checked{% endif %}> Eingeschränkte Shell (höchstens {{ max_shell_hours }} Stunde, ohne Root, Ausgabe wird nicht gespeichert)</label>
         </fieldset>
         <label for="grant-reason"><span class="field-label-text">Grund</span>
-            <input type="text" id="grant-reason" name="reason" maxlength="500" required autocomplete="off" placeholder="z. B. Gateway meldet sich unregelmäßig"{% if f.reason %} value="{{ f.reason }}"{% endif %}{% if f.field == "reason" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
+            <input type="text" id="grant-reason" name="reason" maxlength="500" required autocomplete="off" placeholder="z. B. Basisstation meldet sich unregelmäßig"{% if f.reason %} value="{{ f.reason }}"{% endif %}{% if f.field == "reason" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
         </label>
         <label for="grant-hours"><span class="field-label-text">Dauer in Stunden (freiwillig)</span>
             <input type="text" id="grant-hours" name="hours" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="leer: {{ default_hours }} bzw. {{ max_shell_hours }} bei Shell und Stellprobe"{% if f.hours %} value="{{ f.hours }}"{% endif %} aria-describedby="{% if f.field == "hours" %}grant-error {% endif %}grant-hours-hint"{% if f.field == "hours" %} aria-invalid="true"{% endif %}>
@@ -121,7 +121,7 @@
     <p class="muted">Kein aktiver Zugangsschlüssel.</p>
     {% endif %}
     <h3 class="maintenance-subheading">Neuer Zugangsschlüssel</h3>
-    <p class="subtitle">Gilt 30 Tage und nur für den Wartungs-MCP. Zur Bestätigung den aktuellen Code aus der Authenticator-App eingeben.</p>
+    <p class="subtitle">Den Schlüssel trägt man im KI-Assistenten ein. Er gilt 30 Tage. Zur Bestätigung den aktuellen Code aus der Authenticator-App eingeben.</p>
     <form class="ui-form" method="post" action="/ui/maintenance/tokens">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="token-totp"><span class="field-label-text">Code aus der Authenticator-App</span>
@@ -135,10 +135,10 @@
     <h2 id="audit-heading">Protokoll</h2>
     {% if audit %}
     <div class="table-wrap labeled-cards"><table>
-        <thead><tr><th>Zeit</th><th>Person</th><th>Gateway</th><th>Werkzeug</th><th>Befehl</th><th>Ergebnis</th><th>Rückgabe</th></tr></thead>
+        <thead><tr><th>Zeit</th><th>Person</th><th>Basisstation</th><th>Werkzeug</th><th>Befehl</th><th>Ergebnis</th><th>Rückgabe</th></tr></thead>
         <tbody>
         {% for entry in audit %}
-        <tr><td data-label="Zeit">{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Gateway">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td data-label="Rückgabe">{{ entry.exit }}</td></tr>
+        <tr><td data-label="Zeit">{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Basisstation">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td data-label="Rückgabe">{{ entry.exit }}</td></tr>
         {% endfor %}
         </tbody>
     </table></div>

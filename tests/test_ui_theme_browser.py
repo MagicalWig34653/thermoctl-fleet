@@ -1368,7 +1368,7 @@ def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, w
         page.goto(demo_server.base + "/ui/maintenance")
         audit = page.locator("section[aria-labelledby=audit-heading]")
         expect(audit).to_contain_text("1 · Befehl meldet Fehler")
-        expect(audit).to_contain_text("Von thermoctl abgelehnt: Gateway im Trockenlauf")
+        expect(audit).to_contain_text("Von thermoctl abgelehnt: Basisstation im Trockenlauf")
         grants = page.locator("section[aria-labelledby=grants-heading]")
         expect(grants).to_contain_text("Ansehen, Prüfen und Stellprobe")
         layout = page.evaluate(
