@@ -750,3 +750,24 @@ def test_an_open_fault_is_not_followed_by_no_alarms(
 
     assert "Störungen" in text and "Quittieren" in text
     assert "Keine Alarme" not in text
+
+
+def test_grant_kinds_say_what_they_allow_in_one_word_each(
+    client: TestClient, storage: Storage, admin: None
+) -> None:
+    """Card 69D05838: the kinds with more rights were the ones written in jargon,
+    and running commands had two names."""
+
+    _gateway(storage, "w-grant")
+    text = _person_reads(client.get("/ui/maintenance").text)
+
+    for word in ("Shell", "Root", "scharfen Betrieb"):
+        assert word not in text
+    # The same name in the introduction, the choice and the duration hint.
+    assert text.count("Befehle ausführen") >= 3
+    banned = r"Shell\b|Shell-|ohne Root|scharfen Betrieb|Trockenlauf"
+    for source in MAINTENANCE_SOURCES:
+        path = ROOT / source
+        values = [_template_text(path)] if path.suffix == ".html" else _string_literals(path)
+        hits = [v for v in values if re.search(banned, v)]
+        assert not hits, f"{source}: {hits[:3]}"
