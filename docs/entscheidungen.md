@@ -6,6 +6,22 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-22: Entfernen löscht wirklich, aber nur leere Einträge; per MCP am Wartungs-Endpunkt (Karte BC234E56)
+
+- Entscheidung (Lino, Frage DA13719D): Wohnung und Liegenschaft werden gelöscht, wenn nichts mehr daran hängt; das
+  Protokoll bleibt. „Daran hängt“: Liegenschaft = Wohnungen; Wohnung = eingebaute Basisstation, gespeicherte
+  Sicherungen, laufende Softwareverteilung. Offene Meldungen und der Sollzustand gehen mit der Wohnung.
+  Verlauf aus der Betriebszeit bleibt gespeichert; die ID einer Wohnung, die einmal ein Gerät hatte, wird nicht
+  neu vergeben (sonst erbte die neue Wohnung diesen Verlauf).
+- Abweichung Spezifikation 20.3 („an apartment is not deleted, it is retired“): gilt weiter für Wohnungen, an denen
+  noch etwas hängt („Außer Betrieb“).
+- Die MCP-Werkzeuge dafür liegen am bestehenden `/mcp/maintenance` (gleicher persönlicher Schlüssel, zusätzlich
+  Recht `inventory.manage`), nicht an einem zweiten Server. Damit gilt der Nebensatz aus B1C6A570 („bedient nur die
+  Fernwartung“) und Spezifikation 7 für diese fünf Werkzeuge nicht mehr. Grund: Jede Funktion gibt es auch per MCP
+  (Lino, 18.12.); ein zweiter Server bräuchte eine zweite Anmeldung.
+- Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch leere Einträge ändern
+  und löschen.
+
 ## 2026-12-22: Signal, Versionsabstand, Platte voll, Uhrabweichung (Karte B6895EC3)
 - Funkempfang: „über mehrere Tage“ = volle 3 Tage, an jedem mindestens ein Wert, keiner ab 30. Entwarnung beim ersten
   Wert ab 30; ein neuer Alarm braucht wieder 3 Tage.
