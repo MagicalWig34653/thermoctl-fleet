@@ -113,6 +113,34 @@ def _post(client: TestClient, path: str, **data: str) -> Any:
 # -- UI -------------------------------------------------------------------------
 
 
+def test_addresses_of_removed_entries_show_a_plain_page(
+    client: TestClient, storage: Storage, user_id: int
+) -> None:
+    property_id = _property(storage)
+    apartment_id = _apartment(storage, property_id)
+    assert _post(client, f"/ui/inventory/apartments/{apartment_id}/remove").status_code == 303
+    assert _post(client, f"/ui/inventory/properties/{property_id}/remove").status_code == 303
+
+    for path in (
+        f"/ui/inventory/apartments/{apartment_id}/remove",
+        f"/ui/inventory/apartments/{apartment_id}/edit",
+        f"/ui/inventory/properties/{property_id}/remove",
+        f"/ui/inventory/properties/{property_id}/edit",
+    ):
+        response = client.get(path, headers={"accept": "text/html"})
+        assert response.status_code == 404
+        assert "Diese Seite gibt es nicht." in response.text and "/ui/" in response.text
+
+
+def test_remove_question_names_no_hidden_log_and_cancel_is_a_button(
+    client: TestClient, storage: Storage, user_id: int
+) -> None:
+    apartment_id = _apartment(storage, _property(storage))
+    page = client.get(f"/ui/inventory/apartments/{apartment_id}/remove").text
+    assert "Protokoll" not in page.split('id="remove-heading"')[1].split("</section>")[0]
+    assert re.search(r'<a class="button" href="[^"]+">Abbrechen</a>', page)
+
+
 def test_edit_property_corrects_the_typo_and_logs_it(
     client: TestClient, storage: Storage, user_id: int
 ) -> None:

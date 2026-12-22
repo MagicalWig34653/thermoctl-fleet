@@ -305,6 +305,10 @@ _ACTIVITY_ICONS: dict[AlarmKind, tuple[str, str]] = {
     AlarmKind.CONTROL_STALLED: ("alert", "check"),
     AlarmKind.FAULT_OPEN: ("alert", "check"),
     AlarmKind.BATTERY_LOW: ("battery", "check"),
+    AlarmKind.DISK_FULL: ("box", "check"),
+    AlarmKind.CLOCK_DRIFT: ("alert", "check"),
+    AlarmKind.SIGNAL_WEAK: ("network", "check"),
+    AlarmKind.VERSION_GAP: ("update", "check"),
 }
 
 

@@ -18,11 +18,11 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 
 
-def _shot(page: Page, name: str) -> None:
+def _shot(page: Page, name: str, widths: tuple[int, ...] = (1280, 390)) -> None:
     output = os.environ.get("FLEET_INVENTORY_SCREENSHOTS")
     if not output:
         return
-    for scheme, width in (("light", 1280), ("light", 390), ("dark", 1280), ("dark", 390)):
+    for scheme, width in ((s, w) for s in ("light", "dark") for w in widths):
         page.emulate_media(color_scheme=scheme)
         page.set_viewport_size({"width": width, "height": 900})
         page.wait_for_timeout(700)  # the side bar slides out after a resize
@@ -37,6 +37,7 @@ def test_fix_a_typo_and_remove_an_empty_test_entry(
 ) -> None:
     storage = create_storage(f"sqlite:///{tmp_path / 'fleet.db'}")
     property_id = storage.create_property("Musterstrase 5", "Musterstraße 5, Hannover", None).id
+    empty_id = storage.create_property("Testobjekt", "Testweg 1, Hannover", None).id
     rows = (("muster5-eg", "Wohnung EG links"), ("muster5-test", "Testwohnung"))
     for apartment_id, label in rows:
         storage.create_apartment(
@@ -90,7 +91,7 @@ def test_fix_a_typo_and_remove_an_empty_test_entry(
         row = page.locator("li.inventory-apartment-row", has_text="Testwohnung")
         row.get_by_role("link", name="Bearbeiten").click()
         page.get_by_role("link", name="Wohnung entfernen").click()
-        _shot(page, "07-confirm")
+        _shot(page, "07-confirm", (1280, 820, 390))
         page.get_by_role("button", name="Wohnung endgültig entfernen").click()
         expect(page.get_by_text("Die Wohnung wurde entfernt.")).to_be_visible()
         page.locator("details.inventory-property", has_text="Musterstraße 5").locator(
@@ -98,4 +99,29 @@ def test_fix_a_typo_and_remove_an_empty_test_entry(
         ).click()
         expect(page.get_by_text("Testwohnung")).to_have_count(0)
         _shot(page, "08-removed")
+
+        def back_shows_a_plain_page(name: str) -> None:
+            page.go_back()
+            expect(page.get_by_role("heading", name="Diese Seite gibt es nicht.")).to_be_visible()
+            _shot(page, name)
+
+        page.goto(instance.url + "/ui/inventory/apartments/muster5-eg/edit")
+        page.goto(f"{instance.url}/ui/inventory/properties/{empty_id}/remove")
+        page.get_by_role("button", name="Liegenschaft endgültig entfernen").click()
+        expect(page.get_by_text("Die Liegenschaft wurde entfernt.")).to_be_visible()
+        back_shows_a_plain_page("10-back-after-property")
+        storage.create_apartment(
+            "muster5-test2",
+            property_id=property_id,
+            label="Testwohnung 2",
+            floor="EG",
+            orientation=None,
+            state="occupied",
+            heating_circuits=3,
+            pilot_mode=False,
+        )
+        page.goto(instance.url + "/ui/inventory/apartments/muster5-test2/remove")
+        page.get_by_role("button", name="Wohnung endgültig entfernen").click()
+        expect(page.get_by_text("Die Wohnung wurde entfernt.")).to_be_visible()
+        back_shows_a_plain_page("09-back-after-apartment")
         browser.close()

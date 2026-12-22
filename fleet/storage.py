@@ -2041,6 +2041,27 @@ class Storage:
                     )
             return None
 
+    def iter_signal_readings(
+        self, apartment_id: str, since: datetime
+    ) -> Iterator[tuple[datetime, int]]:
+        """`(received_at, worst_signal_quality)` of every readable heartbeat
+        after `since` that carries a value, newest first."""
+
+        with self.session() as session:
+            rows = session.execute(
+                select(HeartbeatRecord.received_at, HeartbeatRecord.payload_json)
+                .where(
+                    HeartbeatRecord.apartment_id == apartment_id,
+                    HeartbeatRecord.received_at > naive_utc(since),
+                )
+                .order_by(HeartbeatRecord.received_at.desc())
+            )
+            for received_at, payload_json in rows:
+                parsed = _parse_stored_heartbeat(payload_json)
+                devices = parsed.devices if parsed else None
+                if devices is not None and devices.worst_signal_quality is not None:
+                    yield received_at, devices.worst_signal_quality
+
     def get_latest_heartbeat_received_at(self, apartment_id: str) -> datetime | None:
         """Receipt time of the newest stored heartbeat row, regardless of
         whether its payload still validates (absence alarms must not depend

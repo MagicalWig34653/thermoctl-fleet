@@ -674,6 +674,7 @@ html:not(.js) .js-only{display:none}
 .mt-16{margin-top:16px}
 .mt-20{margin-top:20px}
 .mt-23{margin-top:23px}
+.confirm-actions{display:flex;flex-wrap:wrap;align-items:center;gap:24px}.confirm-actions .button{min-height:44px}
 .mb-10{margin-bottom:10px}
 .mb-12{margin-bottom:12px}
 .panel-aside{align-self:start}
