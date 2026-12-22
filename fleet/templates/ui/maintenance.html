@@ -17,11 +17,11 @@
 <div class="stack external-page">
 {% if new_token %}
 <section class="panel" aria-labelledby="new-token-heading" data-mcp-token="{{ new_token }}">
-    <h2 id="new-token-heading">Neuer MCP-Zugangsschlüssel</h2>
+    <h2 id="new-token-heading">Neuer Zugangsschlüssel für den KI-Assistenten</h2>
     <p class="subtitle">Wird nur jetzt angezeigt. Gültig bis {{ new_token_expires }}. Er öffnet nur den Zugang für den KI-Assistenten, nicht diese Oberfläche.</p>
     <p><code class="mcp-token">{{ new_token }}</code></p>
     <button type="button" class="button small copy-button" data-copy="{{ new_token }}" aria-label="Zugangsschlüssel kopieren">Kopieren</button>
-    <p class="tiny muted">MCP-Adresse: <code>{{ mcp_url }}</code>, Anmeldung mit <code>Authorization: Bearer &lt;Zugangsschlüssel&gt;</code>.</p>
+    <p class="tiny muted">Im KI-Assistenten eintragen: Adresse <code>{{ mcp_url }}</code>, Anmeldung mit <code>Authorization: Bearer &lt;Zugangsschlüssel&gt;</code>.</p>
 </section>
 {% endif %}
 
@@ -98,7 +98,7 @@
 </section>
 
 <section class="panel" aria-labelledby="tokens-heading">
-    <h2 id="tokens-heading">Meine MCP-Zugangsschlüssel</h2>
+    <h2 id="tokens-heading">Meine Zugangsschlüssel für den KI-Assistenten</h2>
     {% if tokens %}
     <div class="table-wrap labeled-cards"><table>
         <thead><tr><th>Erstellt</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
