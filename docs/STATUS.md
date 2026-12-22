@@ -14,6 +14,13 @@ auf `Shutdown`; genau dieses Randbild ließ sich nicht nachstellen. Schnelle Lä
 war CI grün. Fix: `healthcheck: disable` am Job.
 Tests: `tests/test_swarm_scripts.py`, `tools/swarm-check.sh` (Migration mit 100 s Laufzeit im echten Swarm).
 
+Nachprüfung 2026-12-22: Laufprobe auf 7f1384a ohne ✗ (`setup.sh` Exit 0; die Migration war dabei schnell, der Lauf
+allein belegt den Fix also nicht). In docker:29-dind mit dem Healthcheck des Images: „unhealthy“ nach rund 71 s,
+SIGTERM, 10 s später SIGKILL; ein 100-s-Job endet `failed` mit Exit 137 („unhealthy container“), ohne Healthcheck
+läuft auch ein 130-s-Job zu `complete`. Jobs mit 73 bis 78 s enden trotz „unhealthy“ als `complete`, auch mit der
+Aufruffolge aus `swarm-deploy.sh`. Das alte Bild `Shutdown` mit Exit 0 bleibt damit ungeklärt. Kein reines
+dind-Problem: der Abbruch trifft jeden Swarm, dessen Migration länger als rund 80 s läuft.
+
 ## Aufräumen: eine UTC-Hilfe (2026-12-21, Karte 22B484A6)
 
 `fleet.storage.aware_utc` ersetzt die Kopien in `alarms`, `maintenance`, `ui_format`, `ui_portfolio` und `storage`;
