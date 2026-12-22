@@ -74,13 +74,13 @@ _TOOL_LABELS = {
     MaintenanceTool.LOGS: "Systemprotokoll",
     MaintenanceTool.CONNECTIVITY_CHECK: "Verbindungstest",
     MaintenanceTool.SELF_TEST: "Selbsttest",
-    MaintenanceTool.SHELL: "Eingeschränkte Shell",
+    MaintenanceTool.SHELL: "Befehle ausführen",
     MaintenanceTool.CONTROL_PROBE: "Stellprobe",
     MaintenanceTool.CONTROL_PROBE_STATUS: "Stellprobe: Zustand",
 }
 # thermoctl's refusal of a control probe, audited as `probe_<code>`.
 _PROBE_REFUSAL_LABELS = {
-    "trockenlauf": "Basisstation im Trockenlauf",
+    "trockenlauf": "Basisstation im Probebetrieb",
     "unbekannter_ausgang": "unbekannter Ausgang",
     "probe_laeuft": "es läuft schon eine Stellprobe",
     "pause": "Pause nach der letzten Stellprobe",
@@ -92,7 +92,7 @@ _PROBE_REFUSAL_LABELS = {
 _GRANT_KINDS = {
     "maintenance": "Ansehen und Prüfen",
     "probe": "Ansehen, Prüfen und Stellprobe",
-    "shell": "Eingeschränkte Shell",
+    "shell": "Befehle ausführen",
 }
 _STATUS_LABELS = {
     "ok": "Ausgeführt",
@@ -355,9 +355,10 @@ def maintenance_grant_create(
     except GrantError as error:
         return _error(str(error), field=error.field)
     except SignerRefused:
+        run_grants = "Freigaben für „Befehle ausführen“"
         return _error(
             "Der Signierdienst hat abgelehnt: In der letzten Stunde wurden schon so viele "
-            f"{'Stellproben-' if probe else 'Shell-'}Freigaben erteilt, wie er zulässt. "
+            f"{'Stellproben-Freigaben' if probe else run_grants} erteilt, wie er zulässt. "
             "Später erneut versuchen.",
             429,
         )

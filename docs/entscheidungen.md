@@ -26,6 +26,8 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   Alarm erscheint wie bisher. MCP-Texte bleiben, die lesen KI-Assistenten.
 - Grund: Die Oberfläche lesen Betreiber; „Keine Alarme“ neben einer Störung las sich wie „alles gut“.
   Wächter: `tests/test_ui_plain_wording.py`.
+- Nachtrag (Abnahme): Das Shell-Recht heißt überall „Befehle ausführen“, „scharfer Betrieb“/„Trockenlauf“ heißen wie
+  auf der Wohnungsseite (Probebetrieb). Jede Freigabeart sagt in der Auswahl, was sie erlaubt.
 
 ## 2026-12-22: Kein „bis morgen stumm“ für Alarme (Karte D242BBAA)
 

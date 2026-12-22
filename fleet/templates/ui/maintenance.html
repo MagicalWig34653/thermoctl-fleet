@@ -8,7 +8,7 @@
 {# Specification section 7, "Maintenance access", and 21.4 (restricted shell).
    Shows grant metadata, token dates and the audit trail (for the shell: command
    and exit code) -- never tool answers or shell output, never tenant data. #}
-<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Hier erlauben Sie einem KI-Assistenten, für begrenzte Zeit eine Basisstation zu untersuchen. Er kann ansehen und prüfen. Nur mit eigener Freigabe für höchstens 1 Stunde darf er zusätzlich eingeschränkte Befehle ausführen (Shell ohne Root) oder eine Stellprobe machen: ein Ausgang ist höchstens 5 Minuten an, danach regelt die Basisstation wieder selbst. Sonst greift er nicht in die Heizungsregelung ein. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen die Basisstation nicht. Die Basisstation prüft jede Freigabe selbst.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Wartung</div><h1>Wartungszugang.</h1><p class="subtitle">Hier erlauben Sie einem KI-Assistenten, für begrenzte Zeit eine Basisstation zu untersuchen. Er kann ansehen und prüfen. Nur mit eigener Freigabe für höchstens 1 Stunde darf er auch Befehle ausführen oder eine Stellprobe machen: ein Ausgang ist höchstens 5 Minuten an, danach regelt die Basisstation wieder selbst. Sonst greift er nicht in die Heizungsregelung ein. Namen, Messwerte, Sollwerte, Zeitpläne und Zugangsdaten verlassen die Basisstation nicht. Die Basisstation prüft jede Freigabe selbst.</p></div></div>
 
 {% if error %}
 <div class="notice error" role="alert">{{ icons.icon("alert") }}<div><b>{{ error }}</b></div></div>
@@ -83,15 +83,15 @@
         <fieldset class="grant-kind">
             <legend class="field-label-text">Art</legend>
             <label><input type="radio" name="kind" value="maintenance"{% if f.kind not in ("shell", "probe") %} checked{% endif %}> Ansehen und Prüfen (höchstens {{ max_hours }} Stunden)</label>
-            <label><input type="radio" name="kind" value="probe"{% if f.kind == "probe" %} checked{% endif %}> Ansehen, Prüfen und Stellprobe (höchstens {{ max_probe_hours }} Stunde; schaltet einen Ausgang höchstens 5 Minuten ein, nur im scharfen Betrieb)</label>
-            <label><input type="radio" name="kind" value="shell"{% if f.kind == "shell" %} checked{% endif %}> Eingeschränkte Shell (höchstens {{ max_shell_hours }} Stunde, ohne Root, Ausgabe wird nicht gespeichert)</label>
+            <label><input type="radio" name="kind" value="probe"{% if f.kind == "probe" %} checked{% endif %}> Ansehen, Prüfen und Stellprobe (höchstens {{ max_probe_hours }} Stunde): Er darf zum Testen einen Ausgang der Heizungssteuerung höchstens 5 Minuten einschalten. Geht nicht im Probebetrieb, in dem die Basisstation nichts schaltet.</label>
+            <label><input type="radio" name="kind" value="shell"{% if f.kind == "shell" %} checked{% endif %}> Befehle ausführen (höchstens {{ max_shell_hours }} Stunde): Er darf selbst Befehle auf der Basisstation eingeben, aber nichts am System ändern. Mieterdaten und Passwörter bleiben gesperrt, ins Internet kommt er von dort nicht. Die Befehle stehen im Protokoll, ihre Ausgabe wird nicht gespeichert.</label>
         </fieldset>
         <label for="grant-reason"><span class="field-label-text">Grund</span>
             <input type="text" id="grant-reason" name="reason" maxlength="500" required autocomplete="off" placeholder="z. B. Basisstation meldet sich unregelmäßig"{% if f.reason %} value="{{ f.reason }}"{% endif %}{% if f.field == "reason" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
         </label>
         <label for="grant-hours"><span class="field-label-text">Dauer in Stunden (freiwillig)</span>
-            <input type="text" id="grant-hours" name="hours" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="leer: {{ default_hours }} bzw. {{ max_shell_hours }} bei Shell und Stellprobe"{% if f.hours %} value="{{ f.hours }}"{% endif %} aria-describedby="{% if f.field == "hours" %}grant-error {% endif %}grant-hours-hint"{% if f.field == "hours" %} aria-invalid="true"{% endif %}>
-            <span class="tiny muted" id="grant-hours-hint">Leer lassen für die Vorgabe: Ansehen und Prüfen {{ default_hours }} Stunden, Shell und Stellprobe {{ max_shell_hours }} Stunde. Höchstens {{ max_hours }} bzw. {{ max_shell_hours }} Stunde, auch Bruchteile wie 0,5.</span>
+            <input type="text" id="grant-hours" name="hours" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="leer: {{ default_hours }} bzw. {{ max_shell_hours }} bei Befehlen und Stellprobe"{% if f.hours %} value="{{ f.hours }}"{% endif %} aria-describedby="{% if f.field == "hours" %}grant-error {% endif %}grant-hours-hint"{% if f.field == "hours" %} aria-invalid="true"{% endif %}>
+            <span class="tiny muted" id="grant-hours-hint">Leer lassen für die Vorgabe: Ansehen und Prüfen {{ default_hours }} Stunden, „Befehle ausführen“ und Stellprobe {{ max_shell_hours }} Stunde. Höchstens {{ max_hours }} bzw. {{ max_shell_hours }} Stunde, auch Bruchteile wie 0,5.</span>
         </label>
         <button class="button primary" type="submit"{% if not signer_ready %} disabled{% endif %}>Freigabe erteilen</button>
     </form>
