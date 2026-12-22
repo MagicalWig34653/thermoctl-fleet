@@ -105,7 +105,7 @@ def test_system_alarms_and_all_clears(
         )
         assert response.status_code == 204, response.text
 
-    for hours in (70, 40, 10, 0):
+    for hours in (73, 50, 40, 10, 0):
         at = datetime.now(UTC) - timedelta(hours=hours)
         body = _body(at, apartment=APARTMENT, signal=18, **old)  # type: ignore[arg-type]
         storage.save_heartbeat(APARTMENT, Heartbeat.model_validate(body), at)

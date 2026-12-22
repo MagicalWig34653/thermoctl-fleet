@@ -7,13 +7,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
 ## 2026-12-22: Signal, Versionsabstand, Platte voll, Uhrabweichung (Karte B6895EC3)
-- Funkempfang: „über mehrere Tage“ = 3 Tage, an jedem mindestens ein Wert, keiner ab 30. Entwarnung beim ersten
+- Funkempfang: „über mehrere Tage“ = volle 3 Tage, an jedem mindestens ein Wert, keiner ab 30. Entwarnung beim ersten
   Wert ab 30; ein neuer Alarm braucht wieder 3 Tage.
 - Versionsabstand: Fleet führt keine Liste der Veröffentlichungen. Verglichen wird mit der neuesten Version, die
   irgendeine Wohnung in Betrieb meldet (Programm auf der Basisstation und thermoctl). Gezählt wird an der ersten
   abweichenden Stelle der Versionsnummer, Alarm bei mehr als 2. Stehen alle gleich alt da, gibt es keinen Alarm.
 - Platte voll: Wo es eine Datenpartition gibt, zählt nur sie (die Systempartition ist schreibgeschützt und immer
   voll), sonst `disk_free_percent`.
+- Kein Puffer um die Schwellen (wie bei der Batterie): Ein Wert, der um die Grenze pendelt, meldet jedes Mal neu.
+  Zieht eine Wohnung weit voraus, melden alle zurückliegenden gleichzeitig „Software veraltet“ (je einmal).
 - Grund: Die Spezifikation (Abschnitt 8) lässt Dauer und Bezugsversion offen. Die Fernaktualisierung ist
   abgeschaltet, eine Liste aus Rollouts wäre leer. Die Schwellen stehen in `fleet/alarms.py`.
 

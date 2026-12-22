@@ -280,12 +280,16 @@ def signal_weak(
     if is_open:  # already proven, spare reading three days of heartbeats again
         return True
     days_with_a_reading: set[int] = set()
-    since = received_at - timedelta(days=SIGNAL_WEAK_DAYS)
+    # One day further back: proof needs a weak reading at least that old.
+    since = received_at - timedelta(days=SIGNAL_WEAK_DAYS + 1)
     for at, value in storage.iter_signal_readings(apartment_id, since):
         if value >= SIGNAL_WEAK_BELOW:
             return None
-        days_with_a_reading.add((received_at - at) // timedelta(days=1))
-    return True if len(days_with_a_reading) == SIGNAL_WEAK_DAYS else None
+        day = (received_at - at) // timedelta(days=1)
+        if day >= SIGNAL_WEAK_DAYS:
+            return True if len(days_with_a_reading) == SIGNAL_WEAK_DAYS else None
+        days_with_a_reading.add(day)
+    return None
 
 
 _VERSION = re.compile(r"v?(\d+)\.(\d+)(?:\.(\d+))?")

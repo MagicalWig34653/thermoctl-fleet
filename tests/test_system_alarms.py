@@ -155,7 +155,7 @@ def test_signal_weak_over_three_days_raises_once_and_clears_once(storage: Storag
     _make_apartment(storage)
     now = datetime.now(UTC)
     notifier = _Notifier()
-    _history(storage, now, {70: 20, 40: 25, 10: 29, 0: 29})
+    _history(storage, now, {72: 20, 50: 20, 40: 25, 10: 29, 0: 29})
 
     _check(storage, now, notifier)
     _check(storage, now, notifier)
@@ -178,8 +178,10 @@ def test_signal_weak_over_three_days_raises_once_and_clears_once(storage: Storag
         {70: 20, 10: 20, 0: 20},  # a day without any reading
         {70: 20, 40: 30, 10: 20, 0: 20},  # one good value in between
         {70: None, 40: 20, 10: 20, 0: 20},
+        {71: 20, 50: 20, 40: 20, 10: 20, 0: 20},  # not yet three full days
+        {49: 20, 25: 20, 0: 20},  # just over two days
     ],
-    ids=["one-day", "gap", "recovered-in-between", "no-value-on-the-first-day"],
+    ids=["one-day", "gap", "recovered-in-between", "no-value-on-the-first-day", "71h", "49h"],
 )
 def test_signal_is_not_alarmed_before_it_is_weak_for_days(
     storage: Storage, readings: dict[float, int | None]
@@ -261,7 +263,7 @@ def test_end_to_end_over_http_and_mail(
     _make_apartment(storage, OTHER)
     set_apartment_token(storage, APARTMENT, "device-token")
     now = datetime.now(UTC)
-    _history(storage, now, {70: 20, 40: 20, 10: 20})
+    _history(storage, now, {73: 20, 50: 20, 40: 20, 10: 20})
 
     def report(**state: object) -> None:
         body = _body(datetime.now(UTC), **state)  # type: ignore[arg-type]
