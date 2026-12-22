@@ -1274,6 +1274,13 @@ def run_heartbeat_loop(
 
 
 _LOG_UPLOAD_FAILED = "Das Protokoll ließ sich nicht hochladen."
+_KEYS_MISSING = " Auf der Basisstation fehlen die Schlüssel zum Verschlüsseln."
+_COMMAND_EXPIRED = "Der Auftrag kam zu spät an und wurde nicht mehr ausgeführt."
+_COMMAND_REJECTED = (
+    "Die Basisstation hat den Auftrag nicht verstanden und nicht ausgeführt. "
+    "Ihr Programm ist vermutlich veraltet."
+)
+_COMMAND_CRASHED = "Der Auftrag ist auf der Basisstation unerwartet gescheitert."
 
 
 def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResult:
@@ -1356,8 +1363,9 @@ def _handle_fetch_logs(command: Command, ctx: ExecutionContext) -> _HandlerResul
     return _HandlerResult(
         successful=True,
         error_text=(
-            f"{len(filtered.lines)} Zeile(n) übertragen, "
-            f"{filtered.dropped} Zeile(n) entfernt."
+            "1 Zeile übertragen."
+            if len(filtered.lines) == 1
+            else f"{len(filtered.lines)} Zeilen übertragen."
         ),
     )
 
@@ -1436,18 +1444,14 @@ def _handle_diagnostic_bundle(command: Command, ctx: ExecutionContext) -> _Handl
         # the identical reasoning, applied here to the same class of
         # unanticipated file/tar/cryptography failure.
         logger.warning("Diagnostic bundle for command %s failed: %s", command.id, error)
-        reason = (
-            " Auf der Basisstation fehlen die Schlüssel zum Verschlüsseln."
-            if isinstance(error, RecipientsError)
-            else ""
-        )
+        reason = _KEYS_MISSING if isinstance(error, RecipientsError) else ""
         return _HandlerResult(
             successful=False,
             error_text=f"Das Diagnosepaket ließ sich nicht erstellen.{reason}",
         )
 
     try:
-        accepted = upload_diagnostic_bundle(ctx.backup_config.client, command.id, artifact)
+        upload_diagnostic_bundle(ctx.backup_config.client, command.id, artifact)
     except httpx.HTTPError as error:
         logger.warning("Uploading the bundle for command %s failed: %s", command.id, error)
         return _HandlerResult(
@@ -1458,7 +1462,7 @@ def _handle_diagnostic_bundle(command: Command, ctx: ExecutionContext) -> _Handl
 
     return _HandlerResult(
         successful=True,
-        error_text=f"Diagnosepaket hochgeladen ({accepted.size_bytes} Bytes).",
+        error_text="Diagnosepaket hochgeladen.",
     )
 
 
@@ -1545,25 +1549,28 @@ def _create_and_upload_both_backups(
             # regardless of which exception type propagates out of it, so
             # widening this catch here changes nothing about that.
             all_successful = False
-            summaries.append(f"{label}: fehlgeschlagen ({error}).")
+            logger.warning("Creating the backup %s failed: %s", label, error)
+            reason = _KEYS_MISSING if isinstance(error, RecipientsError) else ""
+            summaries.append(f"{label}: nicht gesichert.{reason}")
             continue
 
         try:
-            accepted = upload_backup(backup_config.client, artifact)
+            upload_backup(backup_config.client, artifact)
         except httpx.HTTPError as error:
             all_successful = False
-            summaries.append(f"{label}: Upload fehlgeschlagen ({error}).")
+            logger.warning("Uploading the backup %s failed: %s", label, error)
+            summaries.append(f"{label}: nicht hochgeladen.")
             continue
         finally:
             artifact.path.unlink(missing_ok=True)
 
-        summaries.append(f"{label}: {accepted.size_bytes} Bytes hochgeladen.")
+        summaries.append(f"{label}: gesichert.")
 
     # `error_text` carries the short summary regardless of outcome
     # (successful or not) -- the work order's own "report success/failure
     # with a short summary", not only a failure message the way every
     # other handler's `error_text` is used.
-    return _HandlerResult(successful=all_successful, error_text="; ".join(summaries))
+    return _HandlerResult(successful=all_successful, error_text=" ".join(summaries))
 
 
 def _read_watchdog_state(path: Path) -> tuple[str, str] | None:
@@ -1688,8 +1695,8 @@ def _handle_agent_restart(command: Command, ctx: ExecutionContext) -> _HandlerRe
         return _HandlerResult(
             successful=False,
             error_text=(
-                "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt (Zustandsdatei "
-                "fehlt oder ist unvollständig), ein Neustart wäre nicht sicher."
+                "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt, "
+                "ein Neustart wäre nicht sicher."
             ),
         )
     desired, proven = watchdog_state
@@ -1838,7 +1845,7 @@ def execute_command(
         )
         return ExecutionOutcome(
             result=CommandResult(
-                id=command.id, successful=False, duration_s=0.0, error_text="abgelaufen"
+                id=command.id, successful=False, duration_s=0.0, error_text=_COMMAND_EXPIRED
             )
         )
 
@@ -1870,10 +1877,9 @@ def execute_command(
         # message can itself contain newlines or other control characters,
         # and `repr()` already escapes those before this text ever reaches
         # the local log or the cloud.
-        handler_result = _HandlerResult(
-            successful=False,
-            error_text=f"unerwarteter Fehler bei der Ausführung: {error!r}",
-        )
+        logger.warning("Command %s failed unexpectedly: %r", command.id, error)
+        _append_local_log(ctx.local_log_path, f"command id={command.id} failed: {error!r}")
+        handler_result = _HandlerResult(successful=False, error_text=_COMMAND_CRASHED)
     duration_s = time.monotonic() - start
 
     outcome_text = (
@@ -1956,7 +1962,7 @@ def _handle_rejected_command(
     )
     return ExecutionOutcome(
         result=CommandResult(
-            id=rejected.id, successful=False, duration_s=0.0, error_text=rejected.reason
+            id=rejected.id, successful=False, duration_s=0.0, error_text=_COMMAND_REJECTED
         )
     )
 

@@ -612,7 +612,7 @@ def test_run_reports_a_rejected_command_and_keeps_running(
         )
         assert rejected_row is not None
         assert rejected_row.successful is False
-        assert "newer" in (rejected_row.error_text or "")
+        assert "nicht verstanden" in (rejected_row.error_text or "")
 
         restart_row = session.scalar(
             select(CommandRecord).where(CommandRecord.command_id == restart_command.id)

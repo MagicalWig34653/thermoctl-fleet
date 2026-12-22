@@ -406,8 +406,10 @@ def test_execute_command_turns_an_unexpected_handler_exception_into_a_failed_res
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert "unerwarteter Fehler" in (outcome.result.error_text or "")
-    assert "an unanticipated handler bug" in (outcome.result.error_text or "")
+    assert "unerwartet gescheitert" in (outcome.result.error_text or "")
+    assert "an unanticipated handler bug" not in (outcome.result.error_text or "")
+    # The detail stays on the base station.
+    assert "an unanticipated handler bug" in (tmp_path / "agent.log").read_text()
     # Still recorded as executed -- a redelivery of the same id must not
     # retry (and potentially crash on) the same broken handler again.
     assert command.id in state.executed_ids
@@ -754,7 +756,7 @@ def test_expired_command_is_rejected_not_executed(tmp_path: Path) -> None:
 
     assert outcome.result is not None
     assert outcome.result.successful is False
-    assert outcome.result.error_text == "abgelaufen"
+    assert outcome.result.error_text == loop_module._COMMAND_EXPIRED
     assert outcome.exit_after_report is False
     assert command.id in state.executed_ids
 
@@ -834,7 +836,7 @@ def test_rejected_command_with_id_reports_a_failed_result(tmp_path: Path) -> Non
     assert outcome.result is not None
     assert outcome.result.id == "cmd-newer-version"
     assert outcome.result.successful is False
-    assert "newer than this agent understands" in (outcome.result.error_text or "")
+    assert "nicht verstanden" in (outcome.result.error_text or "")
     assert "cmd-newer-version" in state.executed_ids
 
 

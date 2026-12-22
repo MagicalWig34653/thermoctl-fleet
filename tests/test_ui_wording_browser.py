@@ -10,12 +10,29 @@ from pathlib import Path
 import httpx
 import pytest
 
-from agent.loop import AgentState, ExecutionContext, execute_command
+from agent.commands_channel import RejectedCommand
+from agent.loop import (
+    AgentState,
+    BackupConfig,
+    ExecutionContext,
+    _handle_rejected_command,
+    execute_command,
+)
 from protocol import Heartbeat
-from protocol.commands import Command, CommandType
+from protocol.commands import Command, CommandResult, CommandType
 from tests.conftest import set_apartment_token
+from tests.test_agent_backup import (
+    _write_fake_thermoctl_db,
+    _write_fake_zigbee2mqtt_dir,
+    _write_recipients_file,
+)
 from tests.test_ui_account_browser import Instance, _login, instance  # noqa: F401
-from tests.test_ui_plain_wording import COMMAND_NAMES, INTERNAL_WORDS
+from tests.test_ui_plain_wording import (
+    COMMAND_NAMES,
+    INTERNAL_WORDS,
+    OLD_AGENT_TEXTS,
+    TECHNICAL,
+)
 from tests.test_ui_zigbee_texts import _gateway, _heartbeat
 
 pytest.importorskip("playwright.sync_api")
@@ -42,6 +59,8 @@ def _run_on_base_station(instance: Instance, tmp_path: Path) -> None:  # noqa: F
         ]),
         (CommandType.FETCH_LOGS, _broken_log),
         (CommandType.DIAGNOSTIC_BUNDLE, _broken_log),
+        # A log source that breaks in a way no handler expects.
+        (CommandType.FETCH_LOGS, lambda container, lines: None),
     ):
         lines = 10 if command_type is CommandType.FETCH_LOGS else None
         stored = instance.storage.create_command(
@@ -65,7 +84,69 @@ def _run_on_base_station(instance: Instance, tmp_path: Path) -> None:  # noqa: F
         outcome = execute_command(command, AgentState(), context, state_path=tmp_path / "ids")
         assert outcome.result is not None
         instance.storage.record_command_result(stored.id, APARTMENT, outcome.result, now)
+    _fail_backups(instance, tmp_path, now)
     client.close()
+
+
+def _fail_backups(instance: Instance, tmp_path: Path, now: datetime) -> None:  # noqa: F811
+    """A backup refused by the server, one without keys, a rejected command
+    and what a base station that is not updated yet reports."""
+
+    database = tmp_path / "thermoctl.db"
+    _write_fake_thermoctl_db(database)
+    _write_fake_zigbee2mqtt_dir(tmp_path / "zigbee2mqtt")
+    _write_recipients_file(tmp_path / "recipients.txt")
+    refusing = httpx.Client(
+        base_url="https://fleet.example",
+        transport=httpx.MockTransport(lambda request: httpx.Response(500)),
+    )
+    for recipients in ("recipients.txt", "missing.txt"):
+        stored = instance.storage.create_command(
+            APARTMENT, CommandType.BACKUP_NOW, lines=None, ui_username="mara", now=now
+        )
+        context = ExecutionContext(
+            watchdog_state_path=tmp_path / "state.env",
+            local_log_path=tmp_path / "agent.log",
+            now=lambda: now,
+            backup_config=BackupConfig(
+                apartment_id=APARTMENT,
+                agent_version="0.1.0",
+                staging_dir=tmp_path / "staging",
+                thermoctl_db_path=database,
+                zigbee2mqtt_dir=tmp_path / "zigbee2mqtt",
+                client=refusing,
+                recipients_file=tmp_path / recipients,
+            ),
+        )
+        command = Command(
+            id=stored.id,
+            protocol_version=1,
+            command=CommandType.BACKUP_NOW,
+            expires_at=now + timedelta(minutes=10),
+        )
+        outcome = execute_command(command, AgentState(), context, state_path=tmp_path / "ids")
+        assert outcome.result is not None
+        instance.storage.record_command_result(stored.id, APARTMENT, outcome.result, now)
+    refusing.close()
+
+    stored = instance.storage.create_command(
+        APARTMENT, CommandType.REPORT_NOW, lines=None, ui_username="mara", now=now
+    )
+    rejected = _handle_rejected_command(
+        RejectedCommand(id=stored.id, reason="malformed command or unknown command type: x"),
+        AgentState(),
+        context,
+        tmp_path / "ids",
+    )
+    assert rejected.result is not None
+    instance.storage.record_command_result(stored.id, APARTMENT, rejected.result, now)
+
+    old_backup = next(text for text in OLD_AGENT_TEXTS if "500 Internal" in text)
+    stored = instance.storage.create_command(
+        APARTMENT, CommandType.BACKUP_NOW, lines=None, ui_username="mara", now=now
+    )
+    result = CommandResult(id=stored.id, successful=False, duration_s=4.0, error_text=old_backup)
+    instance.storage.record_command_result(stored.id, APARTMENT, result, now)
 
 
 def _check(page: Page, name: str) -> None:
@@ -114,6 +195,11 @@ def test_history_and_radio_messages_read_like_everyday_language(
         page.goto(apartment + "?ansicht=wartung")
         expect(page.get_by_text("Das Protokoll der Heizungssteuerung ließ")).to_be_visible()
         _check(page, "history")
+        for text in page.locator(".command-log .log-error").all_inner_texts():
+            assert not TECHNICAL.search(text), text
+        expect(page.get_by_text("unerwartet gescheitert")).to_be_visible()
+        expect(page.get_by_text("Betriebsdaten: nicht gesichert").first).to_be_visible()
+        expect(page.get_by_text("nicht verstanden")).to_be_visible()
         _shot(page, f"history-{suffix}", "main")
 
         page.goto(apartment + "?ansicht=ueberblick")

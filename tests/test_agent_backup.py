@@ -483,7 +483,8 @@ def test_handle_backup_now_reports_failure_without_recipients(tmp_path: Path) ->
 
     assert result.successful is False
     assert "Betriebsdaten" in (result.error_text or "")
-    assert "fehlgeschlagen" in (result.error_text or "")
+    assert "Betriebsdaten: nicht gesichert. " in (result.error_text or "")
+    assert "Schlüssel zum Verschlüsseln" in (result.error_text or "")
     assert uploaded_kinds == ["device_config"]
 
 
@@ -529,15 +530,14 @@ def test_handle_backup_now_reports_failure_on_an_http_error_from_the_fleet(
     result = _handle_backup_now(_backup_command(), ctx)
 
     assert result.successful is False
-    assert "Upload fehlgeschlagen" in (result.error_text or "")
+    assert "nicht hochgeladen" in (result.error_text or "")
     # Even a failed upload still removes the staged artifact -- see
     # `_handle_backup_now`'s own `finally: artifact.path.unlink(...)`.
     assert list(staging_dir.iterdir()) == []
 
 
 def test_handle_backup_now_survives_an_unanticipated_tarfile_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     """Cross-review: `_handle_backup_now`'s own per-kind `except` clause
     used to name four specific exception types
     (`RecipientsError`/`OSError`/`sqlite3.Error`/`ValueError`) --
@@ -607,7 +607,8 @@ def test_handle_backup_now_survives_an_unanticipated_tarfile_error(
 
     assert result.successful is False
     assert "Betriebsdaten" in (result.error_text or "")
-    assert "simulated corrupted tar" in (result.error_text or "")
+    assert "simulated corrupted tar" in caplog.text
+    assert "simulated" not in (result.error_text or "")
     assert uploaded_kinds == ["device_config"]
     # `create_backup`'s own internal `finally` still cleaned up the
     # plaintext sqlite snapshot it had already written before the tar step

@@ -146,12 +146,19 @@ _KNOWN_REASON_TRANSLATIONS: dict[str, str] = {
         "Geladen, geprüft, an den Watchdog übergeben."
     ),
     "swap confirmed healthy.": "Wechsel bestätigt, Dienst ist gesund.",
+    # Command results of agents that are not updated yet.
+    "abgelaufen": "Der Auftrag kam zu spät an und wurde nicht mehr ausgeführt.",
     # Already German, written by the fleet's own rollout code.
     "Kein aktueller Sollzustand mehr vorhanden.": "Kein aktueller Sollzustand mehr vorhanden.",
     "Zeitüberschreitung: keine bestätigte Rückmeldung.": (
         "Zeitüberschreitung: keine bestätigte Rückmeldung."
     ),
 }
+
+_COMMAND_REJECTED = (
+    "Die Basisstation hat den Auftrag nicht verstanden und nicht ausgeführt. "
+    "Ihr Programm ist vermutlich veraltet."
+)
 
 # The agent's rejections carry variable details; matched by their fixed beginning.
 _KNOWN_REASON_PREFIXES: dict[str, str] = {
@@ -201,10 +208,56 @@ _KNOWN_REASON_PREFIXES: dict[str, str] = {
         "Das Protokoll der Heizungssteuerung ließ sich nicht lesen."
     ),
     "fetch_logs: Hochladen": "Das Protokoll ließ sich nicht hochladen.",
+    "Diagnosepaket hochgeladen (": "Diagnosepaket hochgeladen.",
+    "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt (": (
+        "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt, "
+        "ein Neustart wäre nicht sicher."
+    ),
+    "agent_restart abgelehnt": "Neustart abgelehnt.",
+    "unerwarteter Fehler bei der Ausführung": (
+        "Der Auftrag ist auf der Basisstation unerwartet gescheitert."
+    ),
+    "command protocol_version": _COMMAND_REJECTED,
+    "malformed command or unknown command type": _COMMAND_REJECTED,
 }
+
+_OLD_LOG_SUMMARY = re.compile(r"(\d+) Zeile\(n\) übertragen, \d+ Zeile\(n\) entfernt\.")
+# An older agent joins both backup results, each with the raw error, in one text.
+_OLD_BACKUP_PART = re.compile(
+    r"(Gerätekonfiguration|Betriebsdaten): "
+    r"(Upload fehlgeschlagen \(|fehlgeschlagen \(|\d+ Bytes hochgeladen)"
+)
+
+
+def _translate_old_backup(raw: str) -> str | None:
+    parts = list(_OLD_BACKUP_PART.finditer(raw))
+    if not parts or parts[0].start() != 0:
+        return None
+    sentences = []
+    for index, part in enumerate(parts):
+        label, outcome = part.groups()
+        end = parts[index + 1].start() if index + 1 < len(parts) else len(raw)
+        if outcome.startswith("Upload"):
+            sentences.append(f"{label}: nicht hochgeladen.")
+        elif outcome.startswith("fehlgeschlagen"):
+            keys = (
+                " Auf der Basisstation fehlen die Schlüssel zum Verschlüsseln."
+                if "recipient" in raw[part.end() : end]
+                else ""
+            )
+            sentences.append(f"{label}: nicht gesichert.{keys}")
+        else:
+            sentences.append(f"{label}: gesichert.")
+    return " ".join(sentences)
 
 
 def _translate_reason(reason: str) -> str | None:
+    log = _OLD_LOG_SUMMARY.fullmatch(reason)
+    if log is not None:
+        return "1 Zeile übertragen." if log[1] == "1" else f"{log[1]} Zeilen übertragen."
+    backup = _translate_old_backup(reason)
+    if backup is not None:
+        return backup
     for prefix, translated in _KNOWN_REASON_PREFIXES.items():
         if reason.startswith(prefix):
             return translated

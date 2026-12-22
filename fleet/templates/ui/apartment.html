@@ -300,11 +300,11 @@
             {% if cmd.error_text %}<p class="{{ 'tiny muted' if cmd.status_label == 'erfolgreich' else 'log-error' }}">{{ cmd.error_text }}</p>{% endif %}
             {% if cmd.log_excerpt %}
             <div class="log-block">
-                <p class="tiny muted">Erfasst {{ cmd.log_excerpt.captured_text }}, Quelle: {{ cmd.log_excerpt.source }} – {{ cmd.log_excerpt.dropped_lines }} Zeile(n) entfernt</p>
+                <p class="tiny muted">Erfasst {{ cmd.log_excerpt.captured_text }}, aus der Heizungssteuerung{% if cmd.log_excerpt.dropped_lines %} · {{ cmd.log_excerpt.dropped_lines }} {{ "Zeile" if cmd.log_excerpt.dropped_lines == 1 else "Zeilen" }} zum Datenschutz weggelassen{% endif %}</p>
                 {% if cmd.log_excerpt.lines %}
                 <pre class="log-lines">{{ cmd.log_excerpt.lines | join("\n") }}</pre>
                 {% else %}
-                <p class="subtitle">Keine Zeilen entsprachen der Positivliste.</p>
+                <p class="subtitle">Keine Zeile war zur Übertragung freigegeben.</p>
                 {% endif %}
             </div>
             {% endif %}

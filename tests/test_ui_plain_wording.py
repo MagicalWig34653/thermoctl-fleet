@@ -4,6 +4,7 @@ without variable names, file paths or agent jargon."""
 from __future__ import annotations
 
 import ast
+import html as html_module
 import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -550,6 +551,24 @@ OLD_AGENT_TEXTS = (
     "fetch_logs: Log konnte nicht gelesen werden (x).",
     "fetch_logs: Hochladen fehlgeschlagen (x).",
     "fetch_logs: Hochladen wurde abgelehnt (500).",
+    "Gerätekonfiguration: Upload fehlgeschlagen (Server error '500 Internal Server Error' "
+    "for url 'https://fleet.example.org/v1/backups?sha256=abc'\nFor more information "
+    "check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/500); "
+    "Betriebsdaten: fehlgeschlagen (/etc/thermoctl/recipients.txt does not exist -- x).",
+    "Gerätekonfiguration: 2048 Bytes hochgeladen.; Betriebsdaten: 4096 Bytes hochgeladen.",
+    "unerwarteter Fehler bei der Ausführung: RuntimeError('socket missing')",
+    "malformed command or unknown command type: 1 validation error for Command",
+    "command protocol_version 99 is newer than this agent understands (PROTOCOL_VERSION=1)",
+    "abgelaufen",
+    "3 Zeile(n) übertragen, 1 Zeile(n) entfernt.",
+    "Diagnosepaket hochgeladen (5120 Bytes).",
+    "agent_restart abgelehnt: ein Agent-Swap ist offen.",
+    "Neustart abgelehnt: Der Stand der Basisstation ist unbekannt (Zustandsdatei fehlt "
+    "oder ist unvollständig), ein Neustart wäre nicht sicher.",
+)
+# What no result text may carry: raw errors, addresses, paths, program language.
+TECHNICAL = re.compile(
+    r"https?:|Error|validation|command|recipients|\bsocket\b|\bBytes\b|\(n\)|Zustandsdatei|^abgelaufen$|/\w"
 )
 
 
@@ -572,10 +591,12 @@ def test_command_history_rewords_what_older_agents_report(
     html = client.get("/ui/apartments/w-lived?ansicht=wartung").text
 
     shown = re.findall(r'<p class="log-error">(.*?)</p>', html, flags=re.S)
+    assert "Betriebsdaten: nicht gesichert." in " ".join(shown)
     assert len(shown) == len(OLD_AGENT_TEXTS)
     for text in shown:
         assert not INTERNAL_WORDS.search(text), text
         assert not COMMAND_NAMES.search(text), text
+        assert not TECHNICAL.search(html_module.unescape(text)), text
         assert "_" not in text, text
 
 
@@ -595,7 +616,7 @@ def test_agent_result_texts_use_everyday_words() -> None:
         for node in tree.body
         if isinstance(node, ast.Assign)
         and any(
-            getattr(target, "id", "").startswith(("_REPORT_NOW_", "_LOG_"))
+            getattr(target, "id", "").startswith(("_REPORT_NOW_", "_LOG_", "_COMMAND_"))
             for target in node.targets
         )
     ]
@@ -653,3 +674,34 @@ def test_a_successful_command_text_is_not_shown_as_an_error(
 
     assert '<p class="tiny muted">Meldung gesendet.</p>' in html
     assert '<p class="log-error">' not in html
+
+
+def test_agent_result_texts_carry_no_error_details() -> None:
+    """Exception texts and rejection reasons stay in the base station's log."""
+
+    tree = ast.parse((ROOT / "agent/loop.py").read_text())
+    values = [
+        keyword.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", "") in {"_HandlerResult", "CommandResult"}
+        for keyword in node.keywords
+        if keyword.arg == "error_text"
+    ]
+    values += [
+        node.args[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and ast.unparse(node.func) == "summaries.append"
+    ]
+    raw = [
+        ast.unparse(value)
+        for value in values
+        for part in ast.walk(value)
+        if isinstance(part, ast.FormattedValue)
+        and ast.unparse(part.value) in {"error", "error!r", "response.status_code"}
+        or isinstance(part, ast.Attribute)
+        and ast.unparse(part) == "rejected.reason"
+    ]
+
+    assert not raw, "\n".join(raw)

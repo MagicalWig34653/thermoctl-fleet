@@ -14290,5 +14290,5 @@ Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.
   Statuscode (Ursache steht im Log der Basisstation); Meldungen älterer Basisstationen ersetzt
   Fleet. „Zigbee-Funk“/„Funkfehler“ statt Bridge, „Zugangsschlüssel“ statt Token, „Protokoll“
   statt Log; Signierdienst-Hinweis ohne Variablennamen (Schritte in `docs/BETRIEB.md`).
-- Offen: Sicherungsmeldungen (`backup_now`) und „unerwarteter Fehler“ tragen noch den rohen
-  Fehlertext.
+- Nachtrag aus der Abnahme: auch Sicherung, unerwarteter Fehler, abgelehnter und
+  abgelaufener Auftrag stehen in Alltagssprache; Rohtexte bleiben auf der Basisstation.
