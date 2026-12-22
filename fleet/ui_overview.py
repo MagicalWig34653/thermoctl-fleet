@@ -78,6 +78,7 @@ from fleet.ui_apartment import ALARM_KIND_LABELS
 from fleet.ui_format import relative_duration
 from fleet.ui_house import (
     INACTIVE_STATUSES,
+    STATUS_LABELS,
     ApartmentTile,
     PropertyGroup,
     build_house_overview,
@@ -301,10 +302,13 @@ def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxIte
     )
 
 
-# Which row of the list already is about an open alarm. "Not reporting",
-# "unreachable", "stalled" have their tile rows, an open fault its own rows
-# (acknowledged ones stay off the list).
+# Which row of the list already is about an open alarm. An open fault has its
+# own rows (acknowledged ones stay off the list), "not reporting" its tile row.
+# A control alarm can outlive its tile status (after a reboot the heartbeat
+# cannot tell), then it gets a row here.
 _ALARM_ROW_KINDS = {
+    AlarmKind.THERMOCTL_UNREACHABLE: _KIND_UNREACHABLE,
+    AlarmKind.CONTROL_STALLED: _KIND_STALLED,
     AlarmKind.BATTERY_LOW: _KIND_BATTERY,
     AlarmKind.SIGNAL_WEAK: _KIND_WEAK_SIGNAL,
     AlarmKind.DISK_FULL: _KIND_STORAGE_WEAR,
@@ -326,26 +330,31 @@ def _add_alarm_items(
         if apartment_id not in names:  # out of operation
             continue
         for alarm in alarms:
-            kind = AlarmKind(alarm.kind)
-            if kind not in _ALARM_ROW_KINDS:
+            # A kind written by a newer release (rollback) still gets a row.
+            kind = AlarmKind(alarm.kind) if alarm.kind in AlarmKind else None
+            if kind is not None and kind not in _ALARM_ROW_KINDS:
                 continue
-            text = ALARM_TEXTS[kind]
-            warn = urgency_of(kind) is Urgency.LOW
+            title = ALARM_TEXTS[kind].title if kind else STATUS_LABELS["alarm_open"]
+            warn = kind is not None and urgency_of(kind) is Urgency.LOW
             for index, item in enumerate(inbox):
-                if item.apartment_id != apartment_id or item.kind != _ALARM_ROW_KINDS[kind]:
+                if (
+                    kind is None
+                    or item.apartment_id != apartment_id
+                    or item.kind != _ALARM_ROW_KINDS[kind]
+                ):
                     continue
                 # A storage row may be about wear or file system errors instead.
-                if kind is AlarmKind.DISK_FULL and item.title != text.title:
+                if kind is AlarmKind.DISK_FULL and item.title != title:
                     continue
-                inbox[index] = replace(item, title=text.title, warn=item.warn and warn)
+                inbox[index] = replace(item, title=title, warn=item.warn and warn)
                 break
             else:
                 inbox.append(
                     InboxItem(
                         kind=_KIND_OPEN_ALARM,
-                        title=text.title,
+                        title=title,
                         subtitle=names[apartment_id],
-                        detail=text.on_page,
+                        detail=ALARM_TEXTS[kind].on_page if kind else None,
                         apartment_id=apartment_id,
                         since_text=f"seit {relative_duration(now, alarm.raised_at)}",
                         action_label="Ansehen",
@@ -476,7 +485,7 @@ def build_undelivered_alarms(storage: Storage, now: datetime) -> list[Undelivere
     for alarm in alarms:
         if alarm.apartment_id in idle:
             continue
-        kind = ALARM_KIND_LABELS.get(alarm.kind, alarm.kind)
+        kind = ALARM_KIND_LABELS.get(alarm.kind, STATUS_LABELS["alarm_open"])
         if alarm.cleared_at is not None and alarm.raise_notified:
             kind = f"Entwarnung: {kind}"
         result.append(

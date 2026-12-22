@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from fleet.alarms import ALARM_TEXTS, AlarmKind, check_absence_alarms
 from fleet.storage import Storage
 from protocol import Heartbeat
+from protocol.version import PROTOCOL_VERSION
 from tests.conftest import ensure_assigned
 from tests.test_system_alarms import _body, _save
 from tests.test_ui_faults import (  # noqa: F401 -- fixtures
@@ -121,3 +122,40 @@ def test_one_open_alarm_shows_on_page_list_and_tasks(
     listing = client.get("/ui/apartments").text
     row = next(r for r in listing.split("<tr") if f"/ui/apartments/{APARTMENT}" in r)
     assert text.title not in row
+
+
+def test_stalled_alarm_and_unknown_kind_stay_visible(
+    client: TestClient, storage: Storage, user_id: int, password: str, totp_secret: str
+) -> None:
+    """A control alarm can stay open while the heartbeat cannot tell (after a
+    reboot), and a newer release may have written a kind this one does not know."""
+
+    _make_apartment(storage)
+    now = datetime.now(UTC)
+    _report(storage, now)
+    stalled = storage.raise_alarm(APARTMENT, AlarmKind.CONTROL_STALLED.value, "high", now)
+    _login(client, password, totp_secret)
+    tasks = client.get("/ui/tasks").text
+    assert ALARM_TEXTS[AlarmKind.CONTROL_STALLED].title in tasks
+
+    storage.clear_alarm(stalled.id, now)  # type: ignore[union-attr]
+    storage.raise_alarm(APARTMENT, "future_kind", "high", now)
+    for url in (f"/ui/apartments/{APARTMENT}", "/ui/apartments", "/ui/tasks", "/ui/"):
+        page = client.get(url)
+        assert page.status_code == 200, url
+        assert "future_kind" not in page.text, url
+        assert "Alarm offen" in page.text, url
+
+
+def test_outdated_filter_keeps_an_apartment_with_a_version_alarm(
+    client: TestClient, storage: Storage, user_id: int, password: str, totp_secret: str
+) -> None:
+    _make_apartment(storage)
+    now = datetime.now(UTC)
+    body = _state(now, **_CURRENT)
+    body["protocol_version"] = PROTOCOL_VERSION - 1
+    storage.save_heartbeat(APARTMENT, Heartbeat.model_validate(body), now)
+    storage.raise_alarm(APARTMENT, AlarmKind.VERSION_GAP.value, "low", now)
+    _login(client, password, totp_secret)
+    listing = client.get("/ui/apartments?state=outdated").text
+    assert f"/ui/apartments/{APARTMENT}" in listing

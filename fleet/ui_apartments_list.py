@@ -175,7 +175,12 @@ def build_apartments_list_view(
     if state_filter == _STORAGE_FILTER:
         filtered = [tile for tile in filtered if tile.storage_tone in _STORAGE_FINDING_TONES]
     elif state_filter:
-        filtered = [tile for tile in filtered if tile.status == state_filter]
+        # An outdated apartment may show its version alarm as status instead.
+        filtered = [
+            tile
+            for tile in filtered
+            if tile.status == state_filter or (state_filter == "outdated" and tile.outdated)
+        ]
     rows = [_row(tile, tasks_by_apartment.get(tile.apartment_id, [])) for tile in filtered]
     if state_filter == "ok":  # not a row that now names an open task
         rows = [row for row in rows if not row.tone]

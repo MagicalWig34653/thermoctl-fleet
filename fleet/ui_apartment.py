@@ -123,6 +123,7 @@ from fleet.ui_format import (
 from fleet.ui_house import (
     FAULT_KIND_LABELS,
     FAULT_NEXT_STEP_TEXT,
+    STATUS_LABELS,
     status_key,
     status_wording,
 )
@@ -1138,7 +1139,7 @@ def _fault_place(key: str) -> str:
 
 
 def _alarm_kind_label(kind: str) -> str:
-    return ALARM_KIND_LABELS.get(kind, kind)
+    return ALARM_KIND_LABELS.get(kind, STATUS_LABELS["alarm_open"])
 
 
 def _delivery_note(alarm: AlarmRecord) -> str | None:
@@ -1168,7 +1169,9 @@ def _build_alarm_display(alarm: AlarmRecord, now: datetime) -> AlarmDisplay:
         ),
         delivery_note=_delivery_note(alarm),
         next_step=(
-            ALARM_TEXTS[AlarmKind(alarm.kind)].on_page if alarm.cleared_at is None else None
+            ALARM_TEXTS[AlarmKind(alarm.kind)].on_page
+            if alarm.cleared_at is None and alarm.kind in AlarmKind
+            else None
         ),
     )
 

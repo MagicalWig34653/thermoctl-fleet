@@ -323,9 +323,11 @@ def status_key(
     if open_fault_count:
         return "fault"
     # No page says "In Ordnung" while any alarm is open.
-    worst = most_urgent(open_alarm_kinds)
-    if worst is not None:
-        return "notice_open" if urgency_of(worst) is Urgency.LOW else "alarm_open"
+    if open_alarm_kinds:
+        # A kind this release does not know counts as urgent.
+        worst = most_urgent(open_alarm_kinds)
+        low = worst is not None and urgency_of(worst) is Urgency.LOW
+        return "notice_open" if low else "alarm_open"
     if outdated:
         return "outdated"
     if never_reported:
