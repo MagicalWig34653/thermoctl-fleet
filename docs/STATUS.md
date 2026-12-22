@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-20: Nacharbeit nach Abnahme (Karte DAAB0A00)
+
+„Registrierung bestätigen“ behält nach einer Ablehnung Wohnung, Grund und Häkchen; ohne Auswahl steht „Bitte wählen“.
+Wohnungen heißen dort, beim Ausbauen, beim Bearbeiten und im Rollout zuerst beim Namen, mit Haus. Lagerfilter
+„Bestand“, „Im Lager“, „Defekt“, „Außer Dienst“, jeder mit eigener Überschrift. „Nicht gefunden“ ohne Statuscode.
+
 ## 2026-12-22: Stummschalten von Alarmen entfernt (Karte D242BBAA)
 
 Halb gebaut und ohne Knopf, deshalb entfernt (Frage 782F8B04). Die Spalte `snoozed_until` bleibt ungenutzt. Ältere

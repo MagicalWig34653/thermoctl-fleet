@@ -119,7 +119,9 @@ from fleet.ui_inventory import (
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
     UNKNOWN_VERSION,
+    apartment_display_name,
     apartment_href,
+    apartment_phrase,
     build_confirm_view,
     build_inventory_view,
     build_replace_device_view,
@@ -184,6 +186,7 @@ templates = Jinja2Templates(directory=str(_TEMPLATES_DIR), context_processors=[n
 templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
     state, state
 )
+templates.env.filters["apartment_phrase"] = apartment_phrase
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
@@ -1351,6 +1354,7 @@ def apartment_edit_form(
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "apartment": record,
+            "apartment_name": apartment_display_name(storage, record),
             "apartment_states": [
                 (state.value, APARTMENT_STATE_LABELS[state.value]) for state in ApartmentState
             ],
@@ -1389,6 +1393,7 @@ def apartment_edit_submit(
 
     def _error(message: str) -> HTMLResponse:
         record = storage.get_apartment(apartment_id)
+        assert record is not None  # an unknown id was a 404 above
         response = templates.TemplateResponse(
             request,
             "inventory_apartment_edit.html",
@@ -1396,6 +1401,7 @@ def apartment_edit_submit(
                 "ui_session": authenticated,
                 "csrf_token": authenticated.session.csrf_token,
                 "apartment": record,
+                "apartment_name": apartment_display_name(storage, record),
                 "apartment_states": [
                     (s.value, APARTMENT_STATE_LABELS[s.value]) for s in ApartmentState
                 ],
@@ -1596,6 +1602,7 @@ def _confirm_response(
     *,
     error: str | None,
     status_code: int = 200,
+    submitted: dict[str, str] | None = None,
 ) -> HTMLResponse:
     view = build_confirm_view(storage)
     response = templates.TemplateResponse(
@@ -1607,6 +1614,9 @@ def _confirm_response(
             "rows": view.rows,
             "apartments": view.apartments,
             "error": error,
+            # A rejected form keeps its choices: otherwise a second try could
+            # go to another apartment unnoticed.
+            "submitted": submitted or {},
         },
         status_code=status_code,
     )
@@ -1648,21 +1658,30 @@ def device_confirm_submit(
     `replace_previous` is an HTML checkbox, same convention as `pilot_mode`/
     `confirmed_reset` above."""
 
+    def _rejected(message: str) -> HTMLResponse:
+        # The code itself is not filled in again: it was wrong or has to be read anew.
+        return _confirm_response(
+            request,
+            storage,
+            authenticated,
+            error=message,
+            status_code=400,
+            submitted={
+                "device_id": device_id,
+                "apartment_id": apartment_id,
+                "reason": reason,
+                "replace_previous": replace_previous,
+                "previous_device_target_state": previous_device_target_state,
+            },
+        )
+
     if not verification_code.strip():
-        return _confirm_response(
-            request, storage, authenticated, error="Bestätigungscode darf nicht leer sein.",
-            status_code=400,
-        )
+        return _rejected("Bestätigungscode darf nicht leer sein.")
     if not reason.strip():
-        return _confirm_response(
-            request, storage, authenticated, error="Ein Grund ist erforderlich.",
-            status_code=400,
-        )
+        return _rejected("Ein Grund ist erforderlich.")
     length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
     if length_error is not None:
-        return _confirm_response(
-            request, storage, authenticated, error=length_error, status_code=400
-        )
+        return _rejected(length_error)
 
     try:
         storage.confirm_device(
@@ -1676,9 +1695,7 @@ def device_confirm_submit(
             now=datetime.now(UTC),
         )
     except ValueError as exc:
-        return _confirm_response(
-            request, storage, authenticated, error=str(exc), status_code=400
-        )
+        return _rejected(str(exc))
 
     return RedirectResponse(
         url=f"/ui/inventory?bereich=objekte&assigned={quote(device_id, safe='')}",
