@@ -189,10 +189,10 @@ class MaintenanceStore:
         if not reason:
             raise GrantError("Bitte einen Grund angeben.", "reason")
         if shell and probe:
-            raise GrantError("Die Shell wird nur allein freigegeben.")
+            raise GrantError("„Befehle ausführen“ wird nur allein freigegeben.")
         if shell:
             limit = MAX_SHELL_GRANT_DURATION
-            message = "Eine Shell-Freigabe dauert höchstens 1 Stunde."
+            message = "Die Freigabe „Befehle ausführen“ dauert höchstens 1 Stunde."
             classes = [ToolClass.SHELL]
         elif probe:
             limit = MAX_FIX_GRANT_DURATION
@@ -208,7 +208,7 @@ class MaintenanceStore:
             raise GrantError(message, "hours")
         apartment = self._storage.get_apartment(apartment_id)
         if apartment is None or apartment.state == "retired":
-            raise GrantError("Unbekanntes oder stillgelegtes Gateway.", "apartment_id")
+            raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
         start = now.astimezone(UTC).replace(microsecond=0)
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,

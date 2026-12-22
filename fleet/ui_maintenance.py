@@ -74,13 +74,13 @@ _TOOL_LABELS = {
     MaintenanceTool.LOGS: "Systemprotokoll",
     MaintenanceTool.CONNECTIVITY_CHECK: "Verbindungstest",
     MaintenanceTool.SELF_TEST: "Selbsttest",
-    MaintenanceTool.SHELL: "Eingeschränkte Shell",
+    MaintenanceTool.SHELL: "Befehle ausführen",
     MaintenanceTool.CONTROL_PROBE: "Stellprobe",
     MaintenanceTool.CONTROL_PROBE_STATUS: "Stellprobe: Zustand",
 }
 # thermoctl's refusal of a control probe, audited as `probe_<code>`.
 _PROBE_REFUSAL_LABELS = {
-    "trockenlauf": "Gateway im Trockenlauf",
+    "trockenlauf": "Basisstation im Probebetrieb",
     "unbekannter_ausgang": "unbekannter Ausgang",
     "probe_laeuft": "es läuft schon eine Stellprobe",
     "pause": "Pause nach der letzten Stellprobe",
@@ -92,12 +92,12 @@ _PROBE_REFUSAL_LABELS = {
 _GRANT_KINDS = {
     "maintenance": "Ansehen und Prüfen",
     "probe": "Ansehen, Prüfen und Stellprobe",
-    "shell": "Eingeschränkte Shell",
+    "shell": "Befehle ausführen",
 }
 _STATUS_LABELS = {
     "ok": "Ausgeführt",
     "no_grant": "Abgewiesen: keine Freigabe",
-    "timeout": "Keine Antwort vom Gateway",
+    "timeout": "Keine Antwort von der Basisstation",
     # Not "15 s": near the grant's end the agent's limit is shorter, and a command
     # that floods or keeps the output open is stopped the same way.
     "command_timeout": "Abgebrochen: Zeitlimit erreicht",
@@ -106,8 +106,8 @@ _GRANT_STATUS_LABELS = {"created": "Freigabe erteilt", "revoked": "Freigabe wide
 _REJECTION_LABELS = {
     RejectionReason.NOT_CONFIGURED: "Wartung dort nicht eingerichtet",
     RejectionReason.BAD_SIGNATURE: "Signatur ungültig",
-    RejectionReason.WRONG_GATEWAY: "Freigabe für ein anderes Gateway",
-    RejectionReason.CLOCK_IMPLAUSIBLE: "Uhrzeit des Gateways unplausibel",
+    RejectionReason.WRONG_GATEWAY: "Freigabe für eine andere Basisstation",
+    RejectionReason.CLOCK_IMPLAUSIBLE: "Uhrzeit der Basisstation unplausibel",
     RejectionReason.NOT_YET_VALID: "Freigabe noch nicht gültig",
     RejectionReason.EXPIRED: "Freigabe abgelaufen",
     RejectionReason.REVOKED: "Freigabe widerrufen",
@@ -131,7 +131,7 @@ def _status_label(tool: str, status: str) -> str:
     if status in _STATUS_LABELS:
         return _STATUS_LABELS[status]
     if status in _REJECTION_LABELS:
-        return "Vom Gateway abgelehnt: " + _REJECTION_LABELS[RejectionReason(status)]
+        return "Von der Basisstation abgelehnt: " + _REJECTION_LABELS[RejectionReason(status)]
     return status
 
 
@@ -355,9 +355,10 @@ def maintenance_grant_create(
     except GrantError as error:
         return _error(str(error), field=error.field)
     except SignerRefused:
+        run_grants = "Freigaben für „Befehle ausführen“"
         return _error(
             "Der Signierdienst hat abgelehnt: In der letzten Stunde wurden schon so viele "
-            f"{'Stellproben-' if probe else 'Shell-'}Freigaben erteilt, wie er zulässt. "
+            f"{'Stellproben-Freigaben' if probe else run_grants} erteilt, wie er zulässt. "
             "Später erneut versuchen.",
             429,
         )
