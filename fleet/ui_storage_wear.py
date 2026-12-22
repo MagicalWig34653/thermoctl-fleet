@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from fleet.alarms import ALARM_TEXTS, DISK_FULL_BELOW_PERCENT, AlarmKind
 from fleet.storage_wear import (
     DATA_FREE_RED_BELOW,
     DATA_FREE_YELLOW_BELOW,
@@ -194,12 +195,21 @@ def _row_tone(findings: Sequence[StorageFinding], issue: StorageIssue) -> str:
     return ""
 
 
-def _finding_label(finding: StorageFinding) -> str:
+def data_full_label(report: StorageReport) -> str:
+    """Below the alarm threshold the alarm's own name, above it the early warning."""
+
+    free = report.data_free_percent
+    if free is not None and free < DISK_FULL_BELOW_PERCENT:
+        return ALARM_TEXTS[AlarmKind.DISK_FULL].title
+    return "Speicher der Basisstation wird knapp"
+
+
+def _finding_label(finding: StorageFinding, report: StorageReport) -> str:
     match finding.issue:
         case StorageIssue.WEAR:
             return "Austausch planen" if finding.red else "Austausch vormerken"
         case StorageIssue.DATA_FULL:
-            return "Datenbereich fast voll" if finding.red else "Datenbereich knapp"
+            return data_full_label(report)
         case StorageIssue.FS_ERRORS:
             return "Dateisystemfehler"
         case StorageIssue.STAGING_LARGE:
@@ -297,7 +307,7 @@ def _headline(report: StorageReport | None) -> tuple[WearLight, str, str, str]:
     # module without values) still belongs into the sentence.
     if _has_no_wear_values(report):
         sentences.append(_LIGHT_TEXT[_gray_state(report)][2])
-    return light, badge, _finding_label(findings[0]), " ".join(sentences)
+    return light, badge, _finding_label(findings[0], report), " ".join(sentences)
 
 
 def _has_no_wear_values(report: StorageReport) -> bool:
@@ -408,7 +418,7 @@ def wear_task_title(report: StorageReport) -> str:
         case StorageIssue.WEAR:
             return "Speicherchip fast verbraucht" if finding.red else "Speicherchip verschleißt"
         case StorageIssue.DATA_FULL:
-            return "Datenbereich fast voll" if finding.red else "Datenbereich wird knapp"
+            return data_full_label(report)
         case StorageIssue.FS_ERRORS:
             return "Dateisystemfehler gemeldet"
         case StorageIssue.STAGING_LARGE:

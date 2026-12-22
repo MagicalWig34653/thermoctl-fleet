@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-22: Offene Alarme auf Wohnungsseite, Liste und Aufgaben (Karte B6895EC3, Nachbesserung)
+
+Die Wohnungsseite sagt bei offenem Alarm nie mehr „In Ordnung“, nennt ihn und den nächsten Schritt (auch im Kasten
+„Alarme“). Uhr falsch, Software veraltet und volle Systemplatte stehen in Wohnungsliste und „Aufgaben“. Batterie-
+und Speicheralarm heißen überall gleich. Offen: kein Puffer an den Schwellen; „offen“ im Kasten ist auch bei
+niedriger Dringlichkeit rot; Störungs-Mail ohne Link. Kein Deploy.
+
 ## 2026-12-22: Wartungszugang in Alltagssprache, kein „Keine Alarme“ neben Störung (Karte 69D05838)
 
 „Basisstation“ und „KI-Assistent“ auf der Seite, in Meldungen und im Recht „Wartungszugang“. Die Wohnungsseite

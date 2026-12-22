@@ -113,7 +113,11 @@ def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
     # The status is named unless one of the rows is about it (a fresh or
     # acknowledged fault has none).
     status_kind = "update" if tile.status == "outdated" else tile.status
-    if not titles or (tile.status != "ok" and all(t.kind != status_kind for t in tasks)):
+    if not titles or (
+        tile.status != "ok"
+        and tile.status_label not in titles
+        and all(t.kind != status_kind for t in tasks)
+    ):
         titles.insert(0, tile.status_label)
     return WindowView(
         href=apartment_href(tile.apartment_id),

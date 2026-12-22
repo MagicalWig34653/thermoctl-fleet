@@ -68,13 +68,16 @@ action is the kind of duplication that quietly drifts out of sync.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
+from fleet.alarms import ALARM_TEXTS, AlarmKind, Urgency, urgency_of
 from fleet.storage import Storage
 from fleet.ui_apartment import ALARM_KIND_LABELS
+from fleet.ui_format import relative_duration
 from fleet.ui_house import (
+    INACTIVE_STATUSES,
     ApartmentTile,
     PropertyGroup,
     build_house_overview,
@@ -118,6 +121,7 @@ _KIND_NEVER_REPORTED = "never_reported"
 _KIND_ROLLOUT = "rollout"
 _KIND_WEAK_SIGNAL = "weak_signal"
 _KIND_STORAGE_WEAR = "storage_wear"
+_KIND_OPEN_ALARM = "open_alarm"
 
 
 @dataclass(frozen=True)
@@ -225,7 +229,7 @@ def _fault_item(task: FaultTask, names: dict[str, str]) -> InboxItem:
 def _battery_item(task: BatteryTask, names: dict[str, str]) -> InboxItem:
     return InboxItem(
         kind=_KIND_BATTERY,
-        title="Batterie schwach",
+        title=ALARM_TEXTS[AlarmKind.BATTERY_LOW].title,
         subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {task.battery_percent} %",
         apartment_id=task.apartment_id,
         since_text=f"Stand {task.last_contact_text}",
@@ -297,6 +301,60 @@ def _storage_wear_item(task: StorageWearTask, names: dict[str, str]) -> InboxIte
     )
 
 
+# Which row of the list already is about an open alarm. "Not reporting",
+# "unreachable", "stalled" have their tile rows, an open fault its own rows
+# (acknowledged ones stay off the list).
+_ALARM_ROW_KINDS = {
+    AlarmKind.BATTERY_LOW: _KIND_BATTERY,
+    AlarmKind.SIGNAL_WEAK: _KIND_WEAK_SIGNAL,
+    AlarmKind.DISK_FULL: _KIND_STORAGE_WEAR,
+    AlarmKind.CLOCK_DRIFT: None,
+    AlarmKind.VERSION_GAP: None,
+}
+
+
+def _add_alarm_items(
+    inbox: list[InboxItem],
+    storage: Storage,
+    names: dict[str, str],
+    now: datetime,
+) -> None:
+    """Every open alarm has a row under its own name: an existing row about the
+    same thing is renamed, otherwise one is added."""
+
+    for apartment_id, alarms in storage.get_open_other_alarms().items():
+        if apartment_id not in names:  # out of operation
+            continue
+        for alarm in alarms:
+            kind = AlarmKind(alarm.kind)
+            if kind not in _ALARM_ROW_KINDS:
+                continue
+            text = ALARM_TEXTS[kind]
+            warn = urgency_of(kind) is Urgency.LOW
+            for index, item in enumerate(inbox):
+                if item.apartment_id != apartment_id or item.kind != _ALARM_ROW_KINDS[kind]:
+                    continue
+                # A storage row may be about wear or file system errors instead.
+                if kind is AlarmKind.DISK_FULL and item.title != text.title:
+                    continue
+                inbox[index] = replace(item, title=text.title, warn=item.warn and warn)
+                break
+            else:
+                inbox.append(
+                    InboxItem(
+                        kind=_KIND_OPEN_ALARM,
+                        title=text.title,
+                        subtitle=names[apartment_id],
+                        detail=text.on_page,
+                        apartment_id=apartment_id,
+                        since_text=f"seit {relative_duration(now, alarm.raised_at)}",
+                        action_label="Ansehen",
+                        action_href=_ansicht_href(apartment_id, ansicht="ueberblick"),
+                        warn=warn,
+                    )
+                )
+
+
 def _rollout_item(entry: RolloutListEntry) -> InboxItem:
     return InboxItem(
         kind=_KIND_ROLLOUT,
@@ -340,6 +398,13 @@ def build_overview(storage: Storage, now: datetime) -> OverviewData:
     inbox.extend(_battery_item(task, names) for task in task_overview.battery_rounds)
     inbox.extend(_weak_signal_item(task, names) for task in task_overview.weak_signals)
     inbox.extend(_storage_wear_item(task, names) for task in task_overview.storage_wear)
+    # Only apartments in operation: others have no alarm to act on.
+    _add_alarm_items(
+        inbox,
+        storage,
+        {t.apartment_id: names[t.apartment_id] for t in tiles if t.status not in INACTIVE_STATUSES},
+        now,
+    )
     inbox.extend(_tile_item(tile) for tile in tiles if tile.status == _KIND_NEVER_REPORTED)
     inbox.extend(_rollout_item(entry) for entry in rollouts if entry.state == "stopped")
     # Red before amber, whatever the kind; the stable sort keeps the kind

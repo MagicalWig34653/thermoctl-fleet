@@ -1596,6 +1596,8 @@ class ApartmentOverview:
     property_name: str | None = None
     property_address: str | None = None
     zigbee_topology: ZigbeeTopology | None = None
+    # Every other open alarm (all kinds but "not reporting").
+    other_alarms: tuple[AlarmRecord, ...] = ()
     # `None` while the apartment is in operation, else why it is not (see
     # `Storage.get_inactive_apartments`).
     inactive: str | None = None
@@ -4724,6 +4726,7 @@ class Storage:
                 )
             )
         open_alarms = self._get_open_not_reporting_alarms()
+        other_alarms = self.get_open_other_alarms()
         inactive = self.get_inactive_apartments()
         return [
             ApartmentOverview(
@@ -4731,6 +4734,7 @@ class Storage:
                 latest=self.get_latest_heartbeat(apartment_id),
                 open_alarm=self._silence_still_holds(open_alarms.get(apartment_id)),
                 inactive=inactive.get(apartment_id),
+                other_alarms=other_alarms.get(apartment_id, ()),
                 label=label,
                 floor=floor,
                 orientation=orientation,
@@ -4848,6 +4852,22 @@ class Storage:
                 .select_from(AlarmRecord)
                 .where(AlarmRecord.apartment_id == apartment_id)
             ) or 0
+
+    def get_open_other_alarms(self) -> dict[str, tuple[AlarmRecord, ...]]:
+        """Open alarms per apartment, without "not reporting" (that one has its
+        own rule, `_silence_still_holds`), in one query."""
+
+        with self.session() as session:
+            rows = session.scalars(
+                select(AlarmRecord)
+                .where(AlarmRecord.cleared_at.is_(None), AlarmRecord.kind != "not_reporting")
+                .order_by(AlarmRecord.raised_at, AlarmRecord.id)
+            ).all()
+            result: dict[str, tuple[AlarmRecord, ...]] = {}
+            for row in rows:
+                result[row.apartment_id] = (*result.get(row.apartment_id, ()), row)
+            session.expunge_all()
+            return result
 
     def list_alarms_for_apartment(
         self, apartment_id: str, limit: int | None = None, offset: int = 0

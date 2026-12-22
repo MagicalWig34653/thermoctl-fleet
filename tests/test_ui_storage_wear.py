@@ -24,6 +24,10 @@ NOW = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
 TODAY = NOW.date()
 
 
+_LOW = "Speicher der Basisstation wird knapp"
+_FULL = "Speicher der Basisstation fast voll"
+
+
 def _emmc(a: int | None = 1, b: int | None = 1, pre_eol: int | None = 1) -> StorageReport:
     return StorageReport(
         medium=StorageMedium.EMMC,
@@ -369,13 +373,13 @@ def _filled(
 @pytest.mark.parametrize(
     ("report", "light", "badge", "label", "phrase"),
     [
-        (_filled(_emmc(), free=12), "yellow", "warn", "Datenbereich knapp", "12 % frei"),
-        (_filled(_emmc(), free=3), "red", "error", "Datenbereich fast voll", "3 % frei"),
+        (_filled(_emmc(), free=12), "yellow", "warn", _LOW, "12 % frei"),
+        (_filled(_emmc(), free=3), "red", "error", _FULL, "3 % frei"),
         (
             _filled(StorageReport(medium=StorageMedium.SD), free=3),
             "red",
             "error",
-            "Datenbereich fast voll",
+            _FULL,
             "3 % frei",
         ),
         (_filled(_emmc(), errors=2), "yellow", "warn", "Dateisystemfehler", "2 Fehler"),
@@ -399,7 +403,7 @@ def test_fill_level_and_errors_label_the_panel(
 def test_the_explanation_names_every_reason_the_worst_first() -> None:
     report = _filled(_emmc(8, 1, 1), free=3, errors=1)
     display = build_storage_wear_display(report, [], TODAY)
-    assert display.state_label == "Datenbereich fast voll"
+    assert display.state_label == _FULL
     full, wear, errors = (
         display.explanation.index("3 % frei"),
         display.explanation.index("Schreibzyklen"),
@@ -431,7 +435,7 @@ def test_emmc_without_wear_values_keeps_its_rows_hidden_when_the_disk_is_full() 
     # of "nicht gemeldet", and the reason for the missing values stays said.
     display = build_storage_wear_display(_filled(_emmc(None, None, None), free=10), [], TODAY)
     assert display.light == "yellow"
-    assert display.state_label == "Datenbereich knapp"
+    assert display.state_label == _LOW
     assert display.show_levels is False
     assert display.projection_text is None
     assert "meldet keine Verschleißwerte" in display.explanation
@@ -441,7 +445,7 @@ def test_sd_card_with_a_finding_still_says_it_has_no_wear_values() -> None:
     display = build_storage_wear_display(
         _filled(StorageReport(medium=StorageMedium.SD), free=3), [], TODAY
     )
-    assert display.state_label == "Datenbereich fast voll"
+    assert display.state_label == _FULL
     assert "nicht von einem eingebauten Speicherchip" in display.explanation
 
 
@@ -460,8 +464,8 @@ def test_the_rows_a_finding_points_at_carry_its_tone() -> None:
 @pytest.mark.parametrize(
     ("report", "title", "summary_part"),
     [
-        (_filled(_emmc(), free=12), "Datenbereich wird knapp", "Datenbereich nur noch 12 % frei"),
-        (_filled(_emmc(), free=3), "Datenbereich fast voll", "Datenbereich nur noch 3 % frei"),
+        (_filled(_emmc(), free=12), _LOW, "Datenbereich nur noch 12 % frei"),
+        (_filled(_emmc(), free=3), _FULL, "Datenbereich nur noch 3 % frei"),
         (_filled(_emmc(), errors=4), "Dateisystemfehler gemeldet", "4 Dateisystemfehler"),
         (
             _filled(_emmc(), staging=3_500_000_000),
