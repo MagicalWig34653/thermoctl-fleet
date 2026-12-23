@@ -1,0 +1,15 @@
+[package]
+name = "fleet-leds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "thermoctl-leds"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true
