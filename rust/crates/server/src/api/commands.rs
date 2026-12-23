@@ -1,5 +1,6 @@
 //! The downstream connection: `GET /v1/commands`, as SSE or as one poll.
 
+use std::collections::HashSet;
 use std::convert::Infallible;
 use std::time::Duration;
 
@@ -73,6 +74,7 @@ pub async fn stream(State(state): State<AppState>, request: Request) -> ApiResul
         epoch,
         sequence: after,
         desired_revision: None,
+        sent_maintenance: HashSet::new(),
         sender,
     };
     tokio::spawn(events.run());
@@ -102,6 +104,8 @@ struct Events {
     epoch: String,
     sequence: i64,
     desired_revision: Option<i64>,
+    /// Each request once per connection; the agent knows ids it has seen.
+    sent_maintenance: HashSet<String>,
     sender: mpsc::Sender<String>,
 }
 
@@ -149,6 +153,15 @@ impl Events {
             )
             .await?;
             self.desired_revision = Some(row.revision);
+        }
+        let maintenance =
+            crate::maintenance::device::pending(&self.state.store, &self.apartment, Micros::now())
+                .await?;
+        for request in maintenance {
+            if !self.sent_maintenance.contains(&request.request_id) {
+                self.emit("maintenance", &request).await?;
+                self.sent_maintenance.insert(request.request_id);
+            }
         }
         let pending = self
             .state

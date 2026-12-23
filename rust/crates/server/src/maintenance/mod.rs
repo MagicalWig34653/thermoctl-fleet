@@ -7,6 +7,7 @@
 //! here; only [`signer`], the separate signing service, touches one.
 
 pub mod client;
+pub mod device;
 pub mod mcp;
 pub mod outputs;
 mod py;

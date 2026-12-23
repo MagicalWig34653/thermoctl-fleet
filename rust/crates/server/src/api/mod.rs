@@ -473,6 +473,7 @@ pub fn router(state: AppState) -> Router {
             "/v1/apartments/{apartment}/token-rotation/token",
             post(registration::rotation_token),
         )
+        .merge(crate::maintenance::device::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state.clone())
