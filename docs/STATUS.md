@@ -1,13 +1,17 @@
 # Status
 
-## 2026-12-23: Der ganze Weg in der VM, zwei Fehler im Abbild behoben (Karte E66885D2)
+## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 
 `tools/cm5_e2e/journey.py` spielt den Weg des Vermieters mit dem Abbild gegen ein Fleet mit Test-Zertifikat: anlegen,
 schreiben, bestätigen, Lebenszeichen, thermoctl einrichten, Zertifikat, Wartungsbefehle, Ausfall, Neustart ohne Netz,
 neu schreiben. Gefunden und behoben: (a) Der Agent-Container startete ohne `run` und meldete sich nie
 (`image/common/agent-compose.yml`), (b) die Konsole zeigte den Einmal-Code für thermoctls Ersteinrichtung nirgends
 (jetzt „View logs“ 5, Neustart unter „Restart services“ 5), (c) Stromausfall während der Anmeldung: Schlüssel und
-Token liegen auf der Platte, bevor der Code gelöscht wird. Container-Updates lehnt das Gateway weiter ab
+Token liegen auf der Platte, bevor der Code gelöscht wird, (d) Sicherung und Diagnosepaket gingen nicht, weil dem Agent
+die Wohnungskennung fehlte (jetzt aus dem Token), (e) der Protokollabruf lieferte null Zeilen (thermoctl schreibt nun
+Text statt JSON), (f) das Flash-Werkzeug nahm nur einen Sicherungsschlüssel an, der Agent verlangt zwei, (g) ein neu
+beschriebenes Gerät kam nicht zurück (409 wegen des alten Sicherungsschlüssels; „Vorbereiten“ mit bestätigtem
+Zurücksetzen löscht ihn jetzt). Container-Updates lehnt das Gateway weiter ab
 (Entscheidung 28.09.). Kein Deploy.
 
 ## 2026-12-23: Zertifikats-Pinning entfernt, Rest der Gateway-Liste (Karten CC44B661, E66885D2)
