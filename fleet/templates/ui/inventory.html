@@ -9,7 +9,8 @@
    server-rendered sections. Forms and their submitted fields are unchanged. #}
 <div class="page-heading"><div><div class="eyebrow">Verwaltung</div>{% if view.property_groups %}<h1>Gut eingerichtet.</h1><p class="subtitle">Liegenschaften organisieren und Basisstationen in Betrieb nehmen.</p>{% else %}<h1>Hier fängt die Einrichtung an.</h1><p class="subtitle">Legen Sie zuerst eine Liegenschaft an, dann eine Wohnung darin und danach die Basisstation, die dort hängt.</p>{% endif %}</div></div>
 
-{% if error %}
+{% set entered = apartment_values or {} %}
+{% if error and not apartment_values %}
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
@@ -74,32 +75,35 @@
             </form>
         </div>
     </details>
-<details class="inventory-create inventory-create--apartment"><summary class="button">{{ icons.icon("plus") }} Wohnung anlegen</summary>
+<details class="inventory-create inventory-create--apartment" id="apartment-create"{% if apartment_values %} open{% endif %}><summary class="button">{{ icons.icon("plus") }} Wohnung anlegen</summary>
 <div class="inventory-form-card">
     <h2>Wohnung anlegen</h2>
-    <form class="ui-form" method="post" action="/ui/inventory/apartments">
+    {% if apartment_values %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form class="ui-form" method="post" action="/ui/inventory/apartments#apartment-create">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="apartment_id"><span class="field-label-text">Wohnungs-ID (dauerhaft, z. B. house7-a03)<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="apartment_id" name="id" pattern="[a-z0-9-]+" required>
+            {# Browsers compile `pattern` with the `v` flag, where a bare "-" in a class is a syntax error. #}
+            <input type="text" id="apartment_id" name="id" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" title="Nur Kleinbuchstaben, Ziffern und Bindestriche, z. B. house7-a03. Keine Leerzeichen, kein Bindestrich am Anfang oder Ende." aria-describedby="apartment_id_help" autocapitalize="none" spellcheck="false" value="{{ entered.id }}" required>
         </label>
+        <p class="field-note" id="apartment_id_help">Nur Kleinbuchstaben, Ziffern und Bindestriche. Keine Leerzeichen, kein Bindestrich am Anfang oder Ende.</p>
         <label for="apartment_property_id"><span class="field-label-text">Liegenschaft<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <select id="apartment_property_id" name="property_id" required>
                 {% for group in view.property_groups %}
-                <option value="{{ group.id }}">{{ group.name }}</option>
+                <option value="{{ group.id }}"{% if entered.property_id == group.id | string %} selected{% endif %}>{{ group.name }}</option>
                 {% endfor %}
             </select>
         </label>
         <label for="apartment_label"><span class="field-label-text">Bezeichnung<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="apartment_label" name="label" required>
+            <input type="text" id="apartment_label" name="label" value="{{ entered.label }}" required>
         </label>
         <label for="apartment_floor"><span class="field-label-text">Etage<span class="field-optional"> (optional)</span></span>
-            <input type="text" id="apartment_floor" name="floor">
+            <input type="text" id="apartment_floor" name="floor" value="{{ entered.floor }}">
         </label>
         <label for="apartment_orientation"><span class="field-label-text">Ausrichtung<span class="field-optional"> (optional)</span></span>
-            <input type="text" id="apartment_orientation" name="orientation">
+            <input type="text" id="apartment_orientation" name="orientation" value="{{ entered.orientation }}">
         </label>
         <label for="apartment_heating_circuits"><span class="field-label-text">Anzahl Heizkreise<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
-            <input type="text" id="apartment_heating_circuits" name="heating_circuits" inputmode="numeric" required>
+            <input type="text" id="apartment_heating_circuits" name="heating_circuits" inputmode="numeric" value="{{ entered.heating_circuits }}" required>
         </label>
         <button class="button primary" type="submit">Anlegen</button>
     </form>

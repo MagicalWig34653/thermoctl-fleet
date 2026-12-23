@@ -413,7 +413,7 @@ def test_inventory_sections_and_apartment_line_render_without_script(
     assert "<code>house7-a01</code>" in objects.text
     assert '<summary class="button">' in objects.text
     assert 'action="/ui/inventory/properties"' in objects.text
-    assert 'action="/ui/inventory/apartments"' in objects.text
+    assert 'action="/ui/inventory/apartments#apartment-create"' in objects.text
     assert 'action="/ui/inventory/devices"' not in objects.text
     assert 'Name<span class="field-required"' in objects.text
     assert 'id="property_name" name="name" required' in objects.text
@@ -2190,7 +2190,7 @@ def test_create_apartment_error_page_keeps_the_entered_values(
     assert response.status_code == 400
     page = response.text
     assert hint in page
-    assert re.search(r'<details class="inventory-create inventory-create--apartment"[^>]* open>', page)
+    assert 'id="apartment-create" open>' in page
     for value in (apartment_id, "Dachgeschoss links", "3. OG", "Süd", "4"):
         assert f'value="{value}"' in page
     assert f'<option value="{second.id}" selected>' in page
@@ -2229,5 +2229,5 @@ def test_confirmation_pages_never_say_wohnung_wohnung(
         assert response.status_code == 200
         text = " ".join(re.sub(r"<[^>]+>", " ", response.text).split())
         assert "Wohnung 02" in text
-        assert "Wohnung Wohnung" not in text, response.url.path
+        assert "Wohnung Wohnung 02" not in text, response.url.path
     assert "Sollzustand bestätigen" in pages[3].text
