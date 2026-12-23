@@ -35,6 +35,8 @@ def dump() -> str:
             ]
         finally:
             connection.close()
+    # The migrations create some indexes in no fixed order: sort, tables first.
+    statements.sort(key=lambda s: (s.startswith(("CREATE INDEX", "CREATE UNIQUE INDEX")), s))
     text = "\n".join(statements) + "\n"
     # The seed rows carry the time and a random epoch of the migration run.
     text = re.sub(r"'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{6}'", "'2026-01-01 00:00:00.000000'", text)
