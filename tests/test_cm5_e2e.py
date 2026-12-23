@@ -47,10 +47,3 @@ def test_report_fails_when_a_required_check_is_missing() -> None:
     lines, ok = firmware.report(rows, required=("gadget", "ssh"))
     assert not ok
     assert any(line.startswith("MISSING ssh") for line in lines)
-
-
-def test_report_known_gap_does_not_fail_the_run() -> None:
-    rows = [{"check": "containers", "ok": False, "detail": "no images"}]
-    lines, ok = firmware.report(rows, required=("containers",), known_gaps=("containers",))
-    assert ok
-    assert lines == ["GAP  containers: no images"]

@@ -30,8 +30,6 @@ EXPECTED_FAILURES = {
     "polkit.service",
     "udisks2.service",
     "systemd-hostnamed.service",
-    "thermoctl-agent-token.service",
-    "thermoctl.service",
 }
 
 
@@ -104,7 +102,7 @@ def system_checks() -> None:
         f"device {clock.strip()}, host {CONFIG['host_date']}",
     )
     _, size = run("df --output=size -B1G / | tail -1")
-    result("root_grown", int(size.strip() or 0) >= 6, f"/ is {size.strip()} GiB of an 8 GiB card")
+    result("root_grown", int(size.strip() or 0) >= 13, f"/ is {size.strip()} GiB, 16 GiB card")
     _, radio = run("nmcli radio wifi; iw dev; rfkill list")
     note("wifi", radio)
     result(
@@ -246,6 +244,8 @@ def console_check() -> None:
 
 
 def container_checks() -> None:
+    # Unpacking the shipped containers takes long under emulation.
+    wait_for("systemctl is-active -q thermoctl.service", 1500)
     _, images = run("docker image ls --format '{{.Repository}}:{{.Tag}}'")
     result(
         "containers_preloaded",
@@ -257,6 +257,20 @@ def container_checks() -> None:
     result("thermoctl_service", service.strip() == "active", service.strip())
 
 
+def tunnel_check() -> None:
+    """thermoctl's setup page, opened from the laptop through the USB-C SSH tunnel."""
+    _, page = run(
+        "ip netns exec laptop sh -c 'ip link set lo up; "
+        f"ssh -N -L 8000:127.0.0.1:8000 -i {HERE}/id -o StrictHostKeyChecking=no "
+        "-o UserKnownHostsFile=/dev/null techniker@172.30.7.1 & tunnel=$!; "
+        "for i in $(seq 60); do "
+        "curl -s -m 20 http://127.0.0.1:8000/ui-api/setup | grep open && break; sleep 5; "
+        "done; kill $tunnel'",
+        timeout=900,
+    )
+    result("setup_page_over_usb", '"open":true' in page.replace(" ", ""), page.strip()[-200:])
+
+
 def main() -> None:
     emit("---- technician script started")
     try:
@@ -266,6 +280,7 @@ def main() -> None:
             pass
         console_check()
         container_checks()
+        tunnel_check()
         note("config.txt", Path("/boot/firmware/config.txt").read_text())
         _, out = ssh("8\nyes\n", seconds=90)
         result("menu_power_off", "yes" in out, out[-200:])

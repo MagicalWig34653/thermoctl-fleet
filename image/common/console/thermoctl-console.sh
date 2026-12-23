@@ -34,6 +34,7 @@ ROOT="${THERMOCTL_CONSOLE_ROOT:-}"
 AGENT_DATA="$ROOT/var/lib/thermoctl-agent"
 WATCHDOG_STATE="$ROOT/var/lib/thermoctl-watchdog/state.env"
 AGENT_CONTAINER=thermoctl-agent
+THERMOCTL_CONTAINER=thermoctl
 WIFI_PROFILE=thermoctl-console-wifi
 FIRSTBOOT_WIFI_PROFILE=thermoctl-firstboot-wifi
 NA="not available"
@@ -295,6 +296,7 @@ services_menu() {
     say " 2) Watchdog"
     say " 3) NetworkManager"
     say " 4) Time sync (chrony)"
+    say " 5) Heating controller (thermoctl)"
     say " 0) Back"
     ask "Choice: " || exit 0
     case "$REPLY" in
@@ -302,11 +304,25 @@ services_menu() {
       2) restart_service Watchdog systemctl restart thermoctl-watchdog ;;
       3) restart_service NetworkManager systemctl restart NetworkManager ;;
       4) restart_service "Time sync" systemctl restart chrony ;;
+      5) restart_service "Heating controller" docker restart "$THERMOCTL_CONTAINER" ;;
       0) return ;;
       "") ;;
       *) say "Unknown choice." ;;
     esac
   done
+}
+
+# thermoctl writes the one-time code for its first setup to its own log only
+# (thermoctl/app.py), valid for an hour; a restart issues the next one.
+setup_code() {
+  local line
+  line=$(docker logs "$THERMOCTL_CONTAINER" 2>&1 | grep 'Einmal-Token' | tail -n 1 | plain)
+  if [ -n "$line" ]; then
+    say "$line"
+    say "Expired or refused: restart the heating controller (Restart services, 5)."
+  else
+    say "No setup code. If the setup is still open: Restart services, 5."
+  fi
 }
 
 logs_menu() {
@@ -317,6 +333,7 @@ logs_menu() {
     say " 2) Watchdog"
     say " 3) System"
     say " 4) Fleet registration (verification code)"
+    say " 5) Heating controller (setup code)"
     say " 0) Back"
     ask "Choice: " || exit 0
     case "$REPLY" in
@@ -324,6 +341,7 @@ logs_menu() {
       2) journalctl --no-pager -n 200 -u thermoctl-watchdog 2>&1 | plain ;;
       3) journalctl --no-pager -n 200 2>&1 | plain ;;
       4) journalctl --no-pager -n 200 -u thermoctl-register 2>&1 | plain ;;
+      5) setup_code ;;
       0) return ;;
       "") ;;
       *) say "Unknown choice." ;;

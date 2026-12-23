@@ -73,6 +73,10 @@ Auf der vorbereiteten Basisstation ist nichts zu tun: Sobald thermoctl dort sein
 sich hat (ein Benutzer ist angelegt), stellt die Basisstation innerhalb von zehn Minuten selbst ein Zugriffsrecht
 nur zum Lesen des Zustands aus. Bis dahin meldet sich die Wohnung schon und sagt „thermoctl erreichbar: Nein“.
 
+Die Ersteinrichtung von thermoctl geht nur am Gerät, über das USB-C-Kabel: Einmal-Code im Konsolenmenü „View logs“,
+dann „Heating controller“ ablesen, mit `ssh -L 8000:127.0.0.1:8000 techniker@172.30.7.1` verbinden und
+`http://127.0.0.1:8000` öffnen.
+
 Nur bei einem selbst gebauten Gerät ohne unser Image: in thermoctl ein API-Token mit dem Recht `health.read`
 ausstellen (nichts weiter) und als Datei `/var/lib/thermoctl-agent/thermoctl-token` ablegen (Rechte 0600,
 Besitzer: Benutzer 10002).

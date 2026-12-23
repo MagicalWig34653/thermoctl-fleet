@@ -48,16 +48,13 @@ def report(
     rows: list[dict[str, Any]],
     *,
     required: tuple[str, ...],
-    known_gaps: tuple[str, ...] = (),
 ) -> tuple[list[str], bool]:
-    """One line per check. A known gap stays visible but does not fail the run."""
+    """One line per check."""
     lines = []
     ok = True
     for row in rows:
         if row["ok"]:
             state = "PASS"
-        elif row["check"] in known_gaps:
-            state = "GAP "
         else:
             state = "FAIL"
             ok = False

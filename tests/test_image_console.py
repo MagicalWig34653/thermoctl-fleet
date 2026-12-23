@@ -707,6 +707,7 @@ def test_factory_reset_does_not_reboot_after_a_failed_wipe(menu) -> None:  # typ
         ("2", "systemctl restart thermoctl-watchdog"),
         ("3", "systemctl restart NetworkManager"),
         ("4", "systemctl restart chrony"),
+        ("5", "docker restart thermoctl"),
     ],
 )
 def test_each_service_restarts_with_its_own_command(menu, choice, expected) -> None:  # type: ignore[no-untyped-def]
@@ -771,6 +772,33 @@ def test_logs_are_printed_without_a_pager(menu, choice, expected) -> None:  # ty
     console.type("q")
     assert console.finish() == 0
     assert console.calls() == [expected]
+
+
+@pytest.mark.parametrize(
+    ("log", "shown"),
+    [
+        ("noise\nEinmal-Token (60 Minuten): OLD-ONE\nEinmal-Token (60 Minuten): NEW-ONE\nnoise\n",
+         "NEW-ONE"),
+        ("noise\n", "Restart services"),
+    ],
+)  # fmt: skip
+def test_the_heating_controllers_setup_code_is_shown(menu, log, shown) -> None:  # type: ignore[no-untyped-def]
+    """thermoctl writes its one-time setup code only to its own log; without this
+    entry nobody on site could finish its first setup."""
+    console = menu()
+    console.can("docker", "logs", "thermoctl", out=log)
+    console.start()
+    console.expect("Choice: ")
+    console.type("5")
+    console.expect("Choice: ")
+    console.type("5")
+    console.expect(shown)
+    console.expect("Choice: ")
+    console.type("0")
+    console.expect("Choice: ")
+    console.type("q")
+    assert console.finish() == 0
+    assert "OLD-ONE" not in console.screen
 
 
 def test_log_text_cannot_smuggle_terminal_escape_sequences(menu) -> None:  # type: ignore[no-untyped-def]

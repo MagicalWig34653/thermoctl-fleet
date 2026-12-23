@@ -45,7 +45,8 @@ CARD_BYTES = 12 * 1024**3
 OTHER_THERMOCTL = "sha256:67eafd74c57898dd9b9fc411937cb1ba7878ed38bbb3b2fa242e8bdc3546336c"
 REQUIRED = (
     "flash", "no_host_keys_in_image", "prepared_in_fleet", "waits_for_confirmation",
-    "gateway_online", "nothing_typed_on_gateway", "containers", "units", "host_keys",
+    "gateway_online", "nothing_typed_on_gateway", "heating_setup", "heating_reachable",
+    "containers", "units", "host_keys",
     "technician_home", "led_user", "code_erased", "code_not_logged", "certificate_renewed",
     "bad_certificate_refused", "command_report_now", "command_fetch_logs",
     "command_diagnostic_bundle", "command_backup_now", "command_agent_restart",
@@ -515,6 +516,34 @@ class Journey:
         self.report.add("code_not_logged", journal.split() == ["0", "0"],
                         "matches in journal and agent log: " + journal)  # fmt: skip
 
+    def heating_setup(self, _landlord: Landlord) -> None:
+        """thermoctl's first setup: code from the console menu, page over the USB-C tunnel."""
+        menu = "printf '5\\n5\\n0\\nq\\n' | /usr/local/bin/thermoctl-console"
+        shown = until(lambda: re.findall(r"Einmal-Token[^:]*: ([\w-]+)", self.gateway.out(menu)),
+                      180, 5)  # fmt: skip
+        body = json.dumps({
+            "username": "techniker", "display_name": "Techniker", "timezone": "Europe/Berlin",
+            "password": secrets.token_urlsafe(24), "setup_token": str((shown or [""])[-1]),
+        })  # fmt: skip
+        answer = self.gateway.out(
+            "curl -s -m 60 -H 'Content-Type: application/json' "
+            f"-d '{body}' http://127.0.0.1:8000/ui-api/setup")  # fmt: skip
+        self.report.add("heating_setup", '"ok":true' in answer.replace(" ", ""),
+                        f"setup code {'shown' if shown else 'missing'} in the menu; {answer}")
+
+    def heating_reachable(self, landlord: Landlord) -> None:
+        """The agent's token arrives by timer (10 min); nobody has to do anything for it."""
+
+        def reachable() -> bool:
+            landlord.open(f"/ui/apartments/{APARTMENT}")
+            return "Heizungssteuerung nicht erreichbar" not in landlord.text()
+
+        done = until(reachable, 780, 10)
+        landlord.picture("fleet-ready")
+        landlord.picture("fleet-ready-dark", dark=True)
+        self.report.add("heating_reachable", bool(done),
+                        "Fleet reads its values" if done else "still unreachable")
+
     def certificates(self, _landlord: Landlord) -> None:
         first = self.fleet.bundle
         before = self.fleet.last_heartbeat()
@@ -670,7 +699,8 @@ class Journey:
         with browser(self.work) as landlord:
             landlord.login("vermieter", password, totp)
             self.first_start(landlord)
-            for step in (self.certificates, self.commands, self.updates, self.outage,
+            for step in (self.heating_setup, self.certificates, self.commands,
+                         self.heating_reachable, self.updates, self.outage,
                          self.reboot_without_network, self.register_again):  # fmt: skip
                 if self.args.only and step.__name__ not in self.args.only:
                     continue

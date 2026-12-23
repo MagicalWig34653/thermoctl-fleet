@@ -23,17 +23,15 @@ HERE = Path(__file__).resolve().parent
 # Homebrew keeps e2fsprogs off the PATH; Linux has it on it.
 DEBUGFS = shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
 HELPER_IMAGE = "cm5-e2e-helper"
-CARD_BYTES = 8 * 1024**3  # QEMU's SD card must be a power of two
+CARD_BYTES = 16 * 1024**3  # QEMU's SD card must be a power of two
 REQUIRED = (
     "boot_completes",
     "units", "clock", "root_grown", "wifi_off", "gadget", "gadget_units", "sshd_listens",
     "emergency_key_set", "laptop_dhcp", "ping", "ssh_menu", "status_usb_access",
     "ssh_no_first_user_banner", "status_agent_digest", "status_addresses", "status_time_sync",
     "console_menu",
-    "containers_preloaded", "thermoctl_service", "menu_power_off",
+    "containers_preloaded", "thermoctl_service", "setup_page_over_usb", "menu_power_off",
 )  # fmt: skip
-# Open findings the guide already announces: they stay visible as GAP.
-KNOWN_GAPS = ("containers_preloaded", "thermoctl_service")
 
 
 def sh(*command: str | Path, input: bytes | None = None, cwd: Path | None = None) -> str:
@@ -311,9 +309,9 @@ def stage(name: str, release: str, work: Path, minutes: int) -> list[dict[str, o
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release", default="v0.5.0", help="release the guide downloads")
+    parser.add_argument("--release", default="v0.12.0", help="release the guide downloads")
     parser.add_argument("--work", required=True, help="scratch directory, about 20 GB")
-    parser.add_argument("--minutes", type=int, default=40, help="limit for the gateway boots")
+    parser.add_argument("--minutes", type=int, default=90, help="limit for the gateway boots")
     parser.add_argument("--stage", choices=STAGES, help="run one step only (default: all)")
     args = parser.parse_args(argv)
     work = Path(args.work).resolve() / args.release
@@ -331,7 +329,6 @@ def main(argv: list[str] | None = None) -> int:
     lines, ok = firmware.report(
         [row for row in rows if row["check"] != "guest_done"],
         required=("flash", "cm5_usb_peripheral", *REQUIRED, "fleet_device_online"),
-        known_gaps=KNOWN_GAPS,
     )
     (work / "report.txt").write_text(f"release {args.release}\n" + "\n".join(lines) + "\n")
     print((work / "report.txt").read_text())  # noqa: T201
