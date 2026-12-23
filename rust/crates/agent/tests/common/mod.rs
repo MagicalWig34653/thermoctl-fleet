@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod docker;
 pub mod tls;
 
 use std::path::{Path, PathBuf};

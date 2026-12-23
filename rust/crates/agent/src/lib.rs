@@ -8,6 +8,7 @@
 pub mod log;
 pub mod age_identity;
 pub mod commands;
+pub mod docker;
 pub mod encryption;
 pub mod endpoints;
 pub mod gateway_config;
@@ -19,6 +20,7 @@ pub mod reauth_backoff;
 pub mod registration;
 pub mod safe_io;
 pub mod sources;
+pub mod state;
 pub mod storage_wear;
 pub mod sync;
 pub mod thermoctl_reader;

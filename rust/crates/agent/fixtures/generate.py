@@ -12,7 +12,7 @@ import json
 import random
 import sys
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -26,6 +26,7 @@ from agent import (  # noqa: E402
     commands_channel,
     gateway_config,
     heartbeat_sender,
+    loop,
     log_filter,
     loop,
     reauth_backoff,
@@ -34,7 +35,7 @@ from agent import (  # noqa: E402
     storage_wear,
     thermoctl_reader,
 )
-from protocol.desired_state import Z2mExternalConfig  # noqa: E402
+from protocol.desired_state import DesiredStateEvent, Z2mExternalConfig  # noqa: E402
 from protocol.heartbeat import Heartbeat  # noqa: E402
 
 
@@ -404,6 +405,43 @@ def command_event_cases() -> list:
     return cases
 
 
+def state_file_cases() -> list:
+    """The bytes Python writes into its state files."""
+    digest = "sha256:" + "ab" * 32
+    service = {"image": "ghcr.io/x/y", "version": "1.0 \u00e4", "digest": digest}
+    event = {"desired_state": {
+        "revision": 7,
+        "services": dict.fromkeys(("thermoctl", "zigbee2mqtt", "mosquitto", "agent"), service),
+        "window": {"from_": "10:00", "until": "16:30:05", "not_below_outdoor_temp_c": -5},
+        "z2m_external": None}, "pilot_mode": True}
+    gateway = {"host": "broker.lan", "port": 8883, "tls": True, "devices": ["K\u00fcche"]}
+    cases = []
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "file"
+        for z2m in (None, gateway):
+            event["desired_state"]["z2m_external"] = z2m
+            loop._save_held_desired_state(path, DesiredStateEvent.model_validate(event))
+            cases.append({"kind": "held", "file": path.read_text(encoding="utf-8")})
+        loop._save_failed_rollback(path, loop._FailedRollback(7, "mosquitto", digest))
+        cases.append({"kind": "rollback", "revision": 7, "service": "mosquitto",
+                      "digest": digest, "file": path.read_text()})
+        for since in (1766484000.0, 1766484000.123456, 0.1):
+            loop._save_pending_swap(path, loop.PendingSwap("thermoctl", digest, digest, since))
+            cases.append({"kind": "swap", "since": since, "digest": digest,
+                          "file": path.read_text()})
+    now = datetime(2026, 12, 23, 11, 0, 0, 5, tzinfo=timezone(timedelta(hours=1)))
+    for apartment in ("flat-1", 'a "quoted" \u00e4\n\x7f\x01 flat'):
+        for watchdog in (None, ("sha256:aa", "sha256:bb")):
+            with tempfile.TemporaryDirectory() as directory:
+                state = Path(directory) / "state.env"
+                if watchdog:
+                    state.write_text(f"desired={watchdog[0]}\nproven={watchdog[1]}\n")
+                payload = loop._build_device_config_snapshot(apartment, "0.1.0-dev", now, state)
+            cases.append({"kind": "device_config", "apartment": apartment,
+                          "watchdog": watchdog, "file": payload.decode("utf-8")})
+    return cases
+
+
 if __name__ == "__main__":
     write("log_filter.json", log_cases())
     write("sources.json", source_cases())
@@ -413,6 +451,7 @@ if __name__ == "__main__":
     write("retry_after.json", retry_after_cases())
     write("tokens.json", token_cases())
     write("backoff.json", backoff_cases())
+    write("state_files.json", state_file_cases())
     write("sse.json", sse_cases())
     write("command_events.json", command_event_cases())
     write("storage.json", storage_cases())

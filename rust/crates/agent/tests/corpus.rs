@@ -6,8 +6,8 @@ use std::path::Path;
 
 use common::TempDir;
 use fleet_agent::{
-    commands, gateway_config, log_filter, pytext, registration, sources, storage_wear,
-    thermoctl_reader,
+    commands, docker, gateway_config, log_filter, pytext, registration, sources, state,
+    storage_wear, thermoctl_reader,
 };
 use fleet_protocol::Z2mExternalConfig;
 use serde_json::Value;
@@ -241,5 +241,73 @@ fn command_events_are_classified_like_python() {
         assert_eq!(rejected, case["rejected"].as_bool().unwrap(), "{case}");
         assert_eq!(id.as_deref(), case["id"].as_str(), "{case}");
         assert_eq!(command, case["command"], "{case}");
+    }
+}
+
+#[test]
+fn state_files_are_written_byte_for_byte_as_python_writes_them() {
+    for case in load("state_files.json") {
+        let file = text(&case["file"]);
+        let directory = TempDir::new();
+        let path = directory.path().join("file");
+        let written = || std::fs::read_to_string(&path).unwrap();
+        match text(&case["kind"]) {
+            "held" => {
+                let event: fleet_protocol::DesiredStateEvent = serde_json::from_str(file).unwrap();
+                state::save_held_desired_state(&path, &event).unwrap();
+                assert_eq!(written(), file);
+                assert_eq!(state::load_held_desired_state(&path), Some(event));
+            }
+            "rollback" => {
+                let record = state::FailedRollback {
+                    revision: case["revision"].as_u64().unwrap(),
+                    service: text(&case["service"]).into(),
+                    digest: text(&case["digest"]).into(),
+                };
+                state::save_failed_rollback(&path, Some(&record)).unwrap();
+                assert_eq!(written(), file);
+                assert_eq!(state::load_failed_rollback(&path), Some(record));
+            }
+            "swap" => {
+                let swap = state::PendingSwap {
+                    service: "thermoctl".into(),
+                    previous_digest: text(&case["digest"]).into(),
+                    new_digest: text(&case["digest"]).into(),
+                    since: case["since"].as_f64().unwrap(),
+                };
+                state::save_pending_swap(&path, Some(&swap)).unwrap();
+                assert_eq!(written(), file);
+                assert_eq!(state::load_pending_swap(&path).unwrap(), Some(swap));
+            }
+            "device_config" => {
+                if let Some(pair) = case["watchdog"].as_array() {
+                    let content =
+                        format!("desired={}\nproven={}\n", text(&pair[0]), text(&pair[1]));
+                    std::fs::write(&path, content).unwrap();
+                }
+                let now: jiff::Timestamp = "2026-12-23T10:00:00.000005Z".parse().unwrap();
+                let bytes = state::device_config_snapshot(
+                    text(&case["apartment"]),
+                    "0.1.0-dev",
+                    now,
+                    Some(&path),
+                );
+                assert_eq!(String::from_utf8(bytes).unwrap(), file);
+            }
+            other => panic!("{other}"),
+        }
+    }
+}
+
+#[test]
+fn engine_log_streams_are_split_like_python_does() {
+    for case in load("demux.json") {
+        let keys: Vec<&String> = case.as_object().unwrap().keys().collect();
+        let raw = unhex(text(&case["raw"]));
+        assert_eq!(
+            docker::demultiplex(&raw),
+            texts(&case["lines"]),
+            "{keys:?} {case}"
+        );
     }
 }

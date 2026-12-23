@@ -1,6 +1,8 @@
 //! The few places where Python's reading of text differs from Rust's and the
 //! difference would show on disk or in what leaves the device.
 
+use std::io::{self, Write};
+
 use std::sync::LazyLock;
 
 use jiff::Timestamp;
@@ -114,4 +116,48 @@ pub fn isoformat(at: Timestamp) -> String {
         time.minute(),
         time.second()
     )
+}
+
+/// `repr(text)` as far as a log line needs it: quoted, on one line.
+pub fn repr(text: &str) -> String {
+    let mut out = String::from("'");
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+struct Spaced;
+
+impl serde_json::ser::Formatter for Spaced {
+    fn begin_array_value<W: ?Sized + Write>(&mut self, out: &mut W, first: bool) -> io::Result<()> {
+        if first { Ok(()) } else { out.write_all(b", ") }
+    }
+
+    fn begin_object_key<W: ?Sized + Write>(&mut self, out: &mut W, first: bool) -> io::Result<()> {
+        if first { Ok(()) } else { out.write_all(b", ") }
+    }
+
+    fn begin_object_value<W: ?Sized + Write>(&mut self, out: &mut W) -> io::Result<()> {
+        out.write_all(b": ")
+    }
+}
+
+/// `json.dumps(value, ensure_ascii=False)` with its default separators; the
+/// order of keys is the order in which `value` serializes them.
+pub fn json_dumps<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Result<String> {
+    let mut out = Vec::new();
+    value.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut out, Spaced,
+    ))?;
+    Ok(String::from_utf8_lossy(&out).into_owned())
 }
