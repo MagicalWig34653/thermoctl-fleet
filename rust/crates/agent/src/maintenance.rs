@@ -928,7 +928,11 @@ pub fn run_shell(socket: &Path, command: &str, timeout_s: u64) -> std::io::Resul
         if remaining.is_zero() {
             break;
         }
-        connection.set_read_timeout(Some(remaining))?;
+        // macOS refuses the option once the peer has closed; then `read` cannot block either.
+        match connection.set_read_timeout(Some(remaining)) {
+            Err(error) if error.kind() != std::io::ErrorKind::InvalidInput => return Err(error),
+            _ => {}
+        }
         match connection.read(&mut chunk) {
             Ok(0) => {
                 ended = true;
