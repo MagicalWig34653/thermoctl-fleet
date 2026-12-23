@@ -140,14 +140,13 @@ def test_rotation_recovery_end_to_end_over_real_tls(tmp_path: Path, db_url: str)
     try:
         _make_apartment_and_device(landlord_storage)
 
-        with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+        with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
             raw_code = landlord_storage.prepare_device(
                 DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
             )
             registration_file = tmp_path / "agent-registration.json"
             registration_file.write_text(
                 f'{{"fleet_address": "{base_url}", '
-                f'"certificate_fingerprint": "{fingerprint}", '
                 f'"registration_code": "{raw_code}"}}',
                 encoding="utf-8",
             )
@@ -195,7 +194,7 @@ def test_rotation_recovery_end_to_end_over_real_tls(tmp_path: Path, db_url: str)
 
             from agent.transport import build_client
 
-            with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+            with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
                 # Old token: no longer works at all.
                 stale = client.get(
                     "/v1/commands", headers={"Authorization": f"Bearer {old_token}"}

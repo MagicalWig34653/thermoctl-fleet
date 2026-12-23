@@ -42,6 +42,19 @@ if ! [[ "$THERMOCTL_AGENT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   exit 2
 fi
 
+# Both containers ship in the image (image/common/save-images.sh wrote them);
+# a gateway without them never appears in Fleet.
+for name in thermoctl-agent thermoctl; do
+  if [ ! -s "files/images/$name.tar" ]; then
+    echo "00-run.sh: missing container archive files/images/$name.tar" >&2
+    exit 2
+  fi
+done
+
+install -d -m 0755 "${ROOTFS_DIR}/usr/local/share/thermoctl/images"
+cp files/images/thermoctl-agent.tar files/images/thermoctl.tar \
+  "${ROOTFS_DIR}/usr/local/share/thermoctl/images/"
+
 install -d "${ROOTFS_DIR}/opt/thermoctl-fleet"
 cp -r files/thermoctl-fleet/image "${ROOTFS_DIR}/opt/thermoctl-fleet/image"
 cp -r files/thermoctl-fleet/watchdog "${ROOTFS_DIR}/opt/thermoctl-fleet/watchdog"

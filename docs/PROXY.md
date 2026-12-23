@@ -14,7 +14,7 @@ Proxy-Adresse (das ingress-Subnetz von Docker) selbst ein und listet am Ende, wa
 | `X-Forwarded-Proto: https` und `X-Forwarded-For` mit der echten Client-Adresse setzen, vom Client mitgeschickte Werte ersetzen | Fleet erkennt daran bekannte Netze und sperrt falsche Anfragen aus |
 | Pufferung für `/v1/commands` ausschalten | Das ist der SSE-Strom zu den Basisstationen; gepuffert kommen Befehle nie an |
 | Lese-Timeout für `/v1/commands` länger als das Ping-Intervall (mindestens 120 s, besser 1 h) | Sonst bricht der Proxy die offene Verbindung ab |
-| Zertifikat, dem die Basisstationen trauen: sein Fingerabdruck steht in `FLEET_CERT_FINGERPRINT` | Basisstationen prüfen Fleet am Fingerabdruck |
+| Gültiges Zertifikat einer öffentlichen Stelle (z. B. Let’s Encrypt) für genau diesen Namen, automatisch erneuert | Basisstationen prüfen Aussteller, Name und Laufzeit wie ein Browser; ein erneuertes Zertifikat nehmen sie ohne Handgriff an |
 
 ## Zoraxy
 
@@ -29,8 +29,8 @@ Stand: nach der Beschreibung der Oberfläche, nicht an Ihrer Version geprüft; M
    und Pufferung/Kompression für diese Regel ausschalten, sofern Ihre Zoraxy-Version die Einstellung hat
    (an einem laufenden Zoraxy nicht nachgeprüft: die Namen der Felder können abweichen; bei nginx und Caddy
    unten sind die Zeilen geprüft). Gilt für die ganze Regel; `/v1/commands` ist der Pfad, der es braucht.
-5. Prüfen: `curl -i https://fleet.example.org/healthz` liefert `200`. Danach in `setup.sh` die Adresse
-   eintragen (`deploy/swarm/settings.sh`) und den Fingerabdruck übernehmen (`setup.sh` liest ihn vom Zertifikat).
+5. Prüfen: `curl -i https://fleet.example.org/healthz` liefert `200`. Danach die Adresse
+   eintragen (`deploy/swarm/settings.sh`).
 
 ## nginx
 

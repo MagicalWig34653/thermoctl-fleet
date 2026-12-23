@@ -1,6 +1,6 @@
 {
-"source_digest":"d4f52e6c61cadc9040b7d734136d4011e26289cb2b832ac8755e6bd881fce5c4",
-"constants":{"PROTOCOL_VERSION":17},
+"source_digest":"e71d1825d37febbf5a334db82fd72c28330fbc7f24a486a2e0e015757d1e11bd",
+"constants":{"PROTOCOL_VERSION":18},
 "enums":{},
 "functions":{},
 "models":{

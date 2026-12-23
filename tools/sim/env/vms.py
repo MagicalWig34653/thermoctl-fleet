@@ -60,7 +60,6 @@ REGISTER_CONTAINER = "thermoctl-agent-register"
 STACK_UNIT = "thermoctl-sim-stack.service"
 VM_STATE_DIRNAME = "vm"  # <state>/vm/<apartment>/agent-registration.json (0600)
 CREATED_MARKER = "vms-created.json"  # <state>/vms-created.json: the VMs this sim created
-_FINGERPRINT = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 class Runner(Protocol):
@@ -137,17 +136,14 @@ def delete_argv(apartment: str) -> list[str]:
     return ["limactl", "delete", "--force", vm_name(apartment)]
 
 
-def stack_env(apartment: str, fingerprint: str, faketime_lib: str) -> str:
+def stack_env(apartment: str, faketime_lib: str) -> str:
     """Content of `/opt/thermoctl-sim/stack.env` (compose variables of the VM)."""
     check_apartment(apartment)
-    if not _FINGERPRINT.fullmatch(fingerprint):
-        raise ValueError("fingerprint must be sha256:<64 hex>")
     if not re.fullmatch(r"/[A-Za-z0-9_./+-]+libfaketime\.so\.1", faketime_lib):
         raise ValueError(f"unexpected libfaketime path {faketime_lib!r}")
     return (
         f"SIM_APARTMENT={apartment}\n"
         f"SIM_FLEET_URL=https://{VM_HOST}:{TLS_PORT}\n"
-        f"SIM_FINGERPRINT={fingerprint}\n"
         f"SIM_FAKETIME_LIB={faketime_lib}\n"
     )
 
@@ -257,7 +253,6 @@ def write_vm_registration(directory: Path, apartment: str, material: TlsMaterial
     write_registration_file(
         target,
         fleet_address=f"https://{VM_HOST}:{TLS_PORT}",
-        certificate_fingerprint=material.fingerprint,
         registration_code=code,
     )
     return target
@@ -334,7 +329,7 @@ def sync_assets(
     write the registration file (the one-time code) to the boot partition stand-in."""
     registration = write_vm_registration(directory, apartment, material)
     env_file = directory / VM_STATE_DIRNAME / apartment / "stack.env"
-    env_file.write_text(stack_env(apartment, material.fingerprint, faketime_lib), encoding="ascii")
+    env_file.write_text(stack_env(apartment, faketime_lib), encoding="ascii")
     name = vm_name(apartment)
     run(["limactl", "copy", str(registration), f"{name}:/tmp/agent-registration.json"])
     run(["limactl", "copy", str(env_file), f"{name}:/tmp/stack.env"])

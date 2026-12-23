@@ -5,7 +5,8 @@
 [Unit]
 Description=thermoctl heating control (container)
 Requires=docker.service
-After=docker.service
+Wants=thermoctl-preload.service
+After=docker.service thermoctl-preload.service
 
 [Service]
 Type=oneshot

@@ -79,8 +79,8 @@ def test_the_landlords_setting_reaches_the_gateway_container(
         APARTMENT, _state(config), ui_username="landlord", reason="z2m", now=datetime.now(UTC)
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             gen = receive_commands(client, tmp_path / "last-event-id")
             try:

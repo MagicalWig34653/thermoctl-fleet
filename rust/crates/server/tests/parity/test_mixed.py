@@ -104,7 +104,7 @@ def test_python_agent_against_rust_then_python_server(tmp_path: Path) -> None:
     )
     code = storage.prepare_device("gateway", ui_username="ui", confirmed_reset=True, now=now)
 
-    ca, cert, key, fingerprint = write_tls_files(tmp_path / "tls", "", "127.0.0.1")
+    ca, cert, key = write_tls_files(tmp_path / "tls", "", "127.0.0.1")
     rust = harness.Server("rust", url, tmp_path / "server", {})
     python = harness.Server("python", url, tmp_path / "server", {})
     data_dir = tmp_path / "agent"
@@ -118,7 +118,6 @@ def test_python_agent_against_rust_then_python_server(tmp_path: Path) -> None:
         registration_file = tmp_path / "agent-registration.json"
         registration_file.write_text(json.dumps({
             "fleet_address": address, "registration_code": code,
-            "certificate_fingerprint": fingerprint,
         }))
 
         def landlord_confirms(_seconds: float) -> None:
@@ -130,7 +129,7 @@ def test_python_agent_against_rust_then_python_server(tmp_path: Path) -> None:
             )
 
         def client(token: str) -> httpx.Client:
-            made = build_client(address, fingerprint, ca_file=ca)
+            made = build_client(address, ca_file=ca)
             made.headers["Authorization"] = f"Bearer {token}"
             return made
 

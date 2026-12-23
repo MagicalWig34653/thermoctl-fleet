@@ -38,7 +38,6 @@ _PROPERTIES: tuple[tuple[str, str, tuple[tuple[str, str], ...]], ...] = (
     ),
 )
 # Placeholder: the sim fleet speaks plain http on loopback, so there is no certificate.
-NO_TLS_FINGERPRINT = "none-sim-plain-http"
 
 
 @dataclass(frozen=True)
@@ -134,7 +133,6 @@ def seed_fleet(
             write_registration_file(
                 target,
                 fleet_address=fleet_address,
-                certificate_fingerprint=NO_TLS_FINGERPRINT,
                 registration_code=codes[apt],
             )
     # Written last and atomically: its existence is the "seeded" marker.

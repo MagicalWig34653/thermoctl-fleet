@@ -5,7 +5,7 @@ back. Written before the implementation.
 Two layers:
 
 * the switching rules, against a fake clock and a fake probe (no network);
-* the real thing: two real TLS servers (`tests.tls_support`), real pins, the
+* the real thing: two real TLS servers (`tests.tls_support`), the
   real failover transport -- including the security guarantee that a fallback
   presenting the wrong certificate never receives a single request byte.
 """
@@ -24,16 +24,13 @@ from agent.endpoints import (
     PathConfig,
     PathRole,
 )
-from agent.transport import InvalidCertificateFingerprint, InvalidFleetAddress
+from agent.transport import InvalidFleetAddress
 from protocol.heartbeat import FleetPath, FleetPathReport, PathState
 from protocol.registration import AgentRegistrationFile
 from tests.tls_support import run_recording_tls_server
 
-PIN_A = "sha256:" + "ab" * 32
-PIN_B = "sha256:" + "cd" * 32
-
-PRIMARY = PathConfig("https://main.example.org", PIN_A)
-FALLBACK = PathConfig("https://spare.example.net", PIN_B)
+PRIMARY = PathConfig("https://main.example.org")
+FALLBACK = PathConfig("https://spare.example.net")
 
 
 class FakeClock:
@@ -81,26 +78,19 @@ def _fail(connection: FleetConnection, role: PathRole, times: int) -> None:
 
 def test_a_fallback_over_plain_http_is_refused_at_construction() -> None:
     with pytest.raises(InvalidFleetAddress):
-        FleetConnection(PRIMARY, PathConfig("http://spare.example.net", PIN_B))
-
-
-def test_a_malformed_fallback_pin_is_refused_at_construction() -> None:
-    with pytest.raises(InvalidCertificateFingerprint):
-        FleetConnection(PRIMARY, PathConfig("https://spare.example.net", "sha256:00"))
+        FleetConnection(PRIMARY, PathConfig("http://spare.example.net"))
 
 
 def test_a_fallback_on_the_primary_host_is_refused_at_construction() -> None:
     with pytest.raises(InvalidFleetAddress):
-        FleetConnection(PRIMARY, PathConfig("https://MAIN.example.org:8443", PIN_B))
+        FleetConnection(PRIMARY, PathConfig("https://MAIN.example.org:8443"))
 
 
 def test_from_registration_file_reads_both_paths() -> None:
     config = AgentRegistrationFile(
         fleet_address=PRIMARY.address,
-        certificate_fingerprint=PIN_A,
         registration_code="code",
         fallback_fleet_address=FALLBACK.address,
-        fallback_certificate_fingerprint=PIN_B,
     )
     connection = FleetConnection.from_registration(config)
     assert connection.report().fallback is PathState.UNKNOWN
@@ -109,7 +99,6 @@ def test_from_registration_file_reads_both_paths() -> None:
 def test_from_registration_file_without_fallback_has_a_single_path() -> None:
     config = AgentRegistrationFile(
         fleet_address=PRIMARY.address,
-        certificate_fingerprint=PIN_A,
         registration_code="code",
     )
     assert FleetConnection.from_registration(config).report().fallback is None
@@ -337,21 +326,15 @@ def _localhost(url: str) -> str:
 
 
 def _real_connection(
-    primary: tuple[str, str, str],
-    fallback: tuple[str, str, str],
+    primary: tuple[str, str],
+    fallback: tuple[str, str],
     clock: FakeClock,
-    *,
-    fallback_pin: str | None = None,
 ) -> FleetConnection:
-    primary_url, primary_ca, primary_pin = primary
-    fallback_url, fallback_ca, real_fallback_pin = fallback
+    primary_url, primary_ca = primary
+    fallback_url, fallback_ca = fallback
     return FleetConnection(
-        PathConfig(primary_url, primary_pin, ca_file=primary_ca),
-        PathConfig(
-            _localhost(fallback_url),
-            fallback_pin or real_fallback_pin,
-            ca_file=fallback_ca,
-        ),
+        PathConfig(primary_url, ca_file=primary_ca),
+        PathConfig(_localhost(fallback_url), ca_file=fallback_ca),
         clock=clock,
     )
 
@@ -375,20 +358,20 @@ def test_requests_use_the_primary_while_it_works(tmp_path: Path) -> None:
         assert connection.active is PathRole.PRIMARY
 
 
-def test_unreachable_primary_switches_to_the_fallback_with_pin_token_and_path(
+def test_unreachable_primary_switches_to_the_fallback_with_token_and_path(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "p").mkdir()
     (tmp_path / "f").mkdir()
-    # Primary is a pinned address nobody listens on (a closed port).
+    # Primary is an address nobody listens on (a closed port).
     with run_recording_tls_server(tmp_path / "p", status_code=200) as (*primary, _p_seen):
-        primary_url, primary_ca, primary_pin = primary
+        primary_url, primary_ca = primary
     with run_recording_tls_server(tmp_path / "f", common_name="localhost", status_code=200) as (
         *fallback,
         f_seen,
     ):
         connection = _real_connection(
-            (primary_url, primary_ca, primary_pin),
+            (primary_url, primary_ca),
             tuple(fallback),  # type: ignore[arg-type]
             FakeClock(),
         )
@@ -409,26 +392,25 @@ def test_unreachable_primary_switches_to_the_fallback_with_pin_token_and_path(
         assert delivered[0]["Host"].startswith("localhost:")  # not the primary's host
 
 
-def test_a_wrong_pin_on_the_fallback_means_it_is_never_used_and_never_sees_a_byte(
+def test_a_refused_certificate_on_the_fallback_means_it_is_never_used_and_never_sees_a_byte(
     tmp_path: Path,
 ) -> None:
     """Equally strict on both paths (card B307C101): the fallback gets no
-    shortcut. A fallback presenting a certificate other than its pin is not
+    shortcut. A fallback whose certificate no trusted issuer signed is not
     switched to, and no request -- probe or bearer token -- is delivered."""
 
     (tmp_path / "p").mkdir()
     (tmp_path / "f").mkdir()
     with run_recording_tls_server(tmp_path / "p", status_code=200) as (*primary, _p_seen):
-        primary_url, primary_ca, primary_pin = primary
+        primary_url, primary_ca = primary
     with run_recording_tls_server(tmp_path / "f", common_name="localhost", status_code=200) as (
         *fallback,
         f_seen,
     ):
         connection = _real_connection(
-            (primary_url, primary_ca, primary_pin),
-            tuple(fallback),  # type: ignore[arg-type]
+            (primary_url, primary_ca),
+            (fallback[0], primary_ca),  # not the issuer of the fallback's certificate
             FakeClock(),
-            fallback_pin="sha256:" + "0" * 64,
         )
         with connection.client() as client:
             client.headers["Authorization"] = "Bearer secret-token"
@@ -530,13 +512,13 @@ def test_every_client_shares_the_one_switching_state(tmp_path: Path) -> None:
     (tmp_path / "p").mkdir()
     (tmp_path / "f").mkdir()
     with run_recording_tls_server(tmp_path / "p", status_code=200) as (*primary, _p_seen):
-        primary_url, primary_ca, primary_pin = primary
+        primary_url, primary_ca = primary
     with run_recording_tls_server(tmp_path / "f", common_name="localhost", status_code=200) as (
         *fallback,
         f_seen,
     ):
         connection = _real_connection(
-            (primary_url, primary_ca, primary_pin),
+            (primary_url, primary_ca),
             tuple(fallback),  # type: ignore[arg-type]
             FakeClock(),
         )
@@ -549,18 +531,18 @@ def test_every_client_shares_the_one_switching_state(tmp_path: Path) -> None:
 
 
 def test_the_default_probe_never_relaxes_verification(tmp_path: Path) -> None:
-    """The probe goes through `build_client` -- an untrusted CA is refused
-    even with a matching pin, like for every other request."""
+    """The probe goes through `build_client` -- an untrusted CA is refused,
+    like for every other request."""
 
     (tmp_path / "f").mkdir()
     with run_recording_tls_server(tmp_path / "f", common_name="localhost", status_code=200) as (
         *fallback,
         f_seen,
     ):
-        url, _ca, pin = fallback
+        url, _ca = fallback
         connection = FleetConnection(
             PRIMARY,
-            PathConfig(_localhost(url), pin),  # no ca_file: system trust store
+            PathConfig(_localhost(url)),  # no ca_file: system trust store
             clock=FakeClock(),
         )
         connection.maintenance()
@@ -574,8 +556,8 @@ def test_the_default_probe_never_relaxes_verification(tmp_path: Path) -> None:
 def test_a_fallback_with_another_path_prefix_is_refused_at_construction() -> None:
     with pytest.raises(InvalidFleetAddress):
         FleetConnection(
-            PathConfig("https://main.example.org/api", PIN_A),
-            PathConfig("https://spare.example.net/other", PIN_B),
+            PathConfig("https://main.example.org/api"),
+            PathConfig("https://spare.example.net/other"),
         )
 
 

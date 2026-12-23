@@ -18,7 +18,7 @@
 {% endif %}
 
 {% if rows %}
-<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Sie lesen ihn an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“ (Punkt 5) und dann Punkt 1 wählen. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
+<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Sie lesen ihn an der Basisstation ab: per USB-C-Kabel am Computer (oder mit Bildschirm und Tastatur), im Konsolenmenü „View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4) wählen. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
 {% for row in rows %}
 {% set kept = submitted if submitted.device_id == row.device_id else {} %}
 <article class="inventory-property panel">

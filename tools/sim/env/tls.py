@@ -1,7 +1,7 @@
 """TLS material for the VM base stations: a throw-away CA plus leaf, kept under `<state>/tls/`.
 
-The real agent only talks https with a pinned fingerprint and ordinary certificate
-verification (`agent.transport`). The fleet of the simulation speaks plain http on loopback,
+The real agent only talks https with certificate verification
+(`agent.transport`). The fleet of the simulation speaks plain http on loopback,
 so a small TLS terminator (`tls_proxy`) stands in front of it for the two VMs.
 
 Built by `tools.test_tls.generate_ca_and_leaf`, with ONE difference from the other users:
@@ -31,7 +31,6 @@ class TlsMaterial:
     cert_file: Path
     key_file: Path
     ca_file: Path
-    fingerprint: str
 
 
 def _write_private(path: Path, data: bytes) -> None:
@@ -42,8 +41,7 @@ def _write_private(path: Path, data: bytes) -> None:
 
 
 def ensure_tls(state_dir: Path) -> TlsMaterial:
-    """Create `<state>/tls/{cert,key,ca}.pem` (key 0600) once; later calls reuse them, so
-    the fingerprint written into the registration files stays valid."""
+    """Create `<state>/tls/{cert,key,ca}.pem` (key 0600) once; later calls reuse them."""
     directory = state_dir / TLS_DIRNAME
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory.chmod(0o700)
@@ -51,12 +49,8 @@ def ensure_tls(state_dir: Path) -> TlsMaterial:
         cert_file=directory / "cert.pem",
         key_file=directory / "key.pem",
         ca_file=directory / "ca.pem",
-        fingerprint="",
     )
-    fingerprint_file = directory / "cert.fingerprint"
-    if not all(p.is_file() for p in (material.cert_file, material.key_file, material.ca_file)) or (
-        not fingerprint_file.is_file()
-    ):
+    if not all(p.is_file() for p in (material.cert_file, material.key_file, material.ca_file)):
         bundle = generate_ca_and_leaf(
             [COMMON_NAME],
             not_before=VALID_FROM,
@@ -65,10 +59,4 @@ def ensure_tls(state_dir: Path) -> TlsMaterial:
         _write_private(material.key_file, bundle.key_pem)
         material.cert_file.write_bytes(bundle.cert_pem)
         material.ca_file.write_bytes(bundle.ca_pem)
-        fingerprint_file.write_text(bundle.fingerprint + "\n", encoding="ascii")
-    return TlsMaterial(
-        cert_file=material.cert_file,
-        key_file=material.key_file,
-        ca_file=material.ca_file,
-        fingerprint=fingerprint_file.read_text(encoding="ascii").strip(),
-    )
+    return material

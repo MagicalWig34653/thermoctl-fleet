@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# First boot: register this base station with Fleet (thermoctl-register).
+# Retries with growing pauses while the network or Fleet is missing.
+[Unit]
+Description=thermoctl registration with Fleet
+Requires=docker.service
+Wants=network-online.target thermoctl-preload.service
+After=docker.service thermoctl-preload.service network-online.target
+RequiresMountsFor=/boot/firmware
+ConditionPathExists=/boot/firmware/agent-registration.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/thermoctl-register
+Restart=on-failure
+RestartSec=15
+RestartSteps=5
+RestartMaxDelaySec=300
+
+[Install]
+WantedBy=multi-user.target
