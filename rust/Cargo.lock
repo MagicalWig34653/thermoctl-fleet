@@ -53,6 +53,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fleet-leds"
+version = "0.1.0"
+
+[[package]]
 name = "fleet-protocol"
 version = "0.1.0"
 dependencies = [
