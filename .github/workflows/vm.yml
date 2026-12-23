@@ -1,0 +1,54 @@
+name: vm-first-boot
+on:
+  push:
+    branches: ["tmp/e66885d2-vm"]
+permissions:
+  contents: read
+  actions: read
+  packages: read
+jobs:
+  first-boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      IMAGE_RUN: "51370115330"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq e2fsprogs mtools udisks2 xz-utils "linux-modules-extra-$(uname -r)"
+          pip install -q -e '.[dev,agent,fleet]'
+          python -m playwright install --with-deps chromium
+      - name: QEMU with raspi4b
+        run: |
+          printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends qemu-system-arm\n' | docker build -q -t e2e-qemu -
+          mkdir -p shim
+          printf '#!/bin/sh\nexec docker run --rm -i --init --network host -v "%s:%s" e2e-qemu qemu-system-aarch64 "$@"\n' "$PWD" "$PWD" > shim/qemu-system-aarch64
+          chmod +x shim/qemu-system-aarch64
+          echo "$PWD/shim" >> "$GITHUB_PATH"
+      - name: Wait for the image build and download it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/$IMAGE_RUN/artifacts" --jq '.artifacts[].name' | grep -qx thermoctl-base-station-pi; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$IMAGE_RUN/jobs" --jq '.jobs[]|select(.name=="build-pi-image")|.conclusion')
+            [ "$state" != failure ] || exit 1
+            sleep 60
+          done
+          gh run download "$IMAGE_RUN" -n thermoctl-base-station-pi -D img
+          ls -l img
+      - name: First boot until online in Fleet
+        run: python -m tools.cm5_e2e.online --image "$(ls img/*lite.img.xz)" --work "$PWD/work" --minutes 80
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: first-boot
+          path: |
+            work/online/report.txt
+            work/online/serial-boot*.log
+            work/online/fleet*.png
+          if-no-files-found: warn
