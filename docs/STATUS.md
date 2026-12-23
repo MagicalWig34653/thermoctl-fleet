@@ -81,6 +81,12 @@ dind-Problem: der Abbruch trifft jeden Swarm, dessen Migration länger als rund 
 `fleet.storage.aware_utc` ersetzt die Kopien in `alarms`, `maintenance`, `ui_format`, `ui_portfolio` und `storage`;
 die tote Konstante `AGE_VENDOR_PACKAGE_NAME` ist entfernt. Verhalten unverändert, nichts Sichtbares.
 
+## 2026-12-23: `flash` prüft wie der Assistent (Karte 678D7B95)
+
+`tools/flash_image.py flash` fragt nur noch ab und bestätigt; geschrieben wird über `core.execute_flash`. Damit
+bricht auch die Kommandozeile bei falscher `SHA256SUMS`, falscher Endung (nicht `.img.xz`) und zu großem Image ab,
+auch mit `--dry-run`. Nur mit ersetzten Aufrufen getestet, nicht an einem Datenträger ausgeführt.
+
 ## 2026-12-21: Flash-Werkzeug mit einem Aufrufweg für alle Systeme (Karte 391008C2)
 
 `tools/flash_image.py` ruft macOS, Linux und Windows nur noch über `_backend()` auf; die Zweige `backend is macos`

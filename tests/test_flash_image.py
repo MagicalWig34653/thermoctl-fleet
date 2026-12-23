@@ -14,7 +14,7 @@ import plistlib
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -473,16 +473,15 @@ def test_main_flash_dry_run_end_to_end_is_read_only(
         returncode=0, stdout=_plist_bytes({"WholeDisks": ["disk4"]}), stderr=b""
     )
     info_result = MagicMock(
-        returncode=0, stdout=_plist_bytes({"MediaName": "Test", "TotalSize": 1000}), stderr=b""
+        returncode=0, stdout=_plist_bytes({"MediaName": "Test", "TotalSize": 100_000}), stderr=b""
     )
-    with patch(
-        "tools.flash.macos.subprocess.run",
-        side_effect=[
-            list_result,
-            info_result,
-            MagicMock(returncode=0, stdout=_plist_bytes({"AllDisksAndPartitions": []})),
-        ],
-    ):
+    listing = [
+        list_result,
+        info_result,
+        MagicMock(returncode=0, stdout=_plist_bytes({"AllDisksAndPartitions": []})),
+    ]
+    # Listed twice: to resolve `--disk`, then again by `execute_flash`.
+    with patch("tools.flash.macos.subprocess.run", side_effect=listing * 2):
         exit_code = main(
             [
                 "flash",
@@ -706,7 +705,7 @@ def test_main_flash_rechecks_before_write_and_readback(tmp_path: Path) -> None:
         patch("tools.flash.macos.flash_image", return_value="digest") as write,
         patch("tools.flash.macos.verify_disk", return_value=True) as verify,
         patch("tools.flash.macos.mount_boot_partition", return_value=tmp_path),
-        patch("tools.flash_image.write_registration_file"),
+        patch("tools.flash.core.write_registration_file"),
     ):
         calls.attach_mock(probe, "probe")
         calls.attach_mock(unmount, "unmount")
@@ -941,13 +940,13 @@ def test_flash_verification_failure_skips_registration_files(tmp_path: Path) -> 
         patch("tools.flash.macos.flash_image", return_value="digest") as write,
         patch("tools.flash.macos.verify_disk", return_value=False) as verify,
         patch("tools.flash.macos.mount_boot_partition") as mount,
-        patch("tools.flash_image.write_registration_file") as registration,
+        patch("tools.flash.core.write_registration_file") as registration,
         patch("tools.flash.macos.subprocess.run") as run,
         patch("tools.flash.macos.subprocess.Popen") as popen,
     ):
         assert main(_flash_args(image_path, "--yes", "--i-know-this-erases-the-disk")) == 1
     write.assert_called_once()
-    verify.assert_called_once_with("/dev/rdisk4", "digest", 5)
+    verify.assert_called_once_with("/dev/rdisk4", "digest", 5, progress=ANY)
     mount.assert_not_called()
     registration.assert_not_called()
     run.assert_not_called()
@@ -1221,8 +1220,8 @@ def test_cli_flash_reaches_macos_only_through_backend(tmp_path: Path) -> None:
     assert code == 0
     assert probe.call_count == 3
     unmount.assert_called_once_with(disk)
-    write.assert_called_once_with(image_path, disk.raw_device)
-    verify.assert_called_once_with(disk.raw_device, "digest", 5)
+    write.assert_called_once_with(image_path, disk.raw_device, progress=ANY)
+    verify.assert_called_once_with(disk.raw_device, "digest", 5, progress=ANY)
     mount.assert_called_once_with(disk.device)
 
 
@@ -1264,3 +1263,28 @@ def test_main_flash_applies_the_wizard_checks_before_writing(
     assert message in capsys.readouterr().err
     backend.unmount_disk.assert_not_called()
     backend.flash_image.assert_not_called()
+
+
+def test_main_flash_allow_large_disk_reaches_the_write(tmp_path: Path) -> None:
+    image_path = tmp_path / "image.img.xz"
+    _write_image(image_path, b"image")
+    disk = replace(_safe_disk(), size_bytes=300_000_000_000)
+    backend = MagicMock()
+    backend.list_removable_disks.return_value = [disk]
+    backend.flash_image.return_value = "digest"
+    backend.mount_boot_partition.return_value = tmp_path
+
+    with patch("tools.flash_image._backend", return_value=backend):
+        code = main(
+            _flash_args(
+                image_path,
+                "--yes",
+                "--i-know-this-erases-the-disk",
+                "--allow-large-disk",
+                "--disk",
+                disk.device,
+            )
+        )
+
+    assert code == 0
+    backend.flash_image.assert_called_once()

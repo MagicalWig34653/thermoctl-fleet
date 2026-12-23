@@ -385,9 +385,11 @@ def execute_flash(
     emergency_key: str = "",
     fallback_fleet_address: str = "",
     fallback_certificate_fingerprint: str = "",
+    allow_large_disk: bool = False,
+    boot_mount_point: Path | None = None,
     dry_run: bool = False,
     progress: Callable[[str, int, int], None] | None = None,
-) -> None:
+) -> Path | None:
     """Execute the same fail-closed sequence for every platform and UI."""
     validate_settings(
         fleet_address,
@@ -401,7 +403,7 @@ def execute_flash(
     )
     if not image_path.is_file() or not image_path.name.endswith(".img.xz"):
         raise FlashError("image must be an existing .img.xz file")
-    if disk.size_bytes > 256_000_000_000:
+    if disk.size_bytes > 256_000_000_000 and not allow_large_disk:
         raise FlashError("disk exceeds 256 GB")
     if disk not in backend.list_removable_disks():
         raise FlashError("disk is no longer eligible")
@@ -412,7 +414,7 @@ def execute_flash(
     if total > disk.size_bytes:
         raise FlashError("image is larger than target disk")
     if dry_run:
-        return
+        return None
     backend.require_write_access()
     backend.validate_disk_identity(disk)
     backend.unmount_disk(disk)
@@ -432,7 +434,7 @@ def execute_flash(
         raise FlashError("verification FAILED: disk does not match image")
     if progress:
         progress("Boot-Dateien", total, total)
-    boot = backend.mount_boot_partition(disk.device)
+    boot = boot_mount_point or backend.mount_boot_partition(disk.device)
     write_registration_file(
         boot,
         fleet_address=fleet_address,
@@ -447,3 +449,4 @@ def execute_flash(
         write_wifi_config(boot, ssid=wifi_ssid, password=wifi_password)
     if emergency_key:
         write_emergency_key(boot, emergency_key)
+    return boot
