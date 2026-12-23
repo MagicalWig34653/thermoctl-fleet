@@ -1,0 +1,14 @@
+//! The gateway agent, ported from the Python `agent/` package: one module per
+//! Python module (`loop.py` is split by concern).
+//!
+//! Behaviour on the wire and on disk is the Python agent's, so that either one
+//! can take over the other's data directory.
+
+#[macro_use]
+pub mod log;
+pub mod gateway_config;
+pub mod log_filter;
+pub mod pytext;
+pub mod registration;
+pub mod safe_io;
+pub mod sources;

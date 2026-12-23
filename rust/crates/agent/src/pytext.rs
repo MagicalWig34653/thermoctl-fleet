@@ -1,0 +1,95 @@
+//! The few places where Python's reading of text differs from Rust's and the
+//! difference would show on disk or in what leaves the device.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+/// `str.isspace()`.
+pub fn is_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
+}
+
+/// `str.strip()`.
+pub fn strip(text: &str) -> &str {
+    text.trim_matches(is_space)
+}
+
+/// `str.rstrip()`.
+pub fn rstrip(text: &str) -> &str {
+    text.trim_end_matches(is_space)
+}
+
+/// `str.splitlines()`.
+pub fn splitlines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if !matches!(
+            c,
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'
+                ..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        ) {
+            continue;
+        }
+        lines.push(&text[start..at]);
+        start = at + c.len_utf8();
+        if c == '\r' && chars.next_if(|&(_, next)| next == '\n').is_some() {
+            start += 1;
+        }
+    }
+    if start < text.len() {
+        lines.push(&text[start..]);
+    }
+    lines
+}
+
+/// Python reads every Unicode decimal digit; each script has them as a run
+/// of ten in order.
+fn ascii_digits(text: &str) -> String {
+    static DIGIT: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\d$").ok());
+    let is_digit = |c: char| {
+        DIGIT
+            .as_ref()
+            .is_some_and(|digit| digit.is_match(c.encode_utf8(&mut [0; 4])))
+    };
+    text.chars()
+        .map(|c| {
+            if c.is_ascii() || !is_digit(c) {
+                return c;
+            }
+            let before = (1..50)
+                .take_while(|&back| char::from_u32(u32::from(c) - back).is_some_and(is_digit))
+                .count();
+            char::from(b'0' + (before % 10) as u8)
+        })
+        .collect()
+}
+
+/// `float(text)`.
+pub fn float(text: &str) -> Option<f64> {
+    let normalized = ascii_digits(strip(text));
+    let text = normalized.as_str();
+    if text.contains('_') {
+        let bytes = text.as_bytes();
+        let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+        let well_placed = (0..bytes.len())
+            .filter(|&at| bytes[at] == b'_')
+            .all(|at| at > 0 && digit(at - 1) && digit(at + 1));
+        return well_placed.then(|| text.replace('_', "").parse().ok())?;
+    }
+    text.parse().ok()
+}
+
+/// `int(text)`.
+pub fn integer(text: &str) -> Option<i64> {
+    let text = strip(text);
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let bytes = digits.as_bytes();
+    let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+    let plain = !bytes.is_empty()
+        && (0..bytes.len())
+            .all(|at| digit(at) || (bytes[at] == b'_' && at > 0 && digit(at - 1) && digit(at + 1)));
+    plain.then(|| text.replace('_', "").parse().ok())?
+}
