@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-23: Wohnungsseite und Liste zeigen dasselbe Schild (Karte 995FADF5)
+
+Bei offener Datenträger- (Verschleiß, Dateisystemfehler, Platz) oder Funk-Aufgabe (auch Batterie) steht auf der
+Wohnungsseite nicht mehr „In Ordnung“, sondern dasselbe Schild wie in der Liste; der Reiter „Überblick“ nennt die
+Aufgabe. Eine Funktion (`apartment_sign` in `fleet/ui_portfolio.py`) für beide. Test:
+`tests/test_ui_apartments_list.py::test_the_apartment_page_shows_the_same_sign_as_the_list`. Offen: die Wohnungsseite
+baut dafür die ganze Aufgabenliste je Aufruf (wie die Liste). Kein Deploy.
+
 ## 2026-12-22: Offene Alarme auf Wohnungsseite, Liste und Aufgaben (Karte B6895EC3, Nachbesserung)
 
 Die Wohnungsseite sagt bei offenem Alarm nie mehr „In Ordnung“, nennt ihn und den nächsten Schritt (auch im Kasten

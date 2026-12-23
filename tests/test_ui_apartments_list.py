@@ -6,6 +6,7 @@ Mirrors `tests/test_ui_house.py`/`tests/test_ui_overview.py`'s own pattern.
 
 from __future__ import annotations
 
+import re
 import secrets
 from collections.abc import Iterator
 from dataclasses import replace
@@ -460,3 +461,64 @@ def test_apartments_list_carries_the_security_headers(
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "no-referrer"
     assert response.headers["Cache-Control"] == "no-store"
+
+
+# -- list and apartment page share one sign (card 995FADF5) ------------------------
+
+_EMMC = {"medium": "emmc"}
+
+
+def _badge_after(html: str, anchor: str) -> tuple[str, str]:
+    """Tone and text of the first badge after `anchor`, nested icon span included."""
+
+    start = html.index('<span class="badge', html.index(anchor))
+    tone_end = html.index('">', start)
+    tone = html[start + len('<span class="badge') : tone_end].strip()
+    depth, pos = 1, tone_end + 2
+    while depth:
+        opening, closing = html.find("<span", pos), html.index("</span>", pos)
+        if 0 <= opening < closing:
+            depth, pos = depth + 1, opening + 5
+        else:
+            depth, pos = depth - 1, closing + 7
+    text = re.sub(r"<[^>]+>", "", html[tone_end + 2 : pos - 7])
+    return tone, " ".join(text.split())
+
+
+@pytest.mark.parametrize(
+    ("update", "title", "tone"),
+    [
+        ({"storage": {**_EMMC, "life_time_a": 10, "life_time_b": 1, "pre_eol": 1}},
+         "Datenträger prüfen", "error"),
+        ({"storage": {**_EMMC, "life_time_a": 8, "life_time_b": 1, "pre_eol": 1}},
+         "Datenträger prüfen", "warn"),
+        ({"storage": {**_EMMC, "life_time_a": 1, "life_time_b": 1, "pre_eol": 1, "fs_errors": 3}},
+         "Datenträger prüfen", "warn"),
+        ({"devices": {"zigbee_bridge": "connected", "silent_devices": 0,
+                      "weakest_battery_percent": 90, "worst_signal_quality": 12}},
+         "Schwacher Funkempfang", "warn"),
+    ],
+    ids=["storage-wear-red", "storage-wear-amber", "file-system-errors", "weak-signal"],
+)
+def test_the_apartment_page_shows_the_same_sign_as_the_list(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int,
+    update: dict[str, object], title: str, tone: str,
+) -> None:
+    """Before: the list showed the open task, the page said "In Ordnung"."""
+
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    now = datetime.now(UTC)
+    heartbeat = _make_heartbeat(APARTMENT_A, sent_at=now, protocol_version=PROTOCOL_VERSION)
+    heartbeat = Heartbeat.model_validate({**heartbeat.model_dump(mode="json"), **update})
+    storage.save_heartbeat(APARTMENT_A, heartbeat, now)
+    (task,) = build_overview(storage, now).inbox  # the heartbeat opens exactly one task
+    _login(client, password, totp_secret)
+
+    in_list = _badge_after(client.get("/ui/apartments").text, 'class="status-cell">')
+    page = client.get(f"/ui/apartments/{APARTMENT_A}?ansicht=ueberblick").text
+    on_page = _badge_after(page, 'class="detail-top"')
+
+    assert in_list == (tone, f"{'!' if tone == 'error' else '◔'} {title}")
+    assert on_page == in_list
+    # The tab "Überblick" names the open task (as the task list does), not only the sign.
+    assert f"<b>{task.title}</b>" in page.split('class="tabs"')[1]

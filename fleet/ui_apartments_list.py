@@ -20,18 +20,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from fleet.alarms import ALARM_TEXTS, AlarmKind
-from fleet.ui_house import STATUS_LABELS, ApartmentTile, status_tone
+from fleet.ui_house import STATUS_LABELS, ApartmentTile
 from fleet.ui_inventory import apartment_href
 from fleet.ui_overview import InboxItem
-from fleet.ui_portfolio import TONE_RANK, task_tone
+from fleet.ui_portfolio import apartment_sign
 
 _STORAGE_FILTER = "storage"
-_DISK_FULL_TITLE = ALARM_TEXTS[AlarmKind.DISK_FULL].title
 _STORAGE_FINDING_TONES = ("warn", "error")
-
-# Task list kinds that have no tile status of their own, so the row names them.
-_ROW_TASK_KINDS = ("storage_wear", "battery", "weak_signal", "open_alarm")
 
 _STATE_FILTER_LABELS: dict[str, str] = {
     **STATUS_LABELS,
@@ -88,30 +83,17 @@ class ApartmentsListView:
 
 
 def _row(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> ApartmentRow:
-    # An open task colours the row like the task list does (card 1C9ECCA2); a
-    # status at least as bad (alarm, fault, outdated) keeps its own words.
-    # `tasks` is in the list's order (red first), so `max` picks the first worst.
-    label, tone = tile.status_label, status_tone(tile.status)
-    open_tasks = [t for t in tasks if t.kind in _ROW_TASK_KINDS]
-    if open_tasks:
-        worst = max(open_tasks, key=lambda t: TONE_RANK[task_tone(t)])
-        if TONE_RANK[task_tone(worst)] > TONE_RANK[tone]:
-            # "✓ In Ordnung" beside a red storage badge contradicted itself
-            # (card 027AE586, B4).
-            # A full disk keeps its alarm name; wear and errors are "check the disk".
-            generic = worst.kind == "storage_wear" and worst.title != _DISK_FULL_TITLE
-            label = "Datenträger prüfen" if generic else worst.title
-            tone = task_tone(worst)
+    sign = apartment_sign(tile.status, tile.status_label, tasks)
     return ApartmentRow(
         apartment_id=tile.apartment_id,
         href=apartment_href(tile.apartment_id),
         label=tile.label,
         status=tile.status,
-        status_label=label,
+        status_label=sign.label,
         property_name=tile.property_name,
         last_contact_text=tile.last_contact_text,
         floor=tile.floor,
-        tone=tone,
+        tone=sign.tone,
         # Same rule as the panel's "veraltet": only while the absence alarm is
         # open, and only for a light that shows values (round 3, B5).
         storage_label=(
