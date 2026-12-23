@@ -429,8 +429,13 @@ impl Check<'_> {
         kind: AlarmKind,
         latest: Option<&AlarmRow>,
     ) -> Result<()> {
-        match latest.filter(|a| a.cleared_at.is_none()) {
-            None => {
+        match latest {
+            Some(alarm) if alarm.cleared_at.is_none() => {
+                if !alarm.raise_notified {
+                    self.notify_raise(alarm).await?;
+                }
+            }
+            _ => {
                 let raised = self
                     .store
                     .raise_alarm(apartment, kind.as_str(), kind.urgency().as_str(), self.now)
@@ -440,8 +445,6 @@ impl Check<'_> {
                     self.notify_raise(&alarm).await?;
                 }
             }
-            Some(alarm) if !alarm.raise_notified => self.notify_raise(alarm).await?,
-            Some(_) => {}
         }
         Ok(())
     }
@@ -550,7 +553,10 @@ pub async fn check_alarms(store: &Store, now: Micros, notifiers: &Notifiers) -> 
     let inactive = store.inactive_apartments().await?;
     let apartments = store.apartment_ids().await?;
     let mut newest = NewestVersions::default();
-    for apartment in apartments.iter().filter(|a| !inactive.contains_key(*a)) {
+    for apartment in &apartments {
+        if inactive.contains_key(apartment) {
+            continue;
+        }
         if let Some(latest) = store.latest_heartbeat(apartment).await? {
             newest.take(&latest.heartbeat);
         }

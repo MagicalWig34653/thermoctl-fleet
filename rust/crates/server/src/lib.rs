@@ -2,13 +2,16 @@
 //! the Python migrations create.
 
 pub mod alarms;
+pub mod api;
 pub mod blobs;
+pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod jobs;
 pub mod notify;
 mod pyjson;
 pub mod rollout;
+pub mod server;
 pub mod settings;
 pub mod store;
 pub mod time;

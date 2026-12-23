@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 use crate::crypto;
+use crate::settings::Env;
 
 #[derive(Debug, Clone)]
 pub struct BlobRoot(pub PathBuf);
@@ -36,9 +37,25 @@ fn below_root(relative: &str) -> io::Result<&Path> {
 }
 
 impl BlobRoot {
+    /// The directory an environment variable names. Unset is accepted here
+    /// and fails at the first use, as on the Python side.
+    pub fn from_env(env: &Env, name: &str) -> Self {
+        Self(env.non_empty(name).map(PathBuf::from).unwrap_or_default())
+    }
+
+    fn path(&self, relative: &str) -> io::Result<PathBuf> {
+        if self.0.as_os_str().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no storage directory is configured",
+            ));
+        }
+        Ok(self.0.join(below_root(relative)?))
+    }
+
     /// `directory` is relative to the root; the file gets a random name.
     pub fn begin(&self, directory: &str, suffix: &str) -> io::Result<PendingUpload> {
-        let directory_path = self.0.join(below_root(directory)?);
+        let directory_path = self.path(directory)?;
         std::fs::create_dir_all(&directory_path)?;
         let id = crypto::hex(&crypto::random_bytes::<16>().map_err(io::Error::other)?);
         let name = format!("{id}.{suffix}");
@@ -57,12 +74,12 @@ impl BlobRoot {
     }
 
     pub fn read(&self, relative: &str) -> io::Result<Vec<u8>> {
-        std::fs::read(self.0.join(below_root(relative)?))
+        std::fs::read(self.path(relative)?)
     }
 
     /// A missing file is fine.
     pub fn delete(&self, relative: &str) -> io::Result<()> {
-        match std::fs::remove_file(self.0.join(below_root(relative)?)) {
+        match std::fs::remove_file(self.path(relative)?) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
