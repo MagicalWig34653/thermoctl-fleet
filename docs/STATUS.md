@@ -8,6 +8,8 @@ festen NCM-Namen ablehnt (Ursache des 13.12.), (b) der erste Start wartet auf de
 (c) Raspberry-Pi-Banner bei SSH. Die Anleitung hat dafür Schritt 6c; ein neues Release fehlt noch. Aus der Liste
 unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. Was nur echte Hardware zeigt:
 `tools/cm5_e2e/README.md`. Kein Deploy.
+Lauf mit dem Abbild aus `image.yml`-Lauf 51353024300 (Branch, 683e2ca): alle Prüfungen PASS, nur die fehlenden
+Container als bekannte Lücke; Flashen, Start, Gadget, SSH, Konsole, Fleet-Meldung.
 
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
