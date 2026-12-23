@@ -8,6 +8,7 @@
 pub mod log;
 pub mod age_identity;
 pub mod backup;
+pub mod cli;
 pub mod commands;
 pub mod docker;
 pub mod encryption;
@@ -22,6 +23,7 @@ pub mod reauth_backoff;
 pub mod reconcile;
 pub mod registration;
 pub mod restore;
+pub mod run;
 pub mod safe_io;
 pub mod sources;
 pub mod state;

@@ -1,0 +1,162 @@
+//! The running agent against a fake fleet: `loop.run` and `_run_agent`.
+
+mod common;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use common::TempDir;
+use common::tls::{Authority, Reply, Seen, Server};
+use fleet_agent::cli::{self, Invocation};
+use fleet_agent::http::Trust;
+use fleet_agent::run::{self, RunError, Settings};
+
+const TOKEN: &str = "agent_flat-1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+fn fleet(
+    directory: &TempDir,
+    handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static,
+) -> (Server, Settings) {
+    let root = directory.path();
+    let authority = Authority::new();
+    let server = Server::start(authority.leaf("127.0.0.1", 2099), handler);
+    let words: Vec<String> = ["run", "--apartment-id", "flat-1"]
+        .map(str::to_owned)
+        .into();
+    let Ok(Invocation::Run(mut settings)) = cli::parse(&words, None) else {
+        panic!("not a run invocation");
+    };
+    std::fs::write(
+        root.join("registration.json"),
+        format!(
+            r#"{{"apartment":"flat-1","fleet_address":"{}","certificate_fingerprint":"{}","registration_code":"code-1234567890","valid_until":"2099-01-01T00:00:00Z","fallback_fleet_address":null}}"#,
+            server.url(),
+            "0".repeat(64),
+        ),
+    )
+    .unwrap();
+    settings.registration_file = root.join("registration.json");
+    settings.data_dir = root.join("data");
+    settings.watchdog_state_path = root.join("state.env");
+    settings.led_status_path = root.join("led.env");
+    settings.health_report_path = root.join("health.env");
+    settings.backup_recipients_file = root.join("recipients");
+    settings.backup_staging_dir = root.join("staging");
+    settings.zigbee_snapshot_path = root.join("zigbee.json");
+    settings.thermoctl_url = "http://127.0.0.1:9".into();
+    settings.thermoctl_db_path = root.join("db");
+    settings.zigbee2mqtt_dir = root.join("z2m");
+    settings.restore_staging_dir = root.join("pending-restore");
+    settings.restore_mover_status_path = root.join("mover.json");
+    settings.trust = Trust::Only(authority.pem.clone());
+    settings.docker_socket = root.join("no-docker.sock");
+    std::fs::create_dir(&settings.data_dir).unwrap();
+    (server, *settings)
+}
+
+fn store_token(settings: &Settings) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = settings.data_dir.join("agent_token");
+    std::fs::write(&path, TOKEN).unwrap();
+    std::fs::set_permissions(path, PermissionsExt::from_mode(0o600)).unwrap();
+}
+
+fn sse(body: &str) -> Reply {
+    Reply {
+        status: 200,
+        headers: vec![("Content-Type".into(), "text/event-stream".into())],
+        body: body.as_bytes().to_vec(),
+    }
+}
+
+#[test]
+fn a_restart_command_ends_the_run_after_its_result() {
+    let directory = TempDir::new();
+    let (server, settings) = fleet(&directory, |seen| match seen.target.as_str() {
+        "/v1/commands" => sse(concat!(
+            "event: command\nid: 1\n",
+            r#"data: {"id":"r1","command":"agent_restart","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#,
+            "\n\n"
+        )),
+        "/v1/commands/r1/result" => Reply::new(204),
+        _ => Reply::new(503),
+    });
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    run::run(&settings).unwrap();
+    let result = server
+        .seen()
+        .into_iter()
+        .find(|seen| seen.target == "/v1/commands/r1/result")
+        .unwrap();
+    assert!(String::from_utf8_lossy(&result.body).contains("\"successful\":true"));
+    assert_eq!(
+        result.header("authorization"),
+        Some(&*format!("Bearer {TOKEN}"))
+    );
+    // No bookmark: fleet must not count the command as seen by a new process.
+    assert!(!settings.data_dir.join("commands_last_event_id").exists());
+    assert_eq!(
+        std::fs::read_to_string(&settings.led_status_path).unwrap(),
+        "timestamp=0\ncloud_contact=ok\nfault=unknown\ncontrol=unknown\n"
+    );
+}
+
+#[test]
+fn a_refused_token_ends_the_run_with_the_led_showing_it() {
+    let directory = TempDir::new();
+    let (_server, settings) = fleet(&directory, |_| Reply::new(401));
+    store_token(&settings);
+    let error = run::run(&settings).unwrap_err();
+    assert!(matches!(error, RunError::Auth), "{error:?}");
+    assert!(
+        std::fs::read_to_string(&settings.led_status_path)
+            .unwrap()
+            .contains("cloud_contact=lost")
+    );
+}
+
+#[test]
+fn a_rotation_is_tried_once_and_its_failure_is_remembered() {
+    let directory = TempDir::new();
+    let challenges = Arc::new(AtomicUsize::new(0));
+    let count = challenges.clone();
+    let (_server, settings) = fleet(&directory, move |seen| {
+        if seen.target.ends_with("/token-rotation/challenge") {
+            count.fetch_add(1, Ordering::SeqCst);
+            return Reply::new(409);
+        }
+        Reply::new(401).header("WWW-Authenticate", "Bearer error=\"reauth_required\"")
+    });
+    store_token(&settings);
+    let error = run::run(&settings).unwrap_err();
+    assert!(matches!(error, RunError::Rotation(_)), "{error:?}");
+    assert!(
+        error
+            .to_string()
+            .starts_with("token re-authentication failed: ")
+    );
+    assert_eq!(challenges.load(Ordering::SeqCst), 1);
+    assert!(settings.data_dir.join("reauth_backoff").exists());
+}
+
+#[test]
+fn an_unregistered_or_tampered_data_directory_does_not_run() {
+    let directory = TempDir::new();
+    let (server, settings) = fleet(&directory, |_| Reply::new(204));
+    assert!(matches!(run::run(&settings), Err(RunError::NotRegistered)));
+    let token = settings.data_dir.join("agent_token");
+    std::os::unix::fs::symlink(directory.path().join("elsewhere"), &token).unwrap();
+    assert!(matches!(run::run(&settings), Err(RunError::UnsafeState)));
+    std::fs::remove_file(&token).unwrap();
+    store_token(&settings);
+    std::os::unix::fs::symlink("elsewhere", settings.data_dir.join("executed_command_ids"))
+        .unwrap();
+    assert!(matches!(run::run(&settings), Err(RunError::UnsafeState)));
+    assert!(
+        server
+            .seen()
+            .iter()
+            .all(|seen| seen.target != "/v1/commands")
+    );
+}

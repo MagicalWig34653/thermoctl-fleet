@@ -9,6 +9,7 @@ from __future__ import annotations
 import inspect
 import itertools
 import json
+import os
 import random
 import sys
 import tempfile
@@ -442,7 +443,54 @@ def state_file_cases() -> list:
     return cases
 
 
+def cli_cases() -> list:
+    """What argparse hands to `_run_agent`/`_run_register` for these arguments."""
+    from agent import __main__ as cli
+
+    seen: dict = {}
+
+    def capture(args):
+        seen.update({k: (str(v) if isinstance(v, Path) else v) for k, v in vars(args).items()})
+        return 0
+
+    real = cli._run_agent, cli._run_register
+    cli._run_agent = cli._run_register = capture
+    saved = os.environ.pop("THERMOCTL_URL", None)
+    vectors = [
+        ["register"],
+        ["register", "--data-dir", "/d", "--registration-file=/r.json"],
+        ["run"],
+        ["run", "--apartment-id", "flat-1", "--apartment-id=flat-2", "--data-dir", "/d"],
+        ["run", "--restore-poll-interval-s", " 1_0.5 ", "--thermoctl-url", "http://127.0.0.1:9"],
+    ]
+    run_options = [
+        "registration-file", "watchdog-state-file", "led-status-file", "health-report-file",
+        "backup-recipients-file", "backup-staging-dir", "zigbee-snapshot-file",
+        "thermoctl-token-file", "thermoctl-db-file", "zigbee2mqtt-dir", "restore-staging-dir",
+        "restore-mover-status-file", "maintenance-public-key",
+    ]
+    vectors += [["run", f"--{name}", f"/x/{name}"] for name in run_options]
+    cases = []
+    try:
+        for env in (None, "http://127.0.0.1:7"):
+            for vector in vectors:
+                if env is None:
+                    os.environ.pop("THERMOCTL_URL", None)
+                else:
+                    os.environ["THERMOCTL_URL"] = env
+                seen.clear()
+                cli.main(vector)
+                cases.append({"argv": vector, "env": env, "parsed": dict(seen)})
+    finally:
+        cli._run_agent, cli._run_register = real
+        os.environ.pop("THERMOCTL_URL", None)
+        if saved is not None:
+            os.environ["THERMOCTL_URL"] = saved
+    return cases
+
+
 if __name__ == "__main__":
+    write("cli.json", cli_cases())
     write("log_filter.json", log_cases())
     write("sources.json", source_cases())
     write("gateway_config.json", gateway_cases())
