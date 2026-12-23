@@ -209,12 +209,17 @@ def console_check() -> None:
         attributes = termios.tcgetattr(port)
         attributes[4] = attributes[5] = termios.B115200
         termios.tcsetattr(port, termios.TCSANOW, attributes)
-        os.write(port, b"\r")
-        seen = read_until(port, r"login:", 90)
-        os.write(port, b"techniker\r")
-        seen += read_until(port, r"[Pp]assword:")
-        os.write(port, CONFIG["emergency_key"].encode() + b"\r")
-        answer = read_until(port, r"Power off|incorrect|login:", 120)
+        # login gives up after 60 s, which this emulation can exceed on a cold start.
+        for _ in range(3):
+            os.write(port, b"\r")
+            seen = read_until(port, r"login:", 90)
+            os.write(port, b"techniker\r")
+            seen += read_until(port, r"[Pp]assword:", 180)
+            time.sleep(3)  # login flushes the input when it switches the echo off
+            os.write(port, CONFIG["emergency_key"].encode() + b"\r")
+            answer = read_until(port, r"Power off|incorrect|timed out", 180)
+            if "Power off" in answer:
+                break
         ok = "Power off" in answer
         result("console_menu", ok, "emergency key accepted, menu shown" if ok else seen + answer)
         if ok:
