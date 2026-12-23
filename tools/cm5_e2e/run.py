@@ -27,7 +27,7 @@ REQUIRED = (
     "boot_completes",
     "units", "clock", "root_grown", "wifi_off", "gadget", "gadget_units", "sshd_listens",
     "emergency_key_set", "laptop_dhcp", "ping", "ssh_menu", "status_usb_access",
-    "status_agent_digest", "status_addresses", "status_time_sync", "console_menu",
+    "ssh_no_first_user_banner", "status_agent_digest", "status_addresses", "status_time_sync", "console_menu",
     "containers_preloaded", "thermoctl_service", "menu_power_off",
 )  # fmt: skip
 # Open findings the guide already announces: they stay visible as GAP.
@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", default="v0.5.0", help="release the guide downloads")
     parser.add_argument("--work", required=True, help="scratch directory, about 20 GB")
-    parser.add_argument("--minutes", type=int, default=30, help="limit for the gateway boots")
+    parser.add_argument("--minutes", type=int, default=40, help="limit for the gateway boots")
     parser.add_argument("--stage", choices=STAGES, help="run one step only (default: all)")
     args = parser.parse_args(argv)
     work = Path(args.work).resolve() / args.release

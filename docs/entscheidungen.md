@@ -979,3 +979,8 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Entscheidung: nur `core.execute_flash` schreibt; `--allow-large-disk` und `--boot-mount-point` sind dort Parameter. Der Hinweis auf
   `--allow-large-disk` bleibt in der Kommandozeile, damit er vor der Bestätigung erscheint.
 - Grund: die nachgebaute Folge in `flash` ließ drei Prüfungen aus (`SHA256SUMS`, Endung, Größe des Images).
+
+## 2026-12-23: Ersteinrichtung des CM5 wird emuliert geprüft, Funde im Abbild behoben (Karte 81B11645)
+- Entscheidung: der Test liegt in `tools/cm5_e2e/` (dort, wo Abbild und Anleitung liegen) und läuft von Hand, nicht in der CI. `userconfig.service` wird im Abbild maskiert; der NCM-Schnittstellenname wird dem Kernel als Muster `tcgadget%d` übergeben; SSH zeigt kein Banner (`Banner none`).
+- Grund: der Lauf braucht Apple Silicon mit hvf und 30 bis 60 Minuten. pi-gen aktiviert im Export den Assistenten für den ersten Benutzer, der ohne Bildschirm ewig wartet; der Kernel lehnt einen festen Namen ab (Ursache des gescheiterten Starts am 13.12.).
+

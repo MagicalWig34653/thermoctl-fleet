@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-23: Ersteinrichtung des CM5 in VMs durchgespielt (Karte 81B11645)
+
+`tools/cm5_e2e/` flasht das veröffentlichte Abbild in einer VM, startet es mit dem Pi-Kernel und prüft USB-Gadget,
+DHCP, SSH, Konsole und Fleet-Meldung. Funde in v0.5.0, im Abbild behoben: (a) kein USB-Gadget, weil der Kernel den
+festen NCM-Namen ablehnt (Ursache des 13.12.), (b) der erste Start wartet auf den Benutzer-Assistenten von pi-gen,
+(c) Raspberry-Pi-Banner bei SSH. Die Anleitung hat dafür Schritt 6c; ein neues Release fehlt noch. Aus der Liste
+unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. Was nur echte Hardware zeigt:
+`tools/cm5_e2e/README.md`. Kein Deploy.
+
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
 Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt

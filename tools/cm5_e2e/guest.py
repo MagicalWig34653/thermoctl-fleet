@@ -175,6 +175,8 @@ def ssh_checks() -> bool:
         if "Power off" not in out:
             return False
     _, status = ssh("1\n\nq\n")
+    stray = "until a valid user has been set up" in status
+    result("ssh_no_first_user_banner", not stray, "Raspberry Pi banner shown" if stray else "none")
     note("menu 1 (Status)", status)
     wanted = {
         "status_usb_access": r"USB-C access:\s+ssh techniker@172\.30\.7\.1 \(DHCP: active\)",
