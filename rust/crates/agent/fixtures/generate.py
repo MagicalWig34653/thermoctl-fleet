@@ -15,24 +15,30 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
+
 ROOT = Path(__file__).resolve().parents[4]
 OUT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from agent import (  # noqa: E402
     gateway_config,
+    heartbeat_sender,
     log_filter,
     loop,
     reauth_backoff,
     registration,
     sources,
+    storage_wear,
+    thermoctl_reader,
 )
 from protocol.desired_state import Z2mExternalConfig  # noqa: E402
+from protocol.heartbeat import Heartbeat  # noqa: E402
 
 
 def write(name: str, cases: list) -> None:
-    text = json.dumps(cases, ensure_ascii=True, indent=None, separators=(",", ":"))
-    (OUT / name).write_text(text.replace("},{", "},\n{") + "\n", encoding="ascii")
+    lines = [json.dumps(case, ensure_ascii=True, separators=(",", ":")) for case in cases]
+    (OUT / name).write_text("[" + ",\n".join(lines) + "]\n", encoding="ascii")
     print(f"{name}: {len(cases)} cases")
 
 
@@ -240,6 +246,121 @@ def backoff_cases() -> list:
     return cases
 
 
+def make_tree(root: Path, tree: dict[str, str]) -> None:
+    for name, content in tree.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+
+def storage_cases() -> list:
+    rng = random.Random(23)
+    values = {
+        "device/type": ["MMC\n", "SD\n", "SDIO\n", "", "  \n"],
+        "device/life_time": ["0x01 0x02\n", "0x0B 0x0C\n", "0x00 0x0a\n", "1 2", "0x01\n",
+                             "zz 01", "+1 0_2", "-1 1", "0X05 0X06", "0x_1 1"],
+        "device/pre_eol_info": ["0x01\n", "0x03", "0x04", "0x00", "x", "1 1", ""],
+        "stat": ["1 2 3 4 5 6 700 8\n", "1 2", "a b c d e f g", "0 0 0 0 0 0 -5", ""],
+    }
+    extcsd = [None, "eMMC Life Time Estimation A [EXT_CSD_DEVICE_LIFE_TIME_EST_TYP_A]: 0x02\n"
+              "[EXT_CSD_DEVICE_LIFE_TIME_EST_TYP_B]: 0x0c\n x [EXT_CSD_PRE_EOL_INFO]: 0x02\n",
+              "[EXT_CSD_PRE_EOL_INFO]: 0x2", "nothing"]
+    cases = []
+    for _ in range(250):
+        tree: dict[str, str] = {}
+        for device in rng.sample(["mmcblk0", "mmcblk1", "mmcblk0boot0", "sda"], rng.randrange(4)):
+            for name, choices in values.items():
+                if rng.random() < 0.85:
+                    tree[f"block/{device}/{name}"] = rng.choice(choices)
+            tree.setdefault(f"block/{device}/size", "1")
+        for partition in rng.sample(["mmcblk0p1", "mmcblk0p2", "mmcblk1p1", "sda1"],
+                                    rng.randrange(4)):
+            tree[f"fs/ext4/{partition}/errors_count"] = rng.choice(["0", "3\n", "x", ""])
+        text = rng.choice(extcsd)
+        with tempfile.TemporaryDirectory() as directory:
+            make_tree(Path(directory), tree)
+            report = storage_wear.read_storage_report(Path(directory), extcsd_text=text)
+        cases.append({"tree": tree, "extcsd": text, "report": report.model_dump(mode="json")})
+    return cases
+
+
+def thermoctl_cases() -> list:
+    good = {
+        "version": "1.2.3", "mode": "live",
+        "control": {"last_decision": "2026-12-23T09:59:00+01:00", "zones": 4,
+                    "zones_with_heat_demand": 1, "zones_without_reading": 0},
+        "devices": {"zigbee_bridge": "online", "weakest_battery_percent": 40,
+                    "worst_signal_quality": 90, "silent_devices": 0,
+                    "per_device": [{"device_id": "0x00158d0001a2b3c4", "battery_percent": 40}]},
+        "open_faults": [{"kind": "sensor_fault", "since": "2026-12-23T08:00:00Z", "zone": "1"},
+                        {"kind": "from_the_future", "since": "x", "zone": "1"}, 5],
+    }
+    bodies: list[tuple[int, str]] = [(200, json.dumps(good))]
+    for key in good:
+        bodies.append((200, json.dumps({k: v for k, v in good.items() if k != key})))
+        for value in (None, 5, "x", [], {}, -1, True):
+            bodies.append((200, json.dumps({**good, key: value})))
+    bodies += [(200, "not json"), (200, "[]"), (200, "null"), (200, '"x"'), (401, "{}"),
+               (403, ""), (404, ""), (500, ""), (204, ""), (302, "")]
+    cases = []
+    with tempfile.TemporaryDirectory() as directory:
+        token = Path(directory) / "token"
+        token.write_text("tok\n", encoding="ascii")
+        for status, body in bodies:
+            transport = httpx.MockTransport(
+                lambda request, s=status, b=body: httpx.Response(s, content=b.encode()))
+            snapshot = thermoctl_reader.read_thermoctl(
+                "http://127.0.0.1:1", token, transport=transport)
+            cases.append({
+                "status": status, "body": body,
+                "thermoctl": snapshot.thermoctl.model_dump(mode="json"),
+                "control": snapshot.control and snapshot.control.model_dump(mode="json"),
+                "devices": snapshot.devices and snapshot.devices.model_dump(mode="json"),
+                "open_faults": [f.model_dump(mode="json") for f in snapshot.open_faults],
+            })
+    return cases
+
+
+def system_cases() -> list:
+    rng = random.Random(29)
+    uptimes = ["123.45 1.0\n", "0.9", "", "x y", "-0.5 0", "1_000.5 2", None]
+    cases = []
+    for _ in range(120):
+        total = rng.choice([0, 8, 200, 1000, 3_884_000])
+        available = rng.randrange(total + 1) if total else 0
+        meminfo = f"MemTotal: {total} kB\nMemFree: 1 kB\nMemAvailable:   {available} kB\n"
+        meminfo = rng.choice([meminfo, meminfo, "MemTotal: x kB\n", "", "MemTotal: 5\n"])
+        uptime = rng.choice(uptimes)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "meminfo").write_text(meminfo)
+            if uptime is not None:
+                (root / "uptime").write_text(uptime)
+            state = thermoctl_reader.read_system_state(
+                proc_root=root, data_path=root / "missing", clock_drift_s=None)
+        cases.append({"uptime": uptime, "meminfo": meminfo, "state": state.model_dump(mode="json")})
+    return cases
+
+
+def buffer_cases() -> list:
+    """The heartbeat buffer file as Python writes it."""
+    beat = {
+        "apartment": "flat-1", "sent_at": "2026-12-23T10:00:00.123456Z", "agent": "0.1.0-dev",
+        "protocol_version": 1, "thermoctl": {"version": None, "reachable": False, "mode": None},
+        "control": None, "devices": None,
+        "system": {"uptime_s": 1, "memory_free_percent": 2, "disk_free_percent": None,
+                   "clock_drift_s": -0.5},
+        "open_faults": [{"kind": "stuck_sensor", "since": "2026-12-23T08:00:00+01:00",
+                         "zone": "K\u00fcche"}],
+        "fleet_path": {"active": "primary", "primary": "ok", "fallback": None},
+        "storage": {"medium": "other"},
+    }
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "buffer"
+        heartbeat_sender._save_buffer(path, [Heartbeat.model_validate(beat)] * 2)
+        return [{"file": path.read_text(encoding="utf-8")}]
+
+
 if __name__ == "__main__":
     write("log_filter.json", log_cases())
     write("sources.json", source_cases())
@@ -249,3 +370,7 @@ if __name__ == "__main__":
     write("retry_after.json", retry_after_cases())
     write("tokens.json", token_cases())
     write("backoff.json", backoff_cases())
+    write("storage.json", storage_cases())
+    write("thermoctl.json", thermoctl_cases())
+    write("system.json", system_cases())
+    write("heartbeat_buffer.json", buffer_cases())

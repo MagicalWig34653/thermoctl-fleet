@@ -4,7 +4,10 @@ mod common;
 
 use std::path::Path;
 
-use fleet_agent::{gateway_config, log_filter, pytext, registration, sources};
+use common::TempDir;
+use fleet_agent::{
+    gateway_config, log_filter, pytext, registration, sources, storage_wear, thermoctl_reader,
+};
 use fleet_protocol::Z2mExternalConfig;
 use serde_json::Value;
 
@@ -123,5 +126,77 @@ fn apartment_from_token_matches_python() {
             case["apartment"].as_str(),
             "{case}"
         );
+    }
+}
+
+fn make_tree(root: &Path, tree: &Value) {
+    for (name, content) in tree.as_object().unwrap() {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text(content)).unwrap();
+    }
+}
+
+#[test]
+fn storage_wear_matches_python() {
+    for case in load("storage.json") {
+        let directory = TempDir::new();
+        make_tree(directory.path(), &case["tree"]);
+        let report = storage_wear::read_storage_report(
+            directory.path(),
+            case["extcsd"].as_str(),
+            None,
+            None,
+        );
+        assert_eq!(
+            serde_json::to_value(report).unwrap(),
+            case["report"],
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn thermoctl_answers_are_read_like_python() {
+    for case in load("thermoctl.json") {
+        let status = u16::try_from(case["status"].as_u64().unwrap()).unwrap();
+        let snapshot =
+            thermoctl_reader::snapshot_from_response(status, text(&case["body"]).as_bytes());
+        let got = serde_json::json!({
+            "status": case["status"],
+            "body": case["body"],
+            "thermoctl": snapshot.thermoctl,
+            "control": snapshot.control,
+            "devices": snapshot.devices,
+            "open_faults": snapshot.open_faults,
+        });
+        assert_eq!(got, case, "{}", case["body"]);
+    }
+}
+
+#[test]
+fn system_values_match_python() {
+    for case in load("system.json") {
+        let directory = TempDir::new();
+        std::fs::write(directory.path().join("meminfo"), text(&case["meminfo"])).unwrap();
+        if let Some(uptime) = case["uptime"].as_str() {
+            std::fs::write(directory.path().join("uptime"), uptime).unwrap();
+        }
+        let missing = directory.path().join("missing");
+        let state = thermoctl_reader::read_system_state(directory.path(), &missing, None);
+        assert_eq!(
+            serde_json::to_value(state).unwrap(),
+            case["state"],
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn the_heartbeat_buffer_is_written_byte_for_byte_as_python_writes_it() {
+    for case in load("heartbeat_buffer.json") {
+        let file = text(&case["file"]);
+        let beats: Vec<fleet_protocol::Heartbeat> = serde_json::from_str(file).unwrap();
+        assert_eq!(serde_json::to_string(&beats).unwrap(), file);
     }
 }
