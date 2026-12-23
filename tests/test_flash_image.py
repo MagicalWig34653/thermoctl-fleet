@@ -12,6 +12,7 @@ import io
 import lzma
 import plistlib
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -1223,3 +1224,43 @@ def test_cli_flash_reaches_macos_only_through_backend(tmp_path: Path) -> None:
     write.assert_called_once_with(image_path, disk.raw_device)
     verify.assert_called_once_with(disk.raw_device, "digest", 5)
     mount.assert_called_once_with(disk.device)
+
+
+@pytest.mark.parametrize(
+    ("image_name", "sums", "disk_size", "message"),
+    [
+        ("image.img.xz", f"{'0' * 64}  image.img.xz\n", 32_000_000_000, "SHA256SUMS mismatch"),
+        ("image.img.xz", None, 8, "image is larger than target disk"),
+        ("image.xz", None, 32_000_000_000, "image must be an existing .img.xz file"),
+    ],
+    ids=["checksum-mismatch", "image-larger-than-disk", "wrong-suffix"],
+)
+@pytest.mark.parametrize(
+    "mode", [["--yes", "--i-know-this-erases-the-disk"], ["--yes", "--dry-run"]]
+)
+def test_main_flash_applies_the_wizard_checks_before_writing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mode: list[str],
+    image_name: str,
+    sums: str | None,
+    disk_size: int,
+    message: str,
+) -> None:
+    image_path = tmp_path / image_name
+    _write_image(image_path, b"x" * 1024)
+    if sums:
+        (tmp_path / "SHA256SUMS").write_text(sums, encoding="utf-8")
+    disk = replace(_safe_disk(), size_bytes=disk_size)
+    backend = MagicMock()
+    backend.list_removable_disks.return_value = [disk]
+    backend.flash_image.return_value = "digest"
+    backend.mount_boot_partition.return_value = tmp_path / "boot"
+
+    with patch("tools.flash_image._backend", return_value=backend):
+        code = main(_flash_args(image_path, *mode, "--disk", disk.device))
+
+    assert code == 1
+    assert message in capsys.readouterr().err
+    backend.unmount_disk.assert_not_called()
+    backend.flash_image.assert_not_called()
