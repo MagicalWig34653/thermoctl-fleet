@@ -8,6 +8,7 @@ Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
 `test_create_apartment_error_page_keeps_the_entered_values`,
 `test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
 anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+Der Browser-Test lief in der CI von PR 143 grün; offen sind die Bilder an der Karte und sein roter Gegenlauf.
 
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
