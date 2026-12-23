@@ -99,10 +99,14 @@ fn writes_are_atomic_with_the_exact_mode() {
     }
     assert_eq!(std::fs::read_to_string(victim).unwrap(), "untouched");
 
-    // A leftover or planted temporary file is never reused.
+    // A leftover or planted temporary file is removed, never reused: the
+    // process id repeats in a container.
     let temporary = dir.path().join(format!("state.tmp-{}", std::process::id()));
+    std::fs::write(&temporary, "torn").unwrap();
+    write_bytes_safe(&path, b"after a power cut", 0o600).unwrap();
     symlink(dir.path().join("elsewhere"), &temporary).unwrap();
-    assert!(write_bytes_safe(&path, b"other", 0o600).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), b"value");
+    write_bytes_safe(&path, b"other", 0o600).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"other");
     assert!(!dir.path().join("elsewhere").exists());
+    assert!(std::fs::symlink_metadata(&temporary).is_err());
 }

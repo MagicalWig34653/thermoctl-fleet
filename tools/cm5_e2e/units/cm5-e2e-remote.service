@@ -1,0 +1,13 @@
+# Test harness only: a root shell for the test on a virtio port the real board does not have.
+[Unit]
+Description=cm5-e2e command channel
+ConditionPathExists=/dev/virtio-ports/cm5-e2e
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/cm5-e2e/remote_guest.py
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

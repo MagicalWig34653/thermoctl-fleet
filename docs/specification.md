@@ -100,9 +100,17 @@ open connection, within 60 s in fallback mode.
 - **Revocation per apartment**, without affecting the others -- the case "device stolen" or
   "apartment out of service".
 - **TLS with certificate checking**, never disabled, not even for tests. The agent knows the
-  cloud's expected fingerprint (pinning) as a second barrier.
+  cloud's expected fingerprint (pinning) as a second barrier. *(The pinning is gone, see
+  "Decided afterward" below.)*
 - The agent's **thermoctl token** carries only read rights. For the commands in section 7 it
   needs no write rights in thermoctl, but rights on the base station's operating system.
+
+**Decided afterward (project owner, 2026-12-23): no certificate pinning.** The agent checks
+the fleet service's certificate the ordinary way -- trusted issuer, name, validity -- on every
+connection, with no switch to turn it off. The additional fingerprint is removed everywhere
+(agent, `agent-registration.json`, preparation tool, fleet service, guide): a certificate is
+renewed about every 60 to 90 days, and each renewal would have locked out every apartment.
+A file written earlier that still names a fingerprint is accepted; the field is ignored.
 
 ---
 
@@ -711,8 +719,8 @@ guesses an id gets an apartment's credentials. Hence:
 
 1. **Write the image.** A small tool (or the Raspberry Pi Imager with a prepared file)
    writes the finished system onto a card or drive and places a file
-   `agent-registration.json` on the boot partition: the fleet service's address, its
-   certificate fingerprint, and a **one-time registration code** issued by the cloud
+   `agent-registration.json` on the boot partition: the fleet service's address and a
+   **one-time registration code** issued by the cloud
    beforehand. None of it is a permanent secret.
 2. **Plug it in.** On first boot the agent generates its own key pair, registers with the
    cloud using the registration code and its **public** key, and displays a short
@@ -1228,7 +1236,7 @@ for `amd64` and `arm64`.
 
 It needs to do almost nothing. The boot partition is FAT32 and writable on any computer; a
 small program or a local page that, after the image is written, writes the apartment id,
-registration code, the fleet service's address, and its fingerprint into
+registration code, and the fleet service's address into
 `agent-registration.json` is enough -- and, for Wi-Fi devices, the credentials right along
 with it (section 15.4). No custom imager, no reinvention: the image itself is written by the
 Raspberry Pi Imager or `dd`.

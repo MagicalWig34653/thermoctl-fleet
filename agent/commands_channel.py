@@ -4,11 +4,11 @@ sections 3, 7; P5.4b adds the `desired_state` event, section 13).
 `receive_commands(client, last_event_id_path, ...)`:
 
 1. Opens `GET /v1/commands` as an SSE stream (`httpx_sse.connect_sse`) over
-   P5.0's **pinned**, always-verifying HTTPS client (`agent.transport
+   P5.0's always-verifying HTTPS client (`agent.transport
    .build_client`) -- never a plain `httpx.Client` (CLAUDE.md security
    principle 5 applies to this channel exactly as it does to the transport
    itself: a compromised or merely mistaken DNS/network path must not be
-   able to feed this agent commands over an unpinned connection). Sends
+   able to feed this agent commands over an unverified connection). Sends
    `Last-Event-ID` from what was last persisted, so a reconnect resumes
    instead of re-seeing every still-pending command from the start.
 2. Parses each event's `data:` into `protocol.commands.Command`. A

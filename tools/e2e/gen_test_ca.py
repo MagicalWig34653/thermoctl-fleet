@@ -7,9 +7,7 @@ container, the VM's own LAN address from a host-side smoke check), so every name
 becomes a subjectAltName.
 
 Usage: python -m tools.e2e.gen_test_ca <out_dir> <ip_or_dns> [<ip_or_dns> ...]
-Writes <out_dir>/ca.pem, leaf-cert.pem, leaf-key.pem and prints the leaf
-certificate's sha256 fingerprint (protocol.registration's
-"sha256:<hex>" pin format) on stdout.
+Writes <out_dir>/ca.pem, leaf-cert.pem, leaf-key.pem.
 """
 
 from __future__ import annotations
@@ -30,7 +28,6 @@ def main() -> int:
     (out_dir / "ca.pem").write_bytes(bundle.ca_pem)
     (out_dir / "leaf-cert.pem").write_bytes(bundle.cert_pem)
     (out_dir / "leaf-key.pem").write_bytes(bundle.key_pem)
-    print(bundle.fingerprint)
     return 0
 
 

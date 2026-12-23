@@ -21,17 +21,15 @@ there is no env file in `deploy/compose/` any more.
    A new database password has to be set in MariaDB as well before `update.sh`
    (`ALTER USER 'fleet'@'%' IDENTIFIED BY '<new password>';`), otherwise the
    start fails.
-2. Edit that file to set `FLEET_PUBLIC_URL` to the public HTTPS base URL and
-   `FLEET_CERT_FINGERPRINT` to the public leaf certificate fingerprint in
-   `sha256:<64 lowercase hex characters>` format when issuing station
-   registration files. For passkeys, set
+2. Edit that file to set `FLEET_PUBLIC_URL` to the public HTTPS base URL (it
+   also goes into the station registration files). For passkeys, set
    `FLEET_WEBAUTHN_ORIGIN` to the exact HTTPS origin and
    `FLEET_WEBAUTHN_RP_ID` to its hostname. Optional settings are documented in
    [the env example](../.env.example). Keep secret values in
    the local file and protect its recovery copy. `./deploy/compose/settings.sh`
    opens the file with the executable in `VISUAL` or `EDITOR` and checks Compose
    syntax. Use `--check` to validate without editing. The public
-   address, proxies, fingerprint, passkey name and alert channels can also be
+   address, proxies, passkey name and alert channels can also be
    changed in the web UI (Einstellungen); a non-empty value in the file takes
    precedence and locks the field there.
 3. Run `./deploy/compose/update.sh`. The script initializes the data volume
@@ -78,28 +76,26 @@ automated.
 A base station can know **two** fleet addresses that share no single point of
 failure: another domain/TLD, another DNS provider, another host or location,
 another IP network. Both go in `agent-registration.json` on the card (flash
-tool: `--fallback-fleet-address` plus `--fallback-certificate-fingerprint`, or
-the two optional fields of the wizard). The fallback address comes **only**
+tool: `--fallback-fleet-address`, or the optional field of the wizard). The fallback address comes **only**
 from that file -- the cloud and commands can never set or change it (security
 principle 5).
 
 What you have to run for the second path:
 
 - A second host (or the same service behind a second, independent entrance)
-  with its **own** TLS certificate -- its own pin, its own name. The same name on
+  with its **own** TLS certificate for its own name. The same name on
   another port is refused (not independent). Same URL path prefix on both.
 - The same fleet service behind it (same database, so a heartbeat arriving on
   either path lands in one place), `GET /healthz` reachable without a token.
-- Both certificates renewed in time: the agent pins each path's own
-  fingerprint, so a certificate change on either path needs the matching pin on
-  the devices *before* it goes live (two-step rotation, like the main path).
+- Both certificates renewed in time. A renewal needs nothing on the devices:
+  the agent checks issuer, name and validity period, like a browser.
 - Cost: one more small host/entrance plus a second domain with its own DNS
   provider. No second database.
 
 How the agent switches (fixed rules, `agent/endpoints.py`): three failed
-requests in a row (connection, timeout, pin error, 502/503/504 -- never
-401/403) switch to the fallback, but only after its own `/healthz` check with
-its own pin succeeds. It returns to the main path after three good checks (one
+requests in a row (connection, timeout, certificate error, 502/503/504 -- never
+401/403) switch to the fallback, but only after its own `/healthz` check
+succeeds. It returns to the main path after three good checks (one
 per minute) and at least five minutes on the fallback. While everything is
 fine the fallback is checked every 15 minutes, so it cannot rot unnoticed.
 The apartment's technical tab shows "Hauptweg" / "Ersatzweg aktiv" and the
@@ -216,8 +212,7 @@ address at the outer proxy, replacing client-supplied values. Set
 `FLEET_UI_TRUSTED_PROXIES` to the immediate proxy peer addresses as seen inside
 Fleet (which may be the Docker bridge gateway). Disable proxy buffering
 for `/v1/commands` and give its SSE connection a read timeout longer than the
-configured ping interval. Keep the public certificate fingerprint current for
-new registration files if the certificate changes.
+configured ping interval.
 
 ## Moving an existing installation to ./.env
 

@@ -253,7 +253,12 @@ fn the_diagnostic_bundle_is_encrypted_and_notes_what_is_missing() {
     assert!(manifest["services"]["agent"]["state_error"].is_string());
     assert_eq!(manifest["zigbee_state"]["included"], true);
     assert_eq!(manifest["control_decisions"]["available"], false);
-    assert!(manifest["memory"]["MemTotal"].is_u64());
+    // Like Python: `null` where there is no /proc (a development machine).
+    if Path::new("/proc/meminfo").exists() {
+        assert!(manifest["memory"]["MemTotal"].is_u64());
+    } else {
+        assert!(manifest["memory"].is_null());
+    }
     assert!(manifest["disk"]["total_bytes"].is_u64());
     let first = docker.seen()[0].target.clone();
     assert!(first.ends_with(&format!("since={}", now().as_second() - 6 * 3600)));

@@ -13,7 +13,6 @@ FLEET_IMAGE_REF	Image und Stack	readonly						envOnly	0	Alter Name des Images; u
 FLEET_PUBLIC_URL	Adresse und Proxy	text:httpurl?				253		ui	0	Öffentliche HTTPS-Adresse von Fleet.
 FLEET_UI_TRUSTED_PROXIES	Adresse und Proxy	text:netlist?				400		ui	0	Adressen der Proxys aus Sicht von Fleet.
 FLEET_PROXY_NETWORK	Adresse und Proxy	text:secretname?				63		envOnly	0	Optionales Proxy-Overlay (mit override.yaml).
-FLEET_CERT_FINGERPRINT	Adresse und Proxy	text:free?				200		ui	0	Optionaler Zertifikats-Fingerabdruck.
 DB_HOST	Datenbank	text:dbhost?				253		envOnly	0	Externe MariaDB; leer = SQLite.
 DB_PORT	Datenbank	int	3306		1	65535		envOnly	0	Port der MariaDB.
 DB_NAME	Datenbank	text:dbuser	fleet			64		envOnly	0	Datenbankname.

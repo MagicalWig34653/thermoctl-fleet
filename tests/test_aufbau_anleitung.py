@@ -140,7 +140,7 @@ def test_documented_debugfs_command_deposits_the_ca_key(tmp_path: Path) -> None:
     key.write_text("ssh-ed25519 AAAAexample thermoctl-technician-ca\n")
     key.chmod(0o644)
     assert _variables()["CA"] == "$HOME/.ssh/thermoctl-technician-ca.pub"
-    (command,) = [c for c in _commands() if '-R "write ' in c]
+    (command,) = [c for c in _commands() if '-R "write $CA' in c]
     request = command.split('-R "', 1)[1].split('"', 1)[0]
     request = request.replace("$CA", str(key))
     subprocess.run([debugfs, "-w", "-R", request, str(filesystem)], check=True)  # noqa: S603
@@ -160,3 +160,52 @@ def test_documented_debugfs_command_deposits_the_ca_key(tmp_path: Path) -> None:
     # sshd ignores a CA file that is not root's or that others may write.
     assert re.search(r"Mode:\s+0644", stat)
     assert re.search(r"User:\s+0\s+Group:\s+0", stat)
+
+
+@pytest.mark.skipif(not (_e2fs("debugfs") and _e2fs("mke2fs")), reason="e2fsprogs missing")
+def test_documented_repair_makes_the_released_image_usable(tmp_path: Path) -> None:
+    """Step 6c: the v0.5.0 image neither brings up the USB gadget nor finishes its first boot."""
+    debugfs, mke2fs = _e2fs("debugfs"), _e2fs("mke2fs")
+    assert debugfs and mke2fs
+    root = tmp_path / "root"
+    script = root / "usr" / "local" / "bin" / "thermoctl-usb-gadget"
+    wants = root / "etc" / "systemd" / "system" / "multi-user.target.wants"
+    script.parent.mkdir(parents=True)
+    wants.mkdir(parents=True)
+    fixed = (TECH / "thermoctl-usb-gadget.sh").read_text("utf-8")
+    released = fixed.replace('echo "${IFACE%0}%d" >', 'echo "$IFACE" >')
+    assert released != fixed
+    script.write_text(released)
+    (wants / "userconfig.service").symlink_to("/usr/lib/systemd/system/userconfig.service")
+    filesystem = tmp_path / "rootfs.img"
+    subprocess.run(  # noqa: S603
+        [mke2fs, "-q", "-t", "ext4", "-d", str(root), str(filesystem), "8M"], check=True
+    )
+    values = {
+        "DEBUGFS": debugfs,
+        "DISK": "unused",
+        "GADGET": str(tmp_path / "gadget.sh"),
+    }
+    repair = [
+        c
+        for c in _commands()
+        if "$GADGET" in c or "userconfig.service" in c or "thermoctl-usb-gadget" in c
+    ]
+    assert repair, "step 6c is missing"
+    for line in repair:
+        argv = [word for word in _expand(line.split(" | ")[0], values) if word != "sudo"]
+        argv = [str(filesystem) if word == "unuseds2" else word for word in argv]
+        subprocess.run(argv, check=True)  # noqa: S603
+
+    def query(request: str) -> str:
+        return subprocess.run(  # noqa: S603
+            [debugfs, "-R", request, str(filesystem)], check=True, capture_output=True, text=True
+        ).stdout
+
+    repaired = query("cat /usr/local/bin/thermoctl-usb-gadget")
+    assert 'echo "tcgadget%d" >"$GADGET/functions/ncm.$IFACE/ifname"' in repaired
+    assert re.search(r"Mode:\s+0755", query("stat /usr/local/bin/thermoctl-usb-gadget"))
+    mask = query("stat /etc/systemd/system/userconfig.service")
+    assert 'Fast link dest: "/dev/null"' in mask
+    listing = query("ls /etc/systemd/system/multi-user.target.wants")
+    assert "userconfig.service" not in listing

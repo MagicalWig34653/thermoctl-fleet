@@ -84,6 +84,7 @@ jobs:
       packages: read
     outputs:
       digest: ${{ steps.resolve.outputs.digest }}
+      thermoctl: ${{ steps.thermoctl.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -96,6 +97,12 @@ jobs:
           THERMOCTL_AGENT_DIGEST: ${{ inputs.agent_digest || vars.THERMOCTL_AGENT_DIGEST }}
         run: |
           digest="$(image/common/resolve-agent-digest.sh)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - id: thermoctl
+        env:
+          THERMOCTL_DIGEST: ${{ vars.THERMOCTL_DIGEST }}
+        run: |
+          digest="$(image/common/resolve-thermoctl-digest.sh)"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   # Builds the three watchdog binaries once, for both architectures, and
@@ -224,6 +231,14 @@ jobs:
           # Build input: the agent image digest (no default; 00-run.sh
           # fails the build if empty or not sha256:<64 lowercase hex>).
           printf '%s\n' "$THERMOCTL_AGENT_DIGEST" > "$STAGE_DST/01-thermoctl/files/agent-digest"
+      - name: Ship the agent and thermoctl containers in the image
+        env:
+          THERMOCTL_AGENT_DIGEST: ${{ needs.agent-digest.outputs.digest }}
+          THERMOCTL_DIGEST: ${{ needs.agent-digest.outputs.thermoctl }}
+        run: |
+          thermoctl-fleet/image/common/save-images.sh \
+            pi-gen/stage-thermoctl/01-thermoctl/files/images linux/arm64 \
+            "$THERMOCTL_AGENT_DIGEST" "$THERMOCTL_DIGEST"
       - name: Write pi-gen config
         # build-docker.sh (unlike build.sh) does not read these as process
         # environment variables -- it only `source`s a `config` file, either

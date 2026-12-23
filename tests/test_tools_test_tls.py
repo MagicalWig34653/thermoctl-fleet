@@ -19,9 +19,7 @@ from pathlib import Path
 
 import pytest
 from cryptography import x509
-from cryptography.hazmat.primitives.serialization import Encoding
 
-from agent.transport import fingerprint_for_certificate
 from tools.test_tls import generate_ca_and_leaf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -76,18 +74,21 @@ def test_leaf_is_issued_by_the_ca_with_the_key_identifiers_openssl_3_needs() -> 
     assert aki.key_identifier == ski.digest
 
 
-def test_fingerprint_and_der_belong_to_the_leaf() -> None:
-    bundle = generate_ca_and_leaf(["127.0.0.1"])
-    leaf = x509.load_pem_x509_certificate(bundle.cert_pem)
-    assert bundle.cert_der == leaf.public_bytes(Encoding.DER)
-    assert bundle.fingerprint == fingerprint_for_certificate(bundle.cert_der)
-
-
 def test_every_call_makes_a_fresh_ca_and_leaf() -> None:
     first = generate_ca_and_leaf(["127.0.0.1"])
     second = generate_ca_and_leaf(["127.0.0.1"])
-    assert first.fingerprint != second.fingerprint
+    assert first.cert_pem != second.cert_pem
     assert first.ca_pem != second.ca_pem
+
+
+def test_a_renewed_leaf_keeps_the_ca_and_gets_a_new_key() -> None:
+    first = generate_ca_and_leaf(["127.0.0.1"])
+    renewed = generate_ca_and_leaf(["127.0.0.1"], issuer=first)
+    assert renewed.ca_pem == first.ca_pem
+    assert renewed.key_pem != first.key_pem
+    x509.load_pem_x509_certificate(renewed.cert_pem).verify_directly_issued_by(
+        x509.load_pem_x509_certificate(first.ca_pem)
+    )
 
 
 def test_empty_san_list_is_refused() -> None:
@@ -115,9 +116,9 @@ def _handshake(ca_file: Path, cert_file: Path, key_file: Path, server_hostname: 
         thread.join(timeout=5)
 
 
-def test_gen_test_ca_cli_writes_all_sans_and_prints_the_pin(tmp_path: Path) -> None:
+def test_gen_test_ca_cli_writes_all_sans(tmp_path: Path) -> None:
     out_dir = tmp_path / "tls"
-    result = subprocess.run(  # noqa: S603 -- fixed argv, our own module
+    subprocess.run(  # noqa: S603 -- fixed argv, our own module
         [sys.executable, "-m", "tools.e2e.gen_test_ca", str(out_dir),
          "127.0.0.1", "172.17.0.1", "fleet.e2e.test"],
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=60, check=True,
@@ -129,7 +130,6 @@ def test_gen_test_ca_cli_writes_all_sans_and_prints_the_pin(tmp_path: Path) -> N
         ipaddress.ip_address("172.17.0.1"),
     ]
     assert san.get_values_for_type(x509.DNSName) == ["fleet.e2e.test"]
-    assert result.stdout.strip() == fingerprint_for_certificate(leaf.public_bytes(Encoding.DER))
     # What the e2e scripts hand to uvicorn and to the agent really works:
     # a verified handshake against the CA it wrote, by IP and by DNS name.
     files = (out_dir / "ca.pem", out_dir / "leaf-cert.pem", out_dir / "leaf-key.pem")

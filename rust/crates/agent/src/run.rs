@@ -364,18 +364,15 @@ fn session(
 
     let heartbeat = heartbeat_reporter(settings, clients, token)?;
     let mut executed = state::load_executed_ids(&executed_path)?;
-    let backup_config = settings
-        .apartment_id
-        .clone()
-        .filter(|id| !id.is_empty())
-        .map(|apartment_id| BackupConfig {
-            apartment_id,
-            agent_version: AGENT_VERSION.to_owned(),
-            staging_dir: settings.backup_staging_dir.clone(),
-            thermoctl_db_path: settings.thermoctl_db_path.clone(),
-            zigbee2mqtt_dir: settings.zigbee2mqtt_dir.clone(),
-            recipients_file: settings.backup_recipients_file.clone(),
-        });
+    // The image never passes `--apartment-id`.
+    let backup_config = apartment_id(settings, token).map(|apartment_id| BackupConfig {
+        apartment_id,
+        agent_version: AGENT_VERSION.to_owned(),
+        staging_dir: settings.backup_staging_dir.clone(),
+        thermoctl_db_path: settings.thermoctl_db_path.clone(),
+        zigbee2mqtt_dir: settings.zigbee2mqtt_dir.clone(),
+        recipients_file: settings.backup_recipients_file.clone(),
+    });
     let context = Context {
         watchdog_state_path: settings.watchdog_state_path.clone(),
         local_log_path: data_dir.join("agent.log"),

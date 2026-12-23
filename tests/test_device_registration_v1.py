@@ -856,6 +856,39 @@ def test_registration_with_a_conflicting_age_recipient_is_refused_with_409(
     assert device.age_recipient == recipient_one
 
 
+def test_a_reset_device_registers_again_with_its_new_age_recipient(
+    client: TestClient, storage: Storage
+) -> None:
+    """Re-writing the card gives the device a new age identity. The landlord
+    confirms the reset when preparing it, so the old recipient has to go;
+    otherwise the one-time code is spent on a 409 and the device never comes
+    back online."""
+
+    _register_device(storage)
+    assert storage.set_device_age_recipient(DEVICE, str(x25519.Identity.generate().to_public()))
+    with storage.session() as session:
+        device = session.get(DeviceRecord, DEVICE)
+        assert device is not None
+        device.state = "in_storage"
+    code = storage.prepare_device(
+        DEVICE, ui_username=USERNAME, confirmed_reset=True, now=datetime.now(UTC)
+    )
+    new_recipient = str(x25519.Identity.generate().to_public())
+
+    response = client.post(
+        "/v1/registration",
+        json={
+            "registration_code": code,
+            "public_key": _keypair()[1],
+            "age_recipient": new_recipient,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    record = storage.get_device(DEVICE)
+    assert record is not None and record.age_recipient == new_recipient
+
+
 def test_registration_with_the_same_age_recipient_again_is_idempotent(
     client: TestClient, storage: Storage
 ) -> None:

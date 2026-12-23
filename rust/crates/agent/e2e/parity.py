@@ -70,7 +70,6 @@ class Fleet:
         self.ca.write_bytes(bundle.ca_pem)
         cert.write_bytes(bundle.cert_pem)
         key.write_bytes(bundle.key_pem)
-        self.fingerprint = bundle.fingerprint
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -96,13 +95,13 @@ class Fleet:
         self.process: subprocess.Popen[bytes] | None = None
 
     def start(self) -> None:
-        self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log,
+        self.process = subprocess.Popen(self.command, env=self.env, stdout=self.log,  # noqa: S603 -- the server under test
                                         stderr=self.log)
         context = ssl.create_default_context(cafile=str(self.ca))
 
         def up() -> bool:
             try:
-                urllib.request.urlopen(f"{self.url}/healthz", context=context, timeout=1)
+                urllib.request.urlopen(f"{self.url}/healthz", context=context, timeout=1)  # noqa: S310 -- https on 127.0.0.1
                 return True
             except OSError:
                 return False
@@ -144,6 +143,7 @@ class Device:
     def __init__(self, root: Path, fleet: Fleet, rust: str) -> None:
         self.root, self.fleet, self.rust = root, fleet, rust
         self.data = root / "data"
+        root.mkdir(exist_ok=True)
         self.run_dir = root / "run"
         self.run_dir.mkdir()
         self.source = root / "live"
@@ -163,13 +163,24 @@ class Device:
     def program(self, implementation: str) -> list[str]:
         return [self.rust] if implementation == "rust" else [sys.executable, "-m", "agent"]
 
+    def register_command(self, implementation: str) -> list[str]:
+        return self.program(implementation) + [
+            "register", "--registration-file", str(self.root / "agent-registration.json"),
+            "--data-dir", str(self.data),
+        ]
+
+    def verification_code(self) -> str | None:
+        for path in self.data.glob("*status*"):
+            for line in path.read_text().splitlines():
+                if line.startswith("verification_code="):
+                    return line.split("=", 1)[1]
+        return None
+
     def register_file(self, code: str) -> Path:
         path = self.root / "agent-registration.json"
         path.write_text(json.dumps({
             "apartment": APARTMENT,
             "fleet_address": self.fleet.url,
-            # Only the Python agent still pins; the Rust agent ignores this.
-            "certificate_fingerprint": self.fleet.fingerprint,
             "registration_code": code,
             "valid_until": "2099-01-01T00:00:00Z",
             "fallback_fleet_address": None,
@@ -184,7 +195,6 @@ class Device:
             "watchdog-state-file": self.run_dir / "state.env",
             "led-status-file": self.run_dir / "led-status.env",
             "health-report-file": self.run_dir / "health.env",
-            "apartment-id": APARTMENT,
             "backup-recipients-file": self.recipients,
             "backup-staging-dir": self.data / "backup-staging",
             "zigbee-snapshot-file": self.run_dir / "zigbee.json",
@@ -206,7 +216,7 @@ class Agent:
     def __init__(self, command: list[str], env: dict[str, str], log: Path) -> None:
         self.log = log
         with log.open("ab") as output:
-            self.process = subprocess.Popen(command, env=env, stdout=output, stderr=output)
+            self.process = subprocess.Popen(command, env=env, stdout=output, stderr=output)  # noqa: S603 -- the agent under test
 
     def text(self) -> str:
         return self.log.read_text(errors="replace")
@@ -232,6 +242,103 @@ def running(agent: Agent, tracebacks_expected: bool = False) -> None:
     check("panicked" not in text, "no panic")
     if not tracebacks_expected:
         check("Traceback" not in text, "no traceback")
+
+
+def traced(device: Device, directory: Path, argv: list[str]) -> tuple[list[str], int]:
+    done = subprocess.run(  # noqa: S603 -- our own tracer
+        [sys.executable, str(Path(__file__).with_name("trace.py")), str(directory), *argv],
+        env=device.env, capture_output=True, text=True, timeout=180, check=True,
+    )
+    found = json.loads(done.stdout)
+    return found["operations"], found["code"]
+
+
+def write_of(operations: list[str], name: str) -> list[str]:
+    """The steps that put `name` on disk, up to the sync of its directory."""
+    first = next(i for i, step in enumerate(operations) if f"/{name}" in step)
+    last = operations.index("fsync ", first)
+    return [step.replace(name, "FILE") for step in operations[first:last + 1]
+            if not step.startswith("chmod")]
+
+
+def durability_round(fleet: Fleet, device: Device) -> list[str]:
+    """Key and age identity are written before anything is contacted, so a
+    fleet that is not there is enough to watch them. Returns how Python puts a
+    private file on disk."""
+    reference = device.root / "reference"
+    reference.mkdir()
+    steps = {}
+    for function, name in (("agent.registration._write_private_file", "private"),
+                           ("agent.safe_io.write_bytes_safe", "state")):
+        module, attribute = function.rsplit(".", 1)
+        script = (f"import pathlib, {module} as m;"
+                  f"m.{attribute}(pathlib.Path({str(reference / name)!r}), b'x')")
+        operations, code = traced(device, reference, [sys.executable, "-c", script])
+        check(code == 0, f"Python writes a {name} file under the tracer")
+        steps[name] = write_of(operations, name)
+
+    scratch = device.root / "scratch"
+    scratch.mkdir(mode=0o700)
+    nowhere = device.root / "nowhere.json"
+    nowhere.write_text(json.dumps({"fleet_address": "https://127.0.0.1:1",
+                                   "registration_code": "parity"}))
+    operations, code = traced(device, scratch, [
+        device.rust, "register", "--registration-file", str(nowhere),
+        "--data-dir", str(scratch),
+    ])
+    check(code == 1, "Rust register fails without a fleet")
+    check(write_of(operations, "device_private_key.pem") == steps["private"],
+          f"the key is put on disk like Python does: {operations}")
+    check(write_of(operations, "age_identity.txt") == steps["state"],
+          f"the age identity is put on disk like Python does: {operations}")
+    return steps["private"]
+
+
+def interrupted_registration(fleet: Fleet, device: Device, agents: list[Agent],
+                             first: str) -> None:
+    """One implementation starts waiting and loses power."""
+    register = Agent(device.register_command(first), device.env,
+                     device.root / f"register-{first}.log")
+    agents.append(register)
+    wait_for(device.verification_code, f"{first} shows the verification code")
+    register.process.kill()
+    register.process.wait()
+    pending = json.loads((device.data / "registration_pending").read_text())
+    check(set(pending) == {"registration_id", "code_sha256"}, f"{first} remembers the wait")
+
+
+def confirm(fleet: Fleet, device: Device, serial: str, apartment: str) -> None:
+    fleet.storage.confirm_device(
+        serial, apartment, device.verification_code(), ui_user=USER, reason="parity",
+        replace_previous=False, previous_device_target_state=None, now=datetime.now(UTC),
+    )
+
+
+def registered(device: Device) -> None:
+    check((device.data / "agent_token").stat().st_mode & 0o777 == 0o600, "token mode 600")
+    check(not (device.data / "registration_pending").exists(), "nothing left pending")
+
+
+def resumed_the_other_way(fleet: Fleet, device: Device, agents: list[Agent]) -> None:
+    """Rust starts waiting, Python finishes."""
+    other = Device(device.root / "second", fleet, device.rust)
+    storage = fleet.storage
+    property_ = storage.create_property("Other house", "Sample Street 2")
+    storage.create_apartment("flat-resume", property_id=property_.id, label="B", floor=None,
+                             orientation=None, state="occupied", heating_circuits=1,
+                             pilot_mode=False)
+    storage.register_device("sn-resume", model="Pi 5", acquisition_date=date(2026, 1, 1),
+                            image_version="2026.1", watchdog_version="0.1.0")
+    code = storage.prepare_device("sn-resume", ui_username=USER, confirmed_reset=False,
+                                  now=datetime.now(UTC))
+    other.register_file(code)
+    other.data.mkdir(mode=0o700)
+    interrupted_registration(fleet, other, agents, "rust")
+    confirm(fleet, other, "sn-resume", "flat-resume")
+    resumed = Agent(other.register_command("python"), other.env, other.root / "resume.log")
+    agents.append(resumed)
+    check(resumed.process.wait(timeout=150) == 0, "python resumes the wait rust began")
+    registered(other)
 
 
 def commands_round(fleet: Fleet, device: Device) -> str:
@@ -371,32 +478,23 @@ def run(fleet: Fleet, device: Device, agents: list[Agent]) -> None:
                             image_version="2026.1", watchdog_version="0.1.0")
     code = storage.prepare_device(DEVICE, ui_username=USER, confirmed_reset=False, now=now)
 
-    print("phase: Rust agent registers")
+    print("phase: files are on disk the way Python puts them there")
+    private_steps = durability_round(fleet, device)
+
+    print("phase: Python begins to register, Rust resumes")
     fleet.start()
     device.register_file(code)
     device.data.mkdir(mode=0o700)
-    register = Agent(
-        device.program("rust") + [
-            "register", "--registration-file", str(device.root / "agent-registration.json"),
-            "--data-dir", str(device.data),
-        ],
-        device.env, device.root / "register.log",
-    )
-    agents.append(register)
+    interrupted_registration(fleet, device, agents, "python")
+    confirm(fleet, device, DEVICE, APARTMENT)
+    operations, code = traced(device, device.data, device.register_command("rust"))
+    check(code == 0, "rust resumes the wait python began, without a second code")
+    registered(device)
+    check(write_of(operations, "agent_token") == private_steps,
+          f"the token is put on disk like Python does: {operations}")
 
-    def verification_code() -> str | None:
-        for path in device.data.glob("*status*"):
-            for line in path.read_text().splitlines():
-                if line.startswith("verification_code="):
-                    return line.split("=", 1)[1]
-        return None
-
-    shown = wait_for(verification_code, "verification code is shown")
-    storage.confirm_device(DEVICE, APARTMENT, shown, ui_user=USER, reason="parity",
-                           replace_previous=False, previous_device_target_state=None,
-                           now=datetime.now(UTC))
-    check(register.process.wait(timeout=150) == 0, "register exits 0")
-    check((device.data / "agent_token").stat().st_mode & 0o777 == 0o600, "token mode 600")
+    print("phase: Rust begins to register, Python resumes")
+    resumed_the_other_way(fleet, device, agents)
 
     print("phase: Rust agent, fleet down and back")
     fleet.stop()
@@ -444,10 +542,10 @@ def run(fleet: Fleet, device: Device, agents: list[Agent]) -> None:
             APARTMENT, "parity", USER, datetime.now(UTC)
         )
         fleet.start()
-        wait_for(lambda: (device.data / "agent_token").read_text() != token,
+        wait_for(lambda token=token: (device.data / "agent_token").read_text() != token,
                  "token is rotated with the stored device key")
         report = fleet.command_result(CommandType.REPORT_NOW)
-        wait_for(lambda: fleet.result_of(report), "and the new token works")
+        wait_for(lambda report=report: fleet.result_of(report), "and the new token works")
         executed = (device.data / "executed_command_ids").read_text().split()
         # Python logs a traceback for every 401 its threads see during a rotation.
         running(agent, tracebacks_expected=implementation == "python")

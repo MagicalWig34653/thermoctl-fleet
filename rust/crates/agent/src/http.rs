@@ -2,8 +2,7 @@
 //! blocking calls on threads like the Python agent's.
 //!
 //! Fleet is reached over HTTPS only, with ordinary certificate checking:
-//! trusted authority, name, validity. There is no certificate pinning and no
-//! way to switch checking off. No proxy from the environment, no redirects.
+//! trusted authority, name, validity. There is no way to switch checking off. No proxy from the environment, no redirects.
 
 use std::fmt;
 use std::path::{Path, PathBuf};

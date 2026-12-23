@@ -33,9 +33,13 @@ impl Authority {
 
     /// A fresh key pair and certificate for `name`, valid until `last_year`.
     pub fn leaf(&self, name: &str, last_year: i32) -> Arc<ServerConfig> {
+        self.leaf_between(name, 2020, last_year)
+    }
+
+    pub fn leaf_between(&self, name: &str, first_year: i32, last_year: i32) -> Arc<ServerConfig> {
         let key = KeyPair::generate().unwrap();
         let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
-        params.not_before = date_time_ymd(2020, 1, 1);
+        params.not_before = date_time_ymd(first_year, 1, 1);
         params.not_after = date_time_ymd(last_year, 1, 1);
         let certificate = params.signed_by(&key, &self.issuer).unwrap();
         let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());

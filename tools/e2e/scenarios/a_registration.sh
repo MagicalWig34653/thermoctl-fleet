@@ -7,11 +7,6 @@
 # derives and displays, and checks the resulting files' mode/owner.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
-FINGERPRINT="$(cat "$REPO_ROOT/tools/e2e/.last-fingerprint" 2>/dev/null || true)"
-if [ -z "$FINGERPRINT" ]; then
-  echo "Run tools/e2e/02_setup_fleet.sh first (no saved certificate fingerprint)." >&2
-  exit 1
-fi
 
 echo "== preparing the device in the fleet (storage helper, standing in for the UI) =="
 RAW_CODE="$(lima_sudo docker exec -i thermoctl-e2e-fleet python3 - <<'PY' | tail -1
@@ -35,7 +30,7 @@ echo "registration_code=$RAW_CODE"
 
 echo "== writing agent-registration.json =="
 lima_sudo bash -c "cat > /boot/firmware/agent-registration.json" <<EOF
-{"fleet_address": "https://172.17.0.1:8443", "certificate_fingerprint": "${FINGERPRINT}", "registration_code": "${RAW_CODE}"}
+{"fleet_address": "https://172.17.0.1:8443", "registration_code": "${RAW_CODE}"}
 EOF
 lima_sudo chmod 0644 /boot/firmware/agent-registration.json
 

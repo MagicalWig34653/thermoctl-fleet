@@ -29,9 +29,8 @@ fn fleet(
     std::fs::write(
         root.join("registration.json"),
         format!(
-            r#"{{"apartment":"flat-1","fleet_address":"{}","certificate_fingerprint":"{}","registration_code":"code-1234567890","valid_until":"2099-01-01T00:00:00Z","fallback_fleet_address":null}}"#,
+            r#"{{"apartment":"flat-1","fleet_address":"{}","registration_code":"code-1234567890","valid_until":"2099-01-01T00:00:00Z","fallback_fleet_address":null}}"#,
             server.url(),
-            "0".repeat(64),
         ),
     )
     .unwrap();
@@ -100,6 +99,37 @@ fn a_restart_command_ends_the_run_after_its_result() {
         std::fs::read_to_string(&settings.led_status_path).unwrap(),
         "timestamp=0\ncloud_contact=ok\nfault=unknown\ncontrol=unknown\n"
     );
+}
+
+#[test]
+fn without_the_flag_backups_are_named_after_the_token() {
+    let directory = TempDir::new();
+    let commands = Arc::new(AtomicUsize::new(0));
+    let (server, mut settings) = fleet(&directory, move |seen| match seen.target.as_str() {
+        "/v1/commands" if commands.fetch_add(1, Ordering::SeqCst) == 0 => sse(concat!(
+            "event: command\nid: 1\n",
+            r#"data: {"id":"b1","command":"backup_now","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#,
+            "\n\n",
+            "event: command\nid: 2\n",
+            r#"data: {"id":"r1","command":"agent_restart","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#,
+            "\n\n"
+        )),
+        target if target.ends_with("/result") => Reply::new(204),
+        _ => Reply::new(503),
+    });
+    settings.apartment_id = None;
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    run::run(&settings).unwrap();
+    let result = server
+        .seen()
+        .into_iter()
+        .find(|seen| seen.target == "/v1/commands/b1/result")
+        .unwrap();
+    // Configured: the answer is about the missing recipients, not about a
+    // gateway that cannot back up at all.
+    let body = String::from_utf8_lossy(&result.body).into_owned();
+    assert!(body.contains("Gerätekonfiguration:"), "{body}");
 }
 
 #[test]

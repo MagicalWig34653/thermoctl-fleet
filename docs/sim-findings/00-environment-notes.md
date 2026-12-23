@@ -88,7 +88,7 @@ Minimum (as `tools/dev_fleet.py:72-78` and `tools/mac_test_vm/fleet_local.py`
 | `FLEET_BACKUP_STORAGE_DIR` | else retention loop logs RuntimeError each tick | `fleet/backup_storage.py:172`, `fleet_local.py` ~l.322 |
 | `FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR` | same for bundles | `tools/dev_fleet.py:76` |
 | `FLEET_WEBAUTHN_RP_ID`, `FLEET_WEBAUTHN_ORIGIN` | passkeys (dev sets localhost) | `tools/dev_fleet.py:77-78` |
-| `FLEET_PUBLIC_URL`, `FLEET_CERT_FINGERPRINT` | used to render the registration file shown in the UI | `fleet/ui_routes.py:1135-1143,1223-1224` |
+| `FLEET_PUBLIC_URL` | used to render the registration file shown in the UI | `fleet/ui_routes.py:1135-1143,1223-1224` |
 
 Timing/tuning vars relevant to a sim (all in `fleet/`, grep of
 `"FLEET_*"` literals): `FLEET_ALARM_CHECK_INTERVAL_S`,
