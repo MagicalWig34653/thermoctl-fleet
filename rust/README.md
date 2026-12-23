@@ -37,6 +37,9 @@ the contracts in `fixtures/watchdog/` (see `SOURCE.md` there). `check_go_parity.
 Go programs and runs both on the same generated directories, including a SIGKILL before every
 file-changing system call of the restore mover (x86_64 Linux, needs Go; not part of CI).
 
+The restore mover reads the manifest more strictly than Go: a lone surrogate escape, nesting
+deeper than 128, an out-of-range number in an unknown field and `-0` as a size are malformed.
+
 ## Checks
 
     cargo fmt --check

@@ -71,7 +71,7 @@ def _operation(tid, nr, a):
     if nr in (268, 452):
         return f"chmod {a[2]:o}", [_at(tid, a[0], a[1])]
     if nr == 93:
-        return "chown", [_fd_path(tid, a[0])]
+        return f"chown {a[1]}:{a[2]}", [_fd_path(tid, a[0])]
     if nr in (82, 264, 316):
         if nr == 82:
             paths = [_at(tid, AT_FDCWD, a[0]), _at(tid, AT_FDCWD, a[1])]

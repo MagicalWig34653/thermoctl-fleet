@@ -30,7 +30,7 @@ pub fn create_temp_in_dir(dir: &Path) -> std::io::Result<(File, PathBuf)> {
     let mut last = ErrorKind::AlreadyExists.into();
     for _ in 0..8 {
         let mut random = [0; 16];
-        rustix::rand::getrandom(&mut random, rustix::rand::GetRandomFlags::empty())?;
+        File::open("/dev/urandom")?.read_exact(&mut random)?;
         let name = format!(".thermoctl-restore-mover-{}.tmp", hex(&random));
         let path = gopath::join(dir, &name);
         match options.open(&path) {

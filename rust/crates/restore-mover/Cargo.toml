@@ -10,7 +10,7 @@ name = "thermoctl-restore-mover"
 path = "src/main.rs"
 
 [dependencies]
-rustix = { workspace = true, features = ["fs", "rand"] }
+rustix = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

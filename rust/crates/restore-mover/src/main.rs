@@ -226,7 +226,13 @@ fn remove_staging_contents(sr: &mut StagingRoot, manifest: &Manifest) -> Result<
         .map_err(|e| context("manifest manifest.json", e))
 }
 
-fn write_outcome(cfg: &Config, warn: &dyn Fn(&str), now: i64, backup_id: &str, why: &str) {
+fn write_outcome(
+    cfg: &Config,
+    warn: &dyn Fn(&str),
+    now: &dyn Fn() -> i64,
+    backup_id: &str,
+    why: &str,
+) {
     let result = if why == detail::APPLIED {
         "success"
     } else {
@@ -236,7 +242,7 @@ fn write_outcome(cfg: &Config, warn: &dyn Fn(&str), now: i64, backup_id: &str, w
         backup_id,
         result,
         detail: why,
-        timestamp: now,
+        timestamp: now(),
     };
     if let Err(e) = status::write_status_file(&cfg.status_file, &status) {
         let path = cfg.status_file.display();
@@ -247,7 +253,7 @@ fn write_outcome(cfg: &Config, warn: &dyn Fn(&str), now: i64, backup_id: &str, w
 }
 
 /// Exit code 0: nothing to do, or applied. 1: every refusal and failure.
-fn run(cfg: &Config, warn: &dyn Fn(&str), now: i64) -> i32 {
+fn run(cfg: &Config, warn: &dyn Fn(&str), now: &dyn Fn() -> i64) -> i32 {
     let outcome = |backup_id: &str, why: &str| {
         write_outcome(cfg, warn, now, backup_id, why);
         i32::from(why != detail::APPLIED)
@@ -401,7 +407,9 @@ fn main() -> ExitCode {
     let warn = |message: &str| {
         let _ = writeln!(std::io::stderr(), "{message}");
     };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let now = now.map_or_else(|e| -(e.duration().as_secs() as i64), |d| d.as_secs() as i64);
-    ExitCode::from(u8::from(run(&config, &warn, now) != 0))
+    let now = || {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        since.map_or_else(|e| -(e.duration().as_secs() as i64), |d| d.as_secs() as i64)
+    };
+    ExitCode::from(u8::from(run(&config, &warn, &now) != 0))
 }

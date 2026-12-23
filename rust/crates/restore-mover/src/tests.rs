@@ -128,7 +128,7 @@ impl Setup {
         }
     }
     fn run(&self) -> i32 {
-        run(&self.config(), &warn, NOW)
+        run(&self.config(), &warn, &|| NOW)
     }
     /// (result, detail, backup_id) of the status file.
     fn read_status(&self) -> (String, String, String) {
@@ -203,6 +203,15 @@ fn no_manifest_is_a_no_op() {
     fs::remove_file(s.manifest_path()).expect("remove");
     assert_eq!(s.run(), 0);
     assert!(!exists(&s.status));
+}
+
+#[test]
+fn the_status_carries_the_time_of_the_outcome() {
+    let s = Setup::new();
+    let now = || NOW + i64::from(exists(&s.db));
+    assert_eq!(run(&s.config(), &warn, &now), 0);
+    let status: Value = serde_json::from_slice(&read(&s.status)).expect("status JSON");
+    assert_eq!(status["timestamp"], NOW + 1);
 }
 
 #[test]
@@ -397,7 +406,7 @@ fn second_run_after_success_changes_nothing() {
     let s = Setup::new();
     assert_eq!(s.run(), 0);
     let before = read(&s.status);
-    assert_eq!(run(&s.config(), &warn, NOW + 9), 0);
+    assert_eq!(run(&s.config(), &warn, &|| NOW + 9), 0);
     assert_eq!(read(&s.status), before);
 }
 
@@ -754,6 +763,28 @@ fn ownership_follows_the_destination_directory() {
     );
     assert_eq!(meta.permissions().mode() & 0o777, 0o644);
     assert_eq!((meta.uid(), meta.gid()), (parent.uid(), parent.gid()));
+}
+
+/// A group other than the default one, so that a missing or swapped chown shows.
+#[test]
+fn ownership_takes_a_foreign_group_from_the_destination() {
+    let dir = TempDir::new();
+    let file = fs::File::create(dir.path("moved.db")).expect("create");
+    let own = file.metadata().expect("stat").gid();
+    let groups = std::process::Command::new("id").arg("-G").output();
+    let groups = String::from_utf8(groups.expect("id").stdout).expect("text");
+    let mut groups = groups.split_whitespace().map(|g| g.parse().expect("gid"));
+    let Some(other) = groups.find(|g| *g != own) else {
+        eprintln!("skipped: this user has only one group");
+        return;
+    };
+    std::os::unix::fs::chown(&dir.0, None, Some(other)).expect("chown");
+    if fs::metadata(&dir.0).expect("stat").gid() != other {
+        eprintln!("skipped: this volume ignores ownership");
+        return;
+    }
+    apply_destination_ownership(&file, &dir.0).expect("apply");
+    assert_eq!(file.metadata().expect("stat").gid(), other);
 }
 
 #[test]

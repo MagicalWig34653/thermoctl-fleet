@@ -168,9 +168,8 @@ fn or_report<T>(result: Result<Option<T>, String>, what: &str) -> Option<T> {
     })
 }
 
-fn apply_once(f: &Flags, now: i128) {
+fn apply_once(f: &Flags, now: impl FnOnce() -> i128) {
     let inputs = decide::Inputs {
-        now,
         stale_after: f.stale_after,
         state: or_report(inputs::load_state(&f.state_file), "state file"),
         health: or_report(inputs::load_health(&f.health_file), "health report"),
@@ -182,6 +181,8 @@ fn apply_once(f: &Flags, now: i128) {
             inputs::load_agent_status(&f.agent_status_file),
             "agent status file",
         ),
+        // Last: a file written while the others were read must not look like the future.
+        now: now(),
     };
     if let Err(e) = sysfs::apply_pattern(&f.led_device, decide::decide_device(&inputs)) {
         log(&format!("thermoctl-leds: driving LED 1 (device): {e}"));
@@ -240,7 +241,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     loop {
-        apply_once(&flags, now());
+        apply_once(&flags, now);
         std::thread::sleep(POLL_INTERVAL);
     }
 }

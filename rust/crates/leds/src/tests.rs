@@ -220,7 +220,7 @@ fn flags(dir: &TempDir, device: &Path, system: &Path) -> Flags {
 fn apply_once_without_led_driver_creates_nothing() {
     let dir = TempDir::new();
     let (device, system) = (dir.path("d/brightness"), dir.path("s/brightness"));
-    apply_once(&flags(&dir, &device, &system), crate::decide::at(NOW));
+    apply_once(&flags(&dir, &device, &system), || crate::decide::at(NOW));
     assert!(!device.exists() && !system.exists());
 }
 
@@ -238,7 +238,11 @@ fn apply_once_writes_both_leds() {
     );
     let (device, system) = (TempDir::fake_led(), TempDir::fake_led());
     let f = flags(&dir, &device.path("brightness"), &system.path("brightness"));
-    apply_once(&f, crate::decide::at(NOW));
+    apply_once(&f, || {
+        // The clock is read after every input file.
+        dir.write("health.env", "broken");
+        crate::decide::at(NOW)
+    });
     assert_eq!(device.read("trigger"), "none\n");
     assert_eq!(device.read("brightness"), "1\n");
     assert_eq!(system.read("trigger"), "timer\n");
@@ -249,7 +253,7 @@ fn apply_once_without_inputs_is_conservative() {
     let dir = TempDir::new();
     let (device, system) = (TempDir::fake_led(), TempDir::fake_led());
     let f = flags(&dir, &device.path("brightness"), &system.path("brightness"));
-    apply_once(&f, crate::decide::at(NOW));
+    apply_once(&f, || crate::decide::at(NOW));
     assert_eq!(device.read("trigger"), "timer\n");
     assert_eq!(system.read("trigger"), "timer\n");
 }
