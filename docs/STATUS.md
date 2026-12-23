@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karten 84C99E7D, 00F5EB78)
+
+Das Eingabemuster der Wohnungs-ID war in heutigen Browsern ungültig und fiel still aus; jetzt gilt es und deckt sich
+mit der Server-Prüfung. Nach einer Ablehnung bleibt das Formular offen, mit allen Angaben und dem Hinweis darin.
+Eine doppelte ID meldet sich auf Deutsch. Bestätigungsseiten schreiben nicht mehr „Wohnung Wohnung“. Tests:
+`test_create_apartment_error_page_keeps_the_entered_values`, `test_confirmation_pages_never_say_wohnung_wohnung`,
+`test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
+anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+
 ## 2026-12-23: Vite 8.3.8 in `frontend/` (Karte 6D1D5C68, Dependabot-Warnung 45)
 
 Vite 8.3.4 → 8.3.8 (kritische Lücke im Entwicklungsserver, behoben ab 8.3.7). Die gebauten Dateien in

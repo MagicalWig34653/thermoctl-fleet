@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karten 84C99E7D, 00F5EB78)
+
+- Entscheidung: Die Antwort mit 400 öffnet das Formular, füllt es wieder und zeigt den Hinweis darin statt oben auf der
+  Seite (Sprung per Anker, ohne Skript). „Wohnung“ vor dem Namen setzt nur noch `apartment_phrase`, auch im Makro
+  `apartment_ref` der Bestätigungsseiten.
+- Grund: Oben stand der Hinweis weit weg vom zugeklappten Formular; vier Vorlagen setzten „Wohnung“ selbst davor.
+
 ## 2026-12-23: Überblick nennt alle offenen Aufgaben, nicht nur die schlimmste (Karte 995FADF5, Nachbesserung)
 
 - Entscheidung: `ApartmentSign.tasks` hält alle offenen Aufgaben der Wohnung (rot zuerst); der Reiter „Überblick“ zeigt
