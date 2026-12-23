@@ -8,6 +8,7 @@ Eine doppelte ID meldet sich auf Deutsch. Bestätigungsseiten schreiben nicht me
 `test_create_apartment_error_page_keeps_the_entered_values`, `test_confirmation_pages_never_say_wohnung_wohnung`,
 `test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
 anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+Noch nicht gelaufen: der Browser-Test und die Bilder (kein freier Testplatz am 23.12.); Branch deshalb nicht gepusht.
 
 ## 2026-12-23: Vite 8.3.8 in `frontend/` (Karte 6D1D5C68, Dependabot-Warnung 45)
 
