@@ -16,6 +16,11 @@ festen NCM-Namen ablehnt (Ursache des 13.12.), (b) der erste Start wartet auf de
 unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. Was nur echte Hardware zeigt:
 `tools/cm5_e2e/README.md`. Kein Deploy.
 
+## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
+
+Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
+(`docs/entscheidungen.md`). Kein Deploy.
+
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
 Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt
