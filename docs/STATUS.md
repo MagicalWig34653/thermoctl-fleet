@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-23: Rust-Portierung begonnen: gemeinsame Typen (Karte D17F92A0)
+
+`rust/crates/protocol` bildet `protocol/` ohne Zertifikats-Pins nach, geprüft gegen Fixtures aus den
+pydantic-Modellen; eigener CI-Lauf `.github/workflows/rust.yml`. Server, Agent, Watchdog und die übrigen Crates
+sind erst geplant. Python und Go bleiben produktiv. Kein Deploy, kein Image.
+
 ## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
 
 Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
