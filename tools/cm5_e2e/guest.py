@@ -90,7 +90,11 @@ def system_checks() -> None:
     _, state = run("systemctl is-system-running")
     _, failed = run("systemctl --failed --plain --no-legend")
     names = [line.split()[0] for line in failed.splitlines() if line.strip()]
-    result("units", set(names) <= EXPECTED_FAILURES, f"state {state.strip()}; failed: {', '.join(names) or 'none'}")
+    result(
+        "units",
+        set(names) <= EXPECTED_FAILURES,
+        f"state {state.strip()}; failed: {', '.join(names) or 'none'}",
+    )
     for name in names:
         note(name, run(f"journalctl -b -u {name} --no-pager | tail -n 15")[1])
     _, clock = run("date -u +%FT%TZ")
