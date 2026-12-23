@@ -38,7 +38,15 @@ save() {
   local repo="ghcr.io/magicalwig34653/$1"
   docker exec "$helper" docker pull --quiet --platform "$platform" "$repo@$2"
   docker exec "$helper" docker tag "$repo@$2" "$repo:preload"
-  docker exec "$helper" docker save "$repo:preload" >"$out/$1.tar"
+  # --platform: without it the store wants every platform of the index.
+  docker exec "$helper" docker save --platform "$platform" "$repo:preload" >"$out/$1.tar"
+  # Load it the way the device does and prove the digest is still there.
+  docker exec "$helper" docker image rm -f "$repo:preload" "$repo@$2" >/dev/null
+  docker exec -i "$helper" docker load <"$out/$1.tar"
+  if ! docker exec "$helper" docker image inspect "$repo@$2" >/dev/null; then
+    echo "save-images.sh: $1.tar lost the image digest $2" >&2
+    exit 1
+  fi
 }
 save thermoctl-agent "$3"
 save thermoctl "$4"

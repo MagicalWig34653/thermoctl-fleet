@@ -98,3 +98,24 @@ def test_pi_job_saves_both_containers_into_the_stage() -> None:
         "THERMOCTL_DIGEST": "${{ needs.agent-digest.outputs.thermoctl }}",
     }
     assert "pi-gen/stage-thermoctl/01-thermoctl/files/images linux/arm64" in step["run"]
+
+
+def test_save_images_exports_only_the_pulled_platform(tmp_path: Path) -> None:
+    # Without --platform the containerd store wants every platform of the
+    # index and fails with "content digest ... not found" (seen in CI).
+    result = _save(tmp_path, str(tmp_path / "out"), "linux/arm64", AGENT, THERMOCTL)
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "calls").read_text()
+    for name, service in (("thermoctl-agent", "agent"), ("thermoctl", "thermoctl")):
+        assert f"save --platform linux/arm64 {ALLOWED_SOURCES[service]}:preload" in calls, name
+
+
+def test_save_images_fails_when_the_digest_does_not_survive_a_load(tmp_path: Path) -> None:
+    env = _docker_stub(tmp_path, 'case "$*" in *" inspect "*) exit 1;; esac')
+    result = subprocess.run(  # noqa: S603
+        [BASH, str(COMMON / "save-images.sh"), str(tmp_path / "out"), "linux/arm64",
+         AGENT, THERMOCTL],
+        env=env, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert result.returncode != 0
+    assert "digest" in result.stderr
