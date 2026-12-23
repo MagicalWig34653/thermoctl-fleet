@@ -40,10 +40,18 @@ and none do.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from fleet.alarms import ALARM_TEXTS, AlarmKind, control_stalled
+from fleet.alarms import (
+    ALARM_TEXTS,
+    AlarmKind,
+    Urgency,
+    control_stalled,
+    most_urgent,
+    urgency_of,
+)
 from fleet.storage import ApartmentOverview, Storage, place_text
 from fleet.ui_format import relative_duration
 from fleet.ui_storage_wear import list_badge
@@ -119,7 +127,7 @@ def status_tone(status: str) -> str:
         return ""
     if status in INACTIVE_STATUSES:
         return "gray"
-    return "warn" if status == "outdated" else "error"
+    return "warn" if status in ("outdated", "notice_open") else "error"
 
 
 @dataclass(frozen=True)
@@ -142,6 +150,10 @@ STATUS_LABELS: dict[str, str] = {
     "unreachable": ALARM_TEXTS[AlarmKind.THERMOCTL_UNREACHABLE].title,
     "stalled": ALARM_TEXTS[AlarmKind.CONTROL_STALLED].title,
     "fault": "Störung",
+    # An open alarm without a status of its own: by urgency. Chips name the
+    # alarm itself, these two words are the list's filter.
+    "alarm_open": "Alarm offen",
+    "notice_open": "Hinweis offen",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
     "ok": "In Ordnung",
@@ -161,6 +173,8 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
     ),
     "stalled": ALARM_TEXTS[AlarmKind.CONTROL_STALLED].next_step,
     "fault": "Störung ansehen und, falls erledigt, quittieren.",
+    "alarm_open": None,  # the alarm's own, see `status_wording`
+    "notice_open": None,
     "outdated": "Update der Protokollversion einplanen.",
     "retired": "Diese Wohnung ist außer Betrieb. Sie wird nicht überwacht.",
     "no_device": "Dieser Wohnung ist kein Gerät zugeordnet. Sie wird nicht überwacht.",
@@ -268,7 +282,7 @@ def _fault_display(fault: OpenFault) -> FaultDisplay:
 
 
 # The statuses, worst first: the position is the sort key of the house
-# overview (0 = worst trouble, 6 = "fine", then out of operation) and the one place that fixes the
+# overview (0 = worst trouble, 8 = "fine", then out of operation) and the one place that fixes the
 # order. `ui_apartment`'s status chip uses `status_key` as well, so tile and
 # detail page cannot disagree.
 STATUS_RANK = {
@@ -276,11 +290,13 @@ STATUS_RANK = {
     "unreachable": 1,
     "stalled": 2,
     "fault": 3,
-    "outdated": 4,
-    "never_reported": 5,
-    "ok": 6,
-    "retired": 7,
-    "no_device": 8,
+    "alarm_open": 4,
+    "notice_open": 5,
+    "outdated": 6,
+    "never_reported": 7,
+    "ok": 8,
+    "retired": 9,
+    "no_device": 10,
 }
 
 
@@ -292,6 +308,7 @@ def status_key(
     open_fault_count: int,
     outdated: bool,
     stalled: bool = False,
+    open_alarm_kinds: Collection[str] = (),
 ) -> str:
     """The status of one apartment, one of `STATUS_RANK`'s keys. A device
     that never reported has no heartbeat, so it can be neither unreachable
@@ -305,11 +322,26 @@ def status_key(
         return "stalled"
     if open_fault_count:
         return "fault"
+    # No page says "In Ordnung" while any alarm is open.
+    if open_alarm_kinds:
+        # A kind this release does not know counts as urgent.
+        worst = most_urgent(open_alarm_kinds)
+        low = worst is not None and urgency_of(worst) is Urgency.LOW
+        return "notice_open" if low else "alarm_open"
     if outdated:
         return "outdated"
     if never_reported:
         return "never_reported"
     return "ok"
+
+
+def status_wording(status: str, open_alarm_kinds: Collection[str]) -> tuple[str, str | None]:
+    """Label and next step of a status; an open alarm names itself."""
+
+    worst = most_urgent(open_alarm_kinds)
+    if status in ("alarm_open", "notice_open") and worst is not None:
+        return ALARM_TEXTS[worst].title, ALARM_TEXTS[worst].on_page
+    return STATUS_LABELS[status], NEXT_STEP_TEXT[status]
 
 
 def _status(overview: ApartmentOverview) -> str:
@@ -323,6 +355,7 @@ def _status(overview: ApartmentOverview) -> str:
         stalled=latest is not None and control_stalled(latest.heartbeat) is True,
         open_fault_count=len(latest.heartbeat.open_faults) if latest is not None else 0,
         outdated=latest is not None and latest.outdated,
+        open_alarm_kinds=[alarm.kind for alarm in overview.other_alarms],
     )
 
 
@@ -330,7 +363,7 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
     latest = overview.latest
     if overview.inactive is not None:
         # Nothing the last heartbeat said is still a finding.
-        overview = replace(overview, latest=None, open_alarm=None)
+        overview = replace(overview, latest=None, open_alarm=None, other_alarms=())
     alarm_since_text = (
         f"seit {relative_duration(now, overview.open_alarm.raised_at)}"
         if overview.open_alarm is not None
@@ -338,6 +371,9 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
     )
     status = _status(overview)
     short_label = _short_label(overview.apartment_id, overview.label)
+    status_label, next_step_text = status_wording(
+        status, [alarm.kind for alarm in overview.other_alarms]
+    )
 
     if overview.latest is None:
         return ApartmentTile(
@@ -347,8 +383,8 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
             storage_label="Nicht überwacht" if status in INACTIVE_STATUSES else "Nicht gemeldet",
             quiet=status == "ok",
             status=status,
-            status_label=STATUS_LABELS[status],
-            next_step_text=NEXT_STEP_TEXT[status],
+            status_label=status_label,
+            next_step_text=next_step_text,
             floor=overview.floor,
             orientation=overview.orientation,
             property_id=overview.property_id,
@@ -387,8 +423,8 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
         alarm_since_text=alarm_since_text,
         quiet=status == "ok",
         status=status,
-        status_label=STATUS_LABELS[status],
-        next_step_text=NEXT_STEP_TEXT[status],
+        status_label=status_label,
+        next_step_text=next_step_text,
         floor=overview.floor,
         orientation=overview.orientation,
         property_id=overview.property_id,

@@ -6,6 +6,56 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-22: Offener Alarm färbt die Wohnung, ein Name je Alarm (Karte B6895EC3, Nachbesserung)
+
+- Entscheidung: Jeder offene Alarm bestimmt den Status der Wohnung: Dringlichkeit mittel/hoch rot („Alarm offen“),
+  niedrig gelb („Hinweis offen“); die Anzeige nennt den Alarm selbst. Reihenfolge nach „Störung“, vor „Veraltete
+  Version“. Unter „Aufgaben“ steht je offenem Alarm genau eine Zeile; eine vorhandene Zeile (Batterie, Funk,
+  Datenträger) trägt den Alarmnamen. Eine quittierte Störung kommt nicht wieder auf die Liste.
+- Entscheidung: Der Datenbereich heißt unter 10 % frei „Speicher der Basisstation fast voll“ (wie der Alarm),
+  von 10 bis 15 % „Speicher der Basisstation wird knapp“.
+- Grund: Abnahme f-41e56e25: „In Ordnung“ neben offenem Alarm, Uhr/Version/Systemplatte fehlten in Liste und
+  Aufgaben, zwei Namen für dasselbe. Wächter: `tests/test_ui_open_alarms.py`, `tests/test_open_alarms_browser.py`.
+
+## 2026-12-22: Entfernen löscht wirklich, aber nur leere Einträge; per MCP am Wartungs-Endpunkt (Karte BC234E56)
+
+- Entscheidung (Lino, Frage DA13719D): Wohnung und Liegenschaft werden gelöscht, wenn nichts mehr daran hängt; das
+  Protokoll bleibt. „Daran hängt“: Liegenschaft = Wohnungen; Wohnung = eingebaute Basisstation, gespeicherte
+  Sicherungen, laufende Softwareverteilung. Offene Meldungen und der Sollzustand gehen mit der Wohnung.
+  Verlauf aus der Betriebszeit bleibt gespeichert; die ID einer Wohnung, die einmal ein Gerät hatte, wird nicht
+  neu vergeben (sonst erbte die neue Wohnung diesen Verlauf).
+- Abweichung Spezifikation 20.3 („an apartment is not deleted, it is retired“): gilt weiter für Wohnungen, an denen
+  noch etwas hängt („Außer Betrieb“).
+- Die MCP-Werkzeuge dafür liegen am bestehenden `/mcp/maintenance` (gleicher persönlicher Schlüssel, zusätzlich
+  Recht `inventory.manage`), nicht an einem zweiten Server. Damit gilt der Nebensatz aus B1C6A570 („bedient nur die
+  Fernwartung“) und Spezifikation 7 für diese fünf Werkzeuge nicht mehr. Grund: Jede Funktion gibt es auch per MCP
+  (Lino, 18.12.); ein zweiter Server bräuchte eine zweite Anmeldung.
+- Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch leere Einträge ändern
+  und löschen.
+
+## 2026-12-22: Signal, Versionsabstand, Platte voll, Uhrabweichung (Karte B6895EC3)
+- Funkempfang: „über mehrere Tage“ = volle 3 Tage, an jedem mindestens ein Wert, keiner ab 30. Entwarnung beim ersten
+  Wert ab 30; ein neuer Alarm braucht wieder 3 Tage.
+- Versionsabstand: Fleet führt keine Liste der Veröffentlichungen. Verglichen wird mit der neuesten Version, die
+  irgendeine Wohnung in Betrieb meldet (Programm auf der Basisstation und thermoctl). Gezählt wird an der ersten
+  abweichenden Stelle der Versionsnummer, Alarm bei mehr als 2. Stehen alle gleich alt da, gibt es keinen Alarm.
+- Platte voll: Wo es eine Datenpartition gibt, zählt nur sie (die Systempartition ist schreibgeschützt und immer
+  voll), sonst `disk_free_percent`.
+- Kein Puffer um die Schwellen (wie bei der Batterie): Ein Wert, der um die Grenze pendelt, meldet jedes Mal neu.
+  Zieht eine Wohnung weit voraus, melden alle zurückliegenden gleichzeitig „Software veraltet“ (je einmal).
+- Grund: Die Spezifikation (Abschnitt 8) lässt Dauer und Bezugsversion offen. Die Fernaktualisierung ist
+  abgeschaltet, eine Liste aus Rollouts wäre leer. Die Schwellen stehen in `fleet/alarms.py`.
+
+## 2026-12-22: „KI-Assistent“ im Wartungszugang, keine „Keine Alarme“ neben offener Störung (Karte 69D05838)
+
+- Entscheidung: Die Seite „Wartungszugang“ sagt „Basisstation“ und „KI-Assistent“ statt „Gateway“ und
+  „Wartungs-MCP“. Die Zeile „Keine Alarme“ auf der Wohnungsseite entfällt, solange eine Störung offen ist; ein
+  Alarm erscheint wie bisher. MCP-Texte bleiben, die lesen KI-Assistenten.
+- Grund: Die Oberfläche lesen Betreiber; „Keine Alarme“ neben einer Störung las sich wie „alles gut“.
+  Wächter: `tests/test_ui_plain_wording.py`.
+- Nachtrag (Abnahme): Das Shell-Recht heißt überall „Befehle ausführen“, „scharfer Betrieb“/„Trockenlauf“ heißen wie
+  auf der Wohnungsseite (Probebetrieb). Jede Freigabeart sagt in der Auswahl, was sie erlaubt.
+
 ## 2026-12-22: Kein „bis morgen stumm“ für Alarme (Karte D242BBAA)
 
 - Entscheidung: `Storage.set_alarm_snoozed_until` und die Prüfung `_is_snoozed` sind entfernt, Spezifikation
@@ -70,6 +120,7 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Entscheidung: Die Liste „Basisstationen im Lager“ lässt ausgemusterte Geräte weg; ein eigener Filter „Außer Dienst“
   zeigt sie.
 - Grund: Sie sind kein Bestand, dürfen aber nicht spurlos verschwinden.
+- Nachtrag (Abnahme): Der Filter ohne Einschränkung heißt „Bestand“ statt „Alle“, weil er ausgemusterte Geräte nicht zeigt.
 
 ## 2026-12-20: Ein vorbereitetes Gerät bekommt ohne Umweg einen neuen Code (Karte 002C3792)
 

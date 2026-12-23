@@ -1,9 +1,9 @@
 """Absence alarming (P2.2, section 8, layered on P2.1's storage).
 
-Section 8's table lists nine alarm rules; this package builds "apartment
-not reporting" (three heartbeats missing, 6 minutes, urgency high) and the
-further rules listed in `AlarmKind` -- the rest is separate future work, tracked in
-`docs/STATUS.md` and `docs/implementation_plan.md`, not invented here.
+Section 8's table lists nine alarm rules; all of them are built and listed in
+`AlarmKind`. "Apartment not reporting" (three heartbeats missing, 6 minutes,
+urgency high) is judged by receipt times alone, the other eight are read from
+the apartment's heartbeats.
 `AlarmKind` is a closed enum for the same reason `protocol.commands
 .CommandType` is closed (CLAUDE.md): a new kind is a deliberate addition,
 not a side effect of some other change.
@@ -47,17 +47,16 @@ and times** (the mail names the apartment by property and label instead of the
 id) -- nothing from section 6 (no room temperature, setpoint,
 schedule, absence period, tenant data) and nothing from an event's
 `titel`/`text` (section 6 forbids these in the cloud outright; this module
-never even reads a `Heartbeat` or `Event` body, only `Storage
-.get_latest_heartbeat`'s receipt timestamp and the alarm row itself, so
-there is nothing sensitive to leak by construction, not only by omission).
+never reads an `Event`, and no heartbeat value goes into a notification).
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import smtplib
 import ssl
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from email.message import EmailMessage
@@ -87,15 +86,21 @@ STALLED_AFTER = 3 * timedelta(seconds=60)
 FAULT_OPEN_THRESHOLD = timedelta(hours=2)
 BATTERY_LOW_PERCENT = 20
 
+# Section 8 "disk full" (under) and "clock drift" (more than).
+DISK_FULL_BELOW_PERCENT = 10
+CLOCK_DRIFT_LIMIT_S = 60
+
+# Section 8 "signal quality dropping": worst value under 30, "over several
+# days" -- three days, each with at least one reading and none at or above.
+SIGNAL_WEAK_BELOW = 30
+SIGNAL_WEAK_DAYS = 3
+
+# Section 8 "version gap": more than two versions behind.
+VERSION_GAP_LIMIT = 2
+
 
 class AlarmKind(StrEnum):
-    """Closed enum, section 8's alarm-rule table -- built so far: "apartment
-    not reporting", "thermoctl not responding", "control stalled", "fault
-    open" and "battery low". The other four
-    (signal quality dropping, version gap, disk full, clock drift) are
-    separate future work -- adding a value here without also building its
-    check function would be exactly the kind of silent gap this project's
-    tests are meant to catch, so none are added ahead of their own package.
+    """Closed enum, section 8's alarm-rule table: one value per rule.
 
     `UI_ACCOUNT_LOCKED` is the one deliberate exception to "section 8's
     table only" (P3.0 round 3, project owner decision 2026-09-25): it is
@@ -114,6 +119,10 @@ class AlarmKind(StrEnum):
     CONTROL_STALLED = "control_stalled"
     FAULT_OPEN = "fault_open"
     BATTERY_LOW = "battery_low"
+    DISK_FULL = "disk_full"
+    CLOCK_DRIFT = "clock_drift"
+    SIGNAL_WEAK = "signal_weak"
+    VERSION_GAP = "version_gap"
     UI_ACCOUNT_LOCKED = "ui_account_locked"
 
 
@@ -144,6 +153,12 @@ class AlarmText:
     # Mails say "Wohnung ..." where pages are already about one apartment.
     mail_title: str | None = None
     mail_cleared_title: str | None = None
+    # Pages word the next step differently where the mail points to the page itself.
+    page_next_step: str | None = None
+
+    @property
+    def on_page(self) -> str:
+        return self.page_next_step or self.next_step
 
 
 ALARM_TEXTS: dict[AlarmKind, AlarmText] = {
@@ -168,11 +183,36 @@ ALARM_TEXTS: dict[AlarmKind, AlarmText] = {
         "Keine lange offene Störung mehr",
         "Bitte auf der Seite der Wohnung nachsehen, welche Störung offen ist, "
         "und sie vor Ort beheben.",
+        page_next_step="Die offene Störung steht unter „Störungen“. Bitte vor Ort beheben.",
     ),
     AlarmKind.BATTERY_LOW: AlarmText(
         "Batterie fast leer",
         "Batterie wieder in Ordnung",
         "Bitte bei der nächsten Batterierunde in der Wohnung die Batterie tauschen.",
+    ),
+    AlarmKind.DISK_FULL: AlarmText(
+        "Speicher der Basisstation fast voll",
+        "Wieder genug Speicher frei",
+        "Auf der Basisstation sind weniger als 10 % Speicher frei. Bitte bald die Person "
+        "informieren, die sich um die Technik kümmert.",
+    ),
+    AlarmKind.CLOCK_DRIFT: AlarmText(
+        "Uhr der Basisstation geht falsch",
+        "Uhr der Basisstation geht wieder richtig",
+        "Die Heizzeiten laufen dadurch zur falschen Zeit. Bitte das Netzwerk prüfen und "
+        "die Basisstation einmal kurz vom Strom trennen.",
+    ),
+    AlarmKind.SIGNAL_WEAK: AlarmText(
+        "Funkempfang seit Tagen schwach",
+        "Funkempfang wieder in Ordnung",
+        "Bitte beim nächsten Besuch prüfen, ob ein Gerät weit von der Basisstation "
+        "entfernt ist und ein Gerät mit Netzstecker dazwischen helfen würde.",
+    ),
+    AlarmKind.VERSION_GAP: AlarmText(
+        "Software veraltet",
+        "Software wieder aktuell genug",
+        "Diese Wohnung liegt mehr als zwei Versionen hinter anderen Wohnungen. Bitte die "
+        "Person informieren, die sich um die Technik kümmert.",
     ),
 }
 
@@ -213,8 +253,128 @@ def battery_low(heartbeat: Heartbeat) -> bool | None:
     return None if weakest is None else weakest < BATTERY_LOW_PERCENT
 
 
+def disk_full(heartbeat: Heartbeat) -> bool | None:
+    """Whether less than a tenth of the disk is free, `None` if unreported. The
+    data partition counts where there is one: a read-only system partition is
+    always full (the apartment page hides it for the same reason)."""
+
+    free = heartbeat.storage.data_free_percent if heartbeat.storage else None
+    if free is None:
+        free = heartbeat.system.disk_free_percent
+    return None if free is None else free < DISK_FULL_BELOW_PERCENT
+
+
+def clock_drift(heartbeat: Heartbeat) -> bool | None:
+    drift = heartbeat.system.clock_drift_s
+    return None if drift is None else abs(drift) > CLOCK_DRIFT_LIMIT_S
+
+
+def signal_weak(
+    storage: Storage,
+    apartment_id: str,
+    heartbeat: Heartbeat,
+    received_at: datetime,
+    is_open: bool,
+) -> bool | None:
+    """`False` as soon as the newest reading is good; `True` only after
+    `SIGNAL_WEAK_DAYS` days of weak readings, `None` while that is not proven."""
+
+    worst = heartbeat.devices.worst_signal_quality if heartbeat.devices else None
+    if worst is None:
+        return None
+    if worst >= SIGNAL_WEAK_BELOW:
+        return False
+    if is_open:  # already proven, spare reading three days of heartbeats again
+        return True
+    days_with_a_reading: set[int] = set()
+    # One day further back: proof needs a weak reading at least that old.
+    since = received_at - timedelta(days=SIGNAL_WEAK_DAYS + 1)
+    for at, value in storage.iter_signal_readings(apartment_id, since):
+        if value >= SIGNAL_WEAK_BELOW:
+            return None
+        day = (received_at - at) // timedelta(days=1)
+        if day >= SIGNAL_WEAK_DAYS:
+            return True if len(days_with_a_reading) == SIGNAL_WEAK_DAYS else None
+        days_with_a_reading.add(day)
+    return None
+
+
+_VERSION = re.compile(r"v?(\d+)\.(\d+)(?:\.(\d+))?")
+
+
+def _version_parts(version: str | None) -> tuple[int, int, int] | None:
+    match = _VERSION.match(version or "")
+    if match is None:
+        return None
+    major, minor, patch = (int(part or 0) for part in match.groups())
+    return major, minor, patch
+
+
+def version_distance(own: str | None, newest: str | None) -> int | None:
+    """How many versions `own` is behind `newest`, counted at the first part of
+    the version number that differs; `None` if either cannot be read."""
+
+    mine, latest = _version_parts(own), _version_parts(newest)
+    if mine is None or latest is None:
+        return None
+    if latest <= mine:
+        return 0
+    return next(b - a for a, b in zip(mine, latest, strict=True) if a != b)
+
+
+@dataclass(frozen=True)
+class NewestVersions:
+    """The newest versions any apartment in operation reports. The fleet has no
+    release list of its own, so this is what "behind" is measured against."""
+
+    agent: str | None = None
+    thermoctl: str | None = None
+
+
+def newest_versions(heartbeats: Sequence[Heartbeat]) -> NewestVersions:
+    def newest(versions: Sequence[str | None]) -> str | None:
+        readable = [v for v in versions if _version_parts(v) is not None]
+        return max(readable, key=lambda v: _version_parts(v) or (0, 0, 0), default=None)
+
+    return NewestVersions(
+        newest([h.agent for h in heartbeats]),
+        newest([h.thermoctl.version for h in heartbeats]),
+    )
+
+
+def version_gap(heartbeat: Heartbeat, newest: NewestVersions) -> bool | None:
+    distances = (
+        version_distance(heartbeat.agent, newest.agent),
+        version_distance(heartbeat.thermoctl.version, newest.thermoctl),
+    )
+    if any(d is not None and d > VERSION_GAP_LIMIT for d in distances):
+        return True
+    return None if None in distances else False
+
+
 # Every other kind is urgency high.
-_URGENCIES = {AlarmKind.FAULT_OPEN: Urgency.MEDIUM, AlarmKind.BATTERY_LOW: Urgency.LOW}
+_URGENCIES = {
+    AlarmKind.FAULT_OPEN: Urgency.MEDIUM,
+    AlarmKind.BATTERY_LOW: Urgency.LOW,
+    AlarmKind.DISK_FULL: Urgency.MEDIUM,
+    AlarmKind.CLOCK_DRIFT: Urgency.MEDIUM,
+    AlarmKind.SIGNAL_WEAK: Urgency.LOW,
+    AlarmKind.VERSION_GAP: Urgency.LOW,
+}
+
+
+def urgency_of(kind: AlarmKind) -> Urgency:
+    """Section 8's urgency column; the three rules without an entry are high."""
+
+    return _URGENCIES.get(kind, Urgency.HIGH)
+
+
+def most_urgent(kinds: Collection[str]) -> AlarmKind | None:
+    """The open alarm a page names first: highest urgency, then table order."""
+
+    rank = list(Urgency)
+    known = [kind for kind in AlarmKind if kind.value in kinds]
+    return min(known, key=lambda kind: rank.index(urgency_of(kind)), default=None)
 
 
 @dataclass(frozen=True)
@@ -775,8 +935,17 @@ def check_absence_alarms(
 
     now_naive = naive_utc(now)
     inactive = storage.get_inactive_apartments()
+    apartment_ids = storage.list_apartment_ids()
+    newest = newest_versions(
+        [
+            latest.heartbeat
+            for apartment_id in apartment_ids
+            if apartment_id not in inactive
+            and (latest := storage.get_latest_heartbeat(apartment_id)) is not None
+        ]
+    )
 
-    for apartment_id in storage.list_apartment_ids():
+    for apartment_id in apartment_ids:
         if apartment_id in inactive:
             _end_alarms(storage, notifiers, apartment_id, now_naive)
             continue
@@ -806,7 +975,9 @@ def check_absence_alarms(
         else:
             _handle_present(storage, notifiers, latest_alarm, is_open, received_at, now_naive)
             if received_at >= assigned_at:
-                _check_latest_heartbeat(storage, notifiers, apartment_id, received_at, now_naive)
+                _check_latest_heartbeat(
+                    storage, notifiers, apartment_id, received_at, now_naive, newest
+                )
 
 
 def _end_alarms(
@@ -836,6 +1007,7 @@ def _check_latest_heartbeat(
     apartment_id: str,
     received_at: datetime,
     now_naive: datetime,
+    newest: NewestVersions,
 ) -> None:
     """Section 8's rules that are read from the newest heartbeat, and only
     while the apartment reports -- a silent one says nothing new, so an open alarm stays."""
@@ -848,12 +1020,26 @@ def _check_latest_heartbeat(
         (AlarmKind.CONTROL_STALLED, control_stalled(latest.heartbeat)),
         (AlarmKind.FAULT_OPEN, fault_open(latest.heartbeat)),
         (AlarmKind.BATTERY_LOW, battery_low(latest.heartbeat)),
+        (AlarmKind.DISK_FULL, disk_full(latest.heartbeat)),
+        (AlarmKind.CLOCK_DRIFT, clock_drift(latest.heartbeat)),
+        (AlarmKind.VERSION_GAP, version_gap(latest.heartbeat, newest)),
     )
-    for kind, is_bad in checks:
-        if is_bad is None:  # cannot tell: neither alarm nor all-clear
-            continue
+    signal_alarm = storage.get_latest_alarm(apartment_id, AlarmKind.SIGNAL_WEAK.value)
+    signal = signal_weak(
+        storage,
+        apartment_id,
+        latest.heartbeat,
+        naive_utc(latest.received_at),
+        signal_alarm is not None and signal_alarm.cleared_at is None,
+    )
+    for kind, is_bad in (*checks, (AlarmKind.SIGNAL_WEAK, signal)):
         alarm = storage.get_latest_alarm(apartment_id, kind.value)
         is_open = alarm is not None and alarm.cleared_at is None
+        if is_bad is None:  # cannot tell: neither alarm nor all-clear
+            # A failed all-clear is still owed.
+            if alarm is not None and not is_open:
+                _handle_present(storage, notifiers, alarm, is_open, received_at, now_naive)
+            continue
         if is_bad:
             _handle_absent(storage, notifiers, apartment_id, kind, alarm, is_open, now_naive)
         else:

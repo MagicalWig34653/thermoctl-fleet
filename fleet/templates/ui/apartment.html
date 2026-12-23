@@ -165,7 +165,7 @@
     </div>
     {% endfor %}
     {% else %}
-    {% if detail.status in ("alarm", "unreachable", "stalled") %}
+    {% if detail.status in ("alarm", "unreachable", "stalled", "alarm_open", "notice_open") %}
     <p class="subtitle">Die Anlage hat keine Störung gemeldet, aber: <a href="#alarms-heading"><b>{{ detail.status_label }}</b></a>.</p>
     {% else %}
     <div class="empty-state">{{ icons.icon("check") }}<p>Keine offenen Störungen.</p></div>
@@ -227,13 +227,15 @@
     {% endif %}
 </section>
 
+{# "Keine Alarme" beside an open fault reads as "all is well". #}
+{% if detail.alarms or not detail.open_faults %}
 <section class="panel panel-wide{% if not detail.alarms %} panel-line{% endif %}" aria-labelledby="alarms-heading">
     {% if detail.alarms %}
     <h2 id="alarms-heading">Alarme</h2>
     {{ list_paging(detail, "alarms") }}
     {% for alarm in detail.alarms %}
     <div class="list-row">
-        <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small>{% if alarm.delivery_note %}<small class="delivery-failed">{{ icons.icon("alert") }}{{ alarm.delivery_note }}</small>{% endif %}</span>
+        <span>{{ alarm.kind_label }}<small>{% if alarm.open %}ausgelöst {{ alarm.raised_text }}{% else %}ausgelöst {{ alarm.raised_text }}, beendet {{ alarm.cleared_text }}{% endif %}</small>{% if alarm.next_step %}<small><b>Was tun?</b> {{ alarm.next_step }}</small>{% endif %}{% if alarm.delivery_note %}<small class="delivery-failed">{{ icons.icon("alert") }}{{ alarm.delivery_note }}</small>{% endif %}</span>
         {% if alarm.open %}<span class="badge error">offen</span>{% else %}<span class="badge gray">{{ "beendet" if tone == "gray" else "behoben" }}</span>{% endif %}
     </div>
     {% endfor %}
@@ -241,6 +243,7 @@
     <h2 id="alarms-heading">{{ icons.icon("check") }}Keine Alarme</h2>
     {% endif %}
 </section>
+{% endif %}
 {% if not topology and not out_of_operation %}
 {% include "_zigbee_topology.html" %}
 {% endif %}

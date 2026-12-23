@@ -194,9 +194,11 @@ def test_a_building_with_open_tasks_is_not_shown_as_fine(demo_server: BrowserDem
 
         house = page.locator("article.building", has_text="Gartenweg 8")
         expect(house.locator(".badge.error")).to_have_count(1)
-        full = house.locator('a.window[aria-label*="Datenbereich fast voll"]')
+        full = house.locator('a.window[aria-label*="Speicher der Basisstation fast voll"]')
         expect(full).to_have_class("window error")
-        expect(house.locator(".building-reason")).to_contain_text("Datenbereich fast voll")
+        expect(house.locator(".building-reason")).to_contain_text(
+            "Speicher der Basisstation fast voll"
+        )
         badge = house.locator(".badge").inner_text()
 
         # The badge counts what the task list shows for this house, red and amber.
@@ -1368,7 +1370,7 @@ def test_the_maintenance_audit_stays_inside_its_card(demo_server: BrowserDemo, w
         page.goto(demo_server.base + "/ui/maintenance")
         audit = page.locator("section[aria-labelledby=audit-heading]")
         expect(audit).to_contain_text("1 · Befehl meldet Fehler")
-        expect(audit).to_contain_text("Von thermoctl abgelehnt: Gateway im Trockenlauf")
+        expect(audit).to_contain_text("Von thermoctl abgelehnt: Basisstation im Probebetrieb")
         grants = page.locator("section[aria-labelledby=grants-heading]")
         expect(grants).to_contain_text("Ansehen, Prüfen und Stellprobe")
         layout = page.evaluate(

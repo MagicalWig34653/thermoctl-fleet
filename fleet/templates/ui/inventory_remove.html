@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}{{ kind }} entfernen – thermoctl-fleet{% endblock %}
+{% block crumb %}Einrichtung{% endblock %}
+
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>{{ kind }} entfernen</h1><p class="subtitle">{{ name }}</p></div></div>
+<p class="back"><a class="text-button" href="{{ back }}">&larr; Zurück</a></p>
+
+<section class="panel" aria-labelledby="remove-heading">
+    {% if blockers %}
+    <h2 id="remove-heading">Entfernen geht noch nicht</h2>
+    <p>Daran hängt noch etwas:</p>
+    <div role="alert"><ul>{% for text in blockers %}<li>{{ text }}</li>{% endfor %}</ul></div>
+    <p><a class="button" href="/ui/inventory">Zur Einrichtung</a></p>
+    {% else %}
+    <h2 id="remove-heading">{{ kind }} „{{ name }}“ wirklich entfernen?</h2>
+    <p>Der Eintrag wird gelöscht und lässt sich nicht wiederherstellen.</p>
+    <form class="confirm-actions mt-23" method="post" action="{{ action }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="button danger" type="submit">{{ kind }} endgültig entfernen</button>
+        <a class="button" href="{{ back }}">Abbrechen</a>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

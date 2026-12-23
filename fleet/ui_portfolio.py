@@ -113,7 +113,11 @@ def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
     # The status is named unless one of the rows is about it (a fresh or
     # acknowledged fault has none).
     status_kind = "update" if tile.status == "outdated" else tile.status
-    if not titles or (tile.status != "ok" and all(t.kind != status_kind for t in tasks)):
+    if not titles or (
+        tile.status != "ok"
+        and tile.status_label not in titles
+        and all(t.kind != status_kind for t in tasks)
+    ):
         titles.insert(0, tile.status_label)
     return WindowView(
         href=apartment_href(tile.apartment_id),
@@ -305,6 +309,10 @@ _ACTIVITY_ICONS: dict[AlarmKind, tuple[str, str]] = {
     AlarmKind.CONTROL_STALLED: ("alert", "check"),
     AlarmKind.FAULT_OPEN: ("alert", "check"),
     AlarmKind.BATTERY_LOW: ("battery", "check"),
+    AlarmKind.DISK_FULL: ("box", "check"),
+    AlarmKind.CLOCK_DRIFT: ("alert", "check"),
+    AlarmKind.SIGNAL_WEAK: ("network", "check"),
+    AlarmKind.VERSION_GAP: ("update", "check"),
 }
 
 

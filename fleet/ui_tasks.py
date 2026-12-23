@@ -82,7 +82,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from fleet.alarms import BATTERY_LOW_PERCENT, FAULT_OPEN_THRESHOLD
+from fleet.alarms import BATTERY_LOW_PERCENT, FAULT_OPEN_THRESHOLD, SIGNAL_WEAK_BELOW
 from fleet.storage import ApartmentOverview, Storage
 from fleet.storage_wear import WearLight, wear_light
 from fleet.ui_format import naive_utc, relative_duration
@@ -100,7 +100,6 @@ from protocol.heartbeat import OpenFault
 # "borderline": still working, but one more wall away from a dropout, shown
 # on the Funkempfang page only and deliberately *not* an inbox item (it would
 # bury the real tasks). 50 and above is "good" and only counted.
-SIGNAL_WEAK_BELOW = 30
 SIGNAL_BORDERLINE_BELOW = 50
 
 

@@ -287,7 +287,7 @@ class ConfirmView:
     submission)."""
 
     rows: list[ReportedDeviceRow]
-    apartments: list[ApartmentRecord]
+    apartments: list[tuple[str, str]]  # (id, name to choose by)
 
 
 #: Stored when a version was left empty at registration (the card is not written yet then).
@@ -354,6 +354,7 @@ class ReplaceDeviceView:
 
     apartment_id: str
     apartment_label: str
+    apartment_name: str
     current_assignment_id: int
     current_device_id: str
     current_device_model: str
@@ -453,7 +454,13 @@ def build_confirm_view(storage: Storage) -> ConfirmView:
         for apartment in storage.list_apartments()
         if apartment.state != ApartmentState.RETIRED.value
     ]
-    return ConfirmView(rows=rows, apartments=apartments)
+    choices = []
+    for apartment in apartments:
+        name = apartment_display_name(storage, apartment)
+        if apartment.label and apartment.label != apartment.id:
+            name = f"{name} · {apartment.id}"
+        choices.append((apartment.id, name))
+    return ConfirmView(rows=rows, apartments=sorted(choices, key=lambda c: c[1].casefold()))
 
 
 def build_inventory_view(storage: Storage, device_filter: str | None) -> InventoryView:
@@ -532,6 +539,72 @@ def apartment_phrase(label: str) -> str:
     return label if label.startswith("Wohnung ") else f"Wohnung {label}"
 
 
+def _length_error(*fields: tuple[str, str, int]) -> str | None:
+    for name, value, max_length in fields:
+        if len(value) > max_length:
+            return f"{name} darf höchstens {max_length} Zeichen lang sein."
+    return None
+
+
+def property_error(name: str, address: str) -> str | None:
+    """Checks the (already stripped) fields of a property, for UI and MCP."""
+
+    if not name or not address:
+        return "Name und Adresse dürfen nicht leer sein."
+    return _length_error(
+        ("Name", name, MAX_PROPERTY_NAME_LENGTH),
+        ("Adresse", address, MAX_PROPERTY_ADDRESS_LENGTH),
+    )
+
+
+def apartment_error(
+    label: str, floor: str, orientation: str, heating_circuits: str, reason: str
+) -> str | None:
+    """Checks the (already stripped) fields of an apartment change, for UI and MCP."""
+
+    if not label:
+        return "Bezeichnung darf nicht leer sein."
+    if not reason:
+        return "Ein Grund ist erforderlich."
+    error = _length_error(
+        ("Bezeichnung", label, MAX_LABEL_LENGTH),
+        ("Etage", floor, MAX_FLOOR_LENGTH),
+        ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
+        ("Grund", reason, MAX_REASON_LENGTH),
+    )
+    if error is not None:
+        return error
+    if not (heating_circuits.isdecimal() and len(heating_circuits) <= 4):
+        return "Anzahl Heizkreise muss eine nicht-negative Zahl sein."
+    return None
+
+
+def removal_blocker_texts(blockers: list[tuple[str, str]]) -> list[str]:
+    """What `Storage.remove_apartment`/`remove_property` found, in plain words."""
+
+    texts = []
+    for kind, detail in blockers:
+        if kind == "apartment":
+            texts.append(f"Die {apartment_phrase(detail)} gehört noch zu dieser Liegenschaft.")
+        elif kind == "device":
+            texts.append(
+                f"Die Basisstation {detail} ist hier eingebaut. Bauen Sie sie zuerst aus "
+                "(Einrichtung, „Gerät ausbauen/tauschen“)."
+            )
+        elif kind == "backups":
+            noun = "Sicherung" if detail == "1" else "Sicherungen"
+            texts.append(
+                f"Zu dieser Wohnung sind {detail} {noun} gespeichert. Wird sie nicht mehr "
+                "genutzt, setzen Sie sie beim Bearbeiten auf „Außer Betrieb“."
+            )
+        else:
+            texts.append(
+                "Die Wohnung gehört noch zu einer laufenden Softwareverteilung. "
+                "Brechen Sie diese zuerst ab."
+            )
+    return texts
+
+
 def apartment_display_name(storage: Storage, apartment: ApartmentRecord) -> str:
     """Label plus property name: labels such as "Wohnung 06" repeat across
     buildings."""
@@ -584,6 +657,15 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
             f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
             apartment_href(apartment.id),
         )
+    if deleted := params.get("deleted"):
+        title = {
+            "apartment": "Die Wohnung wurde entfernt.",
+            "property": "Die Liegenschaft wurde entfernt.",
+        }.get(deleted)
+        return SuccessLine(title) if title else None
+    if (value := params.get("saved_property")) and value.isdecimal() and len(value) < 10:
+        saved = storage.get_property(int(value))
+        return SuccessLine(f"Änderungen an „{saved.name}“ gespeichert.") if saved else None
     if apartment_id := params.get("saved"):
         apartment = storage.get_apartment(apartment_id)
         if apartment is None:
@@ -635,6 +717,7 @@ def build_replace_device_view(storage: Storage, apartment_id: str) -> ReplaceDev
 
     return ReplaceDeviceView(
         apartment_id=apartment.id,
+        apartment_name=apartment_display_name(storage, apartment),
         apartment_label=apartment.label,
         current_assignment_id=assignment.id,
         current_device_id=device.id,
@@ -680,5 +763,8 @@ __all__ = [
     "device_prepare_href",
     "device_state_href",
     "inventory_edit_href",
+    "apartment_error",
+    "property_error",
+    "removal_blocker_texts",
     "replace_device_href",
 ]

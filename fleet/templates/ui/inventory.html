@@ -31,6 +31,7 @@
     <details class="inventory-property">
         <summary class="list-row"><span><strong>{{ group.name }}</strong><small>{{ group.address }} · {{ group.apartments | length }} {{ "Wohnung" if group.apartments | length == 1 else "Wohnungen" }}</small></span><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
         {% if group.notes %}<p class="apartment-detail__note">{{ group.notes }}</p>{% endif %}
+        <p><a class="text-button" href="/ui/inventory/properties/{{ group.id }}/edit">Liegenschaft bearbeiten {{ icons.icon("arrow") }}</a></p>
         {% if group.apartments %}
         <ul class="inventory-apartments">
             {% for apartment in group.apartments %}
@@ -109,12 +110,11 @@
 
 {% elif bereich == "basisstationen" %}
 <section class="panel inventory-device-panel" aria-labelledby="inventory-devices-heading">
-    <div class="section-head"><h2 id="inventory-devices-heading">{{ "Außer Dienst" if view.active_filter == "decommissioned" else "Basisstationen im Lager" }}</h2><a class="button primary" href="#device-register-form">Gerät registrieren {{ icons.icon("plus") }}</a></div>
+    <div class="section-head"><h2 id="inventory-devices-heading">{{ {"in_storage": "Im Lager", "faulty": "Defekt", "decommissioned": "Außer Dienst"}.get(view.active_filter, "Basisstationen im Bestand") }}</h2><a class="button primary" href="#device-register-form">Gerät registrieren {{ icons.icon("plus") }}</a></div>
     <nav class="inventory-filters" aria-label="Filter">
-        <a href="/ui/inventory?bereich=basisstationen">Alle</a>
-        <a href="/ui/inventory?bereich=basisstationen&amp;filter=in_storage">Im Lager</a>
-        <a href="/ui/inventory?bereich=basisstationen&amp;filter=faulty">Defekt</a>
-        <a href="/ui/inventory?bereich=basisstationen&amp;filter=decommissioned">Außer Dienst</a>
+        {% for value, name in [("", "Bestand"), ("in_storage", "Im Lager"), ("faulty", "Defekt"), ("decommissioned", "Außer Dienst")] %}
+        <a href="/ui/inventory?bereich=basisstationen{% if value %}&amp;filter={{ value }}{% endif %}"{% if (view.active_filter or "") == value %} aria-current="page"{% endif %}>{{ name }}</a>
+        {% endfor %}
     </nav>
     <p><a class="text-button" href="/ui/inventory/devices/confirm">Geräteregistrierungen bestätigen {{ icons.icon("arrow") }}</a></p>
     {% if view.devices_not_in_service %}

@@ -259,6 +259,11 @@ class HeartbeatRecord(Base):
     payload_json: Mapped[str] = mapped_column(Text(), nullable=False)
 
 
+class ApartmentIdUsed(ValueError):
+    """The id belonged to a removed apartment that had a device: its stored
+    history must not pass to a new apartment."""
+
+
 class DeviceExistsError(ValueError):
     """`register_device` for a hardware id that is already registered. A
     `ValueError` still, so older callers keep working; the UI turns it into
@@ -1596,6 +1601,8 @@ class ApartmentOverview:
     property_name: str | None = None
     property_address: str | None = None
     zigbee_topology: ZigbeeTopology | None = None
+    # Every other open alarm (all kinds but "not reporting").
+    other_alarms: tuple[AlarmRecord, ...] = ()
     # `None` while the apartment is in operation, else why it is not (see
     # `Storage.get_inactive_apartments`).
     inactive: str | None = None
@@ -2035,6 +2042,27 @@ class Storage:
                         outdated=row.protocol_version < PROTOCOL_VERSION,
                     )
             return None
+
+    def iter_signal_readings(
+        self, apartment_id: str, since: datetime
+    ) -> Iterator[tuple[datetime, int]]:
+        """`(received_at, worst_signal_quality)` of every readable heartbeat
+        after `since` that carries a value, newest first."""
+
+        with self.session() as session:
+            rows = session.execute(
+                select(HeartbeatRecord.received_at, HeartbeatRecord.payload_json)
+                .where(
+                    HeartbeatRecord.apartment_id == apartment_id,
+                    HeartbeatRecord.received_at > naive_utc(since),
+                )
+                .order_by(HeartbeatRecord.received_at.desc())
+            )
+            for received_at, payload_json in rows:
+                parsed = _parse_stored_heartbeat(payload_json)
+                devices = parsed.devices if parsed else None
+                if devices is not None and devices.worst_signal_quality is not None:
+                    yield received_at, devices.worst_signal_quality
 
     def get_latest_heartbeat_received_at(self, apartment_id: str) -> datetime | None:
         """Receipt time of the newest stored heartbeat row, regardless of
@@ -4703,6 +4731,7 @@ class Storage:
                 )
             )
         open_alarms = self._get_open_not_reporting_alarms()
+        other_alarms = self.get_open_other_alarms()
         inactive = self.get_inactive_apartments()
         return [
             ApartmentOverview(
@@ -4710,6 +4739,7 @@ class Storage:
                 latest=self.get_latest_heartbeat(apartment_id),
                 open_alarm=self._silence_still_holds(open_alarms.get(apartment_id)),
                 inactive=inactive.get(apartment_id),
+                other_alarms=other_alarms.get(apartment_id, ()),
                 label=label,
                 floor=floor,
                 orientation=orientation,
@@ -4827,6 +4857,22 @@ class Storage:
                 .select_from(AlarmRecord)
                 .where(AlarmRecord.apartment_id == apartment_id)
             ) or 0
+
+    def get_open_other_alarms(self) -> dict[str, tuple[AlarmRecord, ...]]:
+        """Open alarms per apartment, without "not reporting" (that one has its
+        own rule, `_silence_still_holds`), in one query."""
+
+        with self.session() as session:
+            rows = session.scalars(
+                select(AlarmRecord)
+                .where(AlarmRecord.cleared_at.is_(None), AlarmRecord.kind != "not_reporting")
+                .order_by(AlarmRecord.raised_at, AlarmRecord.id)
+            ).all()
+            result: dict[str, tuple[AlarmRecord, ...]] = {}
+            for row in rows:
+                result[row.apartment_id] = (*result.get(row.apartment_id, ()), row)
+            session.expunge_all()
+            return result
 
     def list_alarms_for_apartment(
         self, apartment_id: str, limit: int | None = None, offset: int = 0
@@ -5140,6 +5186,12 @@ class Storage:
         with self.session() as session:
             if session.get(ApartmentRecord, apartment_id) is not None:
                 raise ValueError(f"Apartment {apartment_id!r} already exists.")
+            if session.scalar(
+                select(AssignmentRecord.id)
+                .where(AssignmentRecord.apartment_id == apartment_id)
+                .limit(1)
+            ) is not None:
+                raise ApartmentIdUsed(f"Apartment id {apartment_id!r} has history.")
             record = ApartmentRecord(
                 id=apartment_id,
                 token_hash=None,
@@ -5156,6 +5208,154 @@ class Storage:
             session.refresh(record)
             session.expunge(record)
             return record
+
+    def update_property(
+        self,
+        property_id: int,
+        *,
+        name: str,
+        address: str,
+        notes: str | None,
+        ui_username: str,
+    ) -> bool:
+        """Corrects a property. `False` for an unknown id; one audit row when
+        something changed."""
+
+        with self.session() as session:
+            record = session.get(PropertyRecord, property_id)
+            if record is None:
+                return False
+            before: dict[str, object] = {
+                "name": record.name,
+                "address": record.address,
+                "notes": record.notes,
+            }
+            after: dict[str, object] = {"name": name, "address": address, "notes": notes}
+            if before != after:
+                record.name, record.address, record.notes = name, address, notes
+                self._write_inventory_audit_log(
+                    session,
+                    ui_username=ui_username,
+                    entity_type="property",
+                    entity_id=str(property_id),
+                    action="property_updated",
+                    reason=None,
+                    before=before,
+                    after=after,
+                )
+            return True
+
+    def property_removal_blockers(self, property_id: int) -> list[tuple[str, str]]:
+        with self.session() as session:
+            return self._property_blockers(session, property_id)
+
+    def _property_blockers(self, session: Session, property_id: int) -> list[tuple[str, str]]:
+        rows = session.scalars(
+            select(ApartmentRecord)
+            .where(ApartmentRecord.property_id == property_id)
+            .order_by(ApartmentRecord.id)
+        ).all()
+        return [("apartment", row.label or row.id) for row in rows]
+
+    def apartment_removal_blockers(self, apartment_id: str) -> list[tuple[str, str]]:
+        with self.session() as session:
+            return self._apartment_blockers(session, apartment_id)
+
+    def _apartment_blockers(
+        self, session: Session, apartment_id: str
+    ) -> list[tuple[str, str]]:
+        """What still hangs on an apartment, as `(kind, detail)`."""
+
+        blockers: list[tuple[str, str]] = []
+        device_id = session.scalar(
+            select(AssignmentRecord.device_id).where(
+                AssignmentRecord.apartment_id == apartment_id,
+                AssignmentRecord.ended_at.is_(None),
+            )
+        )
+        if device_id is not None:
+            blockers.append(("device", device_id))
+        backups = session.scalar(
+            select(func.count())
+            .select_from(BackupRecord)
+            .where(BackupRecord.apartment_id == apartment_id)
+        )
+        if backups:
+            blockers.append(("backups", str(backups)))
+        rollout = session.scalar(
+            select(RolloutRecord.id)
+            .join(RolloutApartmentRecord, RolloutApartmentRecord.rollout_id == RolloutRecord.id)
+            .where(
+                RolloutApartmentRecord.apartment_id == apartment_id,
+                RolloutRecord.state.in_(("running", "stopped")),
+            )
+            .limit(1)
+        )
+        if rollout is not None:
+            blockers.append(("rollout", rollout))
+        return blockers
+
+    def remove_property(
+        self, property_id: int, *, ui_username: str
+    ) -> list[tuple[str, str]] | None:
+        """Deletes an empty property. `None` for an unknown id, the blockers
+        (nothing deleted) if something still hangs on it, else `[]`."""
+
+        with self.session() as session:
+            record = session.get(PropertyRecord, property_id)
+            if record is None:
+                return None
+            blockers = self._property_blockers(session, property_id)
+            if not blockers:
+                self._write_inventory_audit_log(
+                    session,
+                    ui_username=ui_username,
+                    entity_type="property",
+                    entity_id=str(property_id),
+                    action="property_removed",
+                    reason=None,
+                    before={"name": record.name, "address": record.address},
+                    after=None,
+                )
+                session.delete(record)
+            return blockers
+
+    def remove_apartment(
+        self, apartment_id: str, *, ui_username: str
+    ) -> list[tuple[str, str]] | None:
+        """Like `remove_property`. The audit log and the history rows stay;
+        open alarms and the desired state have no meaning without the apartment
+        and go with it."""
+
+        with self.session() as session:
+            record = session.get(ApartmentRecord, apartment_id)
+            if record is None:
+                return None
+            blockers = self._apartment_blockers(session, apartment_id)
+            if not blockers:
+                self._write_inventory_audit_log(
+                    session,
+                    ui_username=ui_username,
+                    entity_type="apartment",
+                    entity_id=apartment_id,
+                    action="apartment_removed",
+                    reason=None,
+                    before={"label": record.label, "property_id": record.property_id},
+                    after=None,
+                )
+                session.execute(
+                    delete(AlarmRecord).where(
+                        AlarmRecord.apartment_id == apartment_id,
+                        AlarmRecord.cleared_at.is_(None),
+                    )
+                )
+                session.execute(
+                    delete(DesiredStateRecord).where(
+                        DesiredStateRecord.apartment_id == apartment_id
+                    )
+                )
+                session.delete(record)
+            return blockers
 
     def get_apartment_place(self, apartment_id: str) -> str:
         """The apartment's name for people (`place_text`)."""

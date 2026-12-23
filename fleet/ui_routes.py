@@ -56,6 +56,7 @@ from fleet.server_settings import (
 )
 from fleet.storage import (
     COMMAND_EXPIRY,
+    ApartmentIdUsed,
     DeviceExistsError,
     RolloutRefused,
     Storage,
@@ -114,16 +115,19 @@ from fleet.ui_inventory import (
     MAX_FLOOR_LENGTH,
     MAX_LABEL_LENGTH,
     MAX_ORIENTATION_LENGTH,
-    MAX_PROPERTY_ADDRESS_LENGTH,
-    MAX_PROPERTY_NAME_LENGTH,
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
     UNKNOWN_VERSION,
+    apartment_display_name,
+    apartment_error,
     apartment_href,
+    apartment_phrase,
     build_confirm_view,
     build_inventory_view,
     build_replace_device_view,
     build_success_line,
+    property_error,
+    removal_blocker_texts,
 )
 from fleet.ui_nav import (
     nav_context,
@@ -184,6 +188,7 @@ templates = Jinja2Templates(directory=str(_TEMPLATES_DIR), context_processors=[n
 templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
     state, state
 )
+templates.env.filters["apartment_phrase"] = apartment_phrase
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
 # "Technik" tab (UI-redesign stage 2): a digest/hash is shown shortened
@@ -1139,24 +1144,10 @@ def create_property_submit(
     new property changes no prior assignment, state, or token (see
     `Storage.create_property`'s own docstring)."""
 
-    if not name.strip() or not address.strip():
+    error = property_error(name.strip(), address.strip())
+    if error is not None:
         return _inventory_response(
-            request,
-            storage,
-            authenticated,
-            device_filter=None,
-            error="Name und Adresse dürfen nicht leer sein.",
-            status_code=400,
-        )
-
-    length_error = _first_length_error(
-        ("Name", name.strip(), MAX_PROPERTY_NAME_LENGTH),
-        ("Adresse", address.strip(), MAX_PROPERTY_ADDRESS_LENGTH),
-    )
-    if length_error is not None:
-        return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=length_error,
-            status_code=400,
+            request, storage, authenticated, device_filter=None, error=error, status_code=400
         )
 
     storage.create_property(name.strip(), address.strip(), notes.strip() or None)
@@ -1243,8 +1234,14 @@ def create_apartment_submit(
             pilot_mode=False,
         )
     except ValueError as exc:
+        error = (
+            "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
+            "wählen Sie eine andere."
+            if isinstance(exc, ApartmentIdUsed)
+            else str(exc)
+        )
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=str(exc), status_code=400
+            request, storage, authenticated, device_filter=None, error=error, status_code=400
         )
 
     return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
@@ -1351,6 +1348,7 @@ def apartment_edit_form(
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
             "apartment": record,
+            "apartment_name": apartment_display_name(storage, record),
             "apartment_states": [
                 (state.value, APARTMENT_STATE_LABELS[state.value]) for state in ApartmentState
             ],
@@ -1389,6 +1387,7 @@ def apartment_edit_submit(
 
     def _error(message: str) -> HTMLResponse:
         record = storage.get_apartment(apartment_id)
+        assert record is not None  # an unknown id was a 404 above
         response = templates.TemplateResponse(
             request,
             "inventory_apartment_edit.html",
@@ -1396,6 +1395,7 @@ def apartment_edit_submit(
                 "ui_session": authenticated,
                 "csrf_token": authenticated.session.csrf_token,
                 "apartment": record,
+                "apartment_name": apartment_display_name(storage, record),
                 "apartment_states": [
                     (s.value, APARTMENT_STATE_LABELS[s.value]) for s in ApartmentState
                 ],
@@ -1409,27 +1409,18 @@ def apartment_edit_submit(
     if existing_apartment is None:
         raise HTTPException(status_code=404, detail="Unbekannte Wohnung.")
 
-    if not label.strip():
-        return _error("Bezeichnung darf nicht leer sein.")
+    field_error = apartment_error(
+        label.strip(),
+        floor.strip(),
+        orientation.strip(),
+        heating_circuits.strip(),
+        reason.strip(),
+    )
+    if field_error is not None:
+        return _error(field_error)
     if state not in {s.value for s in ApartmentState}:
         return _error("Ungültiger Zustand.")
-    if not reason.strip():
-        return _error("Ein Grund ist erforderlich.")
-    length_error = _first_length_error(
-        ("Bezeichnung", label.strip(), MAX_LABEL_LENGTH),
-        ("Etage", floor.strip(), MAX_FLOOR_LENGTH),
-        ("Ausrichtung", orientation.strip(), MAX_ORIENTATION_LENGTH),
-        ("Grund", reason.strip(), MAX_REASON_LENGTH),
-    )
-    if length_error is not None:
-        return _error(length_error)
-    try:
-        parsed_heating_circuits = int(heating_circuits)
-        if parsed_heating_circuits < 0:
-            raise ValueError
-    except ValueError:
-        return _error("Anzahl Heizkreise muss eine nicht-negative Zahl sein.")
-
+    parsed_heating_circuits = int(heating_circuits.strip())
     # F11: the pilot_mode toggle needs its own permission. Without it the
     # submitted field is ignored and the stored value stays (an absent
     # checkbox would otherwise silently switch pilot_mode off). The agent
@@ -1454,6 +1445,204 @@ def apartment_edit_submit(
     return RedirectResponse(
         url=f"/ui/inventory?bereich=objekte&saved={quote(apartment_id, safe='')}",
         status_code=303,
+    )
+
+
+# -- edit a property, remove an empty property or apartment --------------------
+
+
+def _property_edit_response(
+    request: Request,
+    authenticated: AuthenticatedUiSession,
+    property_id: int,
+    values: dict[str, str],
+    *,
+    error: str | None = None,
+) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "inventory_property_edit.html",
+        {
+            "ui_session": authenticated,
+            "csrf_token": authenticated.session.csrf_token,
+            "property_id": property_id,
+            "values": values,
+            "error": error,
+        },
+        status_code=400 if error else 200,
+    )
+
+
+@router.get("/inventory/properties/{property_id}/edit", response_class=HTMLResponse)
+def property_edit_form(
+    request: Request,
+    property_id: int,
+    authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> HTMLResponse:
+    record = storage.get_property(property_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Unbekannte Liegenschaft.")
+    values = {"name": record.name, "address": record.address, "notes": record.notes or ""}
+    return _property_edit_response(request, authenticated, property_id, values)
+
+
+@router.post("/inventory/properties/{property_id}/edit")
+def property_edit_submit(
+    request: Request,
+    property_id: int,
+    name: str = Form(""),
+    address: str = Form(""),
+    notes: str = Form(""),
+    authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> Response:
+    if storage.get_property(property_id) is None:
+        raise HTTPException(status_code=404, detail="Unbekannte Liegenschaft.")
+    values = {"name": name.strip(), "address": address.strip(), "notes": notes.strip()}
+    error = property_error(values["name"], values["address"])
+    if error is not None:
+        return _property_edit_response(request, authenticated, property_id, values, error=error)
+    storage.update_property(
+        property_id,
+        name=values["name"],
+        address=values["address"],
+        notes=values["notes"] or None,
+        ui_username=authenticated.user.username,
+    )
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&saved_property={property_id}", status_code=303
+    )
+
+
+def _removal_response(
+    request: Request,
+    authenticated: AuthenticatedUiSession,
+    *,
+    kind: str,
+    name: str,
+    action: str,
+    back: str,
+    blockers: list[tuple[str, str]],
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The question before removing: either the button or what is in the way."""
+
+    return templates.TemplateResponse(
+        request,
+        "inventory_remove.html",
+        {
+            "ui_session": authenticated,
+            "csrf_token": authenticated.session.csrf_token,
+            "kind": kind,
+            "name": name,
+            "action": action,
+            "back": back,
+            "blockers": removal_blocker_texts(blockers),
+        },
+        status_code=status_code,
+    )
+
+
+def _property_removal(
+    request: Request,
+    storage: Storage,
+    authenticated: AuthenticatedUiSession,
+    property_id: int,
+    blockers: list[tuple[str, str]],
+    status_code: int = 200,
+) -> HTMLResponse:
+    record = storage.get_property(property_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Unbekannte Liegenschaft.")
+    return _removal_response(
+        request,
+        authenticated,
+        kind="Liegenschaft",
+        name=record.name,
+        action=f"/ui/inventory/properties/{property_id}/remove",
+        back=f"/ui/inventory/properties/{property_id}/edit",
+        blockers=blockers,
+        status_code=status_code,
+    )
+
+
+@router.get("/inventory/properties/{property_id}/remove", response_class=HTMLResponse)
+def property_remove_form(
+    request: Request,
+    property_id: int,
+    authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> HTMLResponse:
+    blockers = storage.property_removal_blockers(property_id)
+    return _property_removal(request, storage, authenticated, property_id, blockers)
+
+
+@router.post("/inventory/properties/{property_id}/remove")
+def property_remove_submit(
+    request: Request,
+    property_id: int,
+    authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> Response:
+    blockers = storage.remove_property(property_id, ui_username=authenticated.user.username)
+    if blockers is None:
+        raise HTTPException(status_code=404, detail="Unbekannte Liegenschaft.")
+    if blockers:
+        return _property_removal(request, storage, authenticated, property_id, blockers, 409)
+    return RedirectResponse(
+        url="/ui/inventory?bereich=objekte&deleted=property", status_code=303
+    )
+
+
+def _apartment_removal(
+    request: Request,
+    storage: Storage,
+    authenticated: AuthenticatedUiSession,
+    apartment_id: str,
+    blockers: list[tuple[str, str]],
+    status_code: int = 200,
+) -> HTMLResponse:
+    record = storage.get_apartment(apartment_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Unbekannte Wohnung.")
+    return _removal_response(
+        request,
+        authenticated,
+        kind="Wohnung",
+        name=apartment_display_name(storage, record),
+        action=f"/ui/inventory/apartments/{quote(apartment_id, safe='')}/remove",
+        back=f"/ui/inventory/apartments/{quote(apartment_id, safe='')}/edit",
+        blockers=blockers,
+        status_code=status_code,
+    )
+
+
+@router.get("/inventory/apartments/{apartment_id}/remove", response_class=HTMLResponse)
+def apartment_remove_form(
+    request: Request,
+    apartment_id: str,
+    authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> HTMLResponse:
+    blockers = storage.apartment_removal_blockers(apartment_id)
+    return _apartment_removal(request, storage, authenticated, apartment_id, blockers)
+
+
+@router.post("/inventory/apartments/{apartment_id}/remove")
+def apartment_remove_submit(
+    request: Request,
+    apartment_id: str,
+    authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
+    storage: Storage = Depends(get_storage),  # noqa: B008
+) -> Response:
+    blockers = storage.remove_apartment(apartment_id, ui_username=authenticated.user.username)
+    if blockers is None:
+        raise HTTPException(status_code=404, detail="Unbekannte Wohnung.")
+    if blockers:
+        return _apartment_removal(request, storage, authenticated, apartment_id, blockers, 409)
+    return RedirectResponse(
+        url="/ui/inventory?bereich=objekte&deleted=apartment", status_code=303
     )
 
 
@@ -1596,6 +1785,7 @@ def _confirm_response(
     *,
     error: str | None,
     status_code: int = 200,
+    submitted: dict[str, str] | None = None,
 ) -> HTMLResponse:
     view = build_confirm_view(storage)
     response = templates.TemplateResponse(
@@ -1607,6 +1797,9 @@ def _confirm_response(
             "rows": view.rows,
             "apartments": view.apartments,
             "error": error,
+            # A rejected form keeps its choices: otherwise a second try could
+            # go to another apartment unnoticed.
+            "submitted": submitted or {},
         },
         status_code=status_code,
     )
@@ -1648,21 +1841,30 @@ def device_confirm_submit(
     `replace_previous` is an HTML checkbox, same convention as `pilot_mode`/
     `confirmed_reset` above."""
 
+    def _rejected(message: str) -> HTMLResponse:
+        # The code itself is not filled in again: it was wrong or has to be read anew.
+        return _confirm_response(
+            request,
+            storage,
+            authenticated,
+            error=message,
+            status_code=400,
+            submitted={
+                "device_id": device_id,
+                "apartment_id": apartment_id,
+                "reason": reason,
+                "replace_previous": replace_previous,
+                "previous_device_target_state": previous_device_target_state,
+            },
+        )
+
     if not verification_code.strip():
-        return _confirm_response(
-            request, storage, authenticated, error="Bestätigungscode darf nicht leer sein.",
-            status_code=400,
-        )
+        return _rejected("Bestätigungscode darf nicht leer sein.")
     if not reason.strip():
-        return _confirm_response(
-            request, storage, authenticated, error="Ein Grund ist erforderlich.",
-            status_code=400,
-        )
+        return _rejected("Ein Grund ist erforderlich.")
     length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
     if length_error is not None:
-        return _confirm_response(
-            request, storage, authenticated, error=length_error, status_code=400
-        )
+        return _rejected(length_error)
 
     try:
         storage.confirm_device(
@@ -1676,9 +1878,7 @@ def device_confirm_submit(
             now=datetime.now(UTC),
         )
     except ValueError as exc:
-        return _confirm_response(
-            request, storage, authenticated, error=str(exc), status_code=400
-        )
+        return _rejected(str(exc))
 
     return RedirectResponse(
         url=f"/ui/inventory?bereich=objekte&assigned={quote(device_id, safe='')}",

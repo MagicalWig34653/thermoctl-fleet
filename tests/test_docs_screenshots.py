@@ -277,7 +277,7 @@ def test_seed_overview_matches_the_design_draft_shape(tmp_path: Path) -> None:
     assert len(overview.inbox) == 8
     assert sorted(item.title for item in overview.inbox if item.kind == "storage_wear") == [
         "Dateisystemfehler gemeldet",
-        "Datenbereich fast voll",
+        "Speicher der Basisstation fast voll",
         "Speicherchip fast verbraucht",
         "Speicherchip verschleißt",
     ]

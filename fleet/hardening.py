@@ -143,7 +143,9 @@ async def _not_found_handler(request: Request, exc: Exception) -> Response:
             {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
         )
         return templates.TemplateResponse(request, "forbidden.html", context, status_code=403)
-    if exc.status_code == 404 and exc.detail == "Not Found" and is_ui and wants_html:
+    # Every UI 404, also "unknown apartment": after a removal, the back button
+    # leads to the old address.
+    if exc.status_code == 404 and is_ui and wants_html:
         # Imported here: `fleet.ui_routes` imports a lot, and this module
         # must stay importable on its own.
         from fleet.ui_routes import templates

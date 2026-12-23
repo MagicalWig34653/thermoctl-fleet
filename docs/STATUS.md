@@ -1,5 +1,40 @@
 # Status
 
+## 2026-12-22: Offene Alarme auf Wohnungsseite, Liste und Aufgaben (Karte B6895EC3, Nachbesserung)
+
+Die Wohnungsseite sagt bei offenem Alarm nie mehr „In Ordnung“, nennt ihn und den nächsten Schritt (auch im Kasten
+„Alarme“). Uhr falsch, Software veraltet und volle Systemplatte stehen in Wohnungsliste und „Aufgaben“. Batterie-
+und Speicheralarm heißen überall gleich. Offen: kein Puffer an den Schwellen; „offen“ im Kasten ist auch bei
+niedriger Dringlichkeit rot; Störungs-Mail ohne Link. Kein Deploy.
+
+## 2026-12-22: Liegenschaft bearbeiten, leere Einträge entfernen (Karte BC234E56)
+
+Einrichtung: „Liegenschaft bearbeiten“ (neu), dort „Liegenschaft entfernen“; auf „Wohnung bearbeiten“ „Wohnung
+entfernen“. Entfernen fragt erst nach und löscht nur leere Einträge; sonst steht dort, was noch daran hängt
+(Wohnungen; Basisstation, Sicherungen, laufende Softwareverteilung). Das Protokoll bleibt. Per MCP am
+Wartungs-Endpunkt: `list_inventory`, `update_property`, `update_apartment`, `remove_property`,
+`remove_apartment` (Recht „Einrichtung ändern“, keine Gateway-Freigabe). Tests: `tests/test_inventory_edit_remove.py`.
+Offen: Anlegen gibt es per MCP noch nicht.
+
+## 2026-12-22: Wartungszugang in Alltagssprache, kein „Keine Alarme“ neben Störung (Karte 69D05838)
+
+„Basisstation“ und „KI-Assistent“ auf der Seite, in Meldungen und im Recht „Wartungszugang“. Die Wohnungsseite
+zeigt „Keine Alarme“ nur ohne offene Störung. Offen: „Gateway“ steht noch in `external_backups.html` und
+`desired_state_edit.html`. Kein Deploy.
+
+## 2026-12-22: Alarmregeln aus Abschnitt 8 vollständig (Karte B6895EC3, dritter Teil)
+
+Neu: Speicher fast voll und Uhr falsch (mittel), Funkempfang seit 3 Tagen schwach und Software veraltet (niedrig),
+je mit Entwarnung. Damit sind alle neun Regeln gebaut („Regelung steht“ seit 19.12., Störung und Batterie seit 20.12.).
+Auslegungen stehen in `docs/entscheidungen.md`. Offen wie bisher: Heizperiode ist nirgends definiert, eine Wohnung,
+die sich noch nie gemeldet hat, wird nicht alarmiert. Tests: `tests/test_system_alarms.py`. Kein Deploy.
+
+## 2026-12-20: Nacharbeit nach Abnahme (Karte DAAB0A00)
+
+„Registrierung bestätigen“ behält nach einer Ablehnung Wohnung, Grund und Häkchen; ohne Auswahl steht „Bitte wählen“.
+Wohnungen heißen dort, beim Ausbauen, beim Bearbeiten und im Rollout zuerst beim Namen, mit Haus. Lagerfilter
+„Bestand“, „Im Lager“, „Defekt“, „Außer Dienst“, jeder mit eigener Überschrift. „Nicht gefunden“ ohne Statuscode.
+
 ## 2026-12-22: Stummschalten von Alarmen entfernt (Karte D242BBAA)
 
 Halb gebaut und ohne Knopf, deshalb entfernt (Frage 782F8B04). Die Spalte `snoozed_until` bleibt ungenutzt. Ältere

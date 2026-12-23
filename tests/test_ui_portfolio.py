@@ -256,10 +256,10 @@ def test_open_storage_task_turns_an_ok_building_red(storage: Storage) -> None:
 
     assert card.badge_text == "! 1 Aufgabe offen"
     assert card.badge_class == "error"
-    assert card.reason == "Datenbereich fast voll: G1"
+    assert card.reason == "Speicher der Basisstation fast voll: G1"
     assert card.segments == ["error"]
     assert window.state == "error"
-    assert window.label == "Gartenweg 8 · G1, EG: Datenbereich fast voll"
+    assert window.label == "Gartenweg 8 · G1, EG: Speicher der Basisstation fast voll"
 
 
 def test_amber_tasks_turn_the_building_amber_and_are_all_counted(storage: Storage) -> None:
@@ -273,7 +273,7 @@ def test_amber_tasks_turn_the_building_amber_and_are_all_counted(storage: Storag
     assert card.badge_class == "warn"
     assert card.segments == ["warn"]
     assert window.state == "warn"
-    assert window.label == "Gartenweg 8 · G1, EG: Batterie schwach, Schwacher Funkempfang"
+    assert window.label == "Gartenweg 8 · G1, EG: Batterie fast leer, Schwacher Funkempfang"
 
 
 def test_building_without_tasks_stays_green(storage: Storage) -> None:
@@ -298,7 +298,7 @@ def test_a_task_never_hides_a_worse_status(storage: Storage) -> None:
 
     assert card.badge_class == "error"
     assert window.state == "error"
-    assert window.label == "Gartenweg 8 · G1, EG: Störung, Batterie schwach"
+    assert window.label == "Gartenweg 8 · G1, EG: Störung, Batterie fast leer"
 
 
 def _with_fresh_fault(heartbeat: Heartbeat) -> Heartbeat:
@@ -311,7 +311,7 @@ def test_a_fault_that_is_no_task_yet_stays_named_beside_a_red_task(storage: Stor
 
     _, window = _house(storage, heartbeat)
 
-    assert window.label == "Gartenweg 8 · G1, EG: Störung, Datenbereich fast voll"
+    assert window.label == "Gartenweg 8 · G1, EG: Störung, Speicher der Basisstation fast voll"
 
 
 def test_outdated_only_building_keeps_the_version_wording(storage: Storage) -> None:
@@ -370,7 +370,7 @@ def test_badge_counts_red_and_amber_tasks_like_the_task_list(storage: Storage) -
     assert card.badge_text == "! 3 Aufgaben offen"
     assert card.badge_class == "error"
     # The worst row is named on the card: a phone has no tooltip.
-    assert card.reason == "Datenbereich fast voll: G2"
+    assert card.reason == "Speicher der Basisstation fast voll: G2"
 
 
 def test_badge_names_a_fault_that_is_no_task_yet_beside_the_tasks(storage: Storage) -> None:

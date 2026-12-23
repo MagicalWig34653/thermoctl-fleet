@@ -14,7 +14,8 @@
    *linked* here to P4.2's "Vorbereiten" flow, never assigned directly --
    "no release without a confirmed verification code" (section 20.3). #}
 <p class="back"><a class="text-button" href="/ui/inventory">&larr; Zurück zur Einrichtung</a></p>
-<h2 class="subpage-title">Gerät ausbauen/tauschen: {{ view.apartment_id }}{% if view.apartment_label != view.apartment_id %} ({{ view.apartment_label }}){% endif %}</h2>
+<h2 class="subpage-title">Gerät ausbauen/tauschen: {{ view.apartment_name | apartment_phrase }}</h2>
+<p class="subtitle">Kennung <code class="id-text">{{ view.apartment_id }}</code></p>
 
 <p>Aktuelles Gerät: {{ view.current_device_id }} ({{ view.current_device_model }})</p>
 
@@ -41,7 +42,7 @@
 <section class="panel inventory-replacement">
     <h2>Ersatzgerät vom Lager (optional)</h2>
     <p>Nur ein Verweis auf die Vorbereitung – die Zuweisung selbst erfolgt
-        erst nach bestätigtem Verifizierungscode.</p>
+        erst nach bestätigtem Bestätigungscode.</p>
     {% if view.shelf_devices %}
     <ul>
         {% for device in view.shelf_devices %}

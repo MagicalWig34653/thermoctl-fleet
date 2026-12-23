@@ -28,6 +28,7 @@ from sqlalchemy import text
 from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
+from fleet import inventory_mcp
 from fleet.maintenance import MaintenanceStore, get_grant_signer
 from fleet.maintenance_signer import (
     DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
@@ -294,9 +295,10 @@ def test_initialize_and_tools_list_name_the_closed_tool_list(
 
     tools = _rpc(client, ready, "tools/list").json()["result"]["tools"]
     names = {tool["name"] for tool in tools}
-    assert names == {tool.value for tool in MaintenanceTool} | {"list_gateways"}
+    gateway_tools = {tool.value for tool in MaintenanceTool} | {"list_gateways"}
+    assert names == gateway_tools | inventory_mcp.TOOL_NAMES
     for tool in tools:
-        if tool["name"] != "list_gateways":
+        if tool["name"] in gateway_tools - {"list_gateways"}:
             assert "gateway" in tool["inputSchema"]["required"]
 
     notification = client.post(
@@ -714,7 +716,7 @@ def test_shell_grant_is_its_own_and_lasts_at_most_one_hour(
     shell = next(g for g in grants if g.classes == (ToolClass.SHELL,))
     assert shell.expires_at - datetime.now(UTC) <= timedelta(hours=1)
     page = client.get("/ui/maintenance").text
-    assert "Eingeschränkte Shell" in page
+    assert "Befehle ausführen" in page
 
 
 def test_shell_through_mcp_needs_the_shell_grant(client: TestClient, ready: str) -> None:
@@ -912,7 +914,7 @@ def test_signer_refuses_a_shell_grant_over_one_hour_or_mixed(
 
 
 def _form_section(page: str) -> str:
-    """The "Gateway freigeben" panel: where a refusal has to be corrected."""
+    """The "Basisstation freigeben" panel: where a refusal has to be corrected."""
 
     start = page.index('id="grant-heading"')
     return page[start : page.index('id="tokens-heading"', start)]
@@ -997,7 +999,7 @@ def test_a_refused_grant_keeps_the_form_and_says_why_at_the_field(
     # ... and the browser lands there, on a phone too, instead of at the top.
     assert 'action="/ui/maintenance/grants#grant-heading"' in section
     head = refused.text[: refused.text.index('id="grant-heading"')]
-    assert "Eine Shell-Freigabe dauert" not in head
+    assert "Die Freigabe „Befehle ausführen“ dauert" not in head
     grants = MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
     assert [g.apartment_id for g in grants] == [APARTMENT]
 
@@ -1074,13 +1076,13 @@ def test_the_audit_reads_without_knowing_the_internal_values(
     rows = _audit_rows(page)
     seen = {(r["Werkzeug"], r["Befehl"], r["Ergebnis"], r["Rückgabe"]) for r in rows}
     assert {
-        ("Eingeschränkte Shell", "uptime", "Abgewiesen: keine Freigabe", ""),
-        ("Eingeschränkte Shell", "df -h", "Keine Antwort vom Gateway", ""),
-        ("Eingeschränkte Shell", "true", "Ausgeführt", "0 · ohne Fehler"),
-        ("Eingeschränkte Shell", "ls /x", "Ausgeführt", "2 · Befehl meldet Fehler"),
-        ("Eingeschränkte Shell", "sleep 99", "Abgebrochen: Zeitlimit erreicht", "124 · abgebrochen"),  # noqa: E501
+        ("Befehle ausführen", "uptime", "Abgewiesen: keine Freigabe", ""),
+        ("Befehle ausführen", "df -h", "Keine Antwort von der Basisstation", ""),
+        ("Befehle ausführen", "true", "Ausgeführt", "0 · ohne Fehler"),
+        ("Befehle ausführen", "ls /x", "Ausgeführt", "2 · Befehl meldet Fehler"),
+        ("Befehle ausführen", "sleep 99", "Abgebrochen: Zeitlimit erreicht", "124 · abgebrochen"),  # noqa: E501
         ("Dienste", "", "Ausgeführt", ""),
-        ("Systemprotokoll", "", "Vom Gateway abgelehnt: Signatur ungültig", ""),
+        ("Systemprotokoll", "", "Von der Basisstation abgelehnt: Signatur ungültig", ""),
         ("Freigabe", "", "Freigabe widerrufen", ""),
         ("Freigabe", "", "Freigabe erteilt", ""),
         # A value from a newer release: shown as it is rather than hidden.
@@ -1233,7 +1235,7 @@ def test_the_probe_grant_is_its_own_kind_and_lasts_at_most_one_hour(
     assert "Ansehen, Prüfen und Stellprobe" in page
     assert 'name="kind" value="probe"' in page
     # The intro names the probe, not "no control" outright.
-    assert "eine Stellprobe (ein Ausgang höchstens 5 Minuten an" in page
+    assert "eine Stellprobe machen: ein Ausgang ist höchstens 5 Minuten an" in page
     assert "Keine Regelung." not in page
 
 
@@ -1357,7 +1359,7 @@ def test_after_granting_the_page_says_so_and_marks_the_new_row(
     )
     assert notice is not None, grants
     assert "Freigabe erteilt" in notice.group(1)
-    assert OTHER_APARTMENT in notice.group(1) and "Eingeschränkte Shell" in notice.group(1)
+    assert OTHER_APARTMENT in notice.group(1) and "Befehle ausführen" in notice.group(1)
     assert "gültig bis" in notice.group(1)
     assert "schon" not in notice.group(1)  # nothing else was active
     rows = re.findall(r'<tr id="grant-[^"]+"[^>]*>', grants)
@@ -1381,7 +1383,7 @@ def test_granting_the_same_again_points_at_the_one_already_active(
     assert notice is not None
     text = notice.group(1)
     # Exactly the other shell grant is meant, not the "Ansehen" one.
-    assert "Von Ihnen ist für dieses Gateway schon eine weitere gleiche Freigabe aktiv" in text
+    assert "Von Ihnen ist für diese Basisstation schon eine weitere gleiche Freigabe aktiv" in text
     assert "Widerrufen" in text
 
 
@@ -1425,7 +1427,7 @@ def test_two_equal_grants_still_active_read_as_plural(client: TestClient, ready:
     for _ in range(3):
         last = _grant(client, apartment_id=OTHER_APARTMENT, hours="", kind="shell")
     page = client.get(last.headers["location"]).text
-    assert "Von Ihnen sind für dieses Gateway schon 2 weitere gleiche Freigaben aktiv" in page
+    assert "Von Ihnen sind für diese Basisstation schon 2 weitere gleiche Freigaben aktiv" in page
 
 
 def test_a_probe_grant_is_announced_as_such_and_not_as_equal_to_a_viewing_one(
