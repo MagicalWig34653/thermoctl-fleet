@@ -19,6 +19,8 @@ use fleet_protocol::{
 };
 use rustix::fs::OFlags;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::endpoints::FleetConnection;
 use crate::http::{Client, Request, Response, Trust};
@@ -29,6 +31,7 @@ pub const DEFAULT_DATA_DIR: &str = "/var/lib/thermoctl-agent";
 const PRIVATE_KEY_FILENAME: &str = "device_private_key.pem";
 const TOKEN_FILENAME: &str = "agent_token";
 const STATUS_FILENAME: &str = "registration_status";
+const PENDING_FILENAME: &str = "registration_pending";
 const TOKEN_DOMAIN_PREFIX: &[u8] = b"thermoctl-fleet/token/v1\0";
 
 /// PKCS#8 version 1 of an Ed25519 key, up to the 32 bytes of the key itself:
@@ -43,6 +46,10 @@ const PEM_END: &str = "-----END PRIVATE KEY-----";
 pub const POLL_INTERVAL_S: f64 = 60.0;
 const MIN_RETRY_AFTER_S: f64 = 1.0;
 const MAX_RETRY_AFTER_S: f64 = 300.0;
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 /// The server's `Retry-After`, never taken as it is.
 pub fn parse_and_clamp_retry_after(raw: Option<&str>, default: f64) -> f64 {
@@ -92,18 +99,27 @@ pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
 }
 
 /// A new file at mode 0600 from its first byte; never through a symlink and
-/// never over an existing file.
+/// never over an existing file. Complete and on disk when this returns: the
+/// one-time code is erased right afterwards.
 pub(crate) fn write_private_file(path: &Path, data: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        create_private_dir(parent)?;
-    }
-    OpenOptions::new()
+    let parent = safe_io::parent_of(path);
+    create_private_dir(parent)?;
+    let temporary = safe_io::temporary_for(path)?;
+    let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .custom_flags(OFlags::NOFOLLOW.bits() as i32)
-        .open(path)?
+        .open(&temporary)?;
+    let linked = file
         .write_all(data)
+        .and_then(|()| file.sync_all())
+        // A link, not a rename: it refuses an existing path.
+        .and_then(|()| fs::hard_link(&temporary, path));
+    drop(file);
+    let _ = fs::remove_file(&temporary);
+    linked?;
+    safe_io::fsync_directory(parent)
 }
 
 /// A regular file at mode exactly 0600, checked before and after opening.
@@ -201,6 +217,65 @@ fn write_status(
         .map_err(failed)
 }
 
+/// The id of a registration already accepted for this very code, so that an
+/// interrupted wait goes on instead of spending the one-time code again. Not a
+/// secret: the token still needs a signature with the private key.
+fn load_pending(data_dir: &Path, code_digest: &str) -> Option<String> {
+    let text = fs::read_to_string(data_dir.join(PENDING_FILENAME)).ok()?;
+    let pending: Value = serde_json::from_str(&text).ok()?;
+    if pending.get("code_sha256")?.as_str()? != code_digest {
+        return None;
+    }
+    match pending.get("registration_id")? {
+        Value::String(id) => Some(id.clone()),
+        Value::Number(id) if !id.is_f64() => Some(id.to_string()),
+        _ => None,
+    }
+}
+
+fn save_pending(data_dir: &Path, id: &str, code_digest: &str) -> Result<(), RegistrationError> {
+    let text = format!(
+        r#"{{"registration_id": {}, "code_sha256": {}}}"#,
+        pytext::json_dumps(&Value::from(id)).map_err(failed)?,
+        pytext::json_dumps(&Value::from(code_digest)).map_err(failed)?,
+    );
+    safe_io::write_bytes_safe(&data_dir.join(PENDING_FILENAME), text.as_bytes(), 0o600)
+        .map_err(failed)
+}
+
+fn remove_pending(data_dir: &Path) -> Result<(), RegistrationError> {
+    match fs::remove_file(data_dir.join(PENDING_FILENAME)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(failed(error)),
+        _ => Ok(()),
+    }
+}
+
+/// The file holds the one-time code, so of a parser's message only what names
+/// no value is repeated.
+fn parse_registration_file(
+    path: &Path,
+    text: &str,
+) -> Result<AgentRegistrationFile, RegistrationError> {
+    serde_json::from_str(text).map_err(|error| {
+        let detail = error.to_string();
+        let ours = [
+            "fleet_address: ",
+            "registration_code: ",
+            "fallback_fleet_address: ",
+            "missing field `",
+        ];
+        let detail = if ours.iter().any(|start| detail.starts_with(start)) {
+            detail
+        } else {
+            format!("line {} column {}", error.line(), error.column())
+        };
+        failed(format!(
+            "{} is not a valid registration file: {detail}",
+            path.display()
+        ))
+    })
+}
+
 /// The defaults are production; the rest are for tests.
 pub struct RegisterOptions {
     pub trust: Trust,
@@ -285,28 +360,32 @@ pub fn register(
     }
     let text = fs::read_to_string(registration_file)
         .map_err(|error| failed(format!("{}: {error}", registration_file.display())))?;
-    let config: AgentRegistrationFile = serde_json::from_str(&text).map_err(failed)?;
+    let config = parse_registration_file(registration_file, &text)?;
     let private_key = load_or_create_private_key(data_dir)?;
     let public_key = encode_bytes(private_key.verifying_key().as_bytes());
     let identity = age_identity::load_or_create_identity(data_dir).map_err(failed)?;
     let client = connect(&config, &options.trust)?;
 
-    let body = serde_json::json!({
-        "registration_code": config.registration_code,
-        "public_key": public_key,
-        "age_recipient": age_identity::recipient_for(&identity),
-    });
-    let response = client
-        .send(Request::post("/v1/registration").json(body.to_string()))
-        .map_err(failed)?;
-    let accepted: RegistrationAccepted = expect(&response, 201, "POST /v1/registration")?;
+    let code_digest = hex(&Sha256::digest(config.registration_code.as_bytes()));
+    let id = match load_pending(data_dir, &code_digest) {
+        Some(id) => id,
+        None => {
+            let body = serde_json::json!({
+                "registration_code": config.registration_code,
+                "public_key": public_key,
+                "age_recipient": age_identity::recipient_for(&identity),
+            });
+            let id = submit_registration(&client, body.to_string())?;
+            save_pending(data_dir, &id, &code_digest)?;
+            id
+        }
+    };
 
     let code = verification_code_for(&public_key).map_err(failed)?;
     info!("Registered, waiting for assignment in the fleet UI. Verification code: {code}");
     write_status(data_dir, "waiting_for_assignment", Some(&code))?;
 
-    let id = &accepted.registration_id;
-    let challenge = poll_for_challenge(&client, id, options)?;
+    let challenge = poll_for_challenge(&client, &id, data_dir, options)?;
     let message = [
         TOKEN_DOMAIN_PREFIX,
         id.as_bytes(),
@@ -324,6 +403,7 @@ pub fn register(
     let issued: TokenIssued = expect(&response, 200, "POST .../token")?;
 
     write_private_file(&token_path(data_dir), issued.token.as_bytes()).map_err(failed)?;
+    remove_pending(data_dir)?;
     write_status(data_dir, "assigned", None)?;
     info!("Registration complete, agent token stored.");
     Ok(RegistrationOutcome {
@@ -332,15 +412,39 @@ pub fn register(
     })
 }
 
+fn submit_registration(client: &Client, body: String) -> Result<String, RegistrationError> {
+    let response = client
+        .send(Request::post("/v1/registration").json(body))
+        .map_err(failed)?;
+    // No body in the message: a validation error echoes the request, and with
+    // it the one-time code, into the journal.
+    if response.status != 201 {
+        return Err(RegistrationError(format!(
+            "POST /v1/registration was refused: {}",
+            response.status
+        )));
+    }
+    let accepted: RegistrationAccepted = expect(&response, 201, "POST /v1/registration")?;
+    Ok(accepted.registration_id)
+}
+
 fn poll_for_challenge(
     client: &Client,
     registration_id: &str,
+    data_dir: &Path,
     options: &RegisterOptions,
 ) -> Result<TokenChallenge, RegistrationError> {
     let mut polls = 0;
     let path = format!("/v1/registration/{registration_id}/challenge");
     loop {
         let response = client.send(Request::post(&path)).map_err(failed)?;
+        // Fleet does not know the remembered registration: start over next time.
+        if response.status == 404 {
+            remove_pending(data_dir)?;
+            return Err(RegistrationError(
+                "POST .../challenge was refused: 404".into(),
+            ));
+        }
         if response.status != 202 {
             return expect(&response, 200, "POST .../challenge");
         }

@@ -12,8 +12,8 @@ use serde::de::DeserializeOwned;
 use crate::http::{Client, Request, Response};
 use crate::registration::{
     RegistrationError, expect, failed, json, load_or_create_private_key, token_path,
-    write_private_file,
 };
+use crate::safe_io;
 
 const DOMAIN_PREFIX: &[u8] = b"thermoctl-fleet/token-rotation/v1\0";
 
@@ -41,13 +41,13 @@ fn accepted<T: DeserializeOwned>(response: &Response, what: &str) -> Result<T, R
     })
 }
 
-/// Removed first, then written anew: a moment without a token is better than
-/// writing through whatever is there.
+/// Atomic and on disk when it returns; a symlink planted at this path is
+/// removed, never followed.
 fn overwrite_token_file(path: &Path, token: &str) -> Result<(), RegistrationError> {
-    if fs::symlink_metadata(path).is_ok() {
+    if fs::symlink_metadata(path).is_ok_and(|found| found.is_symlink()) {
         fs::remove_file(path).map_err(failed)?;
     }
-    write_private_file(path, token.as_bytes()).map_err(failed)
+    safe_io::write_bytes_safe(path, token.as_bytes(), 0o600).map_err(failed)
 }
 
 /// Runs the flow once; both requests carry the old token. Returns and stores

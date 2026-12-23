@@ -5,7 +5,7 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustix::fs::OFlags;
 
@@ -114,11 +114,38 @@ pub fn append_bytes_safe(path: &Path, data: &[u8]) -> io::Result<bool> {
     Ok(true)
 }
 
-pub fn write_bytes_safe(path: &Path, data: &[u8], mode: u32) -> Result<(), StateError> {
-    assert_safe_lstat(path)?;
+/// Puts the names in `path` on disk: without it a power cut can undo a rename.
+pub fn fsync_directory(path: &Path) -> io::Result<()> {
+    let flags = OFlags::DIRECTORY.bits() as i32;
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)?
+        .sync_all()
+}
+
+/// The temporary file next to `path`, cleared of a torn leftover: the process
+/// id repeats in a container.
+pub(crate) fn temporary_for(path: &Path) -> io::Result<PathBuf> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".tmp-{}", std::process::id()));
     let temporary = path.with_file_name(name);
+    match fs::remove_file(&temporary) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(temporary),
+    }
+}
+
+/// The directory of `path`, `.` for a bare file name.
+pub(crate) fn parent_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+pub fn write_bytes_safe(path: &Path, data: &[u8], mode: u32) -> Result<(), StateError> {
+    assert_safe_lstat(path)?;
+    let temporary = temporary_for(path)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -136,5 +163,6 @@ pub fn write_bytes_safe(path: &Path, data: &[u8], mode: u32) -> Result<(), State
         return Err(error.into());
     }
     fs::rename(&temporary, path)?;
+    fsync_directory(parent_of(path))?;
     Ok(())
 }
