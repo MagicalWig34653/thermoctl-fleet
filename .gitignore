@@ -40,3 +40,6 @@ tools/e2e/.last-*
 # (~/Documents). Siehe thermoctl/CLAUDE.md, "Praktisches zur Agentenarbeit".
 *\ [0-9]*
 sim-state/
+
+# Rust workspace (rust/)
+rust/target/

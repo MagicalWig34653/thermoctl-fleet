@@ -6,6 +6,19 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-23: Rust-Portierung: Verzeichnisschnitt und gemeinsame Typen (Karte D17F92A0)
+
+- Entscheidung: Die Rust-Portierung liegt unter `rust/` als ein Cargo-Workspace mit je einem Besitzer pro Ordner.
+  Angelegt ist nur `crates/protocol` (`fleet-protocol`, Portierung von `protocol/`); `server`, `agent`, `watchdog`,
+  `leds` und `restore-mover` sind geplant. `watchdog` bekommt keine Abhängigkeit, auch nicht `fleet-protocol`.
+  thermoctl und Fleet teilen sich keine Crate, das Gemeinsame sind Testbeispiele (Fixtures).
+- Grund: Mehrere Sitzungen sollen parallel aufbauen können, ohne sich in die Quere zu kommen; der Watchdog bleibt
+  klein (Grundsatz 6).
+- Folge: Die Fixtures unter `rust/fixtures/protocol/` erzeugen die echten pydantic-Modelle
+  (`tools/rust_protocol_fixtures.py`); weicht Python ab, wird der pytest rot. Die Zertifikats-Pins sind nicht
+  portiert (Entscheidung des Projektinhabers: das Pinning wird aus dem Produkt entfernt); `AgentRegistrationFile`
+  überliest die beiden alten Felder und schreibt sie nie. Python und Go bleiben produktiv, nichts wird ausgeliefert.
+
 ## 2026-12-23: Zertifikatsprüfung des Agenten nach Erneuerungen: Vorschlag offen (Karte CC44B661)
 
 - Stand: Noch nichts entschieden und nichts umgesetzt. Optionen und Empfehlung liegen als PDF an der Karte, nicht im Repo.
