@@ -2142,3 +2142,92 @@ def test_prepare_page_shows_the_state_in_german(
     page = client.get("/ui/inventory/devices/sn-1/prepare").text
     assert f"Zustand: {DEVICE_LIFECYCLE_LABELS['registered']}" in page
     assert "Zustand: registered" not in page
+
+
+@pytest.mark.parametrize(
+    ("apartment_id", "hint"),
+    [
+        ("Wohnung 3", "Kleinbuchstaben"),
+        ("house7-a03", "Diese Wohnungs-ID gibt es schon."),
+    ],
+)
+def test_create_apartment_error_page_keeps_the_entered_values(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    apartment_id: str,
+    hint: str,
+) -> None:
+    first = storage.create_property("House 6", "Sample Street 6")
+    second = storage.create_property("House 7", "Sample Street 7")
+    storage.create_apartment(
+        "house7-a03",
+        property_id=first.id,
+        label="A",
+        floor=None,
+        orientation=None,
+        state="occupied",
+        heating_circuits=1,
+        pilot_mode=False,
+    )
+    csrf_token = _login_and_get_csrf(client, password, totp_secret)
+
+    response = client.post(
+        "/ui/inventory/apartments",
+        data={
+            "id": apartment_id,
+            "property_id": str(second.id),
+            "label": "Dachgeschoss links",
+            "floor": "3. OG",
+            "orientation": "Süd",
+            "heating_circuits": "4",
+            "csrf_token": csrf_token,
+        },
+    )
+
+    assert response.status_code == 400
+    page = response.text
+    assert hint in page
+    assert re.search(r'<details class="inventory-create inventory-create--apartment"[^>]* open>', page)
+    for value in (apartment_id, "Dachgeschoss links", "3. OG", "Süd", "4"):
+        assert f'value="{value}"' in page
+    assert f'<option value="{second.id}" selected>' in page
+    assert page.count('role="alert"') == 1
+
+
+def test_confirmation_pages_never_say_wohnung_wohnung(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    property_ = storage.create_property("House 7", "Sample Street 7")
+    storage.create_apartment(
+        "house7-a02",
+        property_id=property_.id,
+        label="Wohnung 02",
+        floor=None,
+        orientation=None,
+        state="occupied",
+        heating_circuits=1,
+        pilot_mode=False,
+    )
+    csrf_token = _login_and_get_csrf(client, password, totp_secret)
+    base = "/ui/apartments/house7-a02"
+    digest = "sha256:" + "a" * 64
+    form = {"window_from": "09:00", "window_until": "16:00", "window_temp": "-2"}
+    for name in ("thermoctl", "zigbee2mqtt", "mosquitto", "agent"):
+        form |= {f"version_{name}": "1.0", f"digest_{name}": digest}
+
+    pages = [
+        client.get(f"{base}/tenant-change/confirm"),
+        client.get(f"{base}/commands/fetch_logs/confirm"),
+        client.get(f"{base}/desired-state/edit"),
+        client.post(f"{base}/desired-state/edit", data={**form, "csrf_token": csrf_token}),
+    ]
+
+    for response in pages:
+        assert response.status_code == 200
+        text = " ".join(re.sub(r"<[^>]+>", " ", response.text).split())
+        assert "Wohnung 02" in text
+        assert "Wohnung Wohnung" not in text, response.url.path
+    assert "Sollzustand bestätigen" in pages[3].text
