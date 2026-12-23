@@ -12,6 +12,12 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   Seite (Sprung per Anker, ohne Skript).
 - Grund: Oben stand der Hinweis weit weg vom zugeklappten Formular.
 
+## 2026-12-23: Zertifikatsprüfung des Agenten nach Erneuerungen: Vorschlag offen (Karte CC44B661)
+
+- Stand: Noch nichts entschieden und nichts umgesetzt. Optionen und Empfehlung liegen als PDF an der Karte, nicht im Repo.
+- Grund: Der Vorschlag ändert eine Sicherheitsvorgabe (Spezifikation Abschnitt 4); das entscheidet der Projekteigentümer.
+- Folge: Bis zur Entscheidung bleibt `agent/transport.py` unverändert.
+
 ## 2026-12-23: „Wohnung“ steht im Seitenkopf einmal, gebaut im Makro (Karte 00F5EB78)
 
 - Entscheidung: `apartment_ref` in `fleet/templates/ui/_confirm.html` wendet `apartment_phrase` an; die vier Seiten
