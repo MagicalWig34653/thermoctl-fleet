@@ -380,6 +380,11 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
     /etc/systemd/system/thermoctl-firewall.service
   mask_unit nftables.service
 
+  # pi-gen's export step enables the first-boot user wizard after this stage. Without a
+  # preset user it waits on tty8 for ever, and a screen plus keyboard would be enough to
+  # create a login that bypasses the technician access. A mask outlives that `enable`.
+  mask_unit userconfig.service
+
   install -m 0755 "$TECH_DIR/thermoctl-usb-gadget.sh" "$BIN_DIR/thermoctl-usb-gadget"
   install -m 0644 "$TECH_DIR/thermoctl-usb-gadget.service" "$UNIT_DIR/"
   enable_unit multi-user.target.wants thermoctl-usb-gadget.service \
@@ -510,10 +515,6 @@ for first_boot in preload register; do
 done
 install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-preload.sh" "$BIN_DIR/thermoctl-preload"
 install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-register.py" "$BIN_DIR/thermoctl-register"
-# Raspberry Pi OS asks for a new user name on the first boot and waits for a
-# keyboard without a time limit. A gateway has none; the accounts it needs are
-# declared here. (No such unit on x86: the mask is then just unused.)
-mask_unit userconfig.service
 install -m 0755 "$SHELL_SRC/thermoctl-shell-run" "$BIN_DIR/thermoctl-shell-run"
 install -m 0755 "$SHELL_SRC/thermoctl-shell-hilfe" "$BIN_DIR/thermoctl-shell-hilfe"
 install -d -m 0755 "$(root_path /etc/sudoers.d)"
