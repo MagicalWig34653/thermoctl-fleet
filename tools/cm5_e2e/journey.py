@@ -536,7 +536,8 @@ class Journey:
 
         def reachable() -> bool:
             landlord.open(f"/ui/apartments/{APARTMENT}")
-            return "Heizungssteuerung nicht erreichbar" not in landlord.text()
+            page = landlord.text()
+            return "Letzter Kontakt" in page and "Heizungssteuerung nicht erreichbar" not in page
 
         done = until(reachable, 780, 10)
         landlord.picture("fleet-ready")

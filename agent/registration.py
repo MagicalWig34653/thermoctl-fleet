@@ -66,7 +66,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.age_identity import load_or_create_identity, recipient_for
 from agent.endpoints import FleetConnection
-from agent.safe_io import write_bytes_safe
+from agent.safe_io import fsync_directory, write_bytes_safe
 from agent.transport import build_client
 from protocol.registration import (
     AgentRegistrationFile,
@@ -180,11 +180,7 @@ def _write_private_file(path: Path, data: bytes) -> None:
         os.link(temp_path, path, follow_symlinks=False)  # refuses an existing path
     finally:
         temp_path.unlink(missing_ok=True)
-    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    fsync_directory(path.parent)
 
 
 def _assert_safe_private_file(path: Path) -> None:

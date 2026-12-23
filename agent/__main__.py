@@ -191,15 +191,13 @@ def _run_agent(args: argparse.Namespace) -> int:
         with _fleet_maintenance(fleet_connection), make_client() as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = None
-            if args.apartment_id:
-                # See `agent.loop.BackupConfig`'s own docstring for why
-                # `--apartment-id` is a plain CLI argument, not parsed out
-                # of the bearer token -- `backup_now`/the daily scheduler
-                # stay unconfigured (an honest failed result, not a crash)
-                # if it is omitted, exactly like every other still-optional
-                # feature in this CLI.
+            backup_apartment_id = args.apartment_id or apartment_id_from_token(token)
+            if backup_apartment_id:
+                # The image never passes `--apartment-id`. Without an id
+                # `backup_now` and the daily scheduler stay unconfigured (an
+                # honest failed result, not a crash).
                 backup_config = loop.BackupConfig(
-                    apartment_id=args.apartment_id,
+                    apartment_id=backup_apartment_id,
                     agent_version=AGENT_VERSION,
                     staging_dir=Path(args.backup_staging_dir),
                     thermoctl_db_path=Path(args.thermoctl_db_file),
@@ -446,8 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "This apartment's id, embedded in the device-configuration "
-            "backup (section 15.1) -- omit to disable backup_now/the daily "
-            "backup scheduler entirely."
+            "backup (section 15.1). Default: the one the stored token names."
         ),
     )
     run_parser.add_argument(

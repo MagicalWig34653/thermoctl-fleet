@@ -145,6 +145,15 @@ def append_bytes_safe(path: Path, data: bytes) -> bool:
     return True
 
 
+def fsync_directory(path: Path) -> None:
+    """Puts the names in `path` on disk: without it a power cut can undo a rename."""
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def write_bytes_safe(path: Path, data: bytes, mode: int = 0o600) -> None:
     """Atomically writes `data` to `path` (mode `mode`, default `0600`) --
     a fresh temp file in the same directory (`O_CREAT | O_EXCL`, so two
@@ -191,3 +200,4 @@ def write_bytes_safe(path: Path, data: bytes, mode: int = 0o600) -> None:
         temp_path.unlink(missing_ok=True)
         raise
     os.replace(temp_path, path)
+    fsync_directory(path.parent)

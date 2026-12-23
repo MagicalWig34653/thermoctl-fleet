@@ -226,23 +226,20 @@ def test_run_cli_uses_registration_config_and_handles_auth_failure(
         assert "token revoked or invalid" in err
 
 
-def test_run_cli_builds_a_backup_config_when_apartment_id_is_given(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("flag", [["--apartment-id", "apt-7"], []])
+def test_run_cli_builds_a_backup_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: list[str]
 ) -> None:
-    """P5.5a: `--apartment-id` (plus the backup-related arguments, all
-    defaulted here) makes `_run_agent` construct a real `loop.BackupConfig`
-    and pass it through to `loop.run` -- omitted entirely in every other
-    test in this file, which must therefore keep working with
-    `backup_config=None` (asserted by `test_run_cli_uses_registration_config_and
-    _handles_auth_failure` above, whose `runner` never even looks at that
-    kwarg)."""
+    """P5.5a: `_run_agent` constructs a real `loop.BackupConfig` and passes it
+    to `loop.run`. The shipped image never gives `--apartment-id`: the id then
+    comes from the token, or no gateway would ever back anything up."""
 
     import json
     import secrets
 
     from agent.registration import DEFAULT_DATA_DIR, _store_token
 
-    token = secrets.token_urlsafe(32)
+    token = f"agent_apt-7_{secrets.token_urlsafe(32)}"
     _store_token(tmp_path, token)
     config = tmp_path / "registration.json"
     config.write_text(
@@ -269,7 +266,7 @@ def test_run_cli_builds_a_backup_config_when_apartment_id_is_given(
             "run",
             "--data-dir", str(tmp_path),
             "--registration-file", str(config),
-            "--apartment-id", "apt-7",
+            *flag,
         ]
     )
 

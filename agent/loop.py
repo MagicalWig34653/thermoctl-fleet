@@ -980,16 +980,8 @@ class BackupConfig:
     .backup_config` stays `None` until `agent.__main__` constructs a real
     one from CLI arguments.
 
-    `apartment_id` is **not** derived from the agent's own bearer token
-    (`agent_<apartment>_<random>`, section 4): `fleet/auth.py`'s own
-    docstring already establishes that splitting that string on `_` is
-    ambiguous (the random suffix can itself contain `_`) -- true for the
-    fleet's *lookup* use of the token and equally true here, so this
-    module does not repeat that mistake for a merely local, "what do I put
-    in my own device-config JSON" purpose either. Passed in explicitly
-    instead (`python -m agent run --apartment-id ...`), the same "nothing
-    hard-coded, no apartment ids in the source" rule CLAUDE.md already
-    applies to a compiled-in constant applied here to a parsed-out one.
+    `apartment_id`: `--apartment-id` if given, else the one the stored token
+    names (`agent.registration.apartment_id_from_token`).
     """
 
     apartment_id: str
