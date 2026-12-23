@@ -118,7 +118,7 @@ def test_agent_registration_template_may_omit_the_optional_fallback_fields(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "agent-registration.empty.json"
-    required = {"fleet_address": "", "certificate_fingerprint": "", "registration_code": ""}
+    required = {"fleet_address": "", "registration_code": ""}
     path.write_text(json.dumps(required), encoding="utf-8")
     check_agent_registration_template(path)  # the card's second address is optional
 

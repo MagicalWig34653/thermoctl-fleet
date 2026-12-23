@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 import pytest
 from cryptography import x509
 
-from agent.transport import fingerprint_for_certificate
 from tools.sim.env import tls_proxy
 from tools.sim.env.tls import COMMON_NAME, ensure_tls
 
@@ -17,18 +16,9 @@ def test_ensure_tls_creates_private_material_and_reuses_it(tmp_path):
     first = ensure_tls(tmp_path)
     assert stat.S_IMODE(first.key_file.stat().st_mode) == 0o600
     assert stat.S_IMODE((tmp_path / "tls").stat().st_mode) == 0o700
-    assert first.fingerprint.startswith("sha256:")
+    before = first.cert_file.read_bytes()
     second = ensure_tls(tmp_path)
-    assert second.fingerprint == first.fingerprint  # registration files stay valid
-
-
-def test_fingerprint_is_that_of_the_leaf_der(tmp_path):
-    material = ensure_tls(tmp_path)
-    leaf = x509.load_pem_x509_certificate(material.cert_file.read_bytes())
-    from cryptography.hazmat.primitives import serialization
-
-    der = leaf.public_bytes(serialization.Encoding.DER)
-    assert fingerprint_for_certificate(der) == material.fingerprint
+    assert second.cert_file.read_bytes() == before
 
 
 def test_validity_starts_before_the_virtual_clock(tmp_path):

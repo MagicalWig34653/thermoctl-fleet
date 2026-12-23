@@ -20,7 +20,7 @@ itself fails (a network error, the fleet having no rotation pending after
 all, ...), the process exits with a clear error instead of retrying this
 flow again.
 
-**The flow itself, run over the same per-call, pinned HTTPS client
+**The flow itself, run over the same per-call, verifying HTTPS client
 (`agent.transport.build_client`) every other agent call uses:**
 
 1. `POST /v1/apartments/{apartment}/token-rotation/challenge` -- **the OLD
@@ -131,9 +131,9 @@ def reauthenticate(
     what the caller happened to set `client.headers["Authorization"]` to
     beforehand.
 
-    `client` is the agent's **already pinned, already connected**
+    `client` is the agent's **already connected**
     `httpx.Client` (`agent.transport.build_client`) -- reused as-is, not
-    rebuilt here, since the fleet's TLS certificate/fingerprint have not
+    rebuilt here, since the fleet's address has not
     changed just because the apartment token was rotated. This function
     never mutates `client.headers`; the **caller** is responsible for
     updating it to the newly issued token afterwards.

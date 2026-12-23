@@ -41,7 +41,7 @@ reads is validated against the matching `protocol.registration` model
 -- a response that does not fit the model raises `pydantic.ValidationError`,
 which this module does not catch, rather than being guessed at.
 
-All network calls go through `agent.transport.build_client` -- the pinned,
+All network calls go through `agent.transport.build_client` -- the
 always-verifying HTTPS client (section 4). Nothing in this module ever sets
 `verify=False` or skips the pin.
 """
@@ -109,7 +109,7 @@ POLL_INTERVAL_S = 60.0
 
 # CLAUDE.md security principle 5 applied to a value the *cloud* supplies,
 # not just to a command: the agent does not blindly trust the server's
-# `Retry-After` even over a pinned, verified connection -- a compromised or
+# `Retry-After` even over a verified connection -- a compromised or
 # merely buggy fleet server could otherwise crash this client
 # (`time.sleep(-5)` raises `ValueError`) or park it for years
 # (`time.sleep(99999999)`). Every parsed value is clamped into
@@ -405,15 +405,13 @@ def register(
 
     if registration_file.fallback_fleet_address is None:
         client = build_client(
-            registration_file.fleet_address,
-            registration_file.certificate_fingerprint,
-            ca_file=ca_file,
+            registration_file.fleet_address, ca_file=ca_file
         )
     else:
         # A second address is configured (card B307C101): start on whichever
         # path answers -- this flow is one-shot requests, so waiting for three
-        # failures in a row before switching would never get there. Same pins
-        # and verification on both paths (`agent.endpoints`).
+        # failures in a row before switching would never get there. Same
+        # verification on both paths (`agent.endpoints`).
         connection = FleetConnection.from_registration(registration_file, ca_file=ca_file)
         connection.select_initial_path()
         client = connection.client()

@@ -175,8 +175,8 @@ def test_run_reports_pilot_mode_rejection_for_a_delivered_desired_state(
     )
 
     held_state_path = tmp_path / "desired-state-held"
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = BackupConfig(
                 apartment_id=APARTMENT,
@@ -254,8 +254,8 @@ def test_run_ignores_a_stale_desired_state_revision(
     already_held = DesiredStateEvent(desired_state=_desired_state(revision=2), pilot_mode=False)
     _save_held_desired_state(held_state_path, already_held)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             _run(client, tmp_path, held_state_path=held_state_path)
 
@@ -299,8 +299,8 @@ def test_run_accepts_a_newer_revision_and_replaces_the_held_state(
         DesiredStateEvent(desired_state=_desired_state(revision=1), pilot_mode=False),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = BackupConfig(
                 apartment_id=APARTMENT,
@@ -377,8 +377,8 @@ def test_run_reports_disabled_reconciliation_when_backup_config_missing(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
 
             run_thread_errors: list[BaseException] = []
@@ -502,8 +502,8 @@ def test_run_executes_an_unrelated_command_while_reconcile_blocks(
         now=datetime.now(UTC) - COMMAND_EXPIRY + timedelta(seconds=8),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = BackupConfig(
                 apartment_id=APARTMENT,

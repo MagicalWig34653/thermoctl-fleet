@@ -213,20 +213,49 @@ def test_without_digest_writes_no_state_file(tmp_path: Path) -> None:
     assert "NOT writing the watchdog state file" in result.stderr
 
 
-def test_sysusers_declares_the_user_the_unit_runs_as(tmp_path: Path) -> None:
-    """F40: the unit's `User=` must be a user the recipe actually creates
-    (a missing user fails the unit with 217/USER)."""
+def test_every_unit_runs_as_a_user_the_recipe_creates(tmp_path: Path) -> None:
+    """F40: a missing user fails the unit with 217/USER, for ever."""
 
     result = _run_install_sh(tmp_path, *DRY_RUN)
     assert result.returncode == 0, result.stderr
-    unit = (tmp_path / "etc/systemd/system/thermoctl-watchdog.service").read_text(encoding="utf-8")
-    unit_user = next(
-        line.split("=", 1)[1].strip() for line in unit.splitlines() if line.startswith("User=")
-    )
-    sysusers = (tmp_path / "etc/sysusers.d/thermoctl-watchdog.conf").read_text(encoding="utf-8")
-    entries = [line.split() for line in sysusers.splitlines() if line.startswith("u ")]
-    assert [entry[1] for entry in entries] == [unit_user]
-    assert entries[0][-1] == "/usr/sbin/nologin"
+    created: dict[str, list[str]] = {}
+    for conf in (tmp_path / "etc/sysusers.d").glob("*.conf"):
+        for line in conf.read_text(encoding="utf-8").splitlines():
+            if line.startswith("u "):
+                created[line.split()[1]] = line.split()
+    wanted = {
+        line.split("=", 1)[1].strip()
+        for unit in (tmp_path / "etc/systemd/system").glob("*.service")
+        if unit.is_file()
+        for line in unit.read_text(encoding="utf-8").splitlines()
+        if line.startswith("User=")
+    }
+    assert {"thermoctl-watchdog", "thermoctl-leds"} <= wanted
+    assert wanted - {"root"} <= created.keys()
+    for service in ("thermoctl-watchdog", "thermoctl-leds"):
+        assert created[service][-1] == "/usr/sbin/nologin"
+
+
+def test_the_led_user_may_write_the_two_leds_and_nothing_else(tmp_path: Path) -> None:
+    result = _run_install_sh(tmp_path, *DRY_RUN)
+    assert result.returncode == 0, result.stderr
+    rule = (tmp_path / "etc/udev/rules.d/98-thermoctl-leds.rules").read_text(encoding="utf-8")
+    (line,) = [entry for entry in rule.splitlines() if entry and not entry.startswith("#")]
+    assert 'SUBSYSTEM=="leds"' in line and 'KERNEL=="thermoctl-*"' in line
+    assert "/usr/bin/chgrp thermoctl-leds /sys%p/brightness" in line
+    assert "/usr/bin/chmod 0664 /sys%p/brightness" in line
+
+
+def test_the_technician_has_a_home_directory(tmp_path: Path) -> None:
+    """sysusers names a home but never creates it: login then complains and starts in `/`."""
+
+    result = _run_install_sh(tmp_path, *DRY_RUN)
+    assert result.returncode == 0, result.stderr
+    account = (tmp_path / "etc/sysusers.d/thermoctl-technician.conf").read_text(encoding="utf-8")
+    home = next(line for line in account.splitlines() if line.startswith("u ")).split()[-2]
+    tmpfiles = (tmp_path / "etc/tmpfiles.d/thermoctl-technician.conf").read_text(encoding="utf-8")
+    entries = [e.split() for e in tmpfiles.splitlines() if e and not e.startswith("#")]
+    assert ["d", home, "0700", "techniker", "techniker", "-"] in entries
 
 
 @pytest.mark.skipif(shutil.which("go") is None, reason="go toolchain not installed")

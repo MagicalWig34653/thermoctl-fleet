@@ -1,7 +1,7 @@
 """Tests for `agent/__main__.py` -- the `python -m agent` CLI wrapper
 (cross-review follow-up: this file had 0% coverage, and `_run_register`
-did not catch `httpx.TransportError`/`pydantic.ValidationError`, so a pin
-mismatch or an unreachable server crashed the CLI with a raw traceback
+did not catch `httpx.TransportError`/`pydantic.ValidationError`, so a refused
+certificate or an unreachable server crashed the CLI with a raw traceback
 instead of "registration failed: ..." at exit code 1).
 
 The real device-side registration flow itself (`agent.registration
@@ -29,7 +29,6 @@ import pytest
 import agent.__main__ as agent_main
 from agent import loop
 from agent.registration import RegistrationError, RegistrationOutcome
-from agent.transport import CertificateFingerprintMismatch
 
 
 def test_register_success(
@@ -80,23 +79,22 @@ def test_help_exits_zero() -> None:
     assert excinfo.value.code == 0
 
 
-def test_pin_mismatch_is_exit_1_with_a_message_not_a_traceback(
+def test_refused_certificate_is_exit_1_with_a_message_not_a_traceback(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The bug this test file exists to close: before this fix,
-    `CertificateFingerprintMismatch` (an `httpx.TransportError` subclass,
-    raised deep inside the pinned transport on a mismatch) was not in
-    `_run_register`'s `except` tuple at all and crashed the CLI."""
+    """The bug this test file exists to close: a refused certificate is an
+    `httpx.TransportError`, which `_run_register` once did not catch at all
+    and crashed the CLI."""
 
     def _raise(**kwargs: object) -> RegistrationOutcome:
-        raise CertificateFingerprintMismatch("certificate pin mismatch: ...")
+        raise httpx.ConnectError("certificate verify failed: certificate has expired")
 
     monkeypatch.setattr(agent_main, "register", _raise)
     exit_code = agent_main.main(["register"])
     assert exit_code == 1
     err = capsys.readouterr().err
     assert "registration failed:" in err
-    assert "certificate pin mismatch" in err
+    assert "certificate has expired" in err
 
 
 def test_unreachable_server_is_exit_1_with_a_message_not_a_traceback(
@@ -181,7 +179,7 @@ def test_run_requires_registration(tmp_path: Path, capsys: pytest.CaptureFixture
 
 
 @pytest.mark.parametrize("auth_error", [False, True])
-def test_run_cli_uses_pinned_config_and_handles_auth_failure(
+def test_run_cli_uses_registration_config_and_handles_auth_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -200,15 +198,14 @@ def test_run_cli_uses_pinned_config_and_handles_auth_failure(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
     )
     seen: dict[str, object] = {}
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
-        seen.update(address=address, pin=pin)
+    def client_factory(address: str) -> httpx.Client:
+        seen.update(address=address)
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -222,7 +219,6 @@ def test_run_cli_uses_pinned_config_and_handles_auth_failure(
     code = agent_main.main(["run", "--data-dir", str(tmp_path), "--registration-file", str(config)])
     assert code == int(auth_error)
     assert seen["address"] == "https://fleet.invalid"
-    assert seen["pin"] == "sha256:" + "a" * 64
     assert seen["executed_ids_path"] == tmp_path / loop.DEFAULT_EXECUTED_IDS_FILE
     err = capsys.readouterr().err
     assert token not in err
@@ -237,7 +233,7 @@ def test_run_cli_builds_a_backup_config_when_apartment_id_is_given(
     defaulted here) makes `_run_agent` construct a real `loop.BackupConfig`
     and pass it through to `loop.run` -- omitted entirely in every other
     test in this file, which must therefore keep working with
-    `backup_config=None` (asserted by `test_run_cli_uses_pinned_config_and
+    `backup_config=None` (asserted by `test_run_cli_uses_registration_config_and
     _handles_auth_failure` above, whose `runner` never even looks at that
     kwarg)."""
 
@@ -253,14 +249,13 @@ def test_run_cli_builds_a_backup_config_when_apartment_id_is_given(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
     )
     seen: dict[str, object] = {}
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -310,13 +305,12 @@ def test_run_cli_reports_a_clear_error_for_an_unsafe_state_file(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
     )
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -355,7 +349,6 @@ def test_run_cli_reauthenticates_once_then_succeeds(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
@@ -364,7 +357,7 @@ def test_run_cli_reauthenticates_once_then_succeeds(
     calls: list[int] = []
     reauth_calls: list[str] = []
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -423,7 +416,6 @@ def test_run_cli_reauth_required_twice_gives_up_without_looping(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
@@ -432,7 +424,7 @@ def test_run_cli_reauth_required_twice_gives_up_without_looping(
     calls: list[int] = []
     reauth_calls: list[str] = []
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -483,7 +475,6 @@ def _reauth_fixture(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
@@ -502,7 +493,7 @@ def _reauth_fixture(
         reauth_calls.append(apartment_id)
         return TokenRotationOutcome(token=secrets.token_urlsafe(32))
 
-    monkeypatch.setattr(agent_main, "build_client", lambda a, p: httpx.Client(base_url=a))
+    monkeypatch.setattr(agent_main, "build_client", lambda a: httpx.Client(base_url=a))
     monkeypatch.setattr(loop, "run", runner)
     monkeypatch.setattr(agent_main, "reauthenticate", fake_reauthenticate)
     return reauth_calls, calls
@@ -573,13 +564,12 @@ def test_run_cli_reauth_required_without_apartment_id_gives_up_immediately(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
     )
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -628,13 +618,12 @@ def test_run_cli_reauthentication_itself_fails_gives_up_with_a_clear_message(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
     )
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -701,13 +690,12 @@ def test_run_cli_client_factory_carries_current_token_across_reauth(
         json.dumps(
             {
                 "fleet_address": "https://fleet.invalid",
-                "certificate_fingerprint": "sha256:" + "a" * 64,
                 "registration_code": secrets.token_urlsafe(32),
             }
         )
     )
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
+    def client_factory(address: str) -> httpx.Client:
         return httpx.Client(base_url=address)
 
     runs: list[int] = []

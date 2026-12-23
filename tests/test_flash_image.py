@@ -306,7 +306,6 @@ def test_write_registration_file_round_trips_the_three_fields(tmp_path: Path) ->
     path = write_registration_file(
         tmp_path,
         fleet_address="https://fleet.example.invalid",
-        certificate_fingerprint="sha256:" + "a" * 64,
         registration_code="abc123",
     )
     loaded = AgentRegistrationFile.model_validate_json(path.read_text(encoding="utf-8"))
@@ -387,7 +386,6 @@ def test_main_flash_rejects_invalid_wifi_before_touching_any_disk(
             [
                 "flash", "--image", str(image), "--disk", "/dev/disk9",
                 "--fleet-address", "https://fleet.example.invalid",
-                "--certificate-fingerprint", "sha256:" + "0" * 64,
                 "--registration-code", "PLATZHALTER",
                 "--wifi-ssid", "Home", "--wifi-password", "short",
             ]
@@ -430,8 +428,6 @@ def test_main_flash_refuses_unknown_disk(tmp_path: Path) -> None:
                 "/dev/disk99",
                 "--fleet-address",
                 "https://fleet.example.invalid",
-                "--certificate-fingerprint",
-                "sha256:" + "a" * 64,
                 "--registration-code",
                 "code",
                 "--yes",
@@ -450,8 +446,6 @@ def test_main_flash_refuses_missing_image(tmp_path: Path) -> None:
             "/dev/disk4",
             "--fleet-address",
             "https://fleet.example.invalid",
-            "--certificate-fingerprint",
-            "sha256:" + "a" * 64,
             "--registration-code",
             "code",
             "--yes",
@@ -491,8 +485,6 @@ def test_main_flash_dry_run_end_to_end_is_read_only(
                 "/dev/disk4",
                 "--fleet-address",
                 "https://fleet.example.invalid",
-                "--certificate-fingerprint",
-                "sha256:" + "a" * 64,
                 "--registration-code",
                 "code123",
                 "--backup-recipient",
@@ -684,8 +676,6 @@ def test_main_flash_requires_explicit_overrides(
                 "/dev/disk4",
                 "--fleet-address",
                 "https://fleet.example.invalid",
-                "--certificate-fingerprint",
-                "sha256:" + "a" * 64,
                 "--registration-code",
                 "code",
                 *extra,
@@ -721,8 +711,6 @@ def test_main_flash_rechecks_before_write_and_readback(tmp_path: Path) -> None:
                     disk.device,
                     "--fleet-address",
                     "https://fleet.example.invalid",
-                    "--certificate-fingerprint",
-                    "sha256:" + "a" * 64,
                     "--registration-code",
                     "code",
                     "--yes",
@@ -745,7 +733,6 @@ def _flash_args(image_path: Path, *extra: str) -> list[str]:
     return [
         "flash", "--image", str(image_path), "--disk", "/dev/disk4",
         "--fleet-address", "https://fleet.example.invalid",
-        "--certificate-fingerprint", "sha256:" + "a" * 64,
         "--registration-code", "code", *extra,
     ]
 
@@ -1100,15 +1087,14 @@ def test_main_flash_rejects_invalid_settings_before_touching_any_disk(
         code = main(
             [
                 "flash", "--image", str(image), "--disk", "/dev/disk9",
-                "--fleet-address", "https://fleet.example.invalid",
-                "--certificate-fingerprint", "kein-fingerabdruck",
+                "--fleet-address", "http://fleet.example.invalid",
                 "--registration-code", "PLATZHALTER",
             ]
         )
     assert code == 1
     run.assert_not_called()
     popen.assert_not_called()
-    assert "Fingerabdruck" in capsys.readouterr().err
+    assert "https" in capsys.readouterr().err
 
 
 def test_main_flash_reports_an_empty_required_field_before_touching_any_disk(
@@ -1121,7 +1107,6 @@ def test_main_flash_reports_an_empty_required_field_before_touching_any_disk(
             [
                 "flash", "--image", str(image), "--disk", "/dev/disk9",
                 "--fleet-address", "https://fleet.example.invalid",
-                "--certificate-fingerprint", "sha256:" + "0" * 64,
                 "--registration-code", "",
             ]
         )
@@ -1151,46 +1136,13 @@ def test_main_verify_refuses_a_missing_or_oversized_disk(
 
 
 @pytest.mark.parametrize(
-    "fingerprint",
-    [
-        "sha256:" + "0" * 64,
-        "sha256:" + "a" * 64,
-        "sha256:" + "A" * 64,
-        "sha256:" + "0" * 63,
-        "sha1:" + "0" * 64,
-        "0" * 64,
-        "sha256:" + "g" * 64,
-        "kein-fingerabdruck",
-    ],
-)
-def test_flash_fingerprint_rule_matches_the_agents_own_parser(fingerprint: str) -> None:
-    """The flash tool must accept exactly what the agent will later pin --
-    otherwise a card that passes here fails at the apartment."""
-
-    from agent.transport import InvalidCertificateFingerprint, parse_certificate_fingerprint
-    from tools.flash.core import validate_settings
-
-    try:
-        parse_certificate_fingerprint(fingerprint)
-        agent_accepts = True
-    except InvalidCertificateFingerprint:
-        agent_accepts = False
-    try:
-        validate_settings("https://fleet.example.invalid", fingerprint, "PLATZHALTER", [], "", "")
-        flash_accepts = True
-    except ValueError:
-        flash_accepts = False
-    assert flash_accepts == agent_accepts
-
-
-@pytest.mark.parametrize(
     "address", ["http://fleet.example.invalid", "fleet.example.invalid", "https://", "ftp://x"]
 )
 def test_flash_refuses_a_non_https_fleet_address(address: str) -> None:
     from tools.flash.core import validate_settings
 
     with pytest.raises(ValueError, match="https"):
-        validate_settings(address, "sha256:" + "0" * 64, "PLATZHALTER", [], "", "")
+        validate_settings(address, "PLATZHALTER", [], "", "")
 
 
 def test_cli_flash_reaches_macos_only_through_backend(tmp_path: Path) -> None:

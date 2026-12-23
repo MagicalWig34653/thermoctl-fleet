@@ -167,7 +167,7 @@ def _override_storage_for_server_startup(
 @pytest.fixture(scope="module")
 def fleet_base_url(_override_storage_for_server_startup: None) -> Iterator[str]:
     """A real `fleet.app.app`, over plain HTTP on `127.0.0.1` (no TLS --
-    `agent.transport`'s own pinned-TLS client is P5.0's concern, orthogonal
+    `agent.transport`'s own verifying client is P5.0's concern, orthogonal
     to what this handler does with whatever `httpx.Client` it is handed) --
     `_handle_fetch_logs` only ever calls `ctx.client.post(...)`, so a real
     server reached by a real `httpx.Client` is enough to exercise the real

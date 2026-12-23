@@ -203,7 +203,6 @@ def test_core_sequence_reprobes_and_checks_before_boot_files(tmp_path: Path) -> 
             image,
             disk,
             fleet_address="https://fleet.example.invalid",
-            certificate_fingerprint="sha256:" + "a" * 64,
             registration_code="PLACEHOLDER",
             backup_recipients=[],
         )
@@ -219,7 +218,6 @@ def test_core_dry_run_and_wifi_refusal_never_write(tmp_path: Path) -> None:
     backend.list_removable_disks.return_value = [disk]
     settings: dict[str, Any] = dict(
         fleet_address="https://fleet.example.invalid",
-        certificate_fingerprint="sha256:" + "a" * 64,
         registration_code="PLACEHOLDER",
         backup_recipients=[],
     )
@@ -305,7 +303,6 @@ def test_core_success_writes_boot_files_only_after_verified(tmp_path: Path) -> N
         image,
         disk,
         fleet_address="https://fleet.example.invalid",
-        certificate_fingerprint="sha256:" + "a" * 64,
         registration_code="PLACEHOLDER",
         backup_recipients=["age1placeholder"],
         wifi_ssid="Home",
@@ -329,7 +326,6 @@ def test_core_rejects_bad_adjacent_checksum_before_disk_write(tmp_path: Path) ->
             image,
             disk,
             fleet_address="https://fleet.example.invalid",
-            certificate_fingerprint="sha256:" + "a" * 64,
             registration_code="PLACEHOLDER",
             backup_recipients=[],
         )
@@ -349,7 +345,6 @@ def test_core_rejects_image_larger_than_disk_before_unmount(tmp_path: Path) -> N
             image,
             disk,
             fleet_address="https://fleet.example.invalid",
-            certificate_fingerprint="sha256:" + "a" * 64,
             registration_code="PLACEHOLDER",
             backup_recipients=[],
         )
@@ -370,7 +365,6 @@ def test_access_refusal_occurs_before_unmount_in_shared_flow(tmp_path: Path) -> 
             image,
             disk,
             fleet_address="https://fleet.example.invalid",
-            certificate_fingerprint="sha256:" + "a" * 64,
             registration_code="PLACEHOLDER",
             backup_recipients=[],
         )
@@ -466,7 +460,7 @@ def test_core_progress_and_checksum_paths(tmp_path: Path) -> None:
 def test_core_settings_refuse_private_recipient_and_partial_wifi() -> None:
     from tools.flash.core import validate_settings
 
-    args = ("https://fleet.example.invalid", "sha256:" + "a" * 64, "PLACEHOLDER")
+    args = ("https://fleet.example.invalid", "PLACEHOLDER")
     with pytest.raises(ValueError, match="public age1"):
         validate_settings(*args, ["AGE-SECRET-KEY-PLACEHOLDER"], "", "")
     with pytest.raises(ValueError, match="gemeinsam"):
@@ -490,7 +484,6 @@ def test_core_refuses_preflight_before_device_change(tmp_path: Path, cause: str)
             image,
             disk,
             fleet_address="https://fleet.example.invalid",
-            certificate_fingerprint="sha256:" + "a" * 64,
             registration_code="PLACEHOLDER",
             backup_recipients=[],
         )
@@ -526,7 +519,6 @@ def test_core_reports_write_verify_and_boot_progress(tmp_path: Path) -> None:
         image,
         disk,
         fleet_address="https://fleet.example.invalid",
-        certificate_fingerprint="sha256:" + "a" * 64,
         registration_code="PLACEHOLDER",
         backup_recipients=[],
         progress=lambda *x: events.append(x),

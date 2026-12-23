@@ -95,7 +95,7 @@ def flash(
         output = ssh(
             f"cd tool && sudo python3 -m tools.flash_image flash --image ~/abbild/{packed.name} "
             f"--disk {disk} --fleet-address {fleet.address} "
-            f"--certificate-fingerprint {fleet.fingerprint} --registration-code {fleet.code} 2>&1",
+            f"--registration-code {fleet.code} 2>&1",
             stdin=f"{disk}\n".encode(),
         )
         key = re.search(r"\b(?:[A-Z0-9]{4}-){5}[A-Z0-9]{4}\b", output, re.IGNORECASE)

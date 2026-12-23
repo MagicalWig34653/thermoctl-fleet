@@ -25,14 +25,13 @@ def _threads() -> list[str]:
     return [thread.name for thread in threading.enumerate()]
 
 
-def _write_config(path: Path, primary_url: str, primary_pin: str, fallback: tuple[str, str] | None):
+def _write_config(path: Path, primary_url: str, fallback: str | None):
     values: dict[str, str] = {
         "fleet_address": primary_url,
-        "certificate_fingerprint": primary_pin,
         "registration_code": secrets.token_urlsafe(32),
     }
     if fallback is not None:
-        values["fallback_fleet_address"], values["fallback_certificate_fingerprint"] = fallback
+        values["fallback_fleet_address"] = fallback
     path.write_text(json.dumps(values), encoding="utf-8")
 
 
@@ -46,14 +45,12 @@ def test_run_uses_the_fallback_for_every_client_and_stops_its_maintenance_thread
     with run_recording_tls_server(tmp_path / "p", status_code=200) as (
         primary_url,
         primary_ca,
-        primary_pin,
         _p_seen,
     ):
         pass  # stopped again: the main address is down
     with run_recording_tls_server(tmp_path / "f", common_name="localhost", status_code=200) as (
         fallback_url,
         fallback_ca,
-        fallback_pin,
         f_seen,
     ):
         fallback_address = fallback_url.replace("127.0.0.1", "localhost")
@@ -63,7 +60,7 @@ def test_run_uses_the_fallback_for_every_client_and_stops_its_maintenance_thread
         bundle.write_bytes(Path(primary_ca).read_bytes() + Path(fallback_ca).read_bytes())
         monkeypatch.setenv("SSL_CERT_FILE", str(bundle))
         config = tmp_path / "registration.json"
-        _write_config(config, primary_url, primary_pin, (fallback_address, fallback_pin))
+        _write_config(config, primary_url, fallback_address)
         seen: dict[str, object] = {}
 
         def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -87,17 +84,17 @@ def test_run_uses_the_fallback_for_every_client_and_stops_its_maintenance_thread
     assert MAINTENANCE_THREAD not in _threads()
 
 
-def test_run_without_a_fallback_keeps_the_plain_pinned_client_and_starts_no_thread(
+def test_run_without_a_fallback_keeps_the_plain_client_and_starts_no_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token = secrets.token_urlsafe(32)
     _store_token(tmp_path, token)
     config = tmp_path / "registration.json"
-    _write_config(config, "https://fleet.invalid", "sha256:" + "a" * 64, None)
+    _write_config(config, "https://fleet.invalid", None)
     seen: dict[str, object] = {}
 
-    def client_factory(address: str, pin: str) -> httpx.Client:
-        seen["built"] = (address, pin)
+    def client_factory(address: str) -> httpx.Client:
+        seen["built"] = address
         return httpx.Client(base_url=address)
 
     def runner(client: httpx.Client, **kwargs: object) -> None:
@@ -108,6 +105,6 @@ def test_run_without_a_fallback_keeps_the_plain_pinned_client_and_starts_no_thre
     code = agent_main.main(["run", "--data-dir", str(tmp_path), "--registration-file", str(config)])
     assert code == 0
     assert seen == {
-        "built": ("https://fleet.invalid", "sha256:" + "a" * 64),
+        "built": "https://fleet.invalid",
         "thread_running": False,
     }

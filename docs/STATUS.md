@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-23: Zertifikats-Pinning entfernt, Rest der Gateway-Liste (Karten CC44B661, E66885D2)
+
+Der Agent prüft das Zertifikat des Fleet-Servers auf Aussteller, Name und Gültigkeit; Fingerabdrücke gibt es
+nirgends mehr (`PROTOCOL_VERSION` 18, `docs/entscheidungen.md`). Beleg mit demselben Server, Zertifikat erneuert mit
+neuem Schlüssel: alter Agent `CertificateFingerprintMismatch`, neuer Agent HTTP 204
+(`tests/test_agent_transport.py`, dort auch abgelaufen, noch nicht gültig, falscher Name, fremder Aussteller).
+Abbild: Benutzer `thermoctl-leds` samt Schreibrecht auf die zwei LEDs, `/home/techniker` wird angelegt. Offen: Die
+LED-Overlays aus Abschnitt 23.1 stehen nicht in `config.txt`. Kein Deploy.
+
 ## 2026-12-23: Das Pi-Abbild meldet sich beim ersten Start selbst bei Fleet an (Karte E66885D2)
 
 Agent- und thermoctl-Container liegen im Abbild; `thermoctl-register` liest die Datei aus „Basisstation
@@ -17,11 +26,6 @@ unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. W
 `tools/cm5_e2e/README.md`. Kein Deploy.
 Lauf mit dem Abbild aus `image.yml`-Lauf 51353024300 (Branch, 683e2ca): alle Prüfungen PASS, nur die fehlenden
 Container als bekannte Lücke; Flashen, Start, Gadget, SSH, Konsole, Fleet-Meldung.
-
-## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
-
-Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
-(`docs/entscheidungen.md`). Kein Deploy.
 
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 

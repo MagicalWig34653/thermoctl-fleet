@@ -59,7 +59,6 @@ print(create_storage("sqlite:////data/fleet.db").get_latest_heartbeat_received_a
 @dataclass
 class Fleet:
     address: str
-    fingerprint: str
     code: str
 
 
@@ -94,7 +93,7 @@ def start(work: Path) -> Fleet:
         docker("cp", str(tls / name), f"{FLEET}:/tmp/{name}")
     docker("start", FLEET)
     code = docker("exec", "-i", FLEET, "python", "-", stdin=SEED).strip().splitlines()[-1]
-    return Fleet(f"https://{FLEET}:8443", bundle.fingerprint, code)
+    return Fleet(f"https://{FLEET}:8443", code)
 
 
 def stop(fleet: Fleet | None) -> None:
@@ -115,8 +114,7 @@ def register_and_report(
     rows = [
         {
             "check": "registration_file",
-            "ok": values["fleet_address"] == fleet.address
-            and values["certificate_fingerprint"] == fleet.fingerprint,
+            "ok": values["fleet_address"] == fleet.address,
             "detail": f"written for {values['fleet_address']}",
         }
     ]

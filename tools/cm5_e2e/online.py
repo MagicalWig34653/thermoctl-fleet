@@ -45,7 +45,7 @@ def start_fleet(work: Path, *, totp_key: str) -> tuple[fleet_check.Fleet, bytes]
            "-p", f"127.0.0.1:{HOST_PORT}:8443", "--tmpfs", "/data:uid=10001",
            "-e", "FLEET_DATABASE_URL=sqlite:////data/fleet.db",
            "-e", f"FLEET_PUBLIC_URL={ADDRESS}", "-e", f"FLEET_TOTP_KEY={totp_key}",
-           "-e", f"FLEET_CERT_FINGERPRINT={bundle.fingerprint}", fleet_check.FLEET_IMAGE,
+           fleet_check.FLEET_IMAGE,
            "uvicorn", "fleet.app:app", "--host", "0.0.0.0", "--port", "8443",  # noqa: S104
            "--ssl-certfile", "/tmp/leaf-cert.pem",  # noqa: S108 -- inside the container
            "--ssl-keyfile", "/tmp/leaf-key.pem")  # noqa: S108  # fmt: skip
@@ -59,7 +59,7 @@ def start_fleet(work: Path, *, totp_key: str) -> tuple[fleet_check.Fleet, bytes]
         docker("cp", str(tls / name), f"{fleet_check.FLEET}:/tmp/{name}")
     docker("start", fleet_check.FLEET)
     code = docker("exec", "-i", fleet_check.FLEET, "python", "-", stdin=fleet_check.SEED)
-    fleet = fleet_check.Fleet(ADDRESS, bundle.fingerprint, code.strip().splitlines()[-1])
+    fleet = fleet_check.Fleet(ADDRESS, code.strip().splitlines()[-1])
     return fleet, bundle.ca_pem
 
 
@@ -91,7 +91,7 @@ def flash_linux(*, packed: Path, card: Path, fleet: fleet_check.Fleet) -> list[d
         time.sleep(2)
     output = run.sh(
         *tool, "flash", "--image", packed, "--disk", disk, "--fleet-address", fleet.address,
-        "--certificate-fingerprint", fleet.fingerprint, "--registration-code", fleet.code,
+        "--registration-code", fleet.code,
         input=f"{disk}\n".encode(), cwd=run.REPO,
     )  # fmt: skip
     if "verification OK" not in output:

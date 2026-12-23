@@ -596,11 +596,11 @@ def test_end_to_end_over_tls_and_sse(
     stop = threading.Event()
     errors: list[BaseException] = []
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
 
         def agent() -> None:
             try:
-                with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as http:
+                with build_client(base_url, ca_file=ca_file, timeout=20.0) as http:
                     http.headers["Authorization"] = f"Bearer {device}"
                     stream = receive_commands(http, tmp_path / "last-event-id")
                     for item in stream:

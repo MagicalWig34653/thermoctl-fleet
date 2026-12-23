@@ -48,7 +48,7 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
   k, [Mac mit freiem USB-C-Anschluss, Internet, `brew` und `gh`], [Andere USB-Festplatten vorher abziehen, damit du nicht die falsche überschreibst.],
   k, [Netzwerkkabel zum Router], [Für Internet und Uhrzeit beim ersten Start, nicht Pflicht.],
   k, [Stift, Ausdruck der letzten Seite, Umschlag], [Für den Notschlüssel.],
-  k, [Optional: Fleet-Adresse, Zertifikats-Fingerabdruck, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
+  k, [Optional: Fleet-Adresse, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
   k, [Nur für Messung M1: USB-Seriell-Adapter *3,3 V* mit zwei Steckkabeln], [Nicht Teil der Bestellung. Ohne Adapter: M1 nur halb (Aufdruck ablesen).],
   k, [Nur für Messung M2: USB-Hub oder USB-C-Strommessgerät, 12-V-Netzteil, Elektrofachkraft], [Fehlt etwas davon: M2 weglassen.],
 )
@@ -186,25 +186,18 @@ Ohne Fleet-Server nimmst du diese Platzhalter. Das Gerät meldet sich dann nirge
 
 ```sh
 FLEET=https://fleet.example.invalid
-FP=sha256:0000000000000000000000000000000000000000000000000000000000000000
 CODE=ohne-fleet
 ```
 
-Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt), `FP` aus dieser Zeile (Servername statt `fleet.meine-domain.de`), davor `sha256:` setzen:
-
-```sh
-openssl s_client -connect fleet.meine-domain.de:443 </dev/null 2>/dev/null \
-  | openssl x509 -noout -fingerprint -sha256 \
-  | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f'
-```
+Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt). Das Zertifikat des Servers prüft das Gerät selbst; da ist nichts einzutragen.
 
 Kontrolle, mit Platzhaltern wie mit echten Werten:
 
 ```sh
-echo "$FLEET $FP $CODE"
+echo "$FLEET $CODE"
 ```
 
-#erfolg[Es erscheinen drei Werte: die Adresse, `sha256:` mit 64 Zeichen dahinter und der Code. Nichts fehlt.]
+#erfolg[Es erscheinen zwei Werte: die Adresse und der Code. Nichts fehlt.]
 
 == Schritt 4: Den eingebauten Speicher am Mac sichtbar machen
 
@@ -234,7 +227,7 @@ diskutil list external physical
 
 #kasten(rot)[*Alles auf der gewählten Platte wird gelöscht.* Nimm die Nummer der 64-GB-Platte aus Schritt 4, keine andere. Lege den Ausdruck der letzten Seite bereit: Der Notschlüssel wird *nur einmal* angezeigt.]
 
-Im selben Terminalfenster wie Schritt 3 (sonst die Zeilen mit `IMG=`, `FLEET=`, `FP=`, `CODE=` wiederholen). `diskN` durch deine Nummer ersetzen:
+Im selben Terminalfenster wie Schritt 3 (sonst die Zeilen mit `IMG=`, `FLEET=`, `CODE=` wiederholen). `diskN` durch deine Nummer ersetzen:
 
 ```sh
 DISK=/dev/diskN
@@ -242,7 +235,6 @@ cd ~/thermoctl-aufbau/thermoctl-fleet
 .venv/bin/python -m tools.flash_image flash \
   --image "$IMG" --disk "$DISK" \
   --fleet-address "$FLEET" \
-  --certificate-fingerprint "$FP" \
   --registration-code "$CODE"
 ```
 

@@ -68,7 +68,7 @@ Alte Aufrufe laufen weiter und nennen den neuen:
 
 ### Menü und Weboberfläche
 
-Öffentliche Adresse, Proxys, Zertifikats-Fingerabdruck, Passkey-Name, SMTP
+Öffentliche Adresse, Proxys, Passkey-Name, SMTP
 (samt Benutzer und Passwort) und Webhooks lassen sich auch in der
 Weboberfläche unter „Einstellungen“ ändern. Ein nicht leerer Wert aus
 `./.env` oder dem Alarm-Secret hat Vorrang und sperrt dort das Feld; soll
@@ -210,9 +210,7 @@ Proxy-Adressen aus Sicht von Fleet: über den veröffentlichten Port das
 dessen CIDR. Mitglieder dieses Netzes müssen dann vollständig unter
 Betreiberkontrolle stehen.
 
-Für Basisstationen setze zusätzlich `FLEET_CERT_FINGERPRINT` auf den
-SHA-256-Fingerabdruck des öffentlich ausgelieferten Zertifikats
-(`sha256:` und 64 Hexzeichen in Kleinbuchstaben). Für Passkeys setze
+Für Passkeys setze
 Origin und RP-ID wie im [Compose-Betriebshandbuch](BETRIEB.md).
 Deaktiviere die Pufferung für `/v1/commands` (SSE) und setze den
 Proxy-Lese-Timeout über das Fleet-Ping-Intervall.

@@ -6,11 +6,27 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
-## 2026-12-23: Zertifikatsprüfung des Agenten nach Erneuerungen: Vorschlag offen (Karte CC44B661)
+## 2026-12-23: Kein Zertifikats-Pinning mehr (Karte CC44B661)
 
-- Stand: Noch nichts entschieden und nichts umgesetzt. Optionen und Empfehlung liegen als PDF an der Karte, nicht im Repo.
-- Grund: Der Vorschlag ändert eine Sicherheitsvorgabe (Spezifikation Abschnitt 4); das entscheidet der Projekteigentümer.
-- Folge: Bis zur Entscheidung bleibt `agent/transport.py` unverändert.
+- Entscheidung (Projekteigentümer): Der Agent prüft das Zertifikat des Fleet-Servers nur noch auf dem üblichen Weg:
+  Aussteller, Name, Gültigkeit, mindestens TLS 1.2. Der zusätzliche Fingerabdruck ist überall entfernt (Agent,
+  Registrierungsdatei, Flash-Werkzeug, Fleet-Server, Abbild, Anleitung). Einen Schalter zum Abschalten der Prüfung
+  gibt es nicht. `PROTOCOL_VERSION` 18.
+- Grund: Jede Erneuerung (alle 60 bis 90 Tage) hätte jede Wohnung ausgesperrt.
+- Folge: Alte Registrierungsdateien mit Fingerabdruck gelten weiter, das Feld wird überlesen. Ein Agent bis v0.11.1
+  prüft noch den Fingerabdruck und braucht das Update vor der nächsten Erneuerung des Zertifikats.
+
+## 2026-12-23: Protokolle des Gateways bleiben im Arbeitsspeicher (Karte E66885D2)
+
+- Entscheidung: Das Abbild bekommt kein dauerhaftes Journal.
+- Grund: Die Spezifikation schont die eMMC; was Fleet braucht, kommt über Heartbeat und Diagnosebündel.
+
+## 2026-12-23: SSH-Schlüssel des Gateways entstehen beim ersten Start (Karte E66885D2)
+
+- Entscheidung: Keine Änderung nötig. Das Abbild enthält keine Host-Schlüssel (`machine-id` = `uninitialized`);
+  `regenerate_ssh_host_keys.service` erzeugt sie je Gerät. Ein Test prüft das am fertigen Abbild.
+- Grund: Das auffällige Datum der Schlüssel (Bauzeit des Abbilds) kommt von der Uhr, die beim ersten Start noch
+  nicht gestellt ist.
 
 ## 2026-12-23: „Wohnung“ steht im Seitenkopf einmal, gebaut im Makro (Karte 00F5EB78)
 

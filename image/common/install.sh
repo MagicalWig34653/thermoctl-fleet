@@ -295,6 +295,8 @@ fi
 install -d -m 0755 "$(root_path /etc/udev/rules.d)"
 install -m 0644 "$COMMON_DIR/udev/99-zigbee-stick.rules" \
   "$(root_path /etc/udev/rules.d)/99-zigbee-stick.rules"
+install -m 0644 "$COMMON_DIR/udev/98-thermoctl-leds.rules" \
+  "$(root_path /etc/udev/rules.d)/98-thermoctl-leds.rules"
 
 install -d -m 0755 "$(root_path /etc/apt/apt.conf.d)"
 install -m 0644 "$COMMON_DIR/unattended-upgrades/50unattended-upgrades" \
@@ -331,16 +333,18 @@ if [ -z "$ROOT" ] && command -v systemd-tmpfiles >/dev/null 2>&1 && [ "$SKIP_APT
     "$(root_path /etc/tmpfiles.d)/thermoctl-restore-mover.conf"
 fi
 
-# The watchdog's service user (sim finding F40), declared via sysusers.d.
+# The service users of the watchdog (sim finding F40) and the status LEDs.
 install -d -m 0755 "$(root_path /etc/sysusers.d)"
-install -m 0644 "$COMMON_DIR/sysusers.d/thermoctl-watchdog.conf" \
-  "$(root_path /etc/sysusers.d)/thermoctl-watchdog.conf"
+for account in thermoctl-watchdog thermoctl-leds; do
+  install -m 0644 "$COMMON_DIR/sysusers.d/$account.conf" "$(root_path /etc/sysusers.d)/$account.conf"
+done
 # Create it now (idempotent), not only at the next boot -- same reasoning
 # as the tmpfiles call above. Needs root; under a dry run the file above
 # is the whole result.
 if [ "$(id -u)" -eq 0 ] && [ "$SKIP_APT" -eq 0 ] && command -v systemd-sysusers >/dev/null 2>&1; then
   if [ -z "$ROOT" ]; then
-    systemd-sysusers "$(root_path /etc/sysusers.d)/thermoctl-watchdog.conf"
+    systemd-sysusers "$(root_path /etc/sysusers.d)/thermoctl-watchdog.conf" \
+      "$(root_path /etc/sysusers.d)/thermoctl-leds.conf"
   else
     # No file argument under --root: systemd-sysusers resolves paths inside
     # the root itself, so root_path here could double the prefix. It reads
@@ -427,6 +431,8 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
   chmod 0644 "$(root_path /etc/ssh/thermoctl-principals)/techniker"
   install -m 0644 "$TECH_DIR/sysusers-technician.conf" \
     "$(root_path /etc/sysusers.d)/thermoctl-technician.conf"
+  install -m 0644 "$TECH_DIR/tmpfiles-technician.conf" \
+    "$(root_path /etc/tmpfiles.d)/thermoctl-technician.conf"
 
   # Per-device emergency key (board question EA358503): the flash tool puts
   # its hash on the boot partition, this unit sets it once as the techniker

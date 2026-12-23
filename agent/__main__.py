@@ -72,8 +72,7 @@ def _run_register(args: argparse.Namespace) -> int:
         RegistrationError,
         FileNotFoundError,
         ValueError,
-        # A pin mismatch (`agent.transport.CertificateFingerprintMismatch`)
-        # or an unreachable/misbehaving server surfaces as some
+        # A refused certificate or an unreachable/misbehaving server surfaces as some
         # `httpx.TransportError` subclass -- without this, either would
         # crash the CLI with a raw traceback instead of the same clear,
         # exit-1 "registration failed: ..." message every other failure
@@ -126,11 +125,11 @@ def _fleet_clients(
 ) -> tuple[Callable[[], httpx.Client], FleetConnection | None]:
     """The client builder for this device's registration file. With a second
     address (card B307C101) every client follows one shared `FleetConnection`;
-    without one it is exactly the single pinned client it always was."""
+    without one it is exactly the single client it always was."""
 
     if config.fallback_fleet_address is None:
         return (
-            lambda: build_client(config.fleet_address, config.certificate_fingerprint),
+            lambda: build_client(config.fleet_address),
             None,
         )
     connection = FleetConnection.from_registration(config)
@@ -259,7 +258,7 @@ def _run_agent(args: argparse.Namespace) -> int:
             # "Open point", main session 2026-10-02): `loop.run`'s own
             # background threads (restore poll, daily backup scheduler,
             # desired-state reconciler) each get their own `httpx.Client`
-            # now, built this same way -- same pinned-TLS transport
+            # now, built this same way -- same verifying transport
             # (`build_client`), same base URL, same timeout, same bearer
             # token -- instead of sharing the one `client` above with
             # `receive_commands`/`report_result`. Reads `token` from this

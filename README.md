@@ -66,8 +66,8 @@ which is the authoritative source for this project.
   an id, an expiry, and a local log entry in the apartment.
 - **Outbound-only connection.** HTTPS upstream, Server-Sent Events downstream;
   no port forwarding in the tenant's router, no MQTT over the internet.
-- **Device registration.** One-time registration code, certificate
-  fingerprint pinning, and a verification code confirmed in the UI.
+- **Device registration.** One-time registration code, always-on
+  certificate checks, and a verification code confirmed in the UI.
 - **Encrypted backups.** Operational data is encrypted on the device before
   upload; the cloud stores only an opaque block.
 - **Careful sign-in.** Password plus TOTP, optional passkeys (WebAuthn),
@@ -178,7 +178,6 @@ Required for operation:
 | `FLEET_TOTP_KEY` | Key under which accounts' TOTP secrets are stored encrypted |
 | `FLEET_WEBAUTHN_RP_ID`, `FLEET_WEBAUTHN_ORIGIN`, `FLEET_WEBAUTHN_RP_NAME` | Passkey (WebAuthn) relying party |
 | `FLEET_PUBLIC_URL` | Public address, written into the generated `agent-registration.json` |
-| `FLEET_CERT_FINGERPRINT` | SHA-256 fingerprint of the server certificate (`sha256:<64 hex>`) that agents pin |
 
 Many further optional variables (alarm interval, retention periods, session
 and lockout behaviour, registration throttling, SMTP/webhook alerts,
@@ -208,7 +207,6 @@ python -m tools.flash_image list-disks
 python -m tools.flash_image flash \
   --image thermoctl-base-station.img.xz --disk /dev/disk4 \
   --fleet-address https://fleet.example.invalid \
-  --certificate-fingerprint sha256:<64 hex characters> \
   --registration-code <registration code from the fleet UI> \
   --dry-run
 python -m tools.flash_image verify --disk /dev/disk4 --image thermoctl-base-station.img.xz

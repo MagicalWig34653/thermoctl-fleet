@@ -47,7 +47,6 @@ services:
       FLEET_BACKUP_STORAGE_DIR: /backups
       FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR: /bundles
       FLEET_PUBLIC_URL: "http://127.0.0.1:8200"
-      FLEET_CERT_FINGERPRINT: "none-sim-plain-http"
       FLEET_WEBAUTHN_RP_ID: localhost
       FLEET_WEBAUTHN_ORIGIN: "http://localhost:8200"
       FLEET_ALARM_CHECK_INTERVAL_S: "2"

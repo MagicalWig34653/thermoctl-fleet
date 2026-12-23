@@ -447,7 +447,7 @@ LogReader = Callable[[str, int], list[str]]
 # investigation, main session, 2026-10-02, `docs/STATUS.md`'s "Open point"
 # section): a callable that builds a brand-new, independently pooled
 # `httpx.Client` -- the same way `agent.transport.build_client` built the
-# one `run` itself was handed, same base URL, same pinned-TLS transport,
+# one `run` itself was handed, same base URL, same verifying transport,
 # same auth header/token source, same timeouts. Used so each background
 # thread (restore poll, daily backup scheduler, desired-state reconciler)
 # gets its *own* connection, never the one `receive_commands`/
@@ -1978,7 +1978,7 @@ def report_result(client: httpx.Client, result: CommandResult, *, outbox_path: P
     """Reports a command result via `POST /v1/commands/{id}/result`.
 
     **A thin call into `agent.commands_channel.report_result`** (P5.1),
-    over the same pinned `httpx.Client` (P5.0): reports `result`, buffering
+    over the same verifying `httpx.Client` (P5.0): reports `result`, buffering
     it locally on a transport failure and retrying on the next call
     (bounded, `agent.commands_channel.MAX_OUTBOX_RESULTS`, the same pattern
     `agent.heartbeat_sender`'s own buffer uses) -- not a reimplementation,

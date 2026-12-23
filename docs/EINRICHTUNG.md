@@ -20,7 +20,7 @@ Was `setup.sh` fragt, und was nicht:
 | Es fragt | Es macht selbst |
 |---|---|
 | Stack-Name, ob ein Swarm angelegt werden darf | Image-Tag (neuester geprüfter), Port 28000, Proxy-Adresse (ingress-Subnetz) |
-| Öffentliche HTTPS-Adresse | Passkey-Adressen aus der Adresse, Zertifikat-Fingerabdruck vom Proxy |
+| Öffentliche HTTPS-Adresse | Passkey-Adressen aus der Adresse |
 | Alarm-Mail: Server, Absender, Empfänger | Datenbank und Datenbank-Benutzer anlegen (wenn Sie den MariaDB-Administrator nennen), Passwort würfeln, als Swarm-Secret ablegen |
 | MariaDB-Adresse, Administrator und dessen Passwort (wird nicht gespeichert) | TOTP-Schlüssel und weitere Secrets anlegen, Datenvolumen, Migration, Rollout, Gesundheitsprüfung |
 | IP-Adresse des Proxys (für die Firewall), Name und Passwort des ersten Benutzers | Authenticator-Schlüssel erzeugen und einmal anzeigen |
@@ -53,7 +53,7 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
    Gerätenummer. Beim Modell reicht, was für ein Rechner es ist (z. B. „Raspberry Pi 5“); Image- und
    Watchdog-Version dürfen leer bleiben.
 3. **Vorbereiten** am Gerät. Fleet zeigt einmalig den *Registrierungscode* und den fertigen Inhalt der Datei
-   `agent-registration.json` (Adresse, Fingerabdruck, Code). Der Code gilt 24 Stunden.
+   `agent-registration.json` (Adresse und Code). Der Code gilt 24 Stunden.
 4. Die Datei kommt auf die Basisstation, siehe
    [Registrierungsdatei auf die Basisstation bringen](#registrierungsdatei-auf-die-basisstation-bringen).
 5. Basisstation einschalten und ans Netz hängen. Sie meldet sich von selbst bei Fleet (ohne Netz versucht sie
@@ -81,7 +81,7 @@ Besitzer: Benutzer 10002).
 
 Am einfachsten beim Beschreiben der Speicherkarte. Das geschieht auf Ihrem Arbeitsrechner aus einem Klon des
 Branches `main` (im Branch `deploy` liegt das Werkzeug nicht): `python -m tools.flash_tui` (Terminal-Assistent; er
-fragt Adresse, Fingerabdruck und Code ab) oder `python -m tools.flash_image flash ... --registration-code <Code>`
+fragt Adresse und Code ab) oder `python -m tools.flash_image flash ... --registration-code <Code>`
 (README, Abschnitt Flash-Tool). Auf ein bereits laufendes Gerät: den Inhalt aus Fleet als
 `/boot/firmware/agent-registration.json` ablegen.
 
@@ -111,10 +111,9 @@ Mehr Details: [image/common/README.md](../image/common/README.md#zigbee-netzkart
   Datenbank. Eine zeitgesteuerte Sicherung (Cron) richten Sie selbst ein.
 - **Zweite Adresse** (freiwillig, für den Ausfall der ersten): ein zweiter Eingang mit eigenem Zertifikat und
   eigener Domain bei einem anderen Anbieter, dahinter dieselbe Fleet. Beide Adressen stehen in
-  `agent-registration.json` (Flash-Werkzeug: `--fallback-fleet-address` und
-  `--fallback-certificate-fingerprint`). Die Basisstation wechselt selbst, sobald die erste dreimal nicht
-  antwortet; die Cloud kann die zweite Adresse nie setzen. Vor jedem Zertifikatswechsel den neuen
-  Fingerabdruck auf die Geräte bringen.
+  `agent-registration.json` (Flash-Werkzeug: `--fallback-fleet-address`). Die Basisstation wechselt selbst, sobald die erste dreimal nicht
+  antwortet; die Cloud kann die zweite Adresse nie setzen. Ein erneuertes Zertifikat braucht
+  auf den Geräten nichts.
 - **Externe Instanzen** (z. B. Home Assistant, freiwillig): in der Oberfläche unter „Externe Instanzen“
   koppeln; ihre Sicherungen laden sie verschlüsselt hoch, Fleet kann sie nicht lesen.
 - **Updates:** `deploy/swarm/update.sh`. Mehr in [SWARM.md](SWARM.md).

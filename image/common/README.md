@@ -20,12 +20,11 @@ twice, "take a finished Debian, apply this to it".
 
 ## Second fleet address (card B307C101)
 
-`agent-registration.json` may carry `fallback_fleet_address` and
-`fallback_certificate_fingerprint` (both or neither): a second, independent way
+`agent-registration.json` may carry `fallback_fleet_address`: a second, independent way
 to the fleet service, written by the preparation tool and **never taken from
 the cloud**. Rules and operation: `docs/BETRIEB.md`, "Two independent
-addresses". `agent-registration.empty.json` keeps the three original fields --
-the optional ones are only present when set.
+addresses". `agent-registration.empty.json` keeps the two required fields --
+the optional one is only present when set.
 
 ## External Zigbee2MQTT instance (card 8B15C424)
 

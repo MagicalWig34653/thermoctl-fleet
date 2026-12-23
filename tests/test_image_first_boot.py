@@ -95,7 +95,6 @@ def _registration_file(tmp_path: Path, code: str = CODE) -> Path:
         json.dumps(
             {
                 "fleet_address": "https://fleet.example",
-                "certificate_fingerprint": "ab" * 32,
                 "registration_code": code,
             }
         )

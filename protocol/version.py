@@ -95,4 +95,9 @@ between the two packages of this repository and future compatibility checks.
 # `ControlProbeStatusOutput`. Additive; an older agent refuses a grant naming
 # `fix` (bad_signature) and drops a probe request it cannot parse -- which is
 # why the probe has a grant kind of its own instead of joining the default one.
-PROTOCOL_VERSION = 17
+# 18: `protocol.registration.AgentRegistrationFile` loses
+# `certificate_fingerprint` and `fallback_certificate_fingerprint` (card
+# CC44B661, owner decision 2026-12-23: no certificate pinning). Nothing on the
+# wire changes. A new agent ignores the fields in an older file; an agent below
+# 18 refuses a file without them, so a card needs an image with an agent from 18.
+PROTOCOL_VERSION = 18

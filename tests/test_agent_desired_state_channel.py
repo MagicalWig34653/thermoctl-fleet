@@ -103,8 +103,8 @@ def test_receive_commands_yields_desired_state_received_on_connect(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             last_event_id_path = tmp_path / "last-event-id"
             gen = receive_commands(client, last_event_id_path)
@@ -131,8 +131,8 @@ def test_receive_commands_desired_state_never_becomes_a_rejected_command(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             gen = receive_commands(client, tmp_path / "last-event-id")
             try:

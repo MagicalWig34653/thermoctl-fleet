@@ -266,7 +266,6 @@ def test_e2e_emmc_appears_and_runs_through_to_the_dry_run(
                 assert isinstance(app.screen, SettingsScreen)
                 for field, value in {
                     "fleet": "https://fleet.example.invalid",
-                    "fingerprint": "sha256:" + "a" * 64,
                     "code": "one-time-code",
                 }.items():
                     app.screen.query_one(f"#{field}", Input).value = value
