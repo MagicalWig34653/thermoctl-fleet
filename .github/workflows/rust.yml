@@ -66,6 +66,7 @@ jobs:
       - run: pip install -e ".[dev,fleet,agent]"
       # The SQLite schema the Rust tests use is what the migrations make today.
       - run: python rust/crates/server/tools/schema.py --check
+      - run: python rust/crates/server/tools/maintenance_tools.py --check
       - run: rustup toolchain install
         working-directory: rust
       - run: cargo build --locked -p fleet-server
