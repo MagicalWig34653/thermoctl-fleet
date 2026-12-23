@@ -27,15 +27,17 @@ from typing import Any
 import httpx
 import uvicorn
 
-from tools.test_tls import generate_ca_and_leaf
+from tools.test_tls import TlsBundle, generate_ca_and_leaf
 
 
-def write_tls_files(directory: Path, prefix: str, common_name: str) -> tuple[Path, Path, Path, str]:
-    """Writes a fresh CA, leaf certificate and leaf key for `common_name`
-    into `directory` as `<prefix>ca.pem`, `<prefix>cert.pem`,
-    `<prefix>key.pem`. Returns `(ca_file, cert_file, key_file, fingerprint)`."""
+def write_tls_files(
+    directory: Path, prefix: str, common_name: str, bundle: TlsBundle | None = None
+) -> tuple[Path, Path, Path]:
+    """Writes `bundle`, or a fresh CA, leaf certificate and leaf key for
+    `common_name`, into `directory` as `<prefix>ca.pem`, `<prefix>cert.pem`,
+    `<prefix>key.pem`. Returns `(ca_file, cert_file, key_file)`."""
 
-    bundle = generate_ca_and_leaf([common_name])
+    bundle = bundle or generate_ca_and_leaf([common_name])
     directory.mkdir(parents=True, exist_ok=True)
     ca_file = directory / f"{prefix}ca.pem"
     ca_file.write_bytes(bundle.ca_pem)
@@ -43,7 +45,7 @@ def write_tls_files(directory: Path, prefix: str, common_name: str) -> tuple[Pat
     cert_file.write_bytes(bundle.cert_pem)
     key_file = directory / f"{prefix}key.pem"
     key_file.write_bytes(bundle.key_pem)
-    return ca_file, cert_file, key_file, bundle.fingerprint
+    return ca_file, cert_file, key_file
 
 
 def _free_port() -> int:
@@ -71,19 +73,20 @@ def run_tls_fleet_app(
     tmp_path: Path,
     *,
     common_name: str = "127.0.0.1",
-) -> Iterator[tuple[str, str, str]]:
+    bundle: TlsBundle | None = None,
+    port: int | None = None,
+) -> Iterator[tuple[str, str]]:
     """Runs the real `fleet.app.app` (or any ASGI `app`) over TLS on
-    `127.0.0.1` with a fresh throwaway CA/leaf pair. Yields
-    `(base_url, ca_file, certificate_fingerprint)` -- `base_url` is
-    `https://127.0.0.1:<port>`, `ca_file` a PEM file the test's client
-    should trust (`ssl.create_default_context(cafile=...)`, never
-    `verify=False`), `certificate_fingerprint` the `sha256:<hex>` pin for
-    the leaf certificate this server presents.
+    `127.0.0.1` with a fresh throwaway CA/leaf pair (or `bundle`, on `port`:
+    a restart with a renewed certificate). Yields `(base_url, ca_file)` --
+    `base_url` is `https://127.0.0.1:<port>`, `ca_file` a PEM file the
+    test's client should trust (`ssl.create_default_context(cafile=...)`,
+    never `verify=False`).
     """
 
-    ca_file, cert_file, key_file, fingerprint = write_tls_files(tmp_path, "", common_name)
+    ca_file, cert_file, key_file = write_tls_files(tmp_path, "", common_name, bundle)
 
-    port = _free_port()
+    port = port or _free_port()
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -98,7 +101,7 @@ def run_tls_fleet_app(
     base_url = f"https://127.0.0.1:{port}"
     _wait_until_reachable(base_url, str(ca_file))
     try:
-        yield base_url, str(ca_file), fingerprint
+        yield base_url, str(ca_file)
     finally:
         thread.stop()
 
@@ -124,22 +127,23 @@ def run_recording_tls_server(
     *,
     common_name: str = "127.0.0.1",
     status_code: int | Callable[[], int] = 204,
-) -> Iterator[tuple[str, str, str, list[dict[str, str]]]]:
+    bundle: TlsBundle | None = None,
+    port: int = 0,
+) -> Iterator[tuple[str, str, list[dict[str, str]]]]:
     """A minimal, real TLS server (stdlib `http.server`, not `fleet.app`)
     that records every request it actually receives -- method, path, and
-    headers -- into a shared list. Used to prove a pin mismatch never
-    delivers a request (in particular, never delivers a bearer token) to a
-    server it did not present the pinned certificate for: if the pin check
-    aborts before any bytes are written, this list stays empty no matter
-    what the client attempted to send.
+    headers -- into a shared list. Used to prove a refused certificate never
+    delivers a request (in particular, never delivers a bearer token): if the
+    check aborts before any bytes are written, this list stays empty no
+    matter what the client attempted to send.
 
-    Yields `(base_url, ca_file, certificate_fingerprint, received)`.
+    Yields `(base_url, ca_file, received)`.
     """
 
     import http.server
 
-    ca_file, cert_file, key_file, fingerprint = write_tls_files(
-        tmp_path, "recording-", common_name
+    ca_file, cert_file, key_file = write_tls_files(
+        tmp_path, "recording-", common_name, bundle
     )
 
     received: list[dict[str, str]] = []
@@ -164,7 +168,7 @@ def run_recording_tls_server(
         def log_message(self, *_args: object) -> None:  # pragma: no cover -- silence
             pass
 
-    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    server = http.server.HTTPServer(("127.0.0.1", port), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(cert_file), str(key_file))
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -175,7 +179,7 @@ def run_recording_tls_server(
 
     base_url = f"https://127.0.0.1:{port}"
     try:
-        yield base_url, str(ca_file), fingerprint, received
+        yield base_url, str(ca_file), received
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -186,7 +190,7 @@ def run_disconnecting_tls_server(
     tmp_path: Path,
     *,
     common_name: str = "127.0.0.1",
-) -> Iterator[tuple[str, str, str]]:
+) -> Iterator[tuple[str, str]]:
     """A minimal, real TLS server that completes the handshake, reads
     exactly one real request, and then closes the connection **without
     writing a single response byte** -- the real-TLS counterpart of
@@ -203,10 +207,10 @@ def run_disconnecting_tls_server(
     one: how `report_result` reacts to any peer, well-behaved or not,
     dropping the connection).
 
-    Yields `(base_url, ca_file, certificate_fingerprint)`.
+    Yields `(base_url, ca_file)`.
     """
 
-    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+    ca_file, cert_file, key_file = write_tls_files(
         tmp_path, "disconnecting-", common_name
     )
 
@@ -253,7 +257,7 @@ def run_disconnecting_tls_server(
 
     base_url = f"https://127.0.0.1:{port}"
     try:
-        yield base_url, str(ca_file), fingerprint
+        yield base_url, str(ca_file)
     finally:
         stop.set()
         listener.close()

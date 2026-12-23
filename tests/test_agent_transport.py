@@ -1,149 +1,124 @@
-"""Tests for `agent/transport.py` (P5.0, docs/specification.md section 4):
-the pinned, always-verifying HTTPS client.
+"""Tests for `agent/transport.py` (P5.0, docs/specification.md section 4): the
+always-verifying HTTPS client.
 
 Every TLS-facing test here uses a **real** TLS socket (`tests.tls_support
-.run_recording_tls_server`) with a throwaway CA/leaf pair generated fresh by
-`cryptography` -- nothing about TLS itself is mocked. `verify=False` never
-appears anywhere in this file or in the module under test.
+.run_recording_tls_server`) with throwaway certificates generated fresh by
+`cryptography` -- nothing about TLS itself is mocked.
 """
 
 from __future__ import annotations
 
+import ssl
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
-from agent.transport import (
-    CertificateFingerprintMismatch,
-    InvalidCertificateFingerprint,
-    InvalidFleetAddress,
-    _map_httpcore_exceptions,
-    build_client,
-    fingerprint_for_certificate,
-    parse_certificate_fingerprint,
-)
+from agent.transport import InvalidFleetAddress, build_client, verified_transport
 from tests.tls_support import run_recording_tls_server
-from tools.test_tls import generate_ca_and_leaf
+from tools.test_tls import TlsBundle, generate_ca_and_leaf
 
 
-def test_matching_pin_and_trusted_ca_succeeds(tmp_path: Path) -> None:
-    with run_recording_tls_server(tmp_path) as (base_url, ca_file, fingerprint, received):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
-            response = client.post(
-                "/v1/heartbeat",
-                json={"x": 1},
-                headers={"Authorization": "Bearer sekret-token"},
-            )
-        assert response.status_code == 204
+def _post(base_url: str, ca_file: str) -> httpx.Response:
+    with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
+        return client.post(
+            "/v1/heartbeat", json={"x": 1}, headers={"Authorization": "Bearer sekret-token"}
+        )
+
+
+def test_valid_certificate_is_accepted(tmp_path: Path) -> None:
+    with run_recording_tls_server(tmp_path) as (base_url, ca_file, received):
+        assert _post(base_url, ca_file).status_code == 204
+    assert [row["Authorization"] for row in received] == ["Bearer sekret-token"]
+
+
+def test_renewed_certificate_with_a_new_key_is_accepted(tmp_path: Path) -> None:
+    """The reason pinning went away: same address, same issuer, new key."""
+
+    first = generate_ca_and_leaf(["127.0.0.1"])
+    renewed = generate_ca_and_leaf(["127.0.0.1"], issuer=first)
+    assert renewed.key_pem != first.key_pem
+    with run_recording_tls_server(tmp_path, bundle=first) as (base_url, ca_file, _):
+        port = httpx.URL(base_url).port
+        # One client for both, as in a running agent.
+        client = build_client(base_url, ca_file=ca_file, timeout=5.0)
+        assert client.get("/").status_code == 204
+    assert port is not None
+    with run_recording_tls_server(tmp_path, bundle=renewed, port=port) as (_, _, received):
+        assert client.get("/").status_code == 204
         assert len(received) == 1
-        assert received[0]["Authorization"] == "Bearer sekret-token"
+    client.close()
 
 
-def test_pin_mismatch_refuses_request_and_never_delivers_it(tmp_path: Path) -> None:
-    """The actual security guarantee this module exists for: on a pin
-    mismatch, the request -- including the bearer token -- is never
-    delivered at all, not merely "the response is ignored"."""
-
-    with run_recording_tls_server(tmp_path) as (base_url, ca_file, _fingerprint, received):
-        wrong_fingerprint = "sha256:" + ("0" * 64)
-        with build_client(base_url, wrong_fingerprint, ca_file=ca_file, timeout=5.0) as client:
-            with pytest.raises(CertificateFingerprintMismatch):
-                client.post(
-                    "/v1/heartbeat",
-                    json={"x": 1},
-                    headers={"Authorization": "Bearer sekret-token"},
-                )
-        # The server's handler never ran at all -- no method, no path, no
-        # header (in particular, no bearer token) was ever received.
-        assert received == []
+def _expired(issuer: TlsBundle) -> TlsBundle:
+    now = datetime.now(UTC)
+    return generate_ca_and_leaf(
+        ["127.0.0.1"],
+        issuer=issuer,
+        not_before=now - timedelta(days=90),
+        not_after=now - timedelta(minutes=1),
+    )
 
 
-def test_untrusted_ca_with_matching_pin_is_still_refused(tmp_path: Path) -> None:
-    """Pinning is a *second*, additional barrier (section 4) -- it does not
-    replace ordinary CA verification. A leaf certificate issued by a CA the
-    client does not trust must be refused even if its fingerprint happens to
-    be exactly the pinned one."""
-
-    with run_recording_tls_server(tmp_path) as (base_url, _ca_file, fingerprint, received):
-        other_ca_file = tmp_path / "other-ca.pem"  # a different, untrusted CA
-        other_ca_file.write_bytes(generate_ca_and_leaf(["127.0.0.1"]).ca_pem)
-        with build_client(base_url, fingerprint, ca_file=str(other_ca_file), timeout=5.0) as client:
-            with pytest.raises(httpx.ConnectError):
-                client.get("/")
-        assert received == []
+def _not_yet_valid(issuer: TlsBundle) -> TlsBundle:
+    """Also what a good certificate looks like to a device whose clock is behind."""
+    now = datetime.now(UTC)
+    return generate_ca_and_leaf(
+        ["127.0.0.1"],
+        issuer=issuer,
+        not_before=now + timedelta(days=1),
+        not_after=now + timedelta(days=90),
+    )
 
 
-def test_http_url_is_refused_before_any_connection(tmp_path: Path) -> None:
-    with pytest.raises(InvalidFleetAddress):
-        build_client("http://example.invalid", "sha256:" + "ab" * 32)
+def _wrong_name(issuer: TlsBundle) -> TlsBundle:
+    return generate_ca_and_leaf(["other.example"], issuer=issuer)
 
 
-def test_https_url_with_trailing_details_still_requires_https_scheme() -> None:
-    with pytest.raises(InvalidFleetAddress):
-        build_client("ftp://example.invalid", "sha256:" + "ab" * 32)
+def _unknown_issuer(_issuer: TlsBundle) -> TlsBundle:
+    return generate_ca_and_leaf(["127.0.0.1"])
 
 
 @pytest.mark.parametrize(
-    "value",
+    ("make", "reason"),
     [
-        "not-even-close",
-        "md5:" + "ab" * 32,
-        "sha256:" + "ab" * 31,  # too short
-        "sha256:" + "ab" * 33,  # too long
-        "sha256:" + ("g" * 64),  # not hex
-        "sha256:" + ("AB" * 32),  # uppercase, rejected rather than silently lowercased
-        "",
+        (_expired, "certificate has expired"),
+        (_not_yet_valid, "certificate is not yet valid"),
+        (_wrong_name, "IP address mismatch"),
+        (_unknown_issuer, "certificate verify failed"),
     ],
 )
-def test_invalid_fingerprint_formats_are_rejected(value: str) -> None:
-    with pytest.raises(InvalidCertificateFingerprint):
-        parse_certificate_fingerprint(value)
+def test_bad_certificate_is_refused_and_the_token_never_sent(
+    tmp_path: Path, make: object, reason: str
+) -> None:
+    trusted = generate_ca_and_leaf(["127.0.0.1"])
+    trusted_ca = tmp_path / "trusted-ca.pem"
+    trusted_ca.write_bytes(trusted.ca_pem)
+    presented = make(trusted)  # type: ignore[operator]
+    with run_recording_tls_server(tmp_path, bundle=presented) as (base_url, _ca, received):
+        with pytest.raises(httpx.ConnectError, match=reason):
+            _post(base_url, str(trusted_ca))
+    assert received == []
 
 
-def test_valid_fingerprint_roundtrips() -> None:
-    hex_digest = "ab" * 32
-    assert parse_certificate_fingerprint(f"sha256:{hex_digest}") == hex_digest
+def test_system_trust_store_is_used_without_ca_file(tmp_path: Path) -> None:
+    with run_recording_tls_server(tmp_path) as (base_url, _ca_file, received):
+        with build_client(base_url, timeout=5.0) as client:
+            with pytest.raises(httpx.ConnectError, match="certificate verify failed"):
+                client.get("/")
+    assert received == []
 
 
-def test_fingerprint_for_certificate_matches_parse(tmp_path: Path) -> None:
-    fingerprint = fingerprint_for_certificate(generate_ca_and_leaf(["127.0.0.1"]).cert_der)
-    assert fingerprint.startswith("sha256:")
-    assert parse_certificate_fingerprint(fingerprint) == fingerprint.split(":", 1)[1]
+def test_verification_is_on_and_has_no_switch() -> None:
+    context = verified_transport()._pool._ssl_context
+    assert context is not None
+    assert context.verify_mode is ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_2
 
 
-def test_client_close_without_context_manager_closes_the_pool(tmp_path: Path) -> None:
-    """`_PinnedTransport.close()` is reachable via `httpx.Client.close()`
-    called directly (not only via `with client: ...`, which goes through
-    `__enter__`/`__exit__` instead) -- exercised explicitly here since none
-    of this module's other tests call it that way."""
-
-    with run_recording_tls_server(tmp_path) as (base_url, ca_file, fingerprint, received):
-        client = build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0)
-        response = client.post("/v1/heartbeat", json={"x": 1})
-        assert response.status_code == 204
-        client.close()
-        assert len(received) == 1
-
-
-def test_map_httpcore_exceptions_passes_through_a_certificate_pin_mismatch() -> None:
-    """`CertificateFingerprintMismatch` is already an `httpx.TransportError`
-    subclass raised by this module's own pin check, never by `httpcore` --
-    `_map_httpcore_exceptions` must not try to re-map it (there is no
-    `httpcore` equivalent to map it *to*), only let it through unchanged."""
-
-    with pytest.raises(CertificateFingerprintMismatch):
-        with _map_httpcore_exceptions():
-            raise CertificateFingerprintMismatch("test")
-
-
-def test_map_httpcore_exceptions_passes_through_anything_not_from_httpcore() -> None:
-    """An exception that is neither `CertificateFingerprintMismatch` nor
-    one of `httpcore`'s own exception types (P5.1, found while building
-    the SSE command channel -- see `_HTTPCORE_EXCEPTION_MAP`'s own
-    docstring for why this mapping exists at all) must reach the caller
-    completely unchanged, not swallowed or replaced."""
-
-    with pytest.raises(KeyError):
-        with _map_httpcore_exceptions():
-            raise KeyError("unrelated bug")
+@pytest.mark.parametrize("address", ["http://example.invalid", "ftp://example.invalid", ""])
+def test_other_schemes_are_refused_before_any_connection(address: str) -> None:
+    with pytest.raises(InvalidFleetAddress):
+        build_client(address)

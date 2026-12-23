@@ -41,13 +41,15 @@ reads is validated against the matching `protocol.registration` model
 -- a response that does not fit the model raises `pydantic.ValidationError`,
 which this module does not catch, rather than being guessed at.
 
-All network calls go through `agent.transport.build_client` -- the pinned,
+All network calls go through `agent.transport.build_client` -- the
 always-verifying HTTPS client (section 4). Nothing in this module ever sets
-`verify=False` or skips the pin.
+`verify=False`.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import os
@@ -64,7 +66,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.age_identity import load_or_create_identity, recipient_for
 from agent.endpoints import FleetConnection
-from agent.safe_io import write_bytes_safe
+from agent.safe_io import fsync_directory, write_bytes_safe
 from agent.transport import build_client
 from protocol.registration import (
     AgentRegistrationFile,
@@ -98,6 +100,7 @@ DEFAULT_DATA_DIR = Path("/var/lib/thermoctl-agent")
 _PRIVATE_KEY_FILENAME = "device_private_key.pem"  # noqa: S105 -- a filename, not a secret
 _TOKEN_FILENAME = "agent_token"  # noqa: S105 -- a filename, not a secret
 _STATUS_FILENAME = "registration_status"
+_PENDING_FILENAME = "registration_pending"
 
 # Section 3's own poll cadence, reused here for "has the landlord confirmed
 # me yet?" (matches `fleet.app.request_token_challenge`'s own documented
@@ -106,7 +109,7 @@ POLL_INTERVAL_S = 60.0
 
 # CLAUDE.md security principle 5 applied to a value the *cloud* supplies,
 # not just to a command: the agent does not blindly trust the server's
-# `Retry-After` even over a pinned, verified connection -- a compromised or
+# `Retry-After` even over a verified connection -- a compromised or
 # merely buggy fleet server could otherwise crash this client
 # (`time.sleep(-5)` raises `ValueError`) or park it for years
 # (`time.sleep(99999999)`). Every parsed value is clamped into
@@ -121,6 +124,10 @@ class RegistrationError(Exception):
     accept: a non-2xx status this flow does not otherwise handle, or (via
     the underlying `pydantic.ValidationError`, left uncaught) a response
     that does not match the expected model at all."""
+
+
+class UnknownRegistrationError(RegistrationError):
+    """Fleet does not know (any more) the registration this device waits on."""
 
 
 class InsecureKeyFileError(RegistrationError):
@@ -147,23 +154,33 @@ def _write_private_file(path: Path, data: bytes) -> None:
     followed by a separate `chmod` (which would leave a window, however
     short, where the file exists at the umask's default mode).
 
-    `O_EXCL`: both callers (a freshly generated private key, a freshly
+    Complete and on disk when this returns (temp file, `fsync`, hard link):
+    the one-time code is erased right afterwards, so an empty file left by a
+    power cut could never be repaired.
+
+    Never overwrites: both callers (a freshly generated private key, a freshly
     issued token) only ever call this for a path they have already
-    established does not exist yet -- `O_EXCL` turns "it exists after all"
+    established does not exist yet -- the link turns "it exists after all"
     (a stale leftover, or a race) into a loud `FileExistsError` instead of
     silently overwriting whatever is there.
 
-    `O_NOFOLLOW`: refuses to write through a symlink planted at `path` by
-    another local user/process -- raises `OSError` (`ELOOP`) instead of
-    following it to wherever it points.
+    A symlink planted at `path` counts as existing and is never followed.
     """
 
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    temp_path = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    temp_path.unlink(missing_ok=True)  # torn by a power cut; the pid repeats in a container
+    fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
-        os.write(fd, data)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.link(temp_path, path, follow_symlinks=False)  # refuses an existing path
     finally:
-        os.close(fd)
+        temp_path.unlink(missing_ok=True)
+    fsync_directory(path.parent)
 
 
 def _assert_safe_private_file(path: Path) -> None:
@@ -338,6 +355,20 @@ def _write_status(data_dir: Path, status: str, verification_code: str | None = N
     write_bytes_safe(data_dir / _STATUS_FILENAME, text.encode("utf-8"), mode=0o644)
 
 
+def _load_pending(data_dir: Path, code_digest: str) -> str | None:
+    """The id of a registration already accepted for this very code, so an
+    interrupted wait goes on instead of spending the one-time code again. Not a
+    secret: the token still needs a signature with the private key."""
+
+    try:
+        pending = json.loads((data_dir / _PENDING_FILENAME).read_text(encoding="utf-8"))
+        if pending["code_sha256"] != code_digest:
+            return None
+        return str(pending["registration_id"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def register(
     registration_file_path: Path = DEFAULT_REGISTRATION_FILE,
     data_dir: Path = DEFAULT_DATA_DIR,
@@ -384,22 +415,33 @@ def register(
 
     if registration_file.fallback_fleet_address is None:
         client = build_client(
-            registration_file.fleet_address,
-            registration_file.certificate_fingerprint,
-            ca_file=ca_file,
+            registration_file.fleet_address, ca_file=ca_file
         )
     else:
         # A second address is configured (card B307C101): start on whichever
         # path answers -- this flow is one-shot requests, so waiting for three
-        # failures in a row before switching would never get there. Same pins
-        # and verification on both paths (`agent.endpoints`).
+        # failures in a row before switching would never get there. Same
+        # verification on both paths (`agent.endpoints`).
         connection = FleetConnection.from_registration(registration_file, ca_file=ca_file)
         connection.select_initial_path()
         client = connection.client()
+    code_digest = hashlib.sha256(
+        registration_file.registration_code.encode("utf-8")
+    ).hexdigest()
+    pending_path = data_dir / _PENDING_FILENAME
     with client:
-        accepted = _submit_registration_request(
-            client, registration_file.registration_code, public_key, age_recipient
-        )
+        registration_id = _load_pending(data_dir, code_digest)
+        if registration_id is None:
+            registration_id = _submit_registration_request(
+                client, registration_file.registration_code, public_key, age_recipient
+            ).registration_id
+            write_bytes_safe(
+                pending_path,
+                json.dumps(
+                    {"registration_id": registration_id, "code_sha256": code_digest}
+                ).encode("utf-8"),
+                mode=0o600,
+            )
 
         verification_code = verification_code_for(public_key)
         logger.info(
@@ -409,21 +451,26 @@ def register(
         )
         _write_status(data_dir, "waiting_for_assignment", verification_code)
 
-        challenge = _poll_for_challenge(
-            client, accepted.registration_id, poll_interval_s, max_polls, sleep
-        )
+        try:
+            challenge = _poll_for_challenge(
+                client, registration_id, poll_interval_s, max_polls, sleep
+            )
+        except UnknownRegistrationError:
+            pending_path.unlink(missing_ok=True)
+            raise
 
         message = (
             _TOKEN_DOMAIN_PREFIX
-            + accepted.registration_id.encode("utf-8")
+            + registration_id.encode("utf-8")
             + b"\0"
             + challenge.nonce.encode("utf-8")
         )
         signature = encode_bytes(private_key.sign(message))
         token_request = TokenRequest(nonce=challenge.nonce, signature=signature)
-        issued = _submit_token_request(client, accepted.registration_id, token_request)
+        issued = _submit_token_request(client, registration_id, token_request)
 
     _store_token(data_dir, issued.token)
+    pending_path.unlink(missing_ok=True)
     _write_status(data_dir, "assigned")
     logger.info("Registration complete, agent token stored.")
     return RegistrationOutcome(token=issued.token, already_registered=False)
@@ -450,9 +497,9 @@ def _submit_registration_request(
         },
     )
     if response.status_code != 201:
-        raise RegistrationError(
-            f"POST /v1/registration was refused: {response.status_code} {response.text}"
-        )
+        # No response body: a validation error echoes the request, and with it
+        # the one-time code, into the journal.
+        raise RegistrationError(f"POST /v1/registration was refused: {response.status_code}")
     return RegistrationAccepted.model_validate(response.json())
 
 
@@ -524,6 +571,8 @@ def _poll_for_challenge(
             retry_after = _parse_and_clamp_retry_after(retry_after_raw, poll_interval_s)
             sleep(retry_after)
             continue
+        if response.status_code == 404:
+            raise UnknownRegistrationError("POST .../challenge was refused: 404")
         if response.status_code != 200:
             raise RegistrationError(
                 f"POST .../challenge was refused: {response.status_code} {response.text}"

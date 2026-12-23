@@ -159,8 +159,8 @@ def test_run_executes_agent_restart_end_to_end_and_stops(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
 
             exit_calls: list[int] = []
@@ -264,8 +264,8 @@ def test_run_starts_and_stops_the_restore_poll_thread_when_configured(
     # creates are joined.
     threads_before = {existing.ident for existing in threading.enumerate()}
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             restore_targets = RestoreTargets(
                 data_dir=tmp_path / "agent-data",
@@ -345,8 +345,8 @@ def test_run_reports_agent_restart_before_calling_exit_fn(
             )
             seen_as_reported.append(row is not None and row.result_received_at is not None)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             run(
                 client,
@@ -396,8 +396,8 @@ def test_run_refuses_agent_restart_while_swap_pending_and_keeps_running(
     answers = iter([("sha256:" + "b" * 64, "sha256:" + "a" * 64), ("shipped", "shipped")])
     monkeypatch.setattr(loop_module, "_read_watchdog_state", lambda path: next(answers))
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
 
             exit_calls: list[int] = []
@@ -440,8 +440,8 @@ def test_run_stops_on_revoked_token_and_marks_cloud_contact_lost(
     token = _issue_token_via_device_flow(app_storage)
     _revoke_token(app_storage, APARTMENT)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             led_status_path = tmp_path / "led-status.env"
 
@@ -473,7 +473,7 @@ def test_run_marks_cloud_contact_lost_while_the_stream_is_down_then_ok_again(
 ) -> None:
     token = _issue_token(app_storage)
 
-    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+    ca_file, cert_file, key_file = write_tls_files(
         tmp_path / "tls", "", "127.0.0.1"
     )
     port = _free_port()
@@ -502,7 +502,7 @@ def test_run_marks_cloud_contact_lost_while_the_stream_is_down_then_ok_again(
     running_threads: list[_UvicornThread] = []
     led_status_path = tmp_path / "led-status.env"
     try:
-        with build_client(base_url, fingerprint, ca_file=str(ca_file), timeout=20.0) as client:
+        with build_client(base_url, ca_file=str(ca_file), timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
 
             observed_lost_while_down: list[bool] = []
@@ -589,8 +589,8 @@ def test_run_reports_a_rejected_command_and_keeps_running(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             exit_calls: list[int] = []
             run(
@@ -649,8 +649,8 @@ def test_run_keeps_going_after_a_refused_result_report(
         yield restart
 
     monkeypatch.setattr(loop, "receive_commands", redelivery)
-    with run_tls_fleet_app(app, tmp_path / "tls") as (url, ca, pin):
-        with build_client(url, pin, ca_file=ca) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (url, ca):
+        with build_client(url, ca_file=ca) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             exits: list[int] = []
             run(
@@ -722,8 +722,8 @@ def test_run_delivers_a_buffered_result_via_idle_flush_without_a_new_command(
 
     monkeypatch.setattr(loop_module, "_flush_outbox", _flush_then_stop)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             with pytest.raises(_StopAfterFlush):
                 run(
@@ -778,15 +778,15 @@ def test_run_uses_a_distinct_client_per_background_thread(
 
     created_clients: list[httpx.Client] = []
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
 
         def _client_factory() -> httpx.Client:
-            thread_client = build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0)
+            thread_client = build_client(base_url, ca_file=ca_file, timeout=20.0)
             thread_client.headers["Authorization"] = f"Bearer {token}"
             created_clients.append(thread_client)
             return thread_client
 
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
 
             from agent import loop as loop_module
@@ -885,14 +885,14 @@ def test_run_restore_poll_failures_do_not_break_concurrent_result_reporting(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
 
         def _client_factory() -> httpx.Client:
-            thread_client = build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0)
+            thread_client = build_client(base_url, ca_file=ca_file, timeout=20.0)
             thread_client.headers["Authorization"] = f"Bearer {token}"
             return thread_client
 
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             restore_targets = RestoreTargets(
                 data_dir=tmp_path / "agent-data",

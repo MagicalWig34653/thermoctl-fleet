@@ -65,7 +65,7 @@ config = AgentRegistrationFile.model_validate_json(
 token = load_token(data_dir)
 if not token:
     raise SystemExit("no agent token on this device")
-with build_client(config.fleet_address, config.certificate_fingerprint) as client:
+with build_client(config.fleet_address) as client:
     client.headers["Authorization"] = f"Bearer {token}"
     reauthenticate(sys.argv[1], data_dir, client, token)
 print("reauthenticated")

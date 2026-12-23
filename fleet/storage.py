@@ -5656,6 +5656,11 @@ class Storage:
                     "zurückgesetzt wurde, bevor es erneut vorbereitet werden kann."
                 )
 
+            if device.state == "in_storage":
+                # Confirmed reset: the key behind the old recipient is gone with
+                # the old card. Kept, it would refuse the device's new one (409).
+                device.age_recipient = None
+
             # Invalidate any earlier active (non-invalidated, unconfirmed)
             # preparation for this device -- section 20.3's "it must have
             # been reset beforehand" reasoning, applied to *preparation*

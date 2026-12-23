@@ -27,7 +27,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[httpx.Cl
     storage = create_storage(url)
     app.dependency_overrides[get_storage] = lambda: storage
     try:
-        with run_tls_fleet_app(app, tmp_path) as (base_url, ca_file, _):
+        with run_tls_fleet_app(app, tmp_path) as (base_url, ca_file):
             context = ssl.create_default_context(cafile=ca_file)
             with httpx.Client(base_url=base_url, verify=context, timeout=10.0) as client:
                 yield client

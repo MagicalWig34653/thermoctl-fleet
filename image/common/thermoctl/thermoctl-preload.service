@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Loads the shipped container images on the first boot (thermoctl-preload).
+[Unit]
+Description=thermoctl preloaded container images
+Requires=docker.service
+After=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/thermoctl-preload
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

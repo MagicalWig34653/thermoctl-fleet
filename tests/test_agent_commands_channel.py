@@ -233,8 +233,8 @@ def test_receive_commands_holds_an_sse_connection_and_receives_a_command(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             last_event_id_path = tmp_path / "last-event-id"
             gen = receive_commands(client, last_event_id_path)
@@ -291,8 +291,8 @@ def test_receive_commands_last_event_id_resume_skips_only_items_the_caller_finis
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             last_event_id_path = tmp_path / "last-event-id"
 
@@ -340,8 +340,8 @@ def test_receive_commands_never_sees_another_apartments_command(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             gen = receive_commands(client, tmp_path / "last-event-id")
             try:
@@ -378,7 +378,7 @@ def test_receive_commands_falls_back_to_polling_on_a_dropped_stream_and_resumes(
         now=datetime.now(UTC),
     )
 
-    ca_file, cert_file, key_file, fingerprint = write_tls_files(
+    ca_file, cert_file, key_file = write_tls_files(
         tmp_path / "tls", "", "127.0.0.1"
     )
     port = _free_port()
@@ -403,7 +403,7 @@ def test_receive_commands_falls_back_to_polling_on_a_dropped_stream_and_resumes(
 
     running_threads = [_start()]
     try:
-        with build_client(base_url, fingerprint, ca_file=str(ca_file), timeout=20.0) as client:
+        with build_client(base_url, ca_file=str(ca_file), timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             sleep_calls: list[float] = []
             second_command_holder: list[Command] = []
@@ -460,8 +460,8 @@ def test_report_result_success_no_buffering(tmp_path: Path, app_storage: Storage
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             outbox_path = tmp_path / "outbox.json"
 
@@ -488,7 +488,7 @@ def test_report_result_buffers_on_failure_and_retries_on_next_call(
 
     # Nothing listening at this address -- a real, immediate transport
     # failure, no mock.
-    with build_client("https://127.0.0.1:1", "sha256:" + "0" * 64, timeout=1.0) as client:
+    with build_client("https://127.0.0.1:1", timeout=1.0) as client:
         client.headers["Authorization"] = f"Bearer {token}"
         report_result(client, result, outbox_path=outbox_path)
 
@@ -496,8 +496,8 @@ def test_report_result_buffers_on_failure_and_retries_on_next_call(
     assert command.id in outbox_path.read_text(encoding="utf-8")
     assert app_storage.pending_commands(APARTMENT, 0, datetime.now(UTC)) != []
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             # A second, unrelated call flushes the outbox first.
             second_command = app_storage.create_command(
@@ -541,8 +541,8 @@ def test_report_result_buffers_on_a_server_disconnect_and_retries_on_next_call(
     outbox_path = tmp_path / "outbox.json"
     result = CommandResult(id=command.id, successful=True, duration_s=1.0)
 
-    with run_disconnecting_tls_server(tmp_path) as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+    with run_disconnecting_tls_server(tmp_path) as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             report_result(client, result, outbox_path=outbox_path)
 
@@ -550,8 +550,8 @@ def test_report_result_buffers_on_a_server_disconnect_and_retries_on_next_call(
     assert command.id in outbox_path.read_text(encoding="utf-8")
     assert app_storage.pending_commands(APARTMENT, 0, datetime.now(UTC)) != []
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             second_command = app_storage.create_command(
                 APARTMENT, CommandType.BACKUP_NOW, lines=None, ui_username="landlord",
@@ -567,7 +567,7 @@ def test_report_result_buffers_on_a_server_disconnect_and_retries_on_next_call(
     assert app_storage.pending_commands(APARTMENT, 0, datetime.now(UTC)) == []
 
 
-def test_report_result_pin_mismatch_never_delivers_anything(
+def test_report_result_refused_certificate_never_delivers_anything(
     tmp_path: Path, app_storage: Storage
 ) -> None:
     token = _issue_token(app_storage)
@@ -576,9 +576,8 @@ def test_report_result_pin_mismatch_never_delivers_anything(
         now=datetime.now(UTC),
     )
 
-    with run_recording_tls_server(tmp_path) as (base_url, ca_file, _fingerprint, received):
-        wrong_fingerprint = "sha256:" + "0" * 64
-        with build_client(base_url, wrong_fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_recording_tls_server(tmp_path) as (base_url, _ca_file, received):
+        with build_client(base_url, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             outbox_path = tmp_path / "outbox.json"
 
@@ -906,8 +905,8 @@ def test_receive_commands_uses_the_poll_fallback_when_only_the_stream_fails(
 
     monkeypatch.setattr(commands_channel_module, "_stream_once", _always_fails)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             sleep_calls: list[float] = []
 
@@ -951,7 +950,7 @@ def test_flush_outbox_transport_error_keeps_the_remaining_entries(
     _append_to_outbox(outbox_path, CommandResult(id="c1", successful=True, duration_s=1.0))
     _append_to_outbox(outbox_path, CommandResult(id="c2", successful=True, duration_s=1.0))
 
-    with build_client("https://127.0.0.1:1", "sha256:" + "0" * 64, timeout=1.0) as client:
+    with build_client("https://127.0.0.1:1", timeout=1.0) as client:
         client.headers["Authorization"] = f"Bearer {token}"
         _flush_outbox_if_any(client, outbox_path)
 
@@ -972,8 +971,8 @@ def test_flush_outbox_drops_a_result_the_cloud_refuses_again(
         outbox_path, CommandResult(id="does-not-exist", successful=True, duration_s=1.0)
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             _flush_outbox_if_any(client, outbox_path)
 
@@ -985,8 +984,8 @@ def test_report_result_raises_command_result_error_on_an_explicit_refusal(
 ) -> None:
     token = _issue_token(app_storage)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             with pytest.raises(CommandResultError):
                 report_result(
@@ -1022,8 +1021,8 @@ def test_stream_once_raises_auth_error_on_a_revoked_token(
     token = _issue_token_via_device_flow(app_storage)
     _revoke_token(app_storage, APARTMENT)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             with pytest.raises(CommandStreamAuthError):
                 list(_stream_once(client, tmp_path / "last-event-id"))
@@ -1035,8 +1034,8 @@ def test_poll_once_raises_auth_error_on_a_revoked_token(
     token = _issue_token_via_device_flow(app_storage)
     _revoke_token(app_storage, APARTMENT)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             with pytest.raises(CommandStreamAuthError):
                 _poll_once(client, tmp_path / "last-event-id")
@@ -1055,8 +1054,8 @@ def test_receive_commands_does_not_swallow_a_revoked_token(
     token = _issue_token_via_device_flow(app_storage)
     _revoke_token(app_storage, APARTMENT)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             gen = receive_commands(client, tmp_path / "last-event-id")
             try:
@@ -1089,8 +1088,8 @@ def test_stream_once_calls_on_contact_true_once_connected(
         now=datetime.now(UTC),
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             calls: list[bool] = []
             gen = _stream_once(client, tmp_path / "last-event-id", calls.append)
@@ -1113,8 +1112,8 @@ def test_stream_once_does_not_call_on_contact_on_auth_failure(
     token = _issue_token_via_device_flow(app_storage)
     _revoke_token(app_storage, APARTMENT)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             calls: list[bool] = []
 
@@ -1220,8 +1219,8 @@ def test_flush_outbox_delivers_a_previously_buffered_result(
         outbox_path, CommandResult(id=command.id, successful=True, duration_s=1.0)
     )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             flush_outbox(client, outbox_path)
 
@@ -1363,8 +1362,8 @@ def test_stream_once_never_sends_an_invalid_persisted_last_event_id(
     last_event_id_path = tmp_path / "last-event-id"
     last_event_id_path.write_text("not\r\nvalid", encoding="utf-8")
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             gen = _stream_once(client, last_event_id_path)
             try:
@@ -1436,8 +1435,8 @@ def test_idle_stream_with_only_pings_outlives_the_clients_request_timeout(
             )
         )
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=0.3) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=0.3) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             thread = threading.Thread(target=create_later)
             thread.start()

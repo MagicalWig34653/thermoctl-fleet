@@ -30,9 +30,7 @@ htmlcov/
 .DS_Store
 .mcp.json
 
-# tools/e2e (P5.E) -- generated at run time, never a secret meant for the
-# repo, but never checked in either (a fresh fingerprint/digest every run).
-tools/e2e/.last-fingerprint
+# tools/e2e (P5.E): generated at run time (a fresh digest every run).
 tools/e2e/.last-*
 
 # iCloud-Konfliktdubletten ("Datei 2.py") -- dasselbe Problem wie in thermoctl,

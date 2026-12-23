@@ -936,7 +936,7 @@ search_menu() {
 show_notes() {
   ui_msg "$(crumb Hinweise)" "Wirkung der Einstellungen
 - Diese Werte stehen in der Env-Datei, Geheimnisse im Docker-Secret.
-- Adresse, Proxys, Fingerabdruck, Passkey-Name und Alarme ändert auch die Weboberfläche (Einstellungen). Ein hier gesetzter Wert hat Vorrang und sperrt dort das Feld.
+- Adresse, Proxys, Passkey-Name und Alarme ändert auch die Weboberfläche (Einstellungen). Ein hier gesetzter Wert hat Vorrang und sperrt dort das Feld.
 - Eine Änderung wirkt erst nach einem Rollout (Anwenden).
 
 Speichern und Anwenden

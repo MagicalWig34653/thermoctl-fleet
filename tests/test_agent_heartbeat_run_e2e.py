@@ -77,10 +77,10 @@ def test_run_sends_heartbeats_and_report_now_sends_one_immediately(
     with running_thermoctl(tmp_path) as (thermoctl_url, thermoctl_token):
         token_file = tmp_path / "thermoctl-token"
         token_file.write_text(thermoctl_token)
-        with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+        with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
 
             def _client() -> httpx.Client:
-                client = build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0)
+                client = build_client(base_url, ca_file=ca_file, timeout=20.0)
                 client.headers["Authorization"] = f"Bearer {token}"
                 return client
 
@@ -145,8 +145,8 @@ def test_unreachable_thermoctl_still_arrives_in_fleet(
     token = _issue_token(app_storage)
     token_file = tmp_path / "thermoctl-token"
     token_file.write_text("unused")
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             assert _reporter(tmp_path, client, "http://127.0.0.1:9", token_file).report() is True
 

@@ -207,7 +207,6 @@ valid_mail_list() {
 valid_firewall_proxy() { [ -z "$1" ] || [ "$1" = lokal ] || [[ "$1" =~ ^[0-9a-fA-F.:/,]+$ ]] || bad "IP-Adresse des Proxys (mehrere mit Komma), 'lokal' oder leer (= später)"; }
 valid_tls_mode() { [ "$1" = starttls ] || [ "$1" = implicit ] || bad "Verschlüsselung: starttls oder implicit"; }
 valid_username() { [ -z "$1" ] || [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$ ]] || bad "Benutzername: Buchstaben, Ziffern, . _ - @ (leer = später)"; }
-valid_fingerprint() { [ -z "$1" ] || [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]] || bad "Fingerabdruck: sha256: und 64 Hexzeichen in Kleinbuchstaben (leer = später)"; }
 valid_dbhost() { [ -z "$1" ] || [ "$1" = - ] || valid_db_value DB_HOST "$1" || bad "$DB_ERR"; }
 valid_dbhost_asked() { [ -n "$1" ] || { bad "Bitte die Adresse der MariaDB eingeben (- wählt SQLite)."; return 1; }; valid_dbhost "$1"; }
 valid_dbport() { valid_db_value DB_PORT "$1" || bad "$DB_ERR"; }
@@ -314,28 +313,6 @@ fi
 # ---------------------------------------------------------------- Step 3: address and port
 step "Öffentliche Adresse und Port"
 ask FLEET_PUBLIC_URL "Öffentliche HTTPS-Adresse (leer = später)" "" valid_public_url "Der TLS-Reverse-Proxy ist extern und leitet an PUBLISHED_PORT weiter."
-# The pin base stations hold for the public certificate. Offered from what the address serves now, but only
-# when somebody is there to confirm it; without a terminal only an answer or the existing value counts.
-lookup FLEET_CERT_FINGERPRINT ''; FLEET_CERT_FINGERPRINT="$LV"
-if [ -n "$FLEET_PUBLIC_URL" ] && [ -z "$FLEET_CERT_FINGERPRINT" ] && interactive && [ "$DRY" = 0 ]; then
-  say "Lese das Zertifikat von $FLEET_PUBLIC_URL ..."
-  proposal="$(cert_fingerprint_of "$FLEET_PUBLIC_URL")"
-  if [ -n "$proposal" ]; then
-    printf '\nBasisstationen prüfen Fleet am Fingerabdruck dieses Zertifikats.\n'
-    while :; do
-      printf 'Fingerabdruck des Zertifikats (leer = später) [%s]: ' "$proposal"
-      IFS= read -r FLEET_CERT_FINGERPRINT || die "Eingabe abgebrochen"
-      FLEET_CERT_FINGERPRINT="${FLEET_CERT_FINGERPRINT:-$proposal}"
-      valid_fingerprint "$FLEET_CERT_FINGERPRINT" && break
-    done
-  else
-    warn "Von $FLEET_PUBLIC_URL war kein Zertifikat zu lesen (Reverse Proxy schon eingerichtet?)."
-  fi
-fi
-valid_fingerprint "$FLEET_CERT_FINGERPRINT" || die "ungültiger FLEET_CERT_FINGERPRINT"
-if [ -n "$FLEET_PUBLIC_URL" ] && [ -z "$FLEET_CERT_FINGERPRINT" ]; then
-  warn "Ohne Fingerabdruck des Zertifikats gibt es keine Registrierungsdateien für Basisstationen. Nachtragen: deploy/swarm/settings.sh (Adresse und Proxy)."
-fi
 # From Fleet's side every request over the published port comes from the ingress network: that subnet is the proxy
 # address. It is read from Docker, nobody has to look it up.
 lookup FLEET_UI_TRUSTED_PROXIES ''; FLEET_UI_TRUSTED_PROXIES="$LV"
@@ -508,7 +485,7 @@ trap 'rm -f -- "$tmp"' EXIT
 written=" "
 # What this script itself sets. The template keeps those that nobody has to fix before the first start as comments;
 # with a value they become a line.
-MANAGED=" FLEET_STACK FLEET_IMAGE_TAG FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET PUBLISHED_PORT FLEET_PUBLIC_URL FLEET_CERT_FINGERPRINT FLEET_UI_TRUSTED_PROXIES FLEET_WEBAUTHN_ORIGIN FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET "
+MANAGED=" FLEET_STACK FLEET_IMAGE_TAG FLEET_NODE_ID FLEET_TOTP_SECRET FLEET_ALERTS_SECRET PUBLISHED_PORT FLEET_PUBLIC_URL FLEET_UI_TRUSTED_PROXIES FLEET_WEBAUTHN_ORIGIN FLEET_WEBAUTHN_RP_ID FLEET_WEBAUTHN_RP_NAME FLEET_ALERT_SMTP_HOST FLEET_ALERT_SMTP_PORT FLEET_ALERT_SMTP_FROM FLEET_ALERT_SMTP_TO FLEET_ALERT_SMTP_TLS_MODE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD_SECRET "
 while IFS= read -r line; do
   case "$line" in
     '# '[A-Z]*=*)
@@ -527,12 +504,12 @@ while IFS= read -r line; do
   esac
 done <<< "$template" > "$tmp"
 if [ -n "$LEGACY_REF" ]; then printf 'FLEET_IMAGE_REF=%s\n' "$LEGACY_REF" >> "$tmp"; fi
-# Keys of the existing file that the template does not know stay.
+# Keys of the existing file that the template does not know stay, except the certificate pin Fleet no longer has.
 if [ "$HAVE_ENV" = 1 ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
     key="${line%%=*}"
-    case "$written" in *" $key "*) ;; *) [ "$key" = FLEET_IMAGE_REF ] || printf '%s\n' "$line" >> "$tmp" ;; esac
+    case "$written" in *" $key "*) ;; *) [ "$key" = FLEET_IMAGE_REF ] || [ "$key" = FLEET_CERT_FINGERPRINT ] || printf '%s\n' "$line" >> "$tmp" ;; esac
   done < "$ENV_FILE"
   cp -p -- "$ENV_FILE" "$ENV_FILE.bak"
 fi
@@ -719,8 +696,6 @@ else
 fi
 [ "$(docker node ls -q 2>/dev/null | wc -l)" -le 1 ] ||
   item ' ' "Weitere Swarm-Knoten: dort ebenfalls $firewall_command (Port und Regel gelten je Rechner)."
-if [ -n "$FLEET_CERT_FINGERPRINT" ] && [ -n "$FLEET_PUBLIC_URL" ]; then item x "Zertifikat-Fingerabdruck für die Basisstationen ist hinterlegt."
-else item ' ' "Zertifikat-Fingerabdruck eintragen, sobald der Proxy mit seinem Zertifikat antwortet (deploy/swarm/settings.sh); ohne ihn gibt es keine Registrierungsdateien."; fi
 if [ "$first_account_pending" = 0 ]; then item x "Es gibt ein Konto zum Anmelden."
 else item ' ' "Ersten Benutzer anlegen: $create_command"; fi
 if [ -n "$FLEET_ALERT_SMTP_HOST" ]; then item x "Alarm-Mail geht an $FLEET_ALERT_SMTP_TO (Mailserver-Anmeldung ändern: deploy/swarm/settings.sh --secret FLEET_ALERTS)."

@@ -8,20 +8,19 @@ address from the cloud or from a command (CLAUDE.md security principle 5: the
 agent is the security boundary).
 
 **Equally strict on both paths.** Every connection -- primary, fallback and the
-health probes alike -- goes through the very same pinned transport as before
-(`agent.transport`): ordinary certificate verification, always on, plus the
-path's *own* SHA-256 pin, checked before a single request byte is written. A
-fallback presenting any other certificate is never used and never sees a
-token; there is no weaker "emergency" mode.
+health probes alike -- goes through the very same transport (`agent.transport`): certificate
+verification for the path's own host name, always on. A fallback with a bad
+certificate is never used and never sees a token; there is no weaker
+"emergency" mode.
 
 **Switching rules (fixed, not configurable at runtime -- `FailoverPolicy`):**
 
-* A *path failure* is a connection, timeout or pin error, or a 502/503/504
+* A *path failure* is a connection, timeout or certificate error, or a 502/503/504
   answer. 401/403 and every other status are not path failures: a bad token is
   not a bad path.
 * `failure_threshold` (3) failures in a row on the active path -> switch to
   the other path, **but only after an immediate probe of it succeeds**
-  (`GET /healthz`, its own pin). Two dead paths never flap: the active one is
+  (`GET /healthz`). Two dead paths never flap: the active one is
   kept and tried again. After a failed switch probe the next one happens only
   after another full threshold of failures, not on every request.
 * The way back to the primary has a **hysteresis**: while on the fallback the
@@ -60,10 +59,8 @@ import httpx
 
 from agent.transport import (
     InvalidFleetAddress,
-    _build_ssl_context,
-    _PinnedTransport,
     build_client,
-    parse_certificate_fingerprint,
+    verified_transport,
 )
 from protocol.heartbeat import FleetPath, FleetPathReport, PathState
 from protocol.registration import AgentRegistrationFile
@@ -84,12 +81,10 @@ class PathRole(StrEnum):
 
 @dataclass(frozen=True)
 class PathConfig:
-    """One fleet address and the pin of the certificate it must present.
-    `ca_file` is for tests only (a throwaway CA), exactly as in
+    """One fleet address. `ca_file` is for tests only (a throwaway CA), exactly as in
     `agent.transport.build_client`."""
 
     address: str
-    certificate_fingerprint: str
     ca_file: Path | str | None = None
 
 
@@ -107,13 +102,12 @@ Probe = Callable[[PathConfig], bool]
 
 
 def _http_probe(path: PathConfig, timeout: float) -> bool:
-    """`GET /healthz` over the path's own pinned client -- the same
+    """`GET /healthz` over the path's own client -- the same
     verification as any other request, never relaxed for a probe."""
 
     try:
         with build_client(
             path.address,
-            path.certificate_fingerprint,
             ca_file=path.ca_file,
             timeout=timeout,
         ) as client:
@@ -133,7 +127,6 @@ def _validate(path: PathConfig) -> tuple[str, str]:
             f"fleet address must be an https:// URL, got {path.address!r} -- see "
             "docs/specification.md sections 3 and 4."
         )
-    parse_certificate_fingerprint(path.certificate_fingerprint)
     return parts.hostname.lower(), parts.path.rstrip("/")
 
 
@@ -193,13 +186,8 @@ class FleetConnection:
     ) -> FleetConnection:
         fallback = None
         if config.fallback_fleet_address is not None:
-            assert config.fallback_certificate_fingerprint is not None  # model validator
-            fallback = PathConfig(
-                config.fallback_fleet_address,
-                config.fallback_certificate_fingerprint,
-                ca_file=ca_file,
-            )
-        primary = PathConfig(config.fleet_address, config.certificate_fingerprint, ca_file=ca_file)
+            fallback = PathConfig(config.fallback_fleet_address, ca_file=ca_file)
+        primary = PathConfig(config.fleet_address, ca_file=ca_file)
         return cls(primary, fallback, policy=policy)
 
     # -- state ---------------------------------------------------------------
@@ -364,20 +352,17 @@ class FleetConnection:
 
 
 class _FailoverTransport(httpx.BaseTransport):
-    """One pinned transport per configured path (each with its own pin),
-    chosen per request by the shared `FleetConnection` state. Outcomes are
-    reported back so the state machine counts failures."""
+    """One verifying transport per configured path, chosen per request by the
+    shared `FleetConnection` state. Outcomes are reported back so
+    the state machine counts failures."""
 
     def __init__(self, connection: FleetConnection) -> None:
         self._connection = connection
-        self._transports: dict[PathRole, _PinnedTransport] = {}
+        self._transports: dict[PathRole, httpx.HTTPTransport] = {}
         for role in PathRole:
             path = connection.path(role)
             if path is not None:
-                self._transports[role] = _PinnedTransport(
-                    _build_ssl_context(path.ca_file),
-                    parse_certificate_fingerprint(path.certificate_fingerprint),
-                )
+                self._transports[role] = verified_transport(path.ca_file)
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         role = self._connection.active

@@ -61,8 +61,10 @@ if [ -z "$bound" ]; then
   echo "NCM + Konsole" >"$GADGET/configs/c.1/strings/0x409/configuration"
   echo 250 >"$GADGET/configs/c.1/MaxPower"
   mkdir -p "$GADGET/functions/ncm.$IFACE" "$GADGET/functions/acm.$IFACE"
-  # Only writable before the function is bound to a UDC (below).
-  echo "$IFACE" >"$GADGET/functions/ncm.$IFACE/ifname"
+  # Only writable before the function is bound to a UDC (below). The kernel takes a
+  # template with exactly one %d and refuses a plain name (EINVAL); the only interface
+  # of this template gets 0, which is $IFACE.
+  echo "${IFACE%0}%d" >"$GADGET/functions/ncm.$IFACE/ifname"
   for function in "ncm.$IFACE" "acm.$IFACE"; do
     if [ ! -e "$GADGET/configs/c.1/$function" ]; then
       ln -s "$GADGET/functions/$function" "$GADGET/configs/c.1/$function"

@@ -295,6 +295,8 @@ fi
 install -d -m 0755 "$(root_path /etc/udev/rules.d)"
 install -m 0644 "$COMMON_DIR/udev/99-zigbee-stick.rules" \
   "$(root_path /etc/udev/rules.d)/99-zigbee-stick.rules"
+install -m 0644 "$COMMON_DIR/udev/98-thermoctl-leds.rules" \
+  "$(root_path /etc/udev/rules.d)/98-thermoctl-leds.rules"
 
 install -d -m 0755 "$(root_path /etc/apt/apt.conf.d)"
 install -m 0644 "$COMMON_DIR/unattended-upgrades/50unattended-upgrades" \
@@ -331,16 +333,18 @@ if [ -z "$ROOT" ] && command -v systemd-tmpfiles >/dev/null 2>&1 && [ "$SKIP_APT
     "$(root_path /etc/tmpfiles.d)/thermoctl-restore-mover.conf"
 fi
 
-# The watchdog's service user (sim finding F40), declared via sysusers.d.
+# The service users of the watchdog (sim finding F40) and the status LEDs.
 install -d -m 0755 "$(root_path /etc/sysusers.d)"
-install -m 0644 "$COMMON_DIR/sysusers.d/thermoctl-watchdog.conf" \
-  "$(root_path /etc/sysusers.d)/thermoctl-watchdog.conf"
+for account in thermoctl-watchdog thermoctl-leds; do
+  install -m 0644 "$COMMON_DIR/sysusers.d/$account.conf" "$(root_path /etc/sysusers.d)/$account.conf"
+done
 # Create it now (idempotent), not only at the next boot -- same reasoning
 # as the tmpfiles call above. Needs root; under a dry run the file above
 # is the whole result.
 if [ "$(id -u)" -eq 0 ] && [ "$SKIP_APT" -eq 0 ] && command -v systemd-sysusers >/dev/null 2>&1; then
   if [ -z "$ROOT" ]; then
-    systemd-sysusers "$(root_path /etc/sysusers.d)/thermoctl-watchdog.conf"
+    systemd-sysusers "$(root_path /etc/sysusers.d)/thermoctl-watchdog.conf" \
+      "$(root_path /etc/sysusers.d)/thermoctl-leds.conf"
   else
     # No file argument under --root: systemd-sysusers resolves paths inside
     # the root itself, so root_path here could double the prefix. It reads
@@ -379,6 +383,11 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
   enable_unit sysinit.target.wants thermoctl-firewall.service \
     /etc/systemd/system/thermoctl-firewall.service
   mask_unit nftables.service
+
+  # pi-gen's export step enables the first-boot user wizard after this stage. Without a
+  # preset user it waits on tty8 for ever, and a screen plus keyboard would be enough to
+  # create a login that bypasses the technician access. A mask outlives that `enable`.
+  mask_unit userconfig.service
 
   install -m 0755 "$TECH_DIR/thermoctl-usb-gadget.sh" "$BIN_DIR/thermoctl-usb-gadget"
   install -m 0644 "$TECH_DIR/thermoctl-usb-gadget.service" "$UNIT_DIR/"
@@ -422,6 +431,8 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
   chmod 0644 "$(root_path /etc/ssh/thermoctl-principals)/techniker"
   install -m 0644 "$TECH_DIR/sysusers-technician.conf" \
     "$(root_path /etc/sysusers.d)/thermoctl-technician.conf"
+  install -m 0644 "$TECH_DIR/tmpfiles-technician.conf" \
+    "$(root_path /etc/tmpfiles.d)/thermoctl-technician.conf"
 
   # Per-device emergency key (board question EA358503): the flash tool puts
   # its hash on the boot partition, this unit sets it once as the techniker
@@ -500,6 +511,16 @@ SHELL_SRC="$COMMON_DIR/shell"
 install -m 0644 "$SHELL_SRC/thermoctl-shell.socket" "$UNIT_DIR/thermoctl-shell.socket"
 install -m 0644 "$SHELL_SRC/thermoctl-shell@.service" "$UNIT_DIR/thermoctl-shell@.service"
 enable_unit sockets.target.wants thermoctl-shell.socket /etc/systemd/system/thermoctl-shell.socket
+
+# First boot (card E66885D2): load the shipped container images, then register
+# with Fleet. Both do nothing on later boots.
+for first_boot in preload register; do
+  install -m 0644 "$COMMON_DIR/thermoctl/thermoctl-$first_boot.service" "$UNIT_DIR/"
+  enable_unit multi-user.target.wants "thermoctl-$first_boot.service" \
+    "/etc/systemd/system/thermoctl-$first_boot.service"
+done
+install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-preload.sh" "$BIN_DIR/thermoctl-preload"
+install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-register.py" "$BIN_DIR/thermoctl-register"
 install -m 0755 "$SHELL_SRC/thermoctl-shell-run" "$BIN_DIR/thermoctl-shell-run"
 install -m 0755 "$SHELL_SRC/thermoctl-shell-hilfe" "$BIN_DIR/thermoctl-shell-hilfe"
 install -d -m 0755 "$(root_path /etc/sudoers.d)"

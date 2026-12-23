@@ -28,10 +28,10 @@
     <button type="button" class="button small copy-button" data-copy="{{ registration_file_json }}" aria-label="Inhalt der Datei kopieren">Kopieren</button>
     {% else %}
     <div class="notice error" role="alert">{{ icons.icon("alert") }}<div>
-        <b>Adresse oder Zertifikats-Fingerabdruck dieses Servers fehlen.</b>
+        <b>Die öffentliche Adresse dieses Servers fehlt.</b>
         <p>Deshalb kann die Datei hier nicht fertig angezeigt werden.
-        {% if "settings.manage" in ui_session.permissions %}Tragen Sie beides unter
-        <a class="inline-link" href="/ui/settings#settings-1">Einstellungen → Adresse und Proxy</a> ein{% else %}Bitten Sie eine Person mit Zugriff auf die Einstellungen, beides unter
+        {% if "settings.manage" in ui_session.permissions %}Tragen Sie sie unter
+        <a class="inline-link" href="/ui/settings#settings-1">Einstellungen → Adresse und Proxy</a> ein{% else %}Bitten Sie eine Person mit Zugriff auf die Einstellungen, sie unter
         Einstellungen → Adresse und Proxy einzutragen{% endif %} und
         <a class="inline-link" href="/ui/inventory/devices/{{ device_id | urlpath }}/prepare">erzeugen Sie danach einen neuen Code</a>.</p>
     </div></div>
@@ -41,9 +41,9 @@
 <section class="panel" aria-labelledby="next-heading">
     <h2 id="next-heading">So geht es weiter</h2>
     <ol class="steps">
-        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: Das Flash-Werkzeug auf Ihrem Arbeitsrechner fragt Adresse, Fingerabdruck und Registrierungscode ab. Wie das geht und wie die Datei auf eine schon laufende Basisstation kommt, steht in der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#registrierungsdatei-auf-die-basisstation-bringen" rel="noopener">Anleitung „Registrierungsdatei auf die Basisstation bringen“</a>.</p></div></li>
+        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: Das Flash-Werkzeug auf Ihrem Arbeitsrechner fragt Adresse und Registrierungscode ab. Wie das geht und wie die Datei auf eine schon laufende Basisstation kommt, steht in der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#registrierungsdatei-auf-die-basisstation-bringen" rel="noopener">Anleitung „Registrierungsdatei auf die Basisstation bringen“</a>.</p></div></li>
         <li class="step"><div><h3>Basisstation einschalten</h3><p>Mit Strom und Netzwerkkabel (oder dem im Flash-Werkzeug eingetragenen WLAN) verbinden. Sie meldet sich bei Fleet und erzeugt dabei einen Bestätigungscode.</p></div></li>
-        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code lesen Sie an der Basisstation ab: Bildschirm und Tastatur anschließen, im Konsolenmenü „View logs“ (Punkt 5) und dann Punkt 1 wählen. Die LEDs zeigen ihn nicht.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
+        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code lesen Sie an der Basisstation ab: per USB-C-Kabel am Computer (oder mit Bildschirm und Tastatur), im Konsolenmenü „View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4) wählen. Die LEDs zeigen ihn nicht.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
     </ol>
 </section>
 
