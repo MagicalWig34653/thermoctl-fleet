@@ -611,7 +611,7 @@ class Journey:
             "from sqlalchemy import text",
             "with s.session() as c:",
             "    print(c.execute(text('select count(*) from alarms where cleared_at is null '",
-            "                         'and kind = :kind'), {'kind': 'absence'}).scalar())",
+            "                         'and kind = :kind'), {'kind': 'not_reporting'}).scalar())",
         ))))  # fmt: skip
 
     def reboot_without_network(self, _landlord: Landlord) -> None:
