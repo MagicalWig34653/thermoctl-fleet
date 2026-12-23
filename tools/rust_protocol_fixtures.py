@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 OUTPUT = ROOT / "rust" / "fixtures" / "protocol"
-# Removed from the product (owner decision), so deliberately not ported.
-SKIPPED_MODULES = {"__init__", "certificate_fingerprint"}
-PIN_FIELDS = ("certificate_fingerprint", "fallback_certificate_fingerprint")
+SKIPPED_MODULES = {"__init__"}
+# Files written before 2026-12-23 still carry these; both sides ignore them.
+OLD_PIN_FIELDS = ("certificate_fingerprint", "fallback_certificate_fingerprint")
 
 HEX32 = "0123456789abcdef" * 2
 DIGEST = "sha256:" + "ab" * 32
@@ -62,7 +62,7 @@ HEARTBEAT = {
     "apartment": "house1-a01",
     "sent_at": WHEN,
     "agent": "1.0.0",
-    "protocol_version": 17,
+    "protocol_version": 18,
     "thermoctl": THERMOCTL,
     "control": CONTROL,
     "devices": DEVICES,
@@ -85,7 +85,7 @@ BASES: dict[str, dict[str, Any]] = {
         "id": "c1",
         "command": "fetch_logs",
         "expires_at": WHEN,
-        "protocol_version": 17,
+        "protocol_version": 18,
     },
     "commands.CommandResult": {"id": "c1", "successful": True, "duration_s": 1.5},
     "commands.LogExcerpt": {
@@ -527,8 +527,6 @@ def sweep(key: str, model: type[BaseModel]) -> dict[str, Any]:
     cases: dict[str, Any] = {"base": base, "not_an_object": [base], "null": None}
     cases["unknown_field"] = {**base, "unknown_field": "x"}
     for name, field in model.model_fields.items():
-        if name in PIN_FIELDS:
-            continue  # covered by the ignored_* cases
         cases[f"{name} missing"] = {k: v for k, v in base.items() if k != name}
         leaves = leaf_types(field.annotation)
         values = list(COMMON)
@@ -627,24 +625,13 @@ def compact(value: Any) -> Any:
     return value
 
 
-def run(key: str, model: type[BaseModel], data: Any) -> tuple[bool, Any]:
-    pinned = data
-    if key == "registration.AgentRegistrationFile" and isinstance(data, dict):
-        # Rust drops certificate pinning, so the pins pydantic still demands are
-        # supplied here and removed from its dump.
-        pinned = {**data, PIN_FIELDS[0]: "synthetic"}
-        if data.get("fallback_fleet_address") is not None:
-            pinned[PIN_FIELDS[1]] = "synthetic"
+def run(model: type[BaseModel], data: Any) -> tuple[bool, Any]:
     try:
         # Through JSON text, because that is how every document arrives.
-        instance = model.model_validate(json.loads(json.dumps(pinned)))
+        instance = model.model_validate(json.loads(json.dumps(data)))
     except ValidationError:
         return False, None
-    dumped = json.loads(instance.model_dump_json())
-    if key == "registration.AgentRegistrationFile":
-        for field in PIN_FIELDS:
-            dumped.pop(field)
-    return True, dumped
+    return True, json.loads(instance.model_dump_json())
 
 
 def model_section(key: str, model: type[BaseModel], extra: dict[str, Any]) -> dict[str, Any]:
@@ -654,12 +641,9 @@ def model_section(key: str, model: type[BaseModel], extra: dict[str, Any]) -> di
     if key == "registration.AgentRegistrationFile":
         base = BASES[key]
         for label, value in {"old_pins": "sha256:" + "a" * 64, "odd_pins": 5, "null": None}.items():
-            inputs[f"ignored_{label}"] = {**base, **dict.fromkeys(PIN_FIELDS, value)}
+            inputs[f"ignored_{label}"] = {**base, **dict.fromkeys(OLD_PIN_FIELDS, value)}
     for name, data in inputs.items():
-        if key == "registration.AgentRegistrationFile" and name.startswith("ignored_"):
-            ok, dumped = run(key, model, {k: v for k, v in data.items() if k not in PIN_FIELDS})
-        else:
-            ok, dumped = run(key, model, expand(data))
+        ok, dumped = run(model, expand(data))
         if not ok:
             rejected.append({"name": name, "input": data})
         elif dumped == expand(data) and json.dumps(dumped, sort_keys=True) == json.dumps(

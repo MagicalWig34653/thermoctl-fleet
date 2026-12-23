@@ -25,13 +25,8 @@ from fleet.alarms import (
 from fleet.data_retention import FAULT_RETENTION_DAYS, HEARTBEAT_RETENTION_DAYS
 from fleet.storage import BERLIN, Storage
 from fleet.totp_crypto import TOTP_KEY_ENV, decrypt_secret, encrypt_secret, load_totp_key
-from protocol.certificate_fingerprint import (
-    InvalidCertificateFingerprint,
-    parse_certificate_fingerprint,
-)
 
 PUBLIC_URL = "FLEET_PUBLIC_URL"
-CERT_FINGERPRINT = "FLEET_CERT_FINGERPRINT"
 TRUSTED_PROXIES = "FLEET_UI_TRUSTED_PROXIES"
 WEBAUTHN_ORIGIN = "FLEET_WEBAUTHN_ORIGIN"
 WEBAUTHN_RP_ID = "FLEET_WEBAUTHN_RP_ID"
@@ -92,11 +87,6 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
                 TRUSTED_PROXIES,
                 "Vertrauenswürdige Proxys",
                 help="IP-Adressen oder Netzbereiche, durch Kommas getrennt.",
-            ),
-            Field(
-                CERT_FINGERPRINT,
-                "Zertifikats-Fingerabdruck",
-                help="Für neue Geräte. SHA-256 im Format sha256:… aus der Zertifikatsverwaltung.",
             ),
         ),
     ),
@@ -355,12 +345,6 @@ def valid_field(field: Field, value: str) -> bool:
                 )
             except ValueError:
                 return False
-        case "FLEET_CERT_FINGERPRINT":
-            try:
-                parse_certificate_fingerprint(value)
-            except InvalidCertificateFingerprint:
-                return False
-            return True
         case "FLEET_ALERT_SMTP_PORT":
             return value.isascii() and value.isdigit() and 1 <= int(value) <= 65535
         case "FLEET_ALERT_SMTP_TLS_MODE":

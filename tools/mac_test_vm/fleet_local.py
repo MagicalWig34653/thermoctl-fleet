@@ -47,14 +47,13 @@ class LocalFleetTls:
     cert_pem: bytes
     key_pem: bytes
     ca_pem: bytes
-    fingerprint: str
 
 
 def generate_self_signed_cert(common_name: str = "host.lima.internal") -> LocalFleetTls:
     """A throwaway CA + leaf pair (`tools.test_tls`), valid for a year. A real CA, not a
     bare self-signed leaf: `tools/mac-test-vm` installs the CA into the VM's trust store
     (`update-ca-certificates`) before registering, because `agent.transport` never relaxes
-    ordinary certificate verification -- the fingerprint pin is a second check on top."""
+    certificate verification."""
 
     bundle = generate_ca_and_leaf(
         [common_name, "127.0.0.1", "localhost"],
@@ -64,36 +63,30 @@ def generate_self_signed_cert(common_name: str = "host.lima.internal") -> LocalF
         cert_pem=bundle.cert_pem,
         key_pem=bundle.key_pem,
         ca_pem=bundle.ca_pem,
-        fingerprint=bundle.fingerprint,
     )
 
 
 def ensure_tls_materials(state_dir: Path) -> LocalFleetTls:
     """Reuses a previously generated certificate from `state_dir` if one
-    is already there (so the fingerprint `enroll` prints does not change
-    on every single invocation -- a human has to compare it once, by eye,
-    against what the VM's `agent-registration.json` holds), otherwise
+    is already there (the VM's trust store holds its CA), otherwise
     generates and persists a fresh one."""
 
     state_dir.mkdir(parents=True, exist_ok=True)
     cert_file = state_dir / "fleet-cert.pem"
     key_file = state_dir / "fleet-key.pem"
     ca_file = state_dir / "fleet-ca.pem"
-    fingerprint_file = state_dir / "fleet-cert.fingerprint"
-    all_exist = all(path.is_file() for path in (cert_file, key_file, ca_file, fingerprint_file))
+    all_exist = all(path.is_file() for path in (cert_file, key_file, ca_file))
     if all_exist:
         return LocalFleetTls(
             cert_pem=cert_file.read_bytes(),
             key_pem=key_file.read_bytes(),
             ca_pem=ca_file.read_bytes(),
-            fingerprint=fingerprint_file.read_text(encoding="utf-8").strip(),
         )
     tls = generate_self_signed_cert()
     cert_file.write_bytes(tls.cert_pem)
     key_file.write_bytes(tls.key_pem)
     key_file.chmod(0o600)
     ca_file.write_bytes(tls.ca_pem)
-    fingerprint_file.write_text(tls.fingerprint + "\n", encoding="utf-8")
     return tls
 
 
@@ -188,16 +181,14 @@ def write_registration_file(
     output_path: Path,
     *,
     fleet_address: str,
-    certificate_fingerprint: str,
     registration_code: str,
 ) -> None:
-    """Writes exactly the three fields `AgentRegistrationFile` validates
+    """Writes exactly the fields `AgentRegistrationFile` validates
     -- `tools/mac-test-vm` is responsible for getting this file into the
     VM afterward (it has no SSH/SCP access of its own from this module)."""
 
     registration = AgentRegistrationFile(
         fleet_address=fleet_address,
-        certificate_fingerprint=certificate_fingerprint,
         registration_code=registration_code,
     )
     output_path.write_text(registration.model_dump_json(indent=2) + "\n", encoding="utf-8")
@@ -207,9 +198,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     import os
 
     state_dir = Path(args.state_dir)
-    tls = ensure_tls_materials(state_dir)
+    ensure_tls_materials(state_dir)
     database_url = ensure_database(state_dir / "fleet.db")
-    print(f"tools/mac_test_vm: certificate fingerprint: {tls.fingerprint}")  # noqa: T201
     print(f"tools/mac_test_vm: database: {database_url}")  # noqa: T201
 
     cert_file = state_dir / "fleet-cert.pem"
@@ -254,7 +244,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 def _cmd_enroll(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir)
-    tls = ensure_tls_materials(state_dir)
+    ensure_tls_materials(state_dir)
     database_url = ensure_database(state_dir / "fleet.db")
     try:
         code = ensure_test_apartment_and_device(database_url)
@@ -271,7 +261,6 @@ def _cmd_enroll(args: argparse.Namespace) -> int:
     write_registration_file(
         output_path,
         fleet_address=args.fleet_address,
-        certificate_fingerprint=tls.fingerprint,
         registration_code=code,
     )
     print(  # noqa: T201
@@ -280,7 +269,6 @@ def _cmd_enroll(args: argparse.Namespace) -> int:
                 "apartment_id": TEST_APARTMENT_ID,
                 "device_id": TEST_DEVICE_ID,
                 "fleet_address": args.fleet_address,
-                "certificate_fingerprint": tls.fingerprint,
                 "registration_file": str(output_path),
             },
             indent=2,

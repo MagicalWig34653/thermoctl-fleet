@@ -306,23 +306,9 @@ def test_http_client_plain_without_tls_options(tmp_path: Path):
     assert client.trust_env is False
 
 
-def test_ca_file_without_pin_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
-    with pytest.raises(ValueError, match="--pinned-fingerprint"):
-        sim_agent.build_http_client(_args(tmp_path, "--ca-file", str(tmp_path / "ca.pem")))
-    tok = tmp_path / "tok"
-    tok.write_text(TOKEN)
-    rc = sim_agent.main(
-        ["--apartment", "a", "--fleet", "https://host.lima.internal:8243",
-         "--token-file", str(tok), "--state-dir", str(tmp_path),
-         "--ca-file", str(tmp_path / "ca.pem")]
-    )  # fmt: skip
-    # host.lima.internal is not allowed unless SIM_ALLOWED_HOSTS names it: refused first.
-    assert rc == 2 and "refused" in capsys.readouterr().err
-
-
-def test_pinned_client_checks_the_fingerprint_and_the_ca(tmp_path: Path, monkeypatch):
-    """The VM sim agent uses the real agent's pinned client: right pin works, wrong pin and a
-    CA nobody trusts both fail (verification is never relaxed)."""
+def test_https_client_checks_the_issuer(tmp_path: Path, monkeypatch):
+    """The VM sim agent uses the real agent's client: a certificate of a CA nobody
+    trusts fails (verification is never relaxed)."""
     import http.server
     import ssl
     import threading
@@ -358,24 +344,10 @@ def test_pinned_client_checks_the_fingerprint_and_the_ca(tmp_path: Path, monkeyp
     try:
         fleet = f"https://{COMMON_NAME}:{port}"
         base = ["--apartment", "a", "--fleet", fleet, "--token-file", "t", "--state-dir", "s"]
-        good = sim_agent.parse_args(
-            [
-                *base,
-                "--ca-file",
-                str(material.ca_file),
-                "--pinned-fingerprint",
-                material.fingerprint,
-            ]
-        )
+        good = sim_agent.parse_args([*base, "--ca-file", str(material.ca_file)])
         with sim_agent.build_http_client(good) as client:
             assert client.get("/").status_code == 204
-        wrong = sim_agent.parse_args(
-            [*base, "--ca-file", str(material.ca_file),
-             "--pinned-fingerprint", "sha256:" + "0" * 64]
-        )  # fmt: skip
-        with sim_agent.build_http_client(wrong) as client, pytest.raises(httpx.TransportError):
-            client.get("/")
-        no_ca = sim_agent.parse_args([*base, "--pinned-fingerprint", material.fingerprint])
+        no_ca = sim_agent.parse_args(base)
         with sim_agent.build_http_client(no_ca) as client, pytest.raises(httpx.TransportError):
             client.get("/")
     finally:

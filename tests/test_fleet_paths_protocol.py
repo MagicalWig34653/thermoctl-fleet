@@ -18,14 +18,10 @@ from protocol.heartbeat import (
 from protocol.registration import AgentRegistrationFile
 from protocol.version import PROTOCOL_VERSION
 
-PIN_A = "sha256:" + "ab" * 32
-PIN_B = "sha256:" + "cd" * 32
-
 
 def _file(**overrides: object) -> AgentRegistrationFile:
     values: dict[str, object] = {
         "fleet_address": "https://fleet.example.org",
-        "certificate_fingerprint": PIN_A,
         "registration_code": "code",
     }
     values.update(overrides)
@@ -35,37 +31,31 @@ def _file(**overrides: object) -> AgentRegistrationFile:
 def test_registration_file_without_fallback_is_unchanged() -> None:
     parsed = _file()
     assert parsed.fallback_fleet_address is None
-    assert parsed.fallback_certificate_fingerprint is None
 
 
-def test_registration_file_accepts_a_complete_fallback_on_another_host() -> None:
+def test_registration_file_accepts_a_fallback_on_another_host() -> None:
     parsed = _file(
         fallback_fleet_address="https://fleet.example.net:8443",
-        fallback_certificate_fingerprint=PIN_B,
     )
     assert parsed.fallback_fleet_address == "https://fleet.example.net:8443"
-    assert parsed.fallback_certificate_fingerprint == PIN_B
 
 
 def test_registration_file_roundtrips_through_json() -> None:
     original = _file(
         fallback_fleet_address="https://fleet.example.net",
-        fallback_certificate_fingerprint=PIN_B,
     )
     assert AgentRegistrationFile.model_validate_json(original.model_dump_json()) == original
 
 
-def test_fallback_address_without_its_own_pin_is_refused() -> None:
-    """Equally strict on both paths: no pin, no fallback -- there is no
-    "reuse the primary's pin" shortcut."""
+def test_an_older_file_with_fingerprints_still_loads() -> None:
+    """An updated agent reads the file its card was written with."""
 
-    with pytest.raises(ValidationError):
-        _file(fallback_fleet_address="https://fleet.example.net")
-
-
-def test_fallback_pin_without_an_address_is_refused() -> None:
-    with pytest.raises(ValidationError):
-        _file(fallback_certificate_fingerprint=PIN_B)
+    parsed = _file(
+        certificate_fingerprint="sha256:" + "ab" * 32,
+        fallback_fleet_address="https://fleet.example.net",
+        fallback_certificate_fingerprint="sha256:" + "cd" * 32,
+    )
+    assert "fingerprint" not in parsed.model_dump_json()
 
 
 @pytest.mark.parametrize(
@@ -79,7 +69,7 @@ def test_fallback_pin_without_an_address_is_refused() -> None:
 )
 def test_fallback_must_be_a_real_https_address(address: str) -> None:
     with pytest.raises(ValidationError):
-        _file(fallback_fleet_address=address, fallback_certificate_fingerprint=PIN_B)
+        _file(fallback_fleet_address=address)
 
 
 @pytest.mark.parametrize(
@@ -92,7 +82,7 @@ def test_fallback_must_be_a_real_https_address(address: str) -> None:
 )
 def test_fallback_on_the_primary_host_is_refused(address: str) -> None:
     with pytest.raises(ValidationError):
-        _file(fallback_fleet_address=address, fallback_certificate_fingerprint=PIN_B)
+        _file(fallback_fleet_address=address)
 
 
 def test_fallback_path_prefix_must_match_the_primary_one() -> None:
@@ -102,12 +92,10 @@ def test_fallback_path_prefix_must_match_the_primary_one() -> None:
         _file(
             fleet_address="https://fleet.example.org/api",
             fallback_fleet_address="https://fleet.example.net/other",
-            fallback_certificate_fingerprint=PIN_B,
         )
     parsed = _file(
         fleet_address="https://fleet.example.org/api",
         fallback_fleet_address="https://fleet.example.net/api/",
-        fallback_certificate_fingerprint=PIN_B,
     )
     assert parsed.fallback_fleet_address is not None
 

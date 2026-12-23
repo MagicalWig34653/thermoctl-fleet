@@ -597,6 +597,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fleet-leds"
+version = "0.1.0"
+
+[[package]]
 name = "fleet-protocol"
 version = "0.1.0"
 dependencies = [
@@ -606,6 +610,20 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
 ]
+
+[[package]]
+name = "fleet-restore-mover"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "fleet-watchdog"
+version = "0.1.0"
 
 [[package]]
 name = "fluent"

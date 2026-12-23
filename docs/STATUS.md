@@ -1,15 +1,51 @@
 # Status
 
+## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
+
+`tools/cm5_e2e/journey.py` spielt den Weg des Vermieters mit dem Abbild gegen ein Fleet mit Test-Zertifikat: anlegen,
+schreiben, bestätigen, Lebenszeichen, thermoctl einrichten, Zertifikat, Wartungsbefehle, Ausfall, Neustart ohne Netz,
+neu schreiben. Gefunden und behoben: (a) Der Agent-Container startete ohne `run` und meldete sich nie
+(`image/common/agent-compose.yml`), (b) die Konsole zeigte den Einmal-Code für thermoctls Ersteinrichtung nirgends
+(jetzt „View logs“ 5, Neustart unter „Restart services“ 5), (c) Stromausfall während der Anmeldung: Schlüssel und
+Token liegen auf der Platte, bevor der Code gelöscht wird, (d) Sicherung und Diagnosepaket gingen nicht, weil dem Agent
+die Wohnungskennung fehlte (jetzt aus dem Token), (e) der Protokollabruf lieferte null Zeilen (thermoctl schreibt nun
+Text statt JSON), (f) das Flash-Werkzeug nahm nur einen Sicherungsschlüssel an, der Agent verlangt zwei, (g) ein neu
+beschriebenes Gerät kam nicht zurück (409 wegen des alten Sicherungsschlüssels; „Vorbereiten“ mit bestätigtem
+Zurücksetzen löscht ihn jetzt). Container-Updates lehnt das Gateway weiter ab
+(Entscheidung 28.09.). Kein Deploy.
+
+## 2026-12-23: Zertifikats-Pinning entfernt, Rest der Gateway-Liste (Karten CC44B661, E66885D2)
+
+Der Agent prüft das Zertifikat des Fleet-Servers auf Aussteller, Name und Gültigkeit; Fingerabdrücke gibt es
+nirgends mehr (`PROTOCOL_VERSION` 18, `docs/entscheidungen.md`). Beleg mit demselben Server, Zertifikat erneuert mit
+neuem Schlüssel: alter Agent `CertificateFingerprintMismatch`, neuer Agent HTTP 204
+(`tests/test_agent_transport.py`, dort auch abgelaufen, noch nicht gültig, falscher Name, fremder Aussteller).
+Abbild: Benutzer `thermoctl-leds` samt Schreibrecht auf die zwei LEDs, `/home/techniker` wird angelegt. Offen: Die
+LED-Overlays aus Abschnitt 23.1 stehen nicht in `config.txt`. Kein Deploy.
+
+## 2026-12-23: Das Pi-Abbild meldet sich beim ersten Start selbst bei Fleet an (Karte E66885D2)
+
+Agent- und thermoctl-Container liegen im Abbild; `thermoctl-register` liest die Datei aus „Basisstation
+vorbereiten“, meldet an, wartet ohne Netz weiter und löscht den Code danach. Den Prüfcode zeigt die USB-C-Konsole
+(„View logs“, „Fleet registration“). Offen: das x86-Abbild bringt die Container noch nicht mit (dort bliebe die
+Anmeldung in der Wiederholung); der Bestätigungsschritt in Fleet bleibt. Kein Deploy.
+
+## 2026-12-23: Ersteinrichtung des CM5 in VMs durchgespielt (Karte 81B11645)
+
+`tools/cm5_e2e/` flasht das veröffentlichte Abbild in einer VM, startet es mit dem Pi-Kernel und prüft USB-Gadget,
+DHCP, SSH, Konsole und Fleet-Meldung. Funde in v0.5.0, im Abbild behoben: (a) kein USB-Gadget, weil der Kernel den
+festen NCM-Namen ablehnt (Ursache des 13.12.), (b) der erste Start wartet auf den Benutzer-Assistenten von pi-gen,
+(c) Raspberry-Pi-Banner bei SSH. Die Anleitung hat dafür Schritt 6c; ein neues Release fehlt noch. Aus der Liste
+unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. Was nur echte Hardware zeigt:
+`tools/cm5_e2e/README.md`. Kein Deploy.
+Lauf mit dem Abbild aus `image.yml`-Lauf 51353024300 (Branch, 683e2ca): alle Prüfungen PASS, nur die fehlenden
+Container als bekannte Lücke; Flashen, Start, Gadget, SSH, Konsole, Fleet-Meldung.
+
 ## 2026-12-23: Rust-Portierung begonnen: gemeinsame Typen (Karte D17F92A0)
 
 `rust/crates/protocol` bildet `protocol/` ohne Zertifikats-Pins nach, geprüft gegen Fixtures aus den
 pydantic-Modellen; eigener CI-Lauf `.github/workflows/rust.yml`. Server, Agent, Watchdog und die übrigen Crates
 sind erst geplant. Python und Go bleiben produktiv. Kein Deploy, kein Image.
-
-## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
-
-Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
-(`docs/entscheidungen.md`). Kein Deploy.
 
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
@@ -14370,3 +14406,24 @@ Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.
   statt Log; Signierdienst-Hinweis ohne Variablennamen (Schritte in `docs/BETRIEB.md`).
 - Nachtrag aus der Abnahme: auch Sicherung, unerwarteter Fehler, abgelehnter und
   abgelaufener Auftrag stehen in Alltagssprache; Rohtexte bleiben auf der Basisstation.
+
+## Rust port stage 4: watchdog, status LEDs, restore mover
+
+`rust/crates/{watchdog,leds,restore-mover}` port the three Go programs. Go stays in
+production; nothing is built into an image or deployed. `rust/check_go_parity.sh` compares both
+on generated directories (3504 cases, no difference on x86_64; not run on aarch64, not part
+of CI).
+
+Behaviour of the Go programs ported unchanged, to be decided before the Rust programs replace
+them:
+
+- Restore mover: killed after the first staged file is removed, the next run reports "a file
+  named in the manifest is missing from staging" although the data is in place; killed after
+  the manifest is removed, no success is ever reported.
+- Restore mover: the status directory and the journal directory are not synced after the
+  rename, so a power loss can lose the journal while the live files are already renamed.
+- Restore mover: a destination directory that cannot be written (read-only, full disk) is
+  reported as "staging directory is unsafe".
+- Restore mover: a `-zigbee2mqtt-dir` with a trailing slash can never resume.
+- Watchdog: deadlines use the wall clock; a report from the future counts as fresh.
+- Watchdog: the eSIM lines of the state file are read, no fallback acts on them.

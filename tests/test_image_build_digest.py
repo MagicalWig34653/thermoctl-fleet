@@ -79,6 +79,9 @@ def test_pi_stage_forwards_digest_to_install_sh(tmp_path: Path, from_file: bool)
         (files / "usr-local-bin" / name).write_text("")
     if from_file:
         (files / "agent-digest").write_text(GOOD + "\n")
+    (files / "images").mkdir()
+    for name in ("thermoctl-agent", "thermoctl"):
+        (files / "images" / f"{name}.tar").write_text(name)
     rootfs = tmp_path / "rootfs"
     rootfs.mkdir()
     recorded = tmp_path / "chroot-stdin"
@@ -92,6 +95,15 @@ def test_pi_stage_forwards_digest_to_install_sh(tmp_path: Path, from_file: bool)
     command = recorded.read_text()
     assert "install.sh" in command
     assert f"--agent-digest {GOOD}" in command
+    shipped = rootfs / "usr/local/share/thermoctl/images"
+    assert sorted(p.name for p in shipped.iterdir()) == ["thermoctl-agent.tar", "thermoctl.tar"]
+
+
+def test_pi_stage_fails_without_the_container_archives(tmp_path: Path) -> None:
+    result = _run(PI_RUN, tmp_path, _env(GOOD, tmp_path / "rootfs"))
+    assert result.returncode == 2
+    assert "container archive" in result.stderr
+    assert not (tmp_path / "rootfs").exists()
 
 
 def test_x86_hook_fails_without_digest(tmp_path: Path) -> None:

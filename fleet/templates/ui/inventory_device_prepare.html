@@ -40,7 +40,7 @@
     </label>
     {% endif %}
     {% if device.state == "prepared" %}
-    <p>Für diese Basisstation gibt es schon einen Code. Ein neuer ist nötig, wenn er verloren oder abgelaufen ist oder wenn Adresse oder Fingerabdruck beim Erzeugen noch fehlten. Der bisherige Code wird dadurch ungültig.</p>
+    <p>Für diese Basisstation gibt es schon einen Code. Ein neuer ist nötig, wenn er verloren oder abgelaufen ist oder wenn die Adresse beim Erzeugen noch fehlte. Der bisherige Code wird dadurch ungültig.</p>
     {% endif %}
     <button class="button primary" type="submit">{{ "Neuen Registrierungscode erzeugen" if device.state == "prepared" else "Registrierungscode erzeugen" }}</button>
 </form>

@@ -72,8 +72,7 @@ def _run_register(args: argparse.Namespace) -> int:
         RegistrationError,
         FileNotFoundError,
         ValueError,
-        # A pin mismatch (`agent.transport.CertificateFingerprintMismatch`)
-        # or an unreachable/misbehaving server surfaces as some
+        # A refused certificate or an unreachable/misbehaving server surfaces as some
         # `httpx.TransportError` subclass -- without this, either would
         # crash the CLI with a raw traceback instead of the same clear,
         # exit-1 "registration failed: ..." message every other failure
@@ -126,11 +125,11 @@ def _fleet_clients(
 ) -> tuple[Callable[[], httpx.Client], FleetConnection | None]:
     """The client builder for this device's registration file. With a second
     address (card B307C101) every client follows one shared `FleetConnection`;
-    without one it is exactly the single pinned client it always was."""
+    without one it is exactly the single client it always was."""
 
     if config.fallback_fleet_address is None:
         return (
-            lambda: build_client(config.fleet_address, config.certificate_fingerprint),
+            lambda: build_client(config.fleet_address),
             None,
         )
     connection = FleetConnection.from_registration(config)
@@ -192,15 +191,13 @@ def _run_agent(args: argparse.Namespace) -> int:
         with _fleet_maintenance(fleet_connection), make_client() as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = None
-            if args.apartment_id:
-                # See `agent.loop.BackupConfig`'s own docstring for why
-                # `--apartment-id` is a plain CLI argument, not parsed out
-                # of the bearer token -- `backup_now`/the daily scheduler
-                # stay unconfigured (an honest failed result, not a crash)
-                # if it is omitted, exactly like every other still-optional
-                # feature in this CLI.
+            backup_apartment_id = args.apartment_id or apartment_id_from_token(token)
+            if backup_apartment_id:
+                # The image never passes `--apartment-id`. Without an id
+                # `backup_now` and the daily scheduler stay unconfigured (an
+                # honest failed result, not a crash).
                 backup_config = loop.BackupConfig(
-                    apartment_id=args.apartment_id,
+                    apartment_id=backup_apartment_id,
                     agent_version=AGENT_VERSION,
                     staging_dir=Path(args.backup_staging_dir),
                     thermoctl_db_path=Path(args.thermoctl_db_file),
@@ -259,7 +256,7 @@ def _run_agent(args: argparse.Namespace) -> int:
             # "Open point", main session 2026-10-02): `loop.run`'s own
             # background threads (restore poll, daily backup scheduler,
             # desired-state reconciler) each get their own `httpx.Client`
-            # now, built this same way -- same pinned-TLS transport
+            # now, built this same way -- same verifying transport
             # (`build_client`), same base URL, same timeout, same bearer
             # token -- instead of sharing the one `client` above with
             # `receive_commands`/`report_result`. Reads `token` from this
@@ -447,8 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "This apartment's id, embedded in the device-configuration "
-            "backup (section 15.1) -- omit to disable backup_now/the daily "
-            "backup scheduler entirely."
+            "backup (section 15.1). Default: the one the stored token names."
         ),
     )
     run_parser.add_argument(

@@ -1,0 +1,10 @@
+# Test harness only: plays the technician after boot.
+[Unit]
+Description=cm5-e2e technician script
+After=thermoctl-usb-gadget.service ssh.service serial-getty@ttyGS0.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/cm5-e2e/guest.py
+StandardOutput=journal+console
+StandardError=journal+console

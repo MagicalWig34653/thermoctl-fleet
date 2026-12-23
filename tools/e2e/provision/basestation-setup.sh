@@ -99,7 +99,7 @@ echo "== agent-registration.json on the 'boot partition' (image/common/agent-reg
 # agent's own registration code, which only ever opens this path as a file,
 # never mounts/unmounts it. Left EMPTY here (copied verbatim, unfilled) --
 # scenario (a) fills in the real
-# fleet_address/certificate_fingerprint/registration_code itself, standing
+# fleet_address/registration_code itself, standing
 # in for the "preparation tool" section 19.5 says is still missing.
 mkdir -p /boot/firmware
 install -m 0644 "$REPO/image/common/agent-registration.empty.json" /boot/firmware/agent-registration.json

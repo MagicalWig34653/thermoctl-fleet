@@ -306,7 +306,6 @@ def test_prepare_submit_without_fleet_env_vars_shows_a_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("FLEET_PUBLIC_URL", raising=False)
-    monkeypatch.delenv("FLEET_CERT_FINGERPRINT", raising=False)
     _register_device(storage)
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
@@ -330,7 +329,6 @@ def test_prepare_submit_with_fleet_env_vars_shows_the_registration_file_content(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FLEET_PUBLIC_URL", "https://fleet.example.invalid")
-    monkeypatch.setenv("FLEET_CERT_FINGERPRINT", "AA:BB:CC")
     _register_device(storage)
     csrf_token = _login_and_get_csrf(
         client, password, totp_secret, path="/ui/inventory/devices/sn-1/prepare"
@@ -342,7 +340,8 @@ def test_prepare_submit_with_fleet_env_vars_shows_the_registration_file_content(
 
     assert response.status_code == 200
     assert "fleet.example.invalid" in response.text
-    assert "AA:BB:CC" in response.text
+    assert "fingerprint" not in response.text and "Fingerabdruck" not in response.text
+    assert "Einstellungen → Adresse und Proxy" not in response.text
     assert "fleet_address" in response.text
     assert "registration_code" in response.text
 

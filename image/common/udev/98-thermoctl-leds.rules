@@ -1,0 +1,3 @@
+# The two status LEDs belong to the unprivileged thermoctl-leds service
+# (sysusers.d/thermoctl-leds.conf); sysfs files are root-only by default.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="thermoctl-*", RUN+="/usr/bin/chgrp thermoctl-leds /sys%p/brightness", RUN+="/usr/bin/chmod 0664 /sys%p/brightness"

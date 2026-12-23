@@ -1,0 +1,16 @@
+[package]
+name = "fleet-watchdog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "thermoctl-watchdog"
+path = "src/main.rs"
+
+# No dependency at all, not even for tests (CLAUDE.md principle 6).
+[dependencies]
+
+[lints]
+workspace = true

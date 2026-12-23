@@ -89,7 +89,6 @@ async def _to_summary(app: FlashApp, pilot: Pilot[None], image: Path) -> None:
     assert "ungültiger Wert" in str(app.screen.query_one("#settings-error", Static).content)
     for field, value in {
         "fleet": "https://fleet.example.invalid",
-        "fingerprint": "sha256:" + "a" * 64,
         "code": "PLACEHOLDER",
         "ssid": "Home",
         "password": "short",
@@ -294,13 +293,12 @@ async def _select_settings(tmp_path: Path) -> None:
             app.screen.query_one("#backup", Input).value = "invalid"
             for field, value in {
                 "fleet": "https://fleet.example.invalid",
-                "fingerprint": "sha256:" + "a" * 64,
                 "code": "PLACEHOLDER",
             }.items():
                 app.screen.query_one(f"#{field}", Input).value = value
             await _click(pilot, "#next-settings")
             assert "age1" in str(app.screen.query_one("#settings-error", Static).content)
-            app.screen.query_one("#backup", Input).value = "age1public"
+            app.screen.query_one("#backup", Input).value = "age1public age1reserve"
             app.screen.query_one("#ssid", Input).value = "Home"
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
@@ -309,7 +307,7 @@ async def _select_settings(tmp_path: Path) -> None:
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
             assert isinstance(app.screen, SummaryScreen)
-            assert app.settings["backup_recipients"] == ["age1public"]
+            assert app.settings["backup_recipients"] == ["age1public", "age1reserve"]
 
 
 # The real home directory, captured at import time -- before any fixture runs.
@@ -395,7 +393,7 @@ def test_image_choices_and_messages(tmp_path: Path) -> None:
     with pytest.raises(ValidationError) as exc:
         from protocol.registration import AgentRegistrationFile
 
-        AgentRegistrationFile(fleet_address="", certificate_fingerprint="", registration_code="")
+        AgentRegistrationFile(fleet_address="", registration_code="")
     assert "Fleet-Adresse" in settings_error_message(exc.value)
     assert "Registrierungscode" in settings_error_message(exc.value)
     assert "registration_code" not in settings_error_message(exc.value)
@@ -480,22 +478,19 @@ async def _fallback_fields(tmp_path: Path) -> None:
             await _to_settings(app, pilot, image)
             for field, value in {
                 "fleet": "https://fleet.example.invalid",
-                "fingerprint": "sha256:" + "a" * 64,
                 "code": "PLACEHOLDER",
-                "fallback": "https://spare.example.net",
+                "fallback": "https://fleet.example.invalid:8443",
             }.items():
                 app.screen.query_one(f"#{field}", Input).value = value
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
-            # An address without its own pin is refused, in German, no echo.
+            # The same host again is no second way: refused, in German, no echo.
             assert isinstance(app.screen, SettingsScreen)
             assert "Ersatzweg" in str(app.screen.query_one("#settings-error", Static).content)
-            app.screen.query_one("#fallback_fingerprint", Input).value = "sha256:" + "b" * 64
+            app.screen.query_one("#fallback", Input).value = "https://spare.example.net"
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
             assert isinstance(app.screen, SummaryScreen)
             assert app.settings["fallback_fleet_address"] == "https://spare.example.net"
-            assert app.settings["fallback_certificate_fingerprint"] == "sha256:" + "b" * 64
             summary = str(app.screen.query_one("#summary", Static).content)
             assert "Ersatzweg: https://spare.example.net" in summary
-            assert "b" * 64 not in summary
