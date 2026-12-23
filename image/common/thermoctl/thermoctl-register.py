@@ -57,7 +57,9 @@ def main() -> int:
         print("thermoctl-register: the registration file is unreadable.", file=sys.stderr)
         return 1
 
-    if not (DATA_DIR / "agent_token").exists():
+    token = DATA_DIR / "agent_token"
+    if not token.exists() or token.stat().st_size == 0:
+        token.unlink(missing_ok=True)  # empty: cut off by a power loss, never valid
         if code in ("", USED):
             print("thermoctl-register: this card was not prepared in Fleet.", file=sys.stderr)
             return 0
@@ -72,7 +74,11 @@ def main() -> int:
             return 1
 
     if code not in ("", USED):
-        erase_code(content)
+        try:
+            erase_code(content)
+        except OSError:
+            # Used up already; the gateway must run all the same.
+            print("thermoctl-register: the code could not be erased.", file=sys.stderr)
     up = [*COMPOSE, "up", "-d", "--pull", "never", "agent"]
     return subprocess.run(up, check=False).returncode
 

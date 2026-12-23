@@ -171,6 +171,7 @@ def write_bytes_safe(path: Path, data: bytes, mode: int = 0o600) -> None:
 
     _assert_safe_lstat(path)
     temp_path = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    temp_path.unlink(missing_ok=True)  # torn by a power cut; the pid repeats in a container
     fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
         try:

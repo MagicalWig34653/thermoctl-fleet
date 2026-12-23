@@ -43,7 +43,7 @@ which this module does not catch, rather than being guessed at.
 
 All network calls go through `agent.transport.build_client` -- the
 always-verifying HTTPS client (section 4). Nothing in this module ever sets
-`verify=False` or skips the pin.
+`verify=False`.
 """
 
 from __future__ import annotations
@@ -154,23 +154,37 @@ def _write_private_file(path: Path, data: bytes) -> None:
     followed by a separate `chmod` (which would leave a window, however
     short, where the file exists at the umask's default mode).
 
-    `O_EXCL`: both callers (a freshly generated private key, a freshly
+    Complete and on disk when this returns (temp file, `fsync`, hard link):
+    the one-time code is erased right afterwards, so an empty file left by a
+    power cut could never be repaired.
+
+    Never overwrites: both callers (a freshly generated private key, a freshly
     issued token) only ever call this for a path they have already
-    established does not exist yet -- `O_EXCL` turns "it exists after all"
+    established does not exist yet -- the link turns "it exists after all"
     (a stale leftover, or a race) into a loud `FileExistsError` instead of
     silently overwriting whatever is there.
 
-    `O_NOFOLLOW`: refuses to write through a symlink planted at `path` by
-    another local user/process -- raises `OSError` (`ELOOP`) instead of
-    following it to wherever it points.
+    A symlink planted at `path` counts as existing and is never followed.
     """
 
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    temp_path = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    temp_path.unlink(missing_ok=True)  # torn by a power cut; the pid repeats in a container
+    fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
-        os.write(fd, data)
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.link(temp_path, path, follow_symlinks=False)  # refuses an existing path
     finally:
-        os.close(fd)
+        temp_path.unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def _assert_safe_private_file(path: Path) -> None:

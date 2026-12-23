@@ -341,6 +341,45 @@ def test_load_or_create_private_key_is_stable_across_calls(tmp_path: Path) -> No
     assert first.private_bytes_raw() == second.private_bytes_raw()
 
 
+def test_private_files_are_on_disk_before_the_call_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one-time code is erased right after registration: a power cut must
+    not leave an empty key or token behind."""
+
+    from agent import registration
+
+    synced: list[tuple[int, int]] = []
+    real = os.fsync
+
+    def record(fd: int) -> None:
+        synced.append((os.fstat(fd).st_ino, os.fstat(fd).st_size))
+        real(fd)
+
+    monkeypatch.setattr(registration.os, "fsync", record)
+    directory = tmp_path / "data"
+    path = directory / "agent_token"
+    registration._write_private_file(path, b"secret")
+
+    assert (path.stat().st_ino, 6) in synced
+    assert directory.stat().st_ino in [inode for inode, _ in synced]
+    assert [entry.name for entry in directory.iterdir()] == ["agent_token"]
+
+
+def test_a_leftover_temporary_file_does_not_block_the_next_write(tmp_path: Path) -> None:
+    """In the container the process id is always the same."""
+
+    from agent import registration
+    from agent.safe_io import write_bytes_safe
+
+    for name in ("agent_token", "state"):
+        (tmp_path / f"{name}.tmp-{os.getpid()}").write_bytes(b"torn")
+    registration._write_private_file(tmp_path / "agent_token", b"secret")
+    write_bytes_safe(tmp_path / "state", b"new")
+    assert (tmp_path / "agent_token").read_bytes() == b"secret"
+    assert (tmp_path / "state").read_bytes() == b"new"
+
+
 # -- cross-review follow-up ------------------------------------------------
 
 

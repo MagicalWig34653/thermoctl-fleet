@@ -144,6 +144,31 @@ def test_register_does_nothing_on_an_unprepared_card(tmp_path: Path, code: str) 
     assert not log.exists()
 
 
+def test_an_empty_token_after_a_power_cut_registers_again(tmp_path: Path) -> None:
+    path = _registration_file(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "agent_token").write_text("")
+    env, log = _stub_docker(tmp_path, 'case "$*" in *register*) exit 1;; esac')
+
+    assert _register(tmp_path, env).returncode != 0
+    assert "python -m agent register" in log.read_text()
+    assert CODE in path.read_text()
+
+
+def test_the_agent_starts_even_if_the_code_cannot_be_erased(tmp_path: Path) -> None:
+    """The boot partition can turn read-only after an error."""
+    path = _registration_file(tmp_path)
+    path.chmod(0o400)
+    env, log = _stub_docker(tmp_path, _successful_register(tmp_path))
+
+    result = _register(tmp_path, env)
+
+    assert result.returncode == 0, result.stderr
+    assert "up -d --pull never agent" in log.read_text()
+    assert "could not be erased" in result.stderr
+    assert CODE not in result.stdout + result.stderr
+
+
 def test_registered_device_only_erases_a_leftover_code(tmp_path: Path) -> None:
     path = _registration_file(tmp_path)
     (tmp_path / "data").mkdir()
