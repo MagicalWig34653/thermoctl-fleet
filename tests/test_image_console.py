@@ -1106,7 +1106,7 @@ def test_development_vms_without_access_lockdown_get_no_console_menu(tmp_path: P
 def test_status_pairing_line_shows_the_status_and_no_file_headers(menu) -> None:  # type: ignore[no-untyped-def]
     console = menu()
     files = _agent_files(console)
-    files["registration_status"].write_text("status=registered\n")
+    files["status"].write_text("status=registered\n")
     console.start().expect("Choice:")
     console.type("1")
     console.expect("Addresses:")
