@@ -6,6 +6,14 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-23: Schild und Farbe einer Wohnung kommen aus einer Funktion (Karte 995FADF5)
+
+- Entscheidung: `apartment_sign(status, label, tasks)` in `fleet/ui_portfolio.py` verrechnet offene Aufgaben mit dem
+  Status; Wohnungsliste und Wohnungsseite nutzen sie beide. Die Wohnungsseite holt die Aufgaben der Wohnung aus
+  `build_overview`, wie die Liste. Ist eine Aufgabe schlimmer als der Status, nennt der Kasten im Reiter „Überblick“
+  sie unter ihrem Aufgabentitel.
+- Grund: Liste und Seite rechneten getrennt; Parkallee 3 · Wohnung 02 war in der Liste rot, auf der Seite „In Ordnung“.
+
 ## 2026-12-22: Offener Alarm färbt die Wohnung, ein Name je Alarm (Karte B6895EC3, Nachbesserung)
 
 - Entscheidung: Jeder offene Alarm bestimmt den Status der Wohnung: Dringlichkeit mittel/hoch rot („Alarm offen“),

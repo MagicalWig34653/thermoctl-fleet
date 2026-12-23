@@ -71,7 +71,7 @@
     {% if topology and detail.never_reported and tone != "gray" %}
     <span class="badge gray">Betriebsstatus unbekannt</span>
     {% else %}
-    <span class="badge{% if tone %} {{ tone }}{% endif %}">{{ "!" if tone == "error" else "◔" if tone == "warn" else "–" if tone == "gray" else "✓" }} {{ detail.status_label }}</span>
+    <span class="badge{% if sign.tone %} {{ sign.tone }}{% endif %}">{{ "!" if sign.tone == "error" else "◔" if sign.tone == "warn" else "–" if sign.tone == "gray" else "✓" }} {{ sign.label }}</span>
     {% endif %}
 </div>
 
@@ -84,6 +84,16 @@
 {% if active_tab == "ueberblick" %}
 {% if topology and detail.never_reported and tone != "gray" %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
+{% elif sign.task %}
+{# An open task that is worse than the status (the sign names it, like the list). #}
+<div class="notice{% if sign.tone == 'error' %} error{% endif %}">
+    {{ icons.icon(sign.task.icon) }}
+    <div>
+        <b>{{ sign.task.title }}</b>
+        {% if sign.task.detail %}<p>{{ sign.task.detail }}</p>{% endif %}
+        {% if "ansicht=ueberblick" not in sign.task.action_href %}<p><a href="{{ sign.task.action_href }}">{{ sign.task.action_label }}</a></p>{% endif %}
+    </div>
+</div>
 {% elif detail.status not in ("ok", "fault") and detail.next_step_text %}
 {# No box for "fault": the Störungen panel below already shows each one with
    its advice and button. #}

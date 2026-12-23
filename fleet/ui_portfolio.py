@@ -98,6 +98,42 @@ def task_tone(item: InboxItem) -> str:
     return "warn" if item.warn else "error"
 
 
+# Task list kinds that have no tile status of their own, so the sign names them.
+_SIGN_TASK_KINDS = ("storage_wear", "battery", "weak_signal", "open_alarm")
+_DISK_FULL_TITLE = ALARM_TEXTS[AlarmKind.DISK_FULL].title
+
+
+@dataclass(frozen=True)
+class ApartmentSign:
+    """The badge of an apartment: words and colour, the same on the list and on
+    the apartment page (card 995FADF5). `task` is the open task that sets them,
+    `None` while the status itself is the worse one."""
+
+    label: str
+    tone: str
+    task: InboxItem | None = None
+
+
+def apartment_sign(status: str, status_label: str, tasks: Sequence[InboxItem]) -> ApartmentSign:
+    """An open task colours the sign like the task list does (cards 1C9ECCA2,
+    995FADF5); a status at least as bad (alarm, fault, outdated) keeps its own
+    words. `tasks` is in the list's order (red first), so `max` picks the first
+    worst. "In Ordnung" beside an open storage task contradicted itself (card
+    027AE586, B4)."""
+
+    tone = status_tone(status)
+    open_tasks = [t for t in tasks if t.kind in _SIGN_TASK_KINDS]
+    if open_tasks:
+        worst = max(open_tasks, key=lambda t: TONE_RANK[task_tone(t)])
+        if TONE_RANK[task_tone(worst)] > TONE_RANK[tone]:
+            # A full disk keeps its alarm name; wear and errors are "check the disk".
+            generic = worst.kind == "storage_wear" and worst.title != _DISK_FULL_TITLE
+            return ApartmentSign(
+                "Datenträger prüfen" if generic else worst.title, task_tone(worst), worst
+            )
+    return ApartmentSign(status_label, tone)
+
+
 def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:
     """One apartment as a window: as bad as its worst row in the task list or
     its own status, whichever is worse (card 5445E825). A never reported

@@ -134,6 +134,7 @@ from fleet.ui_nav import (
     remember_overview,
 )
 from fleet.ui_overview import build_overview, build_undelivered_alarms
+from fleet.ui_portfolio import ApartmentSign, apartment_sign
 from fleet.ui_rollout import (
     ROLLOUT_SERVICE_LABELS,
     RolloutRefusal,
@@ -3568,6 +3569,7 @@ def apartment_detail(
     place = apartment_id
     floor: str | None = None
     tone = ""
+    sign: ApartmentSign | None = None
     if detail is not None:
         record = storage.get_apartment(apartment_id)
         property_record = (
@@ -3582,6 +3584,13 @@ def apartment_detail(
         )
         floor = record.floor if record is not None else None
         tone = status_tone(detail.status)
+        # The badge is the list's: same function, same open tasks (card 995FADF5).
+        apartment_tasks = [
+            item
+            for item in build_overview(storage, datetime.now(UTC)).inbox
+            if item.apartment_id == apartment_id
+        ]
+        sign = apartment_sign(detail.status, detail.status_label, apartment_tasks)
     response = templates.TemplateResponse(
         request,
         "apartment.html",
@@ -3598,6 +3607,7 @@ def apartment_detail(
             "place": place,
             "floor": floor,
             "tone": tone,
+            "sign": sign,
         },
         status_code=200 if detail is not None else 404,
     )
