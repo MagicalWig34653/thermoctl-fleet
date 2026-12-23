@@ -107,11 +107,13 @@ _DISK_FULL_TITLE = ALARM_TEXTS[AlarmKind.DISK_FULL].title
 class ApartmentSign:
     """The badge of an apartment: words and colour, the same on the list and on
     the apartment page (card 995FADF5). `task` is the open task that sets them,
-    `None` while the status itself is the worse one."""
+    `None` while the status itself is the worse one. `tasks` are all open tasks
+    the sign can name, red first: the apartment page lists every one of them."""
 
     label: str
     tone: str
     task: InboxItem | None = None
+    tasks: tuple[InboxItem, ...] = ()
 
 
 def apartment_sign(status: str, status_label: str, tasks: Sequence[InboxItem]) -> ApartmentSign:
@@ -122,16 +124,21 @@ def apartment_sign(status: str, status_label: str, tasks: Sequence[InboxItem]) -
     027AE586, B4)."""
 
     tone = status_tone(status)
-    open_tasks = [t for t in tasks if t.kind in _SIGN_TASK_KINDS]
+    open_tasks = sorted(
+        (t for t in tasks if t.kind in _SIGN_TASK_KINDS), key=lambda t: -TONE_RANK[task_tone(t)]
+    )
     if open_tasks:
         worst = max(open_tasks, key=lambda t: TONE_RANK[task_tone(t)])
         if TONE_RANK[task_tone(worst)] > TONE_RANK[tone]:
             # A full disk keeps its alarm name; wear and errors are "check the disk".
             generic = worst.kind == "storage_wear" and worst.title != _DISK_FULL_TITLE
             return ApartmentSign(
-                "Datenträger prüfen" if generic else worst.title, task_tone(worst), worst
+                "Datenträger prüfen" if generic else worst.title,
+                task_tone(worst),
+                worst,
+                tuple(open_tasks),
             )
-    return ApartmentSign(status_label, tone)
+    return ApartmentSign(status_label, tone, tasks=tuple(open_tasks))
 
 
 def _window(tile: ApartmentTile, tasks: Sequence[InboxItem]) -> WindowView:

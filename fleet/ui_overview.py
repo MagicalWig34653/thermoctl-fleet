@@ -256,6 +256,7 @@ def _weak_signal_item(task: WeakSignalTask, names: dict[str, str]) -> InboxItem:
         kind=_KIND_WEAK_SIGNAL,
         title="Schwacher Funkempfang",
         subtitle=f"{names.get(task.apartment_id, task.apartment_id)} – {reading}",
+        detail=ALARM_TEXTS[AlarmKind.SIGNAL_WEAK].on_page,
         apartment_id=task.apartment_id,
         since_text=f"Stand {task.last_contact_text}",
         action_label="Zigbee-Netz ansehen",
