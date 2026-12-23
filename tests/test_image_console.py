@@ -1101,3 +1101,23 @@ def test_development_vms_without_access_lockdown_get_no_console_menu(tmp_path: P
     assert not (tmp_path / "usr/local/bin/thermoctl-console").exists()
     assert not (tmp_path / "etc/profile.d/thermoctl-console.sh").exists()
     assert not (tmp_path / "etc/sudoers.d/thermoctl-console").exists()
+
+
+def test_status_pairing_line_shows_the_status_and_no_file_headers(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    files = _agent_files(console)
+    files["registration_status"].write_text("status=registered\n")
+    console.start().expect("Choice:")
+    console.type("1")
+    console.expect("Addresses:")
+    assert "Fleet pairing:   paired (status=registered)" in console.screen
+    assert "==>" not in console.screen
+
+
+def test_reset_pairing_says_that_a_new_registration_file_is_needed(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    _agent_files(console)
+    console.start().expect("Choice:")
+    console.type("3")
+    console.expect("RESET")
+    assert "new registration file from Fleet" in " ".join(console.screen.split())

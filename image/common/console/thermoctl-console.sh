@@ -81,7 +81,7 @@ status_screen() {
   value=$(state_value proven)
   say "                 ${value:-$NA} (proven)"
   if [ -f "$AGENT_DATA/device_private_key.pem" ]; then
-    value=$(head -n 1 "$AGENT_DATA/registration_status" "$AGENT_DATA/registration_pending" 2>/dev/null)
+    value=$(head -n 1 "$AGENT_DATA/registration_status" 2>/dev/null)
     say "Fleet pairing:   paired (${value:-status unknown})"
   else
     say "Fleet pairing:   not paired"
@@ -247,7 +247,8 @@ remove_pairing_files() {
 
 reset_pairing() {
   say "This removes the device key and token. The gateway is no longer paired"
-  say "with the fleet server until it registers again (boot-partition code)."
+  say "with the fleet server until it registers again, which needs a new"
+  say "registration file from Fleet on the boot partition."
   if ! confirm_word RESET; then say "Cancelled."; return; fi
   stop_agent || return
   if ! remove_pairing_files; then
