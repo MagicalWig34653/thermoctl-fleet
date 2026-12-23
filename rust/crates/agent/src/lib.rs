@@ -6,9 +6,12 @@
 
 #[macro_use]
 pub mod log;
+pub mod endpoints;
 pub mod gateway_config;
+pub mod http;
 pub mod log_filter;
 pub mod pytext;
 pub mod registration;
 pub mod safe_io;
 pub mod sources;
+pub mod sync;

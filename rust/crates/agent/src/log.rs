@@ -13,7 +13,6 @@ macro_rules! info {
     ($($argument:tt)*) => { $crate::log::emit(&format!($($argument)*)) };
 }
 
-#[allow(unused_macros)]
 macro_rules! warning {
     ($($argument:tt)*) => { $crate::log::emit(&format!($($argument)*)) };
 }
