@@ -609,3 +609,20 @@ fn process_errors_read_like_go() {
     // Output of a command that is only run is discarded, never passed on.
     assert_eq!(run("echo", &["hi"]), Ok(Vec::new()));
 }
+
+#[test]
+fn start_refuses_anything_not_a_plain_digest() {
+    let argv = Argv::default();
+    let mut rt = recording(&argv, "", "", false);
+    for bad in [
+        "latest".to_owned(),
+        "-rm".to_owned(),
+        format!("sha256:{}", "a".repeat(63)),
+        format!("sha256:{}", "a".repeat(65)),
+        format!("sha256:{}", "g".repeat(64)),
+        format!("registry.example/agent@sha256:{}", "a".repeat(64)),
+    ] {
+        assert!(rt.start(bad.as_bytes()).is_err(), "{bad}");
+    }
+    assert!(argv.borrow().is_empty());
+}
