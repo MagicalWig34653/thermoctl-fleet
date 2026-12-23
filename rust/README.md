@@ -9,9 +9,9 @@ One owner per folder:
 | `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
 | `crates/server` | planned | Fleet server. |
 | `crates/agent` | planned | Host agent. |
-| `crates/watchdog` | planned | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
-| `crates/leds` | planned | Status LEDs. |
-| `crates/restore-mover` | planned | Restore mover. |
+| `crates/watchdog` | ported | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
+| `crates/leds` | ported | Status LEDs. No dependency. |
+| `crates/restore-mover` | ported | Restore mover. `rustix` for `openat` on held directory descriptors. |
 
 The planned crates are plans; they do not exist yet. `thermoctl` and fleet share no crate
 across repositories: the shared part is fixtures.
@@ -29,6 +29,13 @@ rejected here and accepted by Python.
 Both deserializing and serializing validate. Parse errors name the type but never quote
 the input, and `Debug` leaves out secrets, shell output and log lines
 (`crates/protocol/tests/safety.rs`).
+
+## Conformance with the Go programs
+
+`crates/{watchdog,leds,restore-mover}` port `watchdog/`. Their tests include the Go tests and
+the contracts in `fixtures/watchdog/` (see `SOURCE.md` there). `check_go_parity.sh` builds the
+Go programs and runs both on the same generated directories, including a SIGKILL before every
+file-changing system call of the restore mover (x86_64 Linux, needs Go; not part of CI).
 
 ## Checks
 
