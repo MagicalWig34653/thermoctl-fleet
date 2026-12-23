@@ -407,6 +407,48 @@ fn a_rotated_token_replaces_the_old_one_in_one_step() {
     );
 }
 
+fn cases(name: &str) -> Vec<Value> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name);
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn registration_files_are_read_like_python() {
+    for case in cases("registration_file.json") {
+        let text = case["text"].as_str().unwrap();
+        let parsed = serde_json::from_str::<fleet_protocol::AgentRegistrationFile>(text).ok();
+        let parsed = parsed.map_or(Value::Null, |file| json!(file));
+        assert_eq!(parsed, case["parsed"], "{text}");
+    }
+}
+
+#[test]
+fn a_pending_registration_is_resumed_like_python() {
+    let dir = TempDir::new();
+    let file = dir.path().join("registration_pending");
+    for case in cases("pending.json") {
+        if let Some(content) = case["content"].as_str() {
+            std::fs::write(&file, content).unwrap();
+        }
+        let digest = case["digest"].as_str().unwrap_or_default();
+        let found = registration::load_pending(dir.path(), digest);
+        // Deviation: Python turns any JSON value into a string, this agent
+        // resumes only from a string, the only thing either agent writes.
+        let written: Value = case["content"]
+            .as_str()
+            .and_then(|content| serde_json::from_str(content).ok())
+            .unwrap_or_default();
+        let expected = if written["registration_id"].is_string() {
+            case["id"].clone()
+        } else {
+            Value::Null
+        };
+        assert_eq!(json!(found), expected, "{case}");
+    }
+}
+
 #[test]
 fn an_unsafe_key_or_token_file_is_refused() {
     let dir = TempDir::new();

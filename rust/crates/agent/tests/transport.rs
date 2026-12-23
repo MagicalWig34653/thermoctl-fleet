@@ -1,5 +1,5 @@
-//! Ordinary certificate checking: trusted authority, name, validity. No
-//! pinning (owner decision), so a renewed certificate with a new key works.
+//! Ordinary certificate checking: trusted authority, name, validity; so a
+//! renewed certificate with a new key keeps working.
 
 mod common;
 
@@ -39,6 +39,15 @@ fn refused(server: &Server, client: &Client) {
 fn an_expired_certificate_is_refused() {
     let authority = Authority::new();
     let server = ok_server(&authority, "127.0.0.1", 2021);
+    refused(&server, &client(&server, &authority));
+}
+
+#[test]
+fn a_certificate_that_is_not_yet_valid_is_refused() {
+    let authority = Authority::new();
+    let server = Server::start(authority.leaf_between("127.0.0.1", 2090, 2099), |_| {
+        Reply::new(204)
+    });
     refused(&server, &client(&server, &authority));
 }
 

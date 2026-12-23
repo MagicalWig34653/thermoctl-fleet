@@ -27,7 +27,6 @@ from agent import (  # noqa: E402
     commands_channel,
     gateway_config,
     heartbeat_sender,
-    loop,
     log_filter,
     loop,
     reauth_backoff,
@@ -38,6 +37,8 @@ from agent import (  # noqa: E402
 )
 from protocol.desired_state import DesiredStateEvent, Z2mExternalConfig  # noqa: E402
 from protocol.heartbeat import Heartbeat  # noqa: E402
+from protocol.registration import AgentRegistrationFile  # noqa: E402
+from protocol.version import PROTOCOL_VERSION  # noqa: E402
 
 
 def write(name: str, cases: list) -> None:
@@ -77,7 +78,7 @@ def recorded_log_inputs() -> list[list[str]]:
 
 
 def log_cases() -> list:
-    rng = random.Random(7)
+    rng = random.Random(7)  # noqa: S311 -- reproducible cases
     base = [line for group in recorded_log_inputs() for line in group]
     pieces = [
         " | ", "=", " ", "topic=", "zone_id=", "schluessel=", "host=", "port=", "bind=", "name=",
@@ -110,7 +111,7 @@ def log_cases() -> list:
 
 
 def source_cases() -> list:
-    rng = random.Random(11)
+    rng = random.Random(11)  # noqa: S311 -- reproducible cases
     heads = ["", "ghcr.io/", "docker.io/", "index.docker.io/", "localhost/", "GHCR.IO/", "a.b/",
              "-a.b/", "a..b/", "a-.b/", "koenkk/", "library/", "/", "//", " "]
     middles = ["magicalwig34653/", "koenkk/", "library/", "", "a__b/", "a___b/", "a.-b/", "x--y/"]
@@ -132,7 +133,7 @@ def source_cases() -> list:
 
 
 def gateway_cases() -> list:
-    rng = random.Random(13)
+    rng = random.Random(13)  # noqa: S311 -- reproducible cases
     cases = []
     with tempfile.TemporaryDirectory() as directory:
         release = Path(directory) / "hosts"
@@ -183,19 +184,20 @@ def gateway_cases() -> list:
 
 
 def text_cases() -> list:
-    rng = random.Random(17)
+    rng = random.Random(17)  # noqa: S311 -- reproducible cases
     alphabet = "a \t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\xa0\u2028\u2029\u200b="
     samples = ["".join(rng.choice(alphabet) for _ in range(rng.randrange(8))) for _ in range(500)]
     return [{"text": s, "lines": s.splitlines(), "stripped": s.strip()} for s in samples]
 
 
 def demux_cases() -> list:
-    rng = random.Random(19)
+    rng = random.Random(19)  # noqa: S311 -- reproducible cases
     cases = []
     for _ in range(300):
         raw = b""
         for _ in range(rng.randrange(5)):
-            payload = bytes(rng.choice(b"ab\n\r \xc3\xa4\xff\x00") for _ in range(rng.randrange(12)))
+            alphabet = b"ab\n\r \xc3\xa4\xff\x00"
+            payload = bytes(rng.choice(alphabet) for _ in range(rng.randrange(12)))
             raw += bytes([rng.randrange(3), 0, 0, 0]) + len(payload).to_bytes(4, "big") + payload
         if rng.random() < 0.4:
             raw = raw[: rng.randrange(len(raw) + 1)]
@@ -258,7 +260,7 @@ def make_tree(root: Path, tree: dict[str, str]) -> None:
 
 
 def storage_cases() -> list:
-    rng = random.Random(23)
+    rng = random.Random(23)  # noqa: S311 -- reproducible cases
     values = {
         "device/type": ["MMC\n", "SD\n", "SDIO\n", "", "  \n"],
         "device/life_time": ["0x01 0x02\n", "0x0B 0x0C\n", "0x00 0x0a\n", "1 2", "0x01\n",
@@ -326,7 +328,7 @@ def thermoctl_cases() -> list:
 
 
 def system_cases() -> list:
-    rng = random.Random(29)
+    rng = random.Random(29)  # noqa: S311 -- reproducible cases
     uptimes = ["123.45 1.0\n", "0.9", "", "x y", "-0.5 0", "1_000.5 2", None]
     cases = []
     for _ in range(120):
@@ -350,7 +352,8 @@ def buffer_cases() -> list:
     """The heartbeat buffer file as Python writes it."""
     beat = {
         "apartment": "flat-1", "sent_at": "2026-12-23T10:00:00.123456Z", "agent": "0.1.0-dev",
-        "protocol_version": 1, "thermoctl": {"version": None, "reachable": False, "mode": None},
+        "protocol_version": PROTOCOL_VERSION,
+        "thermoctl": {"version": None, "reachable": False, "mode": None},
         "control": None, "devices": None,
         "system": {"uptime_s": 1, "memory_free_percent": 2, "disk_free_percent": None,
                    "clock_drift_s": -0.5},
@@ -367,7 +370,7 @@ def buffer_cases() -> list:
 
 def sse_cases() -> list:
     """Chunked byte streams and the events httpx_sse makes of them."""
-    rng = random.Random(31)
+    rng = random.Random(31)  # noqa: S311 -- reproducible cases
     pieces = [b"data: a", b"data:b", b"data", b"event: desired_state", b"event:", b"id: 1.2",
               b"id:", b"id: x\0y", b": ping", b"retry: 5", b"retry: x", b"junk: 1", b"data:  two ",
               "data: K\u00fcche \u2028 end".encode(), b"\xff\xfe", b""]
@@ -376,7 +379,8 @@ def sse_cases() -> list:
     for _ in range(600):
         stream = b"".join(rng.choice(pieces) + rng.choice(ends) for _ in range(rng.randrange(12)))
         cuts = sorted(rng.randrange(len(stream) + 1) for _ in range(rng.randrange(5)))
-        chunks = [stream[a:b] for a, b in zip([0, *cuts], [*cuts, len(stream)]) if a < b]
+        spans = zip([0, *cuts], [*cuts, len(stream)], strict=True)
+        chunks = [stream[a:b] for a, b in spans if a < b]
         response = httpx.Response(
             200, headers={"content-type": "text/event-stream"}, content=iter(chunks))
         events = [[e.event if e.event != "message" else "", e.data, e.id]
@@ -388,7 +392,8 @@ def sse_cases() -> list:
 def command_event_cases() -> list:
     """What the command channel makes of the `data:` of one event."""
     good = {"id": "c1", "command": "report_now", "issued_at": "2026-12-23T10:00:00Z",
-            "expires_at": "2026-12-23T10:15:00Z", "protocol_version": 1}
+            "expires_at": "2026-12-23T10:15:00Z",
+            "protocol_version": PROTOCOL_VERSION}
     raws = [json.dumps(good), "", "x", "[]", "null", "1", '"id"', '{"id": 5}', '{"id": "only"}']
     for key in good:
         raws.append(json.dumps({k: v for k, v in good.items() if k != key}))
@@ -489,6 +494,58 @@ def cli_cases() -> list:
     return cases
 
 
+def registration_file_cases() -> list:
+    """Which registration files Python reads, and as what."""
+    good = {"fleet_address": "https://fleet.example.org", "registration_code": "code"}
+    spare = {**good, "fallback_fleet_address": "https://spare.example.net"}
+    documents: list = [good, spare, {**good, "fallback_fleet_address": None},
+                       {**good, "apartment": "flat-1", "valid_until": "x", "unknown": [1]},
+                       {}, [], "code", 5, None]
+    # Fields an older card was written with.
+    for old in ("certificate_fingerprint", "fallback_certificate_fingerprint"):
+        for value in ("sha256:" + "0" * 64, "", "nonsense", None, 5, {}):
+            documents += [{**good, old: value}, {**spare, old: value}]
+    for key in ("fleet_address", "registration_code"):
+        documents.append({k: v for k, v in good.items() if k != key})
+        documents += [{**good, key: value} for value in ("", None, 5, True, [], {})]
+    for address in ("", 5, "http://spare.example.net", "https://FLEET.example.org:8443",
+                    "https://", "spare.example.net", "https://spare.example.net/api"):
+        documents.append({**good, "fallback_fleet_address": address})
+    documents.append({**good, "fleet_address": "https://fleet.example.org/api",
+                      "fallback_fleet_address": "https://spare.example.net/api/"})
+    cases = []
+    for text in [json.dumps(d) for d in documents] + ["", "{", "{} x", '{"a":1,}']:
+        try:
+            parsed = AgentRegistrationFile.model_validate_json(text).model_dump(mode="json")
+        except ValueError:
+            parsed = None
+        cases.append({"text": text, "parsed": parsed})
+    return cases
+
+
+def pending_cases() -> list:
+    """What Python resumes from `registration_pending`."""
+    digest = "d" * 64
+    good = {"registration_id": "r1", "code_sha256": digest}
+    contents: list = [json.dumps(good), "", "x", "[]", "null", "5", '"r1"', "{}",
+                      json.dumps({**good, "extra": 1}), json.dumps(good)[:-3]]
+    for key in good:
+        contents.append(json.dumps({k: v for k, v in good.items() if k != key}))
+    for value in ("", "other", None, 5, []):
+        contents.append(json.dumps({**good, "code_sha256": value}))
+    for value in ("", "r/\u00fc", 7, -3, 10**30):
+        contents.append(json.dumps({**good, "registration_id": value}))
+    cases = []
+    with tempfile.TemporaryDirectory() as directory:
+        data = Path(directory)
+        cases.append({"content": None, "id": registration._load_pending(data, digest)})
+        for content in contents:
+            (data / "registration_pending").write_text(content, encoding="utf-8")
+            cases.append({"content": content, "digest": digest,
+                          "id": registration._load_pending(data, digest)})
+    return cases
+
+
 if __name__ == "__main__":
     write("cli.json", cli_cases())
     write("log_filter.json", log_cases())
@@ -505,4 +562,6 @@ if __name__ == "__main__":
     write("storage.json", storage_cases())
     write("thermoctl.json", thermoctl_cases())
     write("system.json", system_cases())
+    write("registration_file.json", registration_file_cases())
+    write("pending.json", pending_cases())
     write("heartbeat_buffer.json", buffer_cases())

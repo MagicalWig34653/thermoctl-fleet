@@ -220,17 +220,14 @@ fn write_status(
 /// The id of a registration already accepted for this very code, so that an
 /// interrupted wait goes on instead of spending the one-time code again. Not a
 /// secret: the token still needs a signature with the private key.
-fn load_pending(data_dir: &Path, code_digest: &str) -> Option<String> {
+pub fn load_pending(data_dir: &Path, code_digest: &str) -> Option<String> {
     let text = fs::read_to_string(data_dir.join(PENDING_FILENAME)).ok()?;
     let pending: Value = serde_json::from_str(&text).ok()?;
     if pending.get("code_sha256")?.as_str()? != code_digest {
         return None;
     }
-    match pending.get("registration_id")? {
-        Value::String(id) => Some(id.clone()),
-        Value::Number(id) if !id.is_f64() => Some(id.to_string()),
-        _ => None,
-    }
+    // Python would `str()` anything here; only a string is ever written.
+    pending.get("registration_id")?.as_str().map(str::to_owned)
 }
 
 fn save_pending(data_dir: &Path, id: &str, code_digest: &str) -> Result<(), RegistrationError> {
