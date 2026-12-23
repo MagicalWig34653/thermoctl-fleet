@@ -2,8 +2,8 @@
 //! package: one module per Python module.
 //!
 //! Deserializing validates like the pydantic models do, including their lax
-//! type coercions. Values built in Rust are not checked automatically; call
-//! [`Validate::validate`] before sending them.
+//! type coercions. Serializing validates too, so an invalid value built in
+//! Rust cannot be sent. Error texts never quote the input.
 
 #[macro_use]
 mod model;

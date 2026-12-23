@@ -94,12 +94,14 @@ pub fn grant_signing_message(payload: &str) -> Vec<u8> {
 }
 
 /// `payload` is the exact signed text; verify it before reading it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct SignedGrant {
     pub payload: String,
     pub signature: String,
 }
+
+redacted_debug!(SignedGrant {});
 
 impl SignedGrant {
     pub fn grant(&self) -> Result<MaintenanceGrant, serde_json::Error> {
@@ -108,7 +110,7 @@ impl SignedGrant {
 }
 
 /// Either a tool call (`tool` and `grant`) or a revocation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct MaintenanceRequest {
     pub request_id: String,
@@ -122,6 +124,15 @@ pub struct MaintenanceRequest {
     #[serde(default, deserialize_with = "lax")]
     pub output: Option<u32>,
 }
+
+redacted_debug!(MaintenanceRequest {
+    request_id,
+    expires_at,
+    tool,
+    lines,
+    revoke_grant_id,
+    output
+});
 
 /// The `kind` tag of an output model.
 macro_rules! tag {
@@ -296,7 +307,13 @@ str_enum!(LogSource {
     Thermoctl = "thermoctl",
 });
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+redacted_debug!(LogsOutput {
+    kind,
+    source,
+    dropped_lines
+});
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct LogsOutput {
     #[serde(default)]
@@ -346,7 +363,7 @@ pub struct CheckOutput {
 }
 
 /// `output` goes to the caller only; the fleet never stores it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct ShellOutput {
     #[serde(default)]
@@ -361,6 +378,14 @@ pub struct ShellOutput {
     pub duration_ms: u64,
     pub output: String,
 }
+
+redacted_debug!(ShellOutput {
+    kind,
+    exit_code,
+    timed_out,
+    truncated,
+    duration_ms
+});
 
 str_enum!(
     /// thermoctl's fixed refusal codes.
@@ -536,7 +561,10 @@ impl Validate for MaintenanceGrant {
             self.not_before.epoch_micros(),
             self.expires_at.epoch_micros(),
         ) else {
-            return Err(ValidationError("grant times need an offset".to_owned()));
+            return Err(ValidationError(
+                "grant times need an offset and must lie before the end of year 9999 in UTC"
+                    .to_owned(),
+            ));
         };
         ensure(
             self.classes.iter().collect::<HashSet<_>>().len() == self.classes.len(),

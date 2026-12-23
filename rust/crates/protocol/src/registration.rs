@@ -1,7 +1,5 @@
 //! Registration and token issue. No field may ever carry a private key.
 
-use std::fmt;
-
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
@@ -122,7 +120,7 @@ fn origin_parts(address: &str) -> Result<(String, String, String), ValidationErr
 /// older files are ignored and never written.
 ///
 /// The fallback address comes from this file only, never from the cloud.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct AgentRegistrationFile {
     pub fleet_address: String,
@@ -130,14 +128,24 @@ pub struct AgentRegistrationFile {
     pub fallback_fleet_address: Option<String>,
 }
 
+redacted_debug!(AgentRegistrationFile {
+    fleet_address,
+    fallback_fleet_address
+});
+
 /// `public_key` is the device's Ed25519 public key.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct RegistrationRequest {
     pub registration_code: String,
     pub public_key: String,
     pub age_recipient: Option<String>,
 }
+
+redacted_debug!(RegistrationRequest {
+    public_key,
+    age_recipient
+});
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
@@ -173,11 +181,7 @@ pub struct TokenIssued {
     pub token: String,
 }
 
-impl fmt::Debug for TokenIssued {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TokenIssued").finish_non_exhaustive()
-    }
-}
+redacted_debug!(TokenIssued {});
 
 model!(
     AgentRegistrationFile,

@@ -67,15 +67,18 @@ pub(crate) fn lower_hex(value: &str, digits: usize) -> bool {
 
 /// Wires serde to a struct deriving with `#[serde(remote = "Self")]`: input
 /// must be an object (the last duplicate key wins, as in Python) and pass
-/// `Validate`.
+/// `Validate`, also on the way out.
 macro_rules! model {
     ($($type:ident),+ $(,)?) => {$(
         impl<'de> serde::Deserialize<'de> for $type {
             fn deserialize<D: serde::Deserializer<'de>>(source: D) -> Result<Self, D::Error> {
                 use serde::de::Error;
-                let map = serde_json::Map::<String, serde_json::Value>::deserialize(source)?;
+                // serde's own messages quote the input, which may be a secret.
+                let invalid = concat!("invalid ", stringify!($type));
+                let map = serde_json::Map::<String, serde_json::Value>::deserialize(source)
+                    .map_err(|_| D::Error::custom(invalid))?;
                 let model = $type::deserialize(serde_json::Value::Object(map))
-                    .map_err(D::Error::custom)?;
+                    .map_err(|_| D::Error::custom(invalid))?;
                 $crate::Validate::validate(&model).map_err(D::Error::custom)?;
                 Ok(model)
             }
@@ -83,10 +86,27 @@ macro_rules! model {
 
         impl serde::Serialize for $type {
             fn serialize<S: serde::Serializer>(&self, target: S) -> Result<S::Ok, S::Error> {
+                use serde::ser::Error;
+                $crate::Validate::validate(self).map_err(S::Error::custom)?;
                 $type::serialize(self, target)
             }
         }
     )+};
+}
+
+/// `Debug` with the listed fields only, for structs holding secrets or content
+/// that must not reach a log.
+macro_rules! redacted_debug {
+    ($type:ident { $($field:ident),* $(,)? }) => {
+        impl std::fmt::Debug for $type {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter
+                    .debug_struct(stringify!($type))
+                    $(.field(stringify!($field), &self.$field))*
+                    .finish_non_exhaustive()
+            }
+        }
+    };
 }
 
 /// A closed string enum. Only the exact string is accepted.

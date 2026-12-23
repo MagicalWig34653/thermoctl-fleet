@@ -39,7 +39,8 @@ fn integer(value: &Value) -> Option<i128> {
                 Some(exact.into())
             } else {
                 let float = number.as_f64()?;
-                (float.fract() == 0.0 && float.abs() < 1e30).then_some(float as i128)
+                (float.fract() == 0.0 && float.abs() < 9_223_372_036_854_775_808.0)
+                    .then_some(float as i128)
             }
         }
         Value::String(text) => integer_from_str(text),

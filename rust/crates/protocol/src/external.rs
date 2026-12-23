@@ -1,7 +1,5 @@
 //! External thermoctl instances: pairing and status report.
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 
 use crate::DateTime;
@@ -49,7 +47,7 @@ str_enum!(ExternalHealth {
     Fault = "fault",
 });
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct ExternalPairRequest {
     #[serde(deserialize_with = "pairing_code")]
@@ -57,6 +55,11 @@ pub struct ExternalPairRequest {
     pub thermoctl_version: String,
     pub platform: ExternalPlatform,
 }
+
+redacted_debug!(ExternalPairRequest {
+    thermoctl_version,
+    platform
+});
 
 fn pairing_code<'de, D: serde::Deserializer<'de>>(source: D) -> Result<String, D::Error> {
     let raw = String::deserialize(source)?;
@@ -72,13 +75,7 @@ pub struct ExternalPairAccepted {
     pub token: String,
 }
 
-impl fmt::Debug for ExternalPairAccepted {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ExternalPairAccepted")
-            .field("instance_id", &self.instance_id)
-            .finish_non_exhaustive()
-    }
-}
+redacted_debug!(ExternalPairAccepted { instance_id });
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]

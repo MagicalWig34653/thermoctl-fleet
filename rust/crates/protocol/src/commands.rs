@@ -47,7 +47,7 @@ pub struct CommandResult {
     pub error_text: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 pub struct LogExcerpt {
     pub command_id: String,
@@ -57,6 +57,13 @@ pub struct LogExcerpt {
     pub source: String,
     pub captured_at: DateTime,
 }
+
+redacted_debug!(LogExcerpt {
+    command_id,
+    dropped_lines,
+    source,
+    captured_at
+});
 
 model!(Command, CommandResult, LogExcerpt);
 

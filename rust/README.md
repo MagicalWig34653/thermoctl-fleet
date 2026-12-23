@@ -23,9 +23,12 @@ across repositories: the shared part is fixtures.
 `--check`, so a Python change that drifts turns red; `crates/protocol/tests/conformance.rs`
 runs every case. Deliberate difference: certificate pinning is being removed, so
 `AgentRegistrationFile` ignores the two fingerprint fields and never writes them.
+Known difference: a grant time that falls after the year 9999 once converted to UTC is
+rejected here and accepted by Python.
 
-Values built in Rust are not validated until `Validate::validate` is called;
-deserialization validates.
+Both deserializing and serializing validate. Parse errors name the type but never quote
+the input, and `Debug` leaves out secrets, shell output and log lines
+(`crates/protocol/tests/safety.rs`).
 
 ## Checks
 
