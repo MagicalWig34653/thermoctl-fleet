@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
+
+Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
+(`docs/entscheidungen.md`). Kein Deploy.
+
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
 Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt
