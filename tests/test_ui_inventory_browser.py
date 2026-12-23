@@ -181,6 +181,10 @@ def test_create_apartment_explains_wrong_input_and_keeps_the_form(
         for selector, value in entered.items():
             expect(page.locator(selector)).to_have_value(value)
         expect(page.locator("#apartment_property_id")).to_have_value(str(property_id))
+        hint = page.get_by_role("alert").bounding_box()
+        label = page.locator('label[for="apartment_id"]').bounding_box()
+        assert hint and label
+        assert label["y"] - (hint["y"] + hint["height"]) >= 8, "hint sticks to the first field"
         _shot(page, "20-create-rejected")
         # Chromium reports the expected 400 itself; anything else is a fault.
         assert [m for m in console if "400 (Bad Request)" not in m] == []
