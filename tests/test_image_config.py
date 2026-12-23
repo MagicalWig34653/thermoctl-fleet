@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tools.check_image_config import (
     BOOT_PARTITION_PATH,
@@ -935,3 +936,20 @@ def test_boot_partition_path_consistency_passes_a_complete_minimal_fixture(
         "layout=uki\n",
     )
     check_boot_partition_path_consistency(root)
+
+
+def test_the_image_starts_the_agent_and_not_its_help_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The container's command, run through the agent's real command line, must
+    reach `run`: without it the agent prints a hint and exits, and the gateway
+    never comes online."""
+    from agent import __main__ as agent_main
+
+    reached: list[object] = []
+    monkeypatch.setattr(agent_main, "_run_agent", lambda args: reached.append(args) or 0)
+    service = yaml.safe_load((IMAGE_DIR / "common" / "agent-compose.yml").read_text())["services"]
+    command = service["agent"].get("command", ["python", "-m", "agent"])
+    assert command[:3] == ["python", "-m", "agent"]
+    agent_main.main(command[3:])
+    assert reached

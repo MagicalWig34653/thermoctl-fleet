@@ -36,6 +36,8 @@ services:
   agent:
     image: thermoctl-agent:current
     container_name: thermoctl-agent
+    # The image's own command is only `python -m agent`, which prints a hint and exits.
+    command: ["python", "-m", "agent", "run"]
     pull_policy: never
     restart: on-failure
     environment:

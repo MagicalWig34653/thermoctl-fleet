@@ -359,8 +359,8 @@ class Gateway:
     def verification_code(self, seconds: float = 600) -> str:
         """What menu 5, 4 of the technician's console shows (thermoctl-console.sh)."""
         log = "journalctl --no-pager -n 200 -u thermoctl-register 2>&1"
-        found = until(lambda: re.findall(r"[Vv]erification.code\W+(\w{6,8})\b", self.out(log)),
-                      seconds, 5)  # fmt: skip
+        code = r"[Vv]erification.code\W+([0-9A-Z]{4}-[0-9A-Z]{4})"
+        found = until(lambda: re.findall(code, self.out(log)), seconds, 5)
         if not found:
             raise RuntimeError("no verification code: " + self.out(log)[-800:])
         return str(found[-1])
@@ -501,7 +501,8 @@ class Journey:
         first = sh("systemctl show regenerate_ssh_host_keys -p ActiveState,ConditionResult")
         self.report.add("host_keys", keys.count("ssh_host_") >= 2 and "SHA256:" in keys,
                         keys + " | " + first)  # fmt: skip
-        home = sh("stat -c '%U %a' /home/techniker; su - techniker -s /bin/sh -c pwd")
+        home = sh("stat -c '%U %a' /home/techniker; setpriv --reuid techniker --regid techniker "
+                  "--clear-groups sh -c 'cd ~techniker && touch .probe && rm .probe && pwd'")
         self.report.add("technician_home", home.split() == ["techniker", "700", "/home/techniker"],
                         home)  # fmt: skip
         leds = sh("id thermoctl-leds; systemctl show thermoctl-leds -p Result,ExecMainStatus")
