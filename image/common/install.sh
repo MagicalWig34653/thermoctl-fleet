@@ -380,6 +380,11 @@ if [ "$ACCESS_LOCKDOWN" -eq 1 ]; then
     /etc/systemd/system/thermoctl-firewall.service
   mask_unit nftables.service
 
+  # pi-gen's export step enables the first-boot user wizard after this stage. Without a
+  # preset user it waits on tty8 for ever, and a screen plus keyboard would be enough to
+  # create a login that bypasses the technician access. A mask outlives that `enable`.
+  mask_unit userconfig.service
+
   install -m 0755 "$TECH_DIR/thermoctl-usb-gadget.sh" "$BIN_DIR/thermoctl-usb-gadget"
   install -m 0644 "$TECH_DIR/thermoctl-usb-gadget.service" "$UNIT_DIR/"
   enable_unit multi-user.target.wants thermoctl-usb-gadget.service \

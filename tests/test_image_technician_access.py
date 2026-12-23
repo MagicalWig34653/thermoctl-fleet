@@ -585,6 +585,15 @@ def test_ssh_generator_is_masked_so_sshd_has_no_second_door(installed: Path) -> 
     assert os.readlink(generator) == "/dev/null"
 
 
+def test_first_boot_user_wizard_is_masked(installed: Path) -> None:
+    # pi-gen's export enables userconfig.service after our stage: on an image without a preset
+    # user it waits on tty8 forever, and whoever attaches a screen and keyboard can rename the
+    # first user (member of sudo) and log in. A mask also wins over the later `enable`.
+    unit = installed / "etc" / "systemd" / "system" / "userconfig.service"
+    assert unit.is_symlink()
+    assert os.readlink(unit) == "/dev/null"
+
+
 def test_development_vm_keeps_the_ssh_generator(tmp_path: Path) -> None:
     result = _install(tmp_path, "--no-access-lockdown")
     assert result.returncode == 0, result.stderr
@@ -691,9 +700,12 @@ def test_gadget_script_names_the_network_interface_in_configfs(tmp_path: Path) -
     )
     assert result.returncode == 0, result.stderr
     gadget = configfs / "usb_gadget" / "thermoctl"
-    assert (gadget / "functions" / f"ncm.{GADGET_IFACE}" / "ifname").read_text().strip() == (
-        GADGET_IFACE
-    )
+    written = (gadget / "functions" / f"ncm.{GADGET_IFACE}" / "ifname").read_text().strip()
+    # The kernel (u_ether.c, gether_set_ifname) takes a template with exactly one "%d" and
+    # rejects a plain name with EINVAL: the gadget never came up on the first real CM5.
+    assert written.count("%") == 1 and "%d" in written, written
+    # The only interface of that template on the device gets the number 0.
+    assert written % 0 == GADGET_IFACE
 
 
 def test_gadget_ifname_is_set_before_the_gadget_is_bound() -> None:
