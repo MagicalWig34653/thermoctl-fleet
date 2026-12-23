@@ -1,0 +1,37 @@
+# Rust port of thermoctl-fleet
+
+Python and Go remain in production; nothing here is deployed or built into an image.
+
+One owner per folder:
+
+| Folder | Status | Content |
+| --- | --- | --- |
+| `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
+| `crates/server` | planned | Fleet server. |
+| `crates/agent` | planned | Host agent. |
+| `crates/watchdog` | planned | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
+| `crates/leds` | planned | Status LEDs. |
+| `crates/restore-mover` | planned | Restore mover. |
+
+The planned crates are plans; they do not exist yet. `thermoctl` and fleet share no crate
+across repositories: the shared part is fixtures.
+
+## Conformance with the Python contract
+
+`fixtures/protocol/*.json` is produced by running the real pydantic models
+(`tools/rust_protocol_fixtures.py --write`, never edited by hand). A pytest test runs
+`--check`, so a Python change that drifts turns red; `crates/protocol/tests/conformance.rs`
+runs every case. `AgentRegistrationFile` ignores the two
+certificate fingerprints of older files, as Python does.
+Known difference: a grant time that falls after the year 9999 once converted to UTC is
+rejected here and accepted by Python.
+
+Both deserializing and serializing validate. Parse errors name the type but never quote
+the input, and `Debug` leaves out secrets, shell output and log lines
+(`crates/protocol/tests/safety.rs`).
+
+## Checks
+
+    cargo fmt --check
+    cargo clippy --locked --all-targets -- -D warnings
+    cargo test --locked

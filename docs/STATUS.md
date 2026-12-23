@@ -37,6 +37,12 @@ unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. W
 Lauf mit dem Abbild aus `image.yml`-Lauf 51353024300 (Branch, 683e2ca): alle Prüfungen PASS, nur die fehlenden
 Container als bekannte Lücke; Flashen, Start, Gadget, SSH, Konsole, Fleet-Meldung.
 
+## 2026-12-23: Rust-Portierung begonnen: gemeinsame Typen (Karte D17F92A0)
+
+`rust/crates/protocol` bildet `protocol/` ohne Zertifikats-Pins nach, geprüft gegen Fixtures aus den
+pydantic-Modellen; eigener CI-Lauf `.github/workflows/rust.yml`. Server, Agent, Watchdog und die übrigen Crates
+sind erst geplant. Python und Go bleiben produktiv. Kein Deploy, kein Image.
+
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
 Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt
