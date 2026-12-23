@@ -108,7 +108,8 @@ impl ServerConfig {
                 4 * 1024 * 1024,
             )?,
             ping_interval: seconds(env, "FLEET_COMMANDS_SSE_PING_INTERVAL_S", 15.0)?
-                .max(Duration::from_millis(100)),
+                // A huge value must not overflow the next ping's time.
+                .clamp(Duration::from_millis(100), Duration::from_secs(86_400)),
             register: throttle("register", "FLEET_REGISTRATION_THROTTLE", 10)?,
             challenge: throttle("challenge", "FLEET_REGISTRATION_CHALLENGE_THROTTLE", 30)?,
             token: fixed("token"),
@@ -144,6 +145,13 @@ impl ServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_absurd_ping_interval_is_capped() {
+        let env = Env::from_pairs([("FLEET_COMMANDS_SSE_PING_INTERVAL_S", "1e18")]);
+        let config = ServerConfig::from_env(&env).unwrap();
+        assert_eq!(config.ping_interval, Duration::from_secs(86_400));
+    }
 
     #[test]
     fn trusted_proxies_accept_addresses_and_networks() {
