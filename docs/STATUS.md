@@ -5,6 +5,13 @@
 Vite 8.3.4 → 8.3.8 (kritische Lücke im Entwicklungsserver, behoben ab 8.3.7). Die gebauten Dateien in
 `fleet/static/ui/` sind unverändert. Kein Deploy.
 
+## 2026-12-23: Überblick nennt jede offene Aufgabe der Wohnung (Karte 995FADF5, Nachbesserung)
+
+Hat eine Wohnung zwei offene Punkte (z. B. veraltete Version und Dateisystemfehler), nennt der Reiter „Überblick“
+jetzt beide, nicht nur den, der das Schild setzt. Der Kasten „Schwacher Funkempfang“ sagt, was zu tun ist.
+Test: `test_the_overview_names_every_open_task_of_the_apartment`. Offen: die Wohnungsseite baut je Aufruf die
+Aufgabenliste aller Wohnungen. Kein Deploy.
+
 ## 2026-12-23: Wohnungsseite und Liste zeigen dasselbe Schild (Karte 995FADF5)
 
 Bei offener Datenträger- (Verschleiß, Dateisystemfehler, Platz) oder Funk-Aufgabe (auch Batterie) steht auf der

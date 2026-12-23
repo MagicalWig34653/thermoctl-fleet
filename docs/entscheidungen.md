@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-23: Überblick nennt alle offenen Aufgaben, nicht nur die schlimmste (Karte 995FADF5, Nachbesserung)
+
+- Entscheidung: `ApartmentSign.tasks` hält alle offenen Aufgaben der Wohnung (rot zuerst); der Reiter „Überblick“ zeigt
+  für jede einen Kasten. Eine Aufgabe, die der Alarm-Kasten schon unter demselben Titel nennt, kommt nicht doppelt.
+- Grund: Bei zwei gleich schlimmen Punkten verschwand die Datenträger-Aufgabe vom Überblick, obwohl Liste und
+  Aufgaben sie führten (Abnahme f-1cc20ad3, B1).
+
 ## 2026-12-23: Schild und Farbe einer Wohnung kommen aus einer Funktion (Karte 995FADF5)
 
 - Entscheidung: `apartment_sign(status, label, tasks)` in `fleet/ui_portfolio.py` verrechnet offene Aufgaben mit dem
