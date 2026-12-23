@@ -78,12 +78,7 @@ def wait_for(command: str, seconds: int) -> bool:
 
 
 def system_checks() -> None:
-    booted = wait_for("systemctl is-active -q multi-user.target", 180)
-    _, jobs = run("systemctl list-jobs --no-legend --plain")
-    waiting = [line.split()[1] for line in jobs.splitlines() if " running" in line]
-    waiting = [unit for unit in waiting if not unit.startswith("cm5-e2e")]
-    detail = "multi-user.target reached" if booted else f"boot hangs on: {', '.join(waiting)}"
-    result("boot_completes", booted, detail)
+    wait_for("systemctl is-active -q multi-user.target", 180)
     note("gadget unit", run("journalctl -b -u thermoctl-usb-gadget --no-pager | tail -n 8")[1])
     _, state = run("systemctl is-system-running")
     _, failed = run("systemctl --failed --plain --no-legend")
@@ -245,7 +240,12 @@ def console_check() -> None:
 
 def container_checks() -> None:
     # Unpacking the shipped containers takes long under emulation.
-    wait_for("systemctl is-active -q thermoctl.service", 1500)
+    booted = wait_for("systemctl is-active -q multi-user.target thermoctl.service", 1500)
+    _, jobs = run("systemctl list-jobs --no-legend --plain")
+    waiting = [line.split()[1] for line in jobs.splitlines() if " running" in line]
+    waiting = [unit for unit in waiting if not unit.startswith("cm5-e2e")]
+    detail = "multi-user.target reached" if booted else f"boot hangs on: {', '.join(waiting)}"
+    result("boot_completes", booted, detail)
     _, images = run("docker image ls --format '{{.Repository}}:{{.Tag}}'")
     result(
         "containers_preloaded",
