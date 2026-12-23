@@ -68,15 +68,12 @@ def _add_flash_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--image", required=True, help="Path to the .img.xz to flash.")
     parser.add_argument("--disk", required=True, help="Target disk, e.g. /dev/disk4.")
     parser.add_argument("--fleet-address", required=True)
-    parser.add_argument("--certificate-fingerprint", required=True)
     parser.add_argument("--registration-code", required=True)
     parser.add_argument(
         "--fallback-fleet-address",
         default="",
-        help="Second, independent fleet address (https, another host) -- needs "
-        "--fallback-certificate-fingerprint.",
+        help="Second, independent fleet address (https, another host).",
     )
-    parser.add_argument("--fallback-certificate-fingerprint", default="")
     parser.add_argument(
         "--backup-recipient",
         action="append",
@@ -104,13 +101,11 @@ def _run_flash(args: argparse.Namespace) -> int:
     try:
         validate_settings(
             args.fleet_address,
-            args.certificate_fingerprint,
             args.registration_code,
             args.backup_recipients,
             args.wifi_ssid or "",
             args.wifi_password or "",
             args.fallback_fleet_address,
-            args.fallback_certificate_fingerprint,
         )
     except ValidationError as error:
         fields = ", ".join(str(item["loc"][0]) for item in error.errors(include_input=False))
@@ -150,14 +145,12 @@ def _run_flash(args: argparse.Namespace) -> int:
         image_path,
         disk,
         fleet_address=args.fleet_address,
-        certificate_fingerprint=args.certificate_fingerprint,
         registration_code=args.registration_code,
         backup_recipients=args.backup_recipients,
         wifi_ssid=args.wifi_ssid or "",
         wifi_password=args.wifi_password or "",
         emergency_key=emergency_key,
         fallback_fleet_address=args.fallback_fleet_address,
-        fallback_certificate_fingerprint=args.fallback_certificate_fingerprint,
         allow_large_disk=args.allow_large_disk,
         boot_mount_point=Path(args.boot_mount_point) if args.boot_mount_point else None,
         dry_run=args.dry_run,

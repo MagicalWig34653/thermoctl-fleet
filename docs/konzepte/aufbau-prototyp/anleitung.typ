@@ -3,7 +3,7 @@
 // tests/test_aufbau_anleitung.py führt die Befehle aus den ```sh-Blöcken gegen den Code aus.
 #set document(title: "thermoctl-Prototyp: zusammenbauen und erstmals starten")
 #set page(paper: "a4", margin: (x: 1.7cm, y: 1.5cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 14.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 23.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 10pt, font: "Helvetica Neue", fallback: false)
 #set par(justify: false, leading: 0.55em)
 #show table: it => block(breakable: false, it)
@@ -24,6 +24,8 @@
 
 = thermoctl-Prototyp: zusammenbauen und erstmals starten
 CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenfolge von oben nach unten
+
+#kasten(rot)[*Neu am 23.12.: Schritt 6c ist Pflicht.* Mit dem Abbild v0.5.0 erscheint sonst kein Gerät am Mac (so am 13.12. passiert). Ist das Modul schon beschrieben: Schritte 4, 6b und 6c wiederholen, nicht neu schreiben.]
 
 #kasten(rot)[*Neue Fassung vom 8.12., die vom 7.12. ist überholt* (nicht mehr benutzen). Neu: Der Mac holt sich seine Adresse jetzt selbst, das Gerät heißt `172.30.7.1` (Netz `172.30.7.0/28`), und es gibt ein neues Abbild. Hast du nach der alten Fassung schon etwas heruntergeladen oder geschrieben: ab Schritt 3 neu machen. Den Ordner `~/thermoctl-aufbau` vorher löschen; deine Schlüssel in `~/.ssh` bleiben.]
 
@@ -46,7 +48,7 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
   k, [Mac mit freiem USB-C-Anschluss, Internet, `brew` und `gh`], [Andere USB-Festplatten vorher abziehen, damit du nicht die falsche überschreibst.],
   k, [Netzwerkkabel zum Router], [Für Internet und Uhrzeit beim ersten Start, nicht Pflicht.],
   k, [Stift, Ausdruck der letzten Seite, Umschlag], [Für den Notschlüssel.],
-  k, [Optional: Fleet-Adresse, Zertifikats-Fingerabdruck, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
+  k, [Optional: Fleet-Adresse, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
   k, [Nur für Messung M1: USB-Seriell-Adapter *3,3 V* mit zwei Steckkabeln], [Nicht Teil der Bestellung. Ohne Adapter: M1 nur halb (Aufdruck ablesen).],
   k, [Nur für Messung M2: USB-Hub oder USB-C-Strommessgerät, 12-V-Netzteil, Elektrofachkraft], [Fehlt etwas davon: M2 weglassen.],
 )
@@ -184,25 +186,18 @@ Ohne Fleet-Server nimmst du diese Platzhalter. Das Gerät meldet sich dann nirge
 
 ```sh
 FLEET=https://fleet.example.invalid
-FP=sha256:0000000000000000000000000000000000000000000000000000000000000000
 CODE=ohne-fleet
 ```
 
-Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt), `FP` aus dieser Zeile (Servername statt `fleet.meine-domain.de`), davor `sha256:` setzen:
-
-```sh
-openssl s_client -connect fleet.meine-domain.de:443 </dev/null 2>/dev/null \
-  | openssl x509 -noout -fingerprint -sha256 \
-  | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f'
-```
+Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt). Das Zertifikat des Servers prüft das Gerät selbst; da ist nichts einzutragen.
 
 Kontrolle, mit Platzhaltern wie mit echten Werten:
 
 ```sh
-echo "$FLEET $FP $CODE"
+echo "$FLEET $CODE"
 ```
 
-#erfolg[Es erscheinen drei Werte: die Adresse, `sha256:` mit 64 Zeichen dahinter und der Code. Nichts fehlt.]
+#erfolg[Es erscheinen zwei Werte: die Adresse und der Code. Nichts fehlt.]
 
 == Schritt 4: Den eingebauten Speicher am Mac sichtbar machen
 
@@ -232,7 +227,7 @@ diskutil list external physical
 
 #kasten(rot)[*Alles auf der gewählten Platte wird gelöscht.* Nimm die Nummer der 64-GB-Platte aus Schritt 4, keine andere. Lege den Ausdruck der letzten Seite bereit: Der Notschlüssel wird *nur einmal* angezeigt.]
 
-Im selben Terminalfenster wie Schritt 3 (sonst die Zeilen mit `IMG=`, `FLEET=`, `FP=`, `CODE=` wiederholen). `diskN` durch deine Nummer ersetzen:
+Im selben Terminalfenster wie Schritt 3 (sonst die Zeilen mit `IMG=`, `FLEET=`, `CODE=` wiederholen). `diskN` durch deine Nummer ersetzen:
 
 ```sh
 DISK=/dev/diskN
@@ -240,7 +235,6 @@ cd ~/thermoctl-aufbau/thermoctl-fleet
 .venv/bin/python -m tools.flash_image flash \
   --image "$IMG" --disk "$DISK" \
   --fleet-address "$FLEET" \
-  --certificate-fingerprint "$FP" \
   --registration-code "$CODE"
 ```
 
@@ -269,10 +263,33 @@ CA=$HOME/.ssh/thermoctl-technician-ca.pub
 diskutil unmountDisk "$DISK"
 sudo $DEBUGFS -w -R "write $CA /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
 sudo $DEBUGFS -R "stat /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
+```
+
+#erfolg[Bei 6a steht `dtparam=ant2` als letzte Zeile. Bei 6b zeigt `stat`: `Mode: 0644`, `User: 0`, `Group: 0`.]
+
+*6c Zwei Fehler im Abbild v0.5.0 beheben.* Ohne das bleibt die USB-Verbindung aus, und der erste Start wartet auf einen Bildschirm, den es nicht gibt. Im selben Terminal-Fenster wie 6b ausführen.
+
+```sh
+GADGET=$HOME/thermoctl-aufbau/gadget.sh
+sudo $DEBUGFS -R \
+  "dump /usr/local/bin/thermoctl-usb-gadget $GADGET" "$DISK"s2
+perl -pi -e 's/echo ".IFACE" >/echo "tcgadget%d" >/' "$GADGET"
+sudo $DEBUGFS -w -R \
+  "rm /usr/local/bin/thermoctl-usb-gadget" "$DISK"s2
+sudo $DEBUGFS -w -R \
+  "write $GADGET /usr/local/bin/thermoctl-usb-gadget" "$DISK"s2
+sudo $DEBUGFS -w -R \
+  "sif /usr/local/bin/thermoctl-usb-gadget mode 0100755" "$DISK"s2
+sudo $DEBUGFS -w -R \
+  "rm /etc/systemd/system/multi-user.target.wants/userconfig.service" "$DISK"s2
+sudo $DEBUGFS -w -R \
+  "symlink /etc/systemd/system/userconfig.service /dev/null" "$DISK"s2
+sudo $DEBUGFS -R "cat /usr/local/bin/thermoctl-usb-gadget" "$DISK"s2 \
+  | grep ifname
 diskutil eject "$DISK"
 ```
 
-#erfolg[Bei 6a steht `dtparam=ant2` als letzte Zeile. Bei 6b zeigt `stat`: `Mode: 0644`, `User: 0`, `Group: 0`. `eject` meldet „ejected“.]
+#erfolg[Die vorletzte Zeile zeigt unter anderem `echo "tcgadget%d"`. `eject` meldet „ejected“. Die Zeile `rm: File not found` wäre ein Fehler: dann ist es ein anderes Abbild.]
 
 Danach: USB-C-Kabel ziehen, Schalter *BOOT zurück auf OFF* (entspricht „Jumper entfernen“), Gehäuse schließen.
 

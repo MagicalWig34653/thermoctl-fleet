@@ -47,7 +47,6 @@ from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
 from fleet.server_settings import (
-    CERT_FINGERPRINT,
     DISPLAY_TIMEZONE,
     PUBLIC_URL,
     TRUSTED_PROXIES,
@@ -1656,22 +1655,11 @@ def apartment_remove_submit(
 # registration" section for the storage-level rules these routes are a thin
 # HTTP layer over.
 #
-# `agent-registration.json`'s address/fingerprint (section 15.3 step 1,
-# 19.5) come from two environment variables, **deliberately with no
-# default** (CLAUDE.md: "nothing hard-coded except the security
-# principles"; no plausible placeholder value for either exists that would
-# not itself look like a real deployment's configuration) -- if either is
-# unset, the result page shows a clear hint instead of inventing one.
+# `agent-registration.json`'s address (section 15.3 step 1, 19.5) comes from
+# the setting `FLEET_PUBLIC_URL`, **deliberately with no default** (CLAUDE.md:
+# "nothing hard-coded except the security principles") -- if it is unset, the
+# result page shows a clear hint instead of inventing one.
 # -----------------------------------------------------------------------------
-
-# Format (fixed by P5.0, docs/STATUS.md's own P5.0 section):
-# `sha256:<64 lowercase hex characters>` -- the SHA-256 digest of the fleet
-# server's own leaf certificate's raw DER bytes. This value is passed
-# through as an opaque string here (never parsed or validated fleet-side --
-# it is the *agent*'s pin to check, not this service's own), but must match
-# what `agent.transport.parse_certificate_fingerprint` accepts, or a
-# correctly-configured device would reject its own cloud.
-
 
 @router.get("/inventory/devices/{device_id}/prepare", response_class=HTMLResponse)
 def device_prepare_form(
@@ -1748,14 +1736,12 @@ def device_prepare_submit(
         )
         return response
 
-    settings = read_settings(storage, PUBLIC_URL, CERT_FINGERPRINT)
+    settings = read_settings(storage, PUBLIC_URL)
     fleet_address = settings.get(PUBLIC_URL)
-    certificate_fingerprint = settings.get(CERT_FINGERPRINT)
     registration_file_json: str | None = None
-    if fleet_address and certificate_fingerprint:
+    if fleet_address:
         registration_file_json = AgentRegistrationFile(
             fleet_address=fleet_address,
-            certificate_fingerprint=certificate_fingerprint,
             registration_code=raw_code,
         ).model_dump_json(indent=2)
 

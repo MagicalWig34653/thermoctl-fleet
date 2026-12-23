@@ -123,8 +123,8 @@ def test_backup_now_creates_uploads_and_stores_both_kinds_end_to_end(
 
     monkeypatch.setattr(loop_module, "report_result", _report_then_stop)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             backup_config = BackupConfig(
                 apartment_id=APARTMENT,

@@ -36,6 +36,8 @@ services:
   agent:
     image: thermoctl-agent:current
     container_name: thermoctl-agent
+    # The image's own command is only `python -m agent`, which prints a hint and exits.
+    command: ["python", "-m", "agent", "run"]
     pull_policy: never
     restart: on-failure
     environment:
@@ -230,6 +232,8 @@ services:
         required: false
     environment:
       THERMOCTL_DATABASE_URL: sqlite:////data/thermoctl.db
+      # The agent's log filter (agent/log_filter.py) reads this form only.
+      THERMOCTL_LOG_FORMAT: text
     ports:
       # Loopback only: the technician reaches the setup page over the USB-C
       # SSH tunnel. The agent does not use this port.

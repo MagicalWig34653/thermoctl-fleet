@@ -91,16 +91,12 @@ def test_register_argv_runs_the_real_register_detached():
 
 
 def test_stack_env_validates_its_inputs():
-    text = vms.stack_env("sim-a01", FP, LIB)
+    text = vms.stack_env("sim-a01", LIB)
     assert "SIM_FLEET_URL=https://host.lima.internal:8243\n" in text
-    assert f"SIM_FINGERPRINT={FP}\n" in text
-    for bad_fp in ("sha256:xyz", "abc", FP + "\nX=1"):
-        with pytest.raises(ValueError):
-            vms.stack_env("sim-a01", bad_fp, LIB)
     with pytest.raises(ValueError):
-        vms.stack_env("sim-a01", FP, "/tmp/evil; rm -rf /")  # noqa: S108
+        vms.stack_env("sim-a01", "/tmp/evil; rm -rf /")  # noqa: S108
     with pytest.raises(ValueError):
-        vms.stack_env("sim-a09", FP, LIB)
+        vms.stack_env("sim-a09", LIB)
 
 
 def test_listen_host_defaults_to_loopback_and_can_be_overridden(monkeypatch):
@@ -114,7 +110,6 @@ def _seed_registration(tmp_path: Path) -> None:
     (tmp_path / "registrations").mkdir()
     AgentRegistrationFile(
         fleet_address="http://127.0.0.1:8200",
-        certificate_fingerprint="none-sim-plain-http",
         registration_code="CODE-FROM-SEED-1234",
     )
     for apartment in ("sim-a01", "sim-a02"):
@@ -122,7 +117,6 @@ def _seed_registration(tmp_path: Path) -> None:
             json.dumps(
                 {
                     "fleet_address": "http://127.0.0.1:8200",
-                    "certificate_fingerprint": "none-sim-plain-http",
                     "registration_code": "CODE-FROM-SEED-1234",
                 }
             )
@@ -137,7 +131,6 @@ def test_vm_registration_readdresses_the_seeded_code_to_the_tls_front(tmp_path):
     assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
     written = AgentRegistrationFile.model_validate_json(target.read_text())
     assert written.fleet_address == "https://host.lima.internal:8243"
-    assert written.certificate_fingerprint == material.fingerprint
     assert written.registration_code == "CODE-FROM-SEED-1234"
     seeded = json.loads((tmp_path / "registrations" / "sim-a01.json").read_text())
     assert seeded["fleet_address"] == "http://127.0.0.1:8200"  # the original is untouched
@@ -277,7 +270,7 @@ def test_up_is_idempotent_for_a_running_enrolled_vm(tmp_path):
     assert not any("agent register" in c for c in joined)
     assert any("systemctl enable --now thermoctl-sim-stack.service" in c for c in joined)
     assert any("already enrolled" in m for m in messages)
-    assert (directory / "vm" / "sim-a01" / "stack.env").read_text().count("\n") == 4
+    assert (directory / "vm" / "sim-a01" / "stack.env").read_text().count("\n") == 3
 
 
 def test_up_creates_and_starts_a_missing_vm_then_enrols_it(tmp_path, monkeypatch):

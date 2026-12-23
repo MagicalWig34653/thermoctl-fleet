@@ -1,0 +1,8 @@
+# Test harness only: watches the first boot, changes nothing.
+[Unit]
+Description=cm5-e2e first boot observer
+After=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/cm5-e2e/online_guest.py

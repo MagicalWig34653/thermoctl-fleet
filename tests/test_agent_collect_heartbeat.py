@@ -210,8 +210,8 @@ def test_collected_storage_values_arrive_in_fleet(tmp_path: Path, app_storage: S
         data_path=data,
         staging_path=staging,
     )
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             send_heartbeat(client, heartbeat, apartment=APARTMENT, buffer_path=buffer_path)
 

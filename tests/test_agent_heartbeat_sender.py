@@ -137,8 +137,8 @@ def _issue_token(storage: Storage) -> str:
 
 def test_send_heartbeat_success_no_buffering(tmp_path: Path, app_storage: Storage) -> None:
     token = _issue_token(app_storage)
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             buffer_path = tmp_path / "buffer.json"
             send_heartbeat(
@@ -153,7 +153,7 @@ def test_send_heartbeat_buffers_when_server_unreachable(tmp_path: Path) -> None:
     buffer_path = tmp_path / "buffer.json"
     # Nothing listens on this port -- a real, unmocked connection failure.
     with build_client(
-        "https://127.0.0.1:1", "sha256:" + "ab" * 32, timeout=1.0
+        "https://127.0.0.1:1", timeout=1.0
     ) as client:
         send_heartbeat(client, _heartbeat(), apartment=APARTMENT, buffer_path=buffer_path)
 
@@ -165,7 +165,7 @@ def test_send_heartbeat_buffers_when_server_unreachable(tmp_path: Path) -> None:
 def test_buffer_capped_at_240_oldest_dropped(tmp_path: Path) -> None:
     buffer_path = tmp_path / "buffer.json"
     with build_client(
-        "https://127.0.0.1:1", "sha256:" + "ab" * 32, timeout=1.0
+        "https://127.0.0.1:1", timeout=1.0
     ) as client:
         for i in range(MAX_CATCH_UP_HEARTBEATS + 5):
             hb = _heartbeat(sent_at=f"2026-09-22T{(i % 24):02d}:00:00Z")
@@ -184,7 +184,7 @@ def test_buffer_flushed_in_one_batch_on_reconnect(tmp_path: Path, app_storage: S
 
     # Buffer three heartbeats while unreachable.
     with build_client(
-        "https://127.0.0.1:1", "sha256:" + "ab" * 32, timeout=1.0
+        "https://127.0.0.1:1", timeout=1.0
     ) as client:
         for i in range(3):
             hb = _heartbeat(sent_at=f"2026-09-22T1{i}:00:00Z")
@@ -193,8 +193,8 @@ def test_buffer_flushed_in_one_batch_on_reconnect(tmp_path: Path, app_storage: S
 
     # Server comes back -- the next send flushes the whole buffer in one
     # batch, then sends its own heartbeat too.
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             send_heartbeat(
                 client,
@@ -220,8 +220,8 @@ def test_auth_failure_surfaced_not_buffered(tmp_path: Path, app_storage: Storage
     )
     buffer_path = tmp_path / "buffer.json"
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             client.headers["Authorization"] = f"Bearer {token}"
             with pytest.raises(HeartbeatAuthError):
                 send_heartbeat(
@@ -234,7 +234,7 @@ def test_auth_failure_surfaced_not_buffered(tmp_path: Path, app_storage: Storage
 def test_apartment_mismatch_refused_locally_before_any_network_call(tmp_path: Path) -> None:
     buffer_path = tmp_path / "buffer.json"
     with build_client(
-        "https://127.0.0.1:1", "sha256:" + "ab" * 32, timeout=1.0
+        "https://127.0.0.1:1", timeout=1.0
     ) as client:
         with pytest.raises(HeartbeatApartmentMismatch):
             send_heartbeat(
@@ -247,15 +247,14 @@ def test_apartment_mismatch_refused_locally_before_any_network_call(tmp_path: Pa
     assert not buffer_path.exists()
 
 
-def test_pin_mismatch_never_delivers_the_bearer_token(tmp_path: Path) -> None:
-    with run_recording_tls_server(tmp_path) as (base_url, ca_file, _fingerprint, received):
-        wrong_fingerprint = "sha256:" + ("0" * 64)
+def test_refused_certificate_never_delivers_the_bearer_token(tmp_path: Path) -> None:
+    with run_recording_tls_server(tmp_path) as (base_url, _ca_file, received):
         buffer_path = tmp_path / "buffer.json"
-        with build_client(base_url, wrong_fingerprint, ca_file=ca_file, timeout=5.0) as client:
+        with build_client(base_url, timeout=5.0) as client:
             client.headers["Authorization"] = "Bearer sekret-token"
             send_heartbeat(client, _heartbeat(), apartment=APARTMENT, buffer_path=buffer_path)
 
-        # Buffered locally (a pin mismatch is a `httpx.TransportError`, the
+        # Buffered locally (a refused certificate is a `httpx.TransportError`, the
         # same bucket as an unreachable server) -- and the recording server
         # never received anything, in particular never the bearer token.
         assert received == []
@@ -360,14 +359,14 @@ def test_private_key_and_raw_token_never_leak_into_logs_or_requests(
     caplog.set_level(logging.DEBUG)
     token = _issue_token(app_storage)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
         recorded_requests: list[httpx.Request] = []
 
         def _record(request: httpx.Request) -> None:
             request.read()
             recorded_requests.append(request)
 
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             client.event_hooks["request"] = [_record]
             client.headers["Authorization"] = f"Bearer {token}"
             buffer_path = tmp_path / "buffer.json"

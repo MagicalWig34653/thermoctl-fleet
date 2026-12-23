@@ -65,8 +65,6 @@ services:
       - "5"
       - --ca-file
       - /usr/lib/ssl/cert.pem
-      - --pinned-fingerprint
-      - "${SIM_FINGERPRINT:?set in stack.env}"
     environment:
       <<: *faketime
       PYTHONDONTWRITEBYTECODE: "1"

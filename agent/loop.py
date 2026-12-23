@@ -447,7 +447,7 @@ LogReader = Callable[[str, int], list[str]]
 # investigation, main session, 2026-10-02, `docs/STATUS.md`'s "Open point"
 # section): a callable that builds a brand-new, independently pooled
 # `httpx.Client` -- the same way `agent.transport.build_client` built the
-# one `run` itself was handed, same base URL, same pinned-TLS transport,
+# one `run` itself was handed, same base URL, same verifying transport,
 # same auth header/token source, same timeouts. Used so each background
 # thread (restore poll, daily backup scheduler, desired-state reconciler)
 # gets its *own* connection, never the one `receive_commands`/
@@ -980,16 +980,8 @@ class BackupConfig:
     .backup_config` stays `None` until `agent.__main__` constructs a real
     one from CLI arguments.
 
-    `apartment_id` is **not** derived from the agent's own bearer token
-    (`agent_<apartment>_<random>`, section 4): `fleet/auth.py`'s own
-    docstring already establishes that splitting that string on `_` is
-    ambiguous (the random suffix can itself contain `_`) -- true for the
-    fleet's *lookup* use of the token and equally true here, so this
-    module does not repeat that mistake for a merely local, "what do I put
-    in my own device-config JSON" purpose either. Passed in explicitly
-    instead (`python -m agent run --apartment-id ...`), the same "nothing
-    hard-coded, no apartment ids in the source" rule CLAUDE.md already
-    applies to a compiled-in constant applied here to a parsed-out one.
+    `apartment_id`: `--apartment-id` if given, else the one the stored token
+    names (`agent.registration.apartment_id_from_token`).
     """
 
     apartment_id: str
@@ -1978,7 +1970,7 @@ def report_result(client: httpx.Client, result: CommandResult, *, outbox_path: P
     """Reports a command result via `POST /v1/commands/{id}/result`.
 
     **A thin call into `agent.commands_channel.report_result`** (P5.1),
-    over the same pinned `httpx.Client` (P5.0): reports `result`, buffering
+    over the same verifying `httpx.Client` (P5.0): reports `result`, buffering
     it locally on a transport failure and retrying on the next call
     (bounded, `agent.commands_channel.MAX_OUTBOX_RESULTS`, the same pattern
     `agent.heartbeat_sender`'s own buffer uses) -- not a reimplementation,

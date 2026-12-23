@@ -16,8 +16,6 @@ from tools.flash import macos as _macos_backend
 from tools.flash.core import validate_settings, write_registration_file
 from tools.flash_image import main
 
-PIN_A = "sha256:" + "a" * 64
-PIN_B = "sha256:" + "b" * 64
 MAIN = "https://fleet.example.invalid"
 SPARE = "https://spare.example.net"
 
@@ -25,7 +23,6 @@ SPARE = "https://spare.example.net"
 def _validate(**overrides: str) -> None:
     values = {
         "fleet_address": MAIN,
-        "certificate_fingerprint": PIN_A,
         "registration_code": "PLATZHALTER",
         "backup_recipients": [],
         "wifi_ssid": "",
@@ -35,24 +32,21 @@ def _validate(**overrides: str) -> None:
     validate_settings(**values)  # type: ignore[arg-type]
 
 
+def test_one_backup_key_alone_is_refused_before_writing() -> None:
+    """The gateway refuses every backup below two different keys
+    (agent.encryption.MIN_RECIPIENTS); say so before the card is written."""
+    _validate(backup_recipients=["age1one", "age1two"])  # type: ignore[arg-type]
+    for keys in (["age1one"], ["age1one", "age1one"]):
+        with pytest.raises(ValueError, match="two different"):
+            _validate(backup_recipients=keys)  # type: ignore[arg-type]
+
+
 def test_no_fallback_is_still_valid() -> None:
     _validate()
 
 
-def test_a_complete_fallback_is_valid() -> None:
-    _validate(fallback_fleet_address=SPARE, fallback_certificate_fingerprint=PIN_B)
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"fallback_fleet_address": SPARE},
-        {"fallback_certificate_fingerprint": PIN_B},
-    ],
-)
-def test_an_incomplete_fallback_is_refused(fields: dict[str, str]) -> None:
-    with pytest.raises(ValueError, match="Ersatz"):
-        _validate(**fields)
+def test_a_fallback_is_valid() -> None:
+    _validate(fallback_fleet_address=SPARE)
 
 
 @pytest.mark.parametrize(
@@ -61,43 +55,33 @@ def test_an_incomplete_fallback_is_refused(fields: dict[str, str]) -> None:
 )
 def test_a_bad_or_dependent_fallback_address_is_refused(address: str) -> None:
     with pytest.raises(ValueError):
-        _validate(fallback_fleet_address=address, fallback_certificate_fingerprint=PIN_B)
-
-
-@pytest.mark.parametrize("pin", ["sha256:00", "sha256:" + "B" * 64, "md5:" + "b" * 64])
-def test_a_malformed_fallback_pin_is_refused_like_the_primary_one(pin: str) -> None:
-    with pytest.raises(ValueError, match="Ersatz"):
-        _validate(fallback_fleet_address=SPARE, fallback_certificate_fingerprint=pin)
+        _validate(fallback_fleet_address=address)
 
 
 def test_registration_file_contains_the_fallback_and_the_agent_reads_it(tmp_path: Path) -> None:
     path = write_registration_file(
         tmp_path,
         fleet_address=MAIN,
-        certificate_fingerprint=PIN_A,
         registration_code="abc",
         fallback_fleet_address=SPARE,
-        fallback_certificate_fingerprint=PIN_B,
     )
     loaded = AgentRegistrationFile.model_validate_json(path.read_text(encoding="utf-8"))
     assert loaded.fallback_fleet_address == SPARE
-    assert loaded.fallback_certificate_fingerprint == PIN_B
 
 
-def test_registration_file_without_fallback_has_exactly_the_three_old_fields(
+def test_registration_file_without_fallback_has_only_the_two_required_fields(
     tmp_path: Path,
 ) -> None:
     path = write_registration_file(
-        tmp_path, fleet_address=MAIN, certificate_fingerprint=PIN_A, registration_code="abc"
+        tmp_path, fleet_address=MAIN, registration_code="abc"
     )
     assert set(json.loads(path.read_text(encoding="utf-8"))) == {
         "fleet_address",
-        "certificate_fingerprint",
         "registration_code",
     }
 
 
-def test_cli_dry_run_reports_the_fallback_and_refuses_a_half_configured_one(
+def test_cli_dry_run_reports_the_fallback_and_refuses_the_same_host(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     image_path = tmp_path / "image.img.xz"
@@ -115,13 +99,11 @@ def test_cli_dry_run_reports_the_fallback_and_refuses_a_half_configured_one(
                 "--yes",
                 "--fallback-fleet-address",
                 SPARE,
-                "--fallback-certificate-fingerprint",
-                PIN_B,
             )
         )
         out = capsys.readouterr().out
         half = main(
-            _flash_args(image_path, "--dry-run", "--yes", "--fallback-fleet-address", SPARE)
+            _flash_args(image_path, "--dry-run", "--yes", "--fallback-fleet-address", MAIN)
         )
         err = capsys.readouterr().err
     assert ok == 0
@@ -151,8 +133,6 @@ def test_cli_flash_writes_the_fallback_onto_the_boot_partition(tmp_path: Path) -
                 "--i-know-this-erases-the-disk",
                 "--fallback-fleet-address",
                 SPARE,
-                "--fallback-certificate-fingerprint",
-                PIN_B,
             )
         )
     assert code == 0

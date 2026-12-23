@@ -101,18 +101,13 @@ und den Proxy-CIDR durch die Werte deiner Installation.
 ```dotenv
 FLEET_PUBLIC_URL=https://fleet.example.invalid
 FLEET_UI_TRUSTED_PROXIES=<PROXY_CIDR>
-# Für Registrierungsdateien der Basisstationen
-# FLEET_CERT_FINGERPRINT=sha256:<64_KLEINE_HEXZEICHEN>
 # Bei Verwendung von Passkeys
 # FLEET_WEBAUTHN_ORIGIN=https://fleet.example.invalid
 # FLEET_WEBAUTHN_RP_ID=fleet.example.invalid
 ```
 
-Für Registrierungsdateien setzt du den SHA-256-Fingerabdruck des öffentlich
-ausgelieferten Serverzertifikats in Kleinbuchstaben, ohne Doppelpunkte zwischen
-den Hexzeichen. Aktualisiere den Wert beim Zertifikatswechsel für neu
-ausgestellte Registrierungsdateien. Für Passkeys entspricht die Origin exakt
-der öffentlichen HTTPS-Origin und die RP-ID ihrem Hostnamen.
+Für Passkeys entspricht die Origin exakt der
+öffentlichen HTTPS-Origin und die RP-ID ihrem Hostnamen.
 Die Konfigurationsvorlage enthält alle weiteren Einstellungen. Bewahre die
 lokale Env-Datei mit ihrem Schlüssel geschützt außerhalb von Git auf.
 [Konfigurationsvorlage](.env.example)
