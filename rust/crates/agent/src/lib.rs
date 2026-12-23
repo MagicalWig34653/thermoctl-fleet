@@ -7,6 +7,7 @@
 #[macro_use]
 pub mod log;
 pub mod age_identity;
+pub mod commands;
 pub mod encryption;
 pub mod endpoints;
 pub mod gateway_config;

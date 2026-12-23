@@ -6,7 +6,8 @@ use std::path::Path;
 
 use common::TempDir;
 use fleet_agent::{
-    gateway_config, log_filter, pytext, registration, sources, storage_wear, thermoctl_reader,
+    commands, gateway_config, log_filter, pytext, registration, sources, storage_wear,
+    thermoctl_reader,
 };
 use fleet_protocol::Z2mExternalConfig;
 use serde_json::Value;
@@ -198,5 +199,47 @@ fn the_heartbeat_buffer_is_written_byte_for_byte_as_python_writes_it() {
         let file = text(&case["file"]);
         let beats: Vec<fleet_protocol::Heartbeat> = serde_json::from_str(file).unwrap();
         assert_eq!(serde_json::to_string(&beats).unwrap(), file);
+    }
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_event_stream_is_split_like_httpx_sse_does() {
+    for case in load("sse.json") {
+        let mut decoder = commands::SseDecoder::default();
+        let mut events = Vec::new();
+        for chunk in texts(&case["chunks"]) {
+            events.extend(decoder.feed(&unhex(&chunk)).unwrap());
+        }
+        events.extend(decoder.finish());
+        let got: Vec<Value> = events
+            .into_iter()
+            .map(|event| serde_json::json!([event.event, event.data, event.id]))
+            .collect();
+        assert_eq!(Value::from(got), case["events"], "{case}");
+    }
+}
+
+#[test]
+fn command_events_are_classified_like_python() {
+    for case in load("command_events.json") {
+        let (rejected, id, command) = match commands::parse_command_event(text(&case["raw"])) {
+            commands::Item::Command(command) => (
+                false,
+                Some(command.id.clone()),
+                serde_json::to_value(command).unwrap(),
+            ),
+            commands::Item::Rejected { id, .. } => (true, id, Value::Null),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(rejected, case["rejected"].as_bool().unwrap(), "{case}");
+        assert_eq!(id.as_deref(), case["id"].as_str(), "{case}");
+        assert_eq!(command, case["command"], "{case}");
     }
 }

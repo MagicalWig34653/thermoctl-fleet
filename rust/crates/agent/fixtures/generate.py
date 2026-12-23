@@ -16,12 +16,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+from httpx_sse import EventSource
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from agent import (  # noqa: E402
+    commands_channel,
     gateway_config,
     heartbeat_sender,
     log_filter,
@@ -361,6 +363,47 @@ def buffer_cases() -> list:
         return [{"file": path.read_text(encoding="utf-8")}]
 
 
+def sse_cases() -> list:
+    """Chunked byte streams and the events httpx_sse makes of them."""
+    rng = random.Random(31)
+    pieces = [b"data: a", b"data:b", b"data", b"event: desired_state", b"event:", b"id: 1.2",
+              b"id:", b"id: x\0y", b": ping", b"retry: 5", b"retry: x", b"junk: 1", b"data:  two ",
+              "data: K\u00fcche \u2028 end".encode(), b"\xff\xfe", b""]
+    ends = [b"\n", b"\n", b"\r\n", b"\r", b"\n\n", b""]
+    cases = []
+    for _ in range(600):
+        stream = b"".join(rng.choice(pieces) + rng.choice(ends) for _ in range(rng.randrange(12)))
+        cuts = sorted(rng.randrange(len(stream) + 1) for _ in range(rng.randrange(5)))
+        chunks = [stream[a:b] for a, b in zip([0, *cuts], [*cuts, len(stream)]) if a < b]
+        response = httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, content=iter(chunks))
+        events = [[e.event if e.event != "message" else "", e.data, e.id]
+                  for e in EventSource(response).iter_sse()]
+        cases.append({"chunks": [c.hex() for c in chunks], "events": events})
+    return cases
+
+
+def command_event_cases() -> list:
+    """What the command channel makes of the `data:` of one event."""
+    good = {"id": "c1", "command": "report_now", "issued_at": "2026-12-23T10:00:00Z",
+            "expires_at": "2026-12-23T10:15:00Z", "protocol_version": 1}
+    raws = [json.dumps(good), "", "x", "[]", "null", "1", '"id"', '{"id": 5}', '{"id": "only"}']
+    for key in good:
+        raws.append(json.dumps({k: v for k, v in good.items() if k != key}))
+        for value in (None, 0, 5, "x", "open_access", "reboot", 999, [], True):
+            raws.append(json.dumps({**good, key: value}))
+    for extra in ({"lines": 5}, {"lines": 0}, {"lines": 501}, {"command": "fetch_logs"},
+                  {"command": "fetch_logs", "lines": 500}, {"unknown": 1}):
+        raws.append(json.dumps({**good, **extra}))
+    cases = []
+    for raw in raws:
+        item = commands_channel._parse_event_data(raw)
+        rejected = isinstance(item, commands_channel.RejectedCommand)
+        cases.append({"raw": raw, "rejected": rejected, "id": item.id,
+                      "command": None if rejected else item.model_dump(mode="json")})
+    return cases
+
+
 if __name__ == "__main__":
     write("log_filter.json", log_cases())
     write("sources.json", source_cases())
@@ -370,6 +413,8 @@ if __name__ == "__main__":
     write("retry_after.json", retry_after_cases())
     write("tokens.json", token_cases())
     write("backoff.json", backoff_cases())
+    write("sse.json", sse_cases())
+    write("command_events.json", command_event_cases())
     write("storage.json", storage_cases())
     write("thermoctl.json", thermoctl_cases())
     write("system.json", system_cases())
