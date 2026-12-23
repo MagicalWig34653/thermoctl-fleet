@@ -1,14 +1,19 @@
 # Status
 
-## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karten 84C99E7D, 00F5EB78)
+## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
 
 Das Eingabemuster der Wohnungs-ID war in heutigen Browsern ungültig und fiel still aus; jetzt gilt es und deckt sich
 mit der Server-Prüfung. Nach einer Ablehnung bleibt das Formular offen, mit allen Angaben und dem Hinweis darin.
-Eine doppelte ID meldet sich auf Deutsch. Bestätigungsseiten schreiben nicht mehr „Wohnung Wohnung“. Tests:
-`test_create_apartment_error_page_keeps_the_entered_values`, `test_confirmation_pages_never_say_wohnung_wohnung`,
+Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
+`test_create_apartment_error_page_keeps_the_entered_values`,
 `test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
 anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
-Noch nicht gelaufen: der Browser-Test und die Bilder (kein freier Testplatz am 23.12.); Branch deshalb nicht gepusht.
+
+## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
+
+Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt
+jetzt `apartment_phrase` (im gemeinsamen Makro `apartment_ref`). Test:
+`tests/test_ui_checklist_fixes.py::test_confirmation_pages_say_wohnung_exactly_once`. Kein Deploy.
 
 ## 2026-12-23: Vite 8.3.8 in `frontend/` (Karte 6D1D5C68, Dependabot-Warnung 45)
 
@@ -90,6 +95,12 @@ dind-Problem: der Abbruch trifft jeden Swarm, dessen Migration länger als rund 
 
 `fleet.storage.aware_utc` ersetzt die Kopien in `alarms`, `maintenance`, `ui_format`, `ui_portfolio` und `storage`;
 die tote Konstante `AGE_VENDOR_PACKAGE_NAME` ist entfernt. Verhalten unverändert, nichts Sichtbares.
+
+## 2026-12-23: `flash` prüft wie der Assistent (Karte 678D7B95)
+
+`tools/flash_image.py flash` fragt nur noch ab und bestätigt; geschrieben wird über `core.execute_flash`. Damit
+bricht auch die Kommandozeile bei falscher `SHA256SUMS`, falscher Endung (nicht `.img.xz`) und zu großem Image ab,
+auch mit `--dry-run`. Nur mit ersetzten Aufrufen getestet, nicht an einem Datenträger ausgeführt.
 
 ## 2026-12-21: Flash-Werkzeug mit einem Aufrufweg für alle Systeme (Karte 391008C2)
 

@@ -2197,37 +2197,22 @@ def test_create_apartment_error_page_keeps_the_entered_values(
     assert page.count('role="alert"') == 1
 
 
-def test_confirmation_pages_never_say_wohnung_wohnung(
+def test_heating_circuits_hint_uses_plain_words(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     property_ = storage.create_property("House 7", "Sample Street 7")
-    storage.create_apartment(
-        "house7-a02",
-        property_id=property_.id,
-        label="Wohnung 02",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
     csrf_token = _login_and_get_csrf(client, password, totp_secret)
-    base = "/ui/apartments/house7-a02"
-    digest = "sha256:" + "a" * 64
-    form = {"window_from": "09:00", "window_until": "16:00", "window_temp": "-2"}
-    for name in ("thermoctl", "zigbee2mqtt", "mosquitto", "agent"):
-        form |= {f"version_{name}": "1.0", f"digest_{name}": digest}
 
-    pages = [
-        client.get(f"{base}/tenant-change/confirm"),
-        client.get(f"{base}/commands/fetch_logs/confirm"),
-        client.get(f"{base}/desired-state/edit"),
-        client.post(f"{base}/desired-state/edit", data={**form, "csrf_token": csrf_token}),
-    ]
+    response = client.post(
+        "/ui/inventory/apartments",
+        data={
+            "id": "house7-a04",
+            "property_id": str(property_.id),
+            "label": "B",
+            "heating_circuits": "vier",
+            "csrf_token": csrf_token,
+        },
+    )
 
-    for response in pages:
-        assert response.status_code == 200
-        text = " ".join(re.sub(r"<[^>]+>", " ", response.text).split())
-        assert "Wohnung 02" in text
-        assert "Wohnung Wohnung 02" not in text, response.url.path
-    assert "Sollzustand bestätigen" in pages[3].text
+    assert response.status_code == 400
+    assert "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3." in response.text

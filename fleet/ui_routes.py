@@ -1230,7 +1230,7 @@ def create_apartment_submit(
                 if parsed_heating_circuits < 0:
                     raise ValueError
             except ValueError:
-                error = "Anzahl Heizkreise muss eine nicht-negative Zahl sein."
+                error = "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
 
     if error is None and parsed_property_id is not None and storage.get_property(
         parsed_property_id

@@ -191,9 +191,4 @@ def test_create_apartment_explains_wrong_input_and_keeps_the_form(
             "summary"
         ).click()
         expect(page.get_by_text("Dachgeschoss links")).to_be_visible()
-
-        page.goto(instance.url + "/ui/apartments/lindenhof-02/tenant-change/confirm")
-        expect(page.locator("p.subtitle").first).to_contain_text("Für Wohnung 02")
-        expect(page.get_by_text("Wohnung Wohnung")).to_have_count(0)
-        _shot(page, "21-tenant-change")
         browser.close()
