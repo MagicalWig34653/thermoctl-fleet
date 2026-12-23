@@ -304,7 +304,7 @@ def test_core_success_writes_boot_files_only_after_verified(tmp_path: Path) -> N
         disk,
         fleet_address="https://fleet.example.invalid",
         registration_code="PLACEHOLDER",
-        backup_recipients=["age1placeholder"],
+        backup_recipients=["age1placeholder", "age1reserve"],
         wifi_ssid="Home",
         wifi_password="placeholder-password",
     )

@@ -573,7 +573,7 @@ class Journey:
             "        print(*r, sep='|')",
         ))  # fmt: skip
         until(lambda: self.gateway.shell("test -s /var/lib/thermoctl/thermoctl.db")[0] == 0, 120)
-        for name, values in (("report_now", {}), ("fetch_logs", {"lines": "50"}),
+        for name, values in (("report_now", {}), ("fetch_logs", {"lines": "500"}),
                              ("diagnostic_bundle", {}), ("backup_now", {}),
                              ("agent_restart", {})):  # fmt: skip
             landlord.command(name, **values)
