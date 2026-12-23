@@ -100,14 +100,19 @@ def test_pi_job_saves_both_containers_into_the_stage() -> None:
     assert "pi-gen/stage-thermoctl/01-thermoctl/files/images linux/arm64" in step["run"]
 
 
-def test_save_images_exports_only_the_pulled_platform(tmp_path: Path) -> None:
-    # Without --platform the containerd store wants every platform of the
-    # index and fails with "content digest ... not found" (seen in CI).
+def test_save_images_saves_every_platform_so_the_index_digest_survives(tmp_path: Path) -> None:
+    # Measured in CI: `save --platform` drops the index digest, and saving after
+    # pulling one platform only fails with "content digest ... not found".
     result = _save(tmp_path, str(tmp_path / "out"), "linux/arm64", AGENT, THERMOCTL)
     assert result.returncode == 0, result.stderr
     calls = (tmp_path / "calls").read_text()
-    for name, service in (("thermoctl-agent", "agent"), ("thermoctl", "thermoctl")):
-        assert f"save --platform linux/arm64 {ALLOWED_SOURCES[service]}:preload" in calls, name
+    for service, digest in (("agent", AGENT), ("thermoctl", THERMOCTL)):
+        repo = ALLOWED_SOURCES[service]
+        for platform in ("linux/amd64", "linux/arm64"):
+            assert f"pull --quiet --platform {platform} {repo}@{digest}" in calls
+        assert f"docker save {repo}:preload" in calls
+        # the device's own platform really is in the loaded archive
+        assert f"create --platform linux/arm64 {repo}@{digest}" in calls
 
 
 def test_save_images_fails_when_the_digest_does_not_survive_a_load(tmp_path: Path) -> None:
