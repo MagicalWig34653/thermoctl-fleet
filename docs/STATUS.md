@@ -11,6 +11,11 @@ unten ist (5) beantwortet: Der Device-Tree des CM5 landet im Peripheral-Modus. W
 Lauf mit dem Abbild aus `image.yml`-Lauf 51353024300 (Branch, 683e2ca): alle Prüfungen PASS, nur die fehlenden
 Container als bekannte Lücke; Flashen, Start, Gadget, SSH, Konsole, Fleet-Meldung.
 
+## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
+
+Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
+(`docs/entscheidungen.md`). Kein Deploy.
+
 ## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
 
 Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt
