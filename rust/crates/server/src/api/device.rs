@@ -9,7 +9,7 @@ use fleet_protocol::{
 };
 
 use super::{
-    ApiError, ApiResult, AppState, JsonBody, apartment_by_address, apartment_by_token, empty,
+    ApiError, ApiResult, AppState, JsonBody, apartment_by_address, apartment_by_token, no_content,
 };
 use crate::store::{CommandResultOutcome, ExcerptOutcome};
 use crate::time::{Micros, naive_utc};
@@ -47,7 +47,7 @@ pub async fn zigbee_topology(State(state): State<AppState>, request: Request) ->
         .store
         .save_zigbee_topology(&apartment, &topology)
         .await?;
-    Ok(empty(StatusCode::NO_CONTENT))
+    Ok(no_content())
 }
 
 pub async fn heartbeat(State(state): State<AppState>, request: Request) -> ApiResult {
@@ -60,7 +60,7 @@ pub async fn heartbeat(State(state): State<AppState>, request: Request) -> ApiRe
         .store
         .save_heartbeats(&apartment, std::slice::from_ref(&heartbeat), Micros::now())
         .await?;
-    Ok(empty(StatusCode::NO_CONTENT))
+    Ok(no_content())
 }
 
 pub async fn heartbeats(State(state): State<AppState>, request: Request) -> ApiResult {
@@ -79,7 +79,7 @@ pub async fn heartbeats(State(state): State<AppState>, request: Request) -> ApiR
         .store
         .save_heartbeats(&apartment, &batch, Micros::now())
         .await?;
-    Ok(empty(StatusCode::NO_CONTENT))
+    Ok(no_content())
 }
 
 pub async fn event(
@@ -95,7 +95,7 @@ pub async fn event(
         .store
         .save_event(&apartment, &event, Micros::now())
         .await?;
-    Ok(empty(StatusCode::NO_CONTENT))
+    Ok(no_content())
 }
 
 pub async fn command_result(
@@ -123,9 +123,7 @@ pub async fn command_result(
             StatusCode::CONFLICT,
             "A different result was already stored for this command.",
         )),
-        CommandResultOutcome::Stored | CommandResultOutcome::DuplicateIdentical => {
-            Ok(empty(StatusCode::NO_CONTENT))
-        }
+        CommandResultOutcome::Stored | CommandResultOutcome::DuplicateIdentical => Ok(no_content()),
     }
 }
 
@@ -161,7 +159,7 @@ pub async fn log_excerpt(
             StatusCode::CONFLICT,
             "A log excerpt was already stored for this command.",
         )),
-        ExcerptOutcome::Stored => Ok(empty(StatusCode::NO_CONTENT)),
+        ExcerptOutcome::Stored => Ok(no_content()),
     }
 }
 
@@ -172,7 +170,7 @@ pub async fn desired_state_result(State(state): State<AppState>, request: Reques
         .store
         .record_desired_state_outcome(&apartment, &report, Micros::now())
         .await?;
-    Ok(empty(StatusCode::NO_CONTENT))
+    Ok(no_content())
 }
 
 /// Logged only; the pending restore is already gone.
@@ -184,5 +182,5 @@ pub async fn restore_result(State(state): State<AppState>, request: Request) -> 
     } else {
         tracing::warn!(apartment = ?apartment, detail = ?result.detail, "Restore reported failed");
     }
-    Ok(empty(StatusCode::NO_CONTENT))
+    Ok(no_content())
 }

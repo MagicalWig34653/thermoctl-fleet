@@ -148,6 +148,16 @@ pub fn empty(status: StatusCode) -> Response {
     response
 }
 
+/// The 204 of a FastAPI route that returns nothing still names a JSON type.
+pub fn no_content() -> Response {
+    let mut response = empty(StatusCode::NO_CONTENT);
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
 pub fn json_response(status: StatusCode, value: &impl Serialize) -> Response {
     match serde_json::to_vec(value) {
         Ok(bytes) => {
