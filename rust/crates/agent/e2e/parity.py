@@ -437,11 +437,12 @@ def run(fleet: Fleet, device: Device, agents: list[Agent]) -> None:
 
         # A tenant change: the device key in the data directory signs.
         token = (device.data / "agent_token").read_text()
+        # The open command stream keeps its authentication; end it. The token is
+        # revoked while fleet is down, so that no rotation is cut off half way.
+        fleet.stop()
         storage.rotate_apartment_token_for_tenant_change(
             APARTMENT, "parity", USER, datetime.now(UTC)
         )
-        # The open command stream keeps its authentication; end it.
-        fleet.stop()
         fleet.start()
         wait_for(lambda: (device.data / "agent_token").read_text() != token,
                  "token is rotated with the stored device key")

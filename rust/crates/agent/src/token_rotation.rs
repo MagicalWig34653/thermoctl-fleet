@@ -7,14 +7,39 @@ use std::path::Path;
 use ed25519_dalek::Signer;
 use fleet_protocol::registration::encode_bytes;
 use fleet_protocol::{TokenChallenge, TokenIssued, TokenRequest};
+use serde::de::DeserializeOwned;
 
-use crate::http::{Client, Request};
+use crate::http::{Client, Request, Response};
 use crate::registration::{
     RegistrationError, expect, failed, json, load_or_create_private_key, token_path,
     write_private_file,
 };
 
 const DOMAIN_PREFIX: &[u8] = b"thermoctl-fleet/token-rotation/v1\0";
+
+#[derive(Debug)]
+pub enum RotationError {
+    /// Fleet said no; only this counts towards the backoff.
+    Refused(String),
+    /// The flow did not get that far, or its answer was unusable.
+    Failed(RegistrationError),
+}
+
+impl From<RegistrationError> for RotationError {
+    fn from(error: RegistrationError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+fn accepted<T: DeserializeOwned>(response: &Response, what: &str) -> Result<T, RotationError> {
+    expect(response, 200, what).map_err(|error| {
+        if response.status == 200 {
+            RotationError::Failed(error)
+        } else {
+            RotationError::Refused(error.to_string())
+        }
+    })
+}
 
 /// Removed first, then written anew: a moment without a token is better than
 /// writing through whatever is there.
@@ -32,7 +57,7 @@ pub fn reauthenticate(
     data_dir: &Path,
     client: &Client,
     old_token: &str,
-) -> Result<String, RegistrationError> {
+) -> Result<String, RotationError> {
     let private_key = load_or_create_private_key(data_dir)?;
     let authorization = format!("Bearer {old_token}");
     let base = format!("/v1/apartments/{apartment_id}/token-rotation");
@@ -40,7 +65,7 @@ pub fn reauthenticate(
     let response = client
         .send(Request::post(&format!("{base}/challenge")).header("Authorization", &authorization))
         .map_err(failed)?;
-    let challenge: TokenChallenge = expect(&response, 200, "POST .../token-rotation/challenge")?;
+    let challenge: TokenChallenge = accepted(&response, "POST .../token-rotation/challenge")?;
     let message = [
         DOMAIN_PREFIX,
         apartment_id.as_bytes(),
@@ -59,7 +84,7 @@ pub fn reauthenticate(
                 .json(json(&request)?),
         )
         .map_err(failed)?;
-    let issued: TokenIssued = expect(&response, 200, "POST .../token-rotation/token")?;
+    let issued: TokenIssued = accepted(&response, "POST .../token-rotation/token")?;
     overwrite_token_file(&token_path(data_dir), &issued.token)?;
     Ok(issued.token)
 }

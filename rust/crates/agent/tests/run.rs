@@ -160,3 +160,18 @@ fn an_unregistered_or_tampered_data_directory_does_not_run() {
             .all(|seen| seen.target != "/v1/commands")
     );
 }
+
+#[test]
+fn only_a_refusal_of_the_rotation_starts_a_backoff() {
+    let directory = TempDir::new();
+    let (_server, settings) = fleet(&directory, |seen| {
+        if seen.target.ends_with("/token-rotation/challenge") {
+            return Reply::json(200, "not the challenge model");
+        }
+        Reply::new(401).header("WWW-Authenticate", "Bearer error=\"reauth_required\"")
+    });
+    store_token(&settings);
+    let error = run::run(&settings).unwrap_err();
+    assert!(matches!(error, RunError::Failed(_)), "{error:?}");
+    assert!(!settings.data_dir.join("reauth_backoff").exists());
+}

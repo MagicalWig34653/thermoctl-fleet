@@ -22,6 +22,7 @@ use crate::reconcile::{self, Inputs, Reconciler};
 use crate::restore::{self, RestoreTargets};
 use crate::safe_io::StateError;
 use crate::sync::{AgentLock, Event};
+use crate::token_rotation::RotationError;
 use crate::{reauth_backoff, registration, sources, state, token_rotation, zigbee_report};
 
 pub const AGENT_VERSION: &str = "0.1.0-dev";
@@ -212,10 +213,11 @@ pub fn run(settings: &Settings) -> Result<(), RunError> {
         });
         match token_rotation::reauthenticate(&apartment, &settings.data_dir, &client, &token) {
             Ok(new_token) => token = new_token,
-            Err(error) => {
+            Err(RotationError::Refused(error)) => {
                 reauth_backoff::record_failure(&backoff_path, Timestamp::now())?;
-                return Err(RunError::Rotation(error.to_string()));
+                return Err(RunError::Rotation(error));
             }
+            Err(RotationError::Failed(error)) => return Err(failed(error)),
         }
         reauth_backoff::record_success(&backoff_path)?;
         client.set_bearer(Some(&token));
