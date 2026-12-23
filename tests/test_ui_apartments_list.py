@@ -22,6 +22,7 @@ from fleet.ui_auth import generate_totp_secret, hash_password
 from fleet.ui_house import ApartmentTile, build_house_overview
 from fleet.ui_overview import InboxItem, build_overview
 from protocol import PROTOCOL_VERSION, Heartbeat
+from protocol.heartbeat import StorageMedium, StorageReport
 from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
 
 USERNAME = "landlord"
@@ -522,3 +523,68 @@ def test_the_apartment_page_shows_the_same_sign_as_the_list(
     assert on_page == in_list
     # The tab "Überblick" names the open task (as the task list does), not only the sign.
     assert f"<b>{task.title}</b>" in page.split('class="tabs"')[1]
+    if task.kind == "weak_signal":  # acceptance B2: the box says what to do
+        assert "Gerät mit Netzstecker" in page.split('class="tabs"')[1]
+
+
+@pytest.mark.parametrize(
+    ("devices", "outdated", "other_title", "task_title"),
+    [
+        # An equally bad second state must not hide the file system task.
+        ({}, True, "Veraltete Version", "Veraltete Protokollversion"),
+        ({"weakest_battery_percent": 90, "worst_signal_quality": 12}, False,
+         "Schwacher Funkempfang", "Schwacher Funkempfang"),
+        ({"weakest_battery_percent": 8}, False, "Batterie fast leer", "Batterie fast leer"),
+    ],
+    ids=["outdated", "weak-signal", "battery"],
+)
+def test_the_overview_names_every_open_task_of_the_apartment(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int,
+    monkeypatch: pytest.MonkeyPatch, devices: dict[str, object], outdated: bool,
+    other_title: str, task_title: str,
+) -> None:
+    """Card 995FADF5, acceptance B1: two open tasks, both are named on the page."""
+
+    import fleet.storage as storage_module
+
+    monkeypatch.setattr(storage_module, "PROTOCOL_VERSION", 2)
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    now = datetime.now(UTC)
+    heartbeat = _make_heartbeat(
+        APARTMENT_A, sent_at=now, protocol_version=1 if outdated else 2,
+        devices={"zigbee_bridge": "connected", "silent_devices": 0, **devices},
+    )
+    heartbeat = heartbeat.model_copy(
+        update={"storage": StorageReport(
+            medium=StorageMedium.EMMC, life_time_a=1, life_time_b=1, pre_eol=1, fs_errors=3
+        )}
+    )
+    storage.save_heartbeat(APARTMENT_A, heartbeat, now)
+    titles = {item.title for item in build_overview(storage, now).inbox}
+    assert {"Dateisystemfehler gemeldet", task_title} <= titles
+    _login(client, password, totp_secret)
+
+    page = client.get(f"/ui/apartments/{APARTMENT_A}?ansicht=ueberblick").text
+    overview = page.split('class="tabs"')[1].split('id="history-heading"')[0]
+
+    assert "Dateisystemfehler gemeldet" in overview
+    assert other_title in overview
+
+
+def test_an_open_alarm_and_its_task_are_named_once(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int,
+) -> None:
+    set_apartment_token(storage, APARTMENT_A, secrets.token_urlsafe(32))
+    now = datetime.now(UTC)
+    heartbeat = _make_heartbeat(
+        APARTMENT_A, sent_at=now, protocol_version=PROTOCOL_VERSION,
+        devices={"zigbee_bridge": "connected", "silent_devices": 0, "weakest_battery_percent": 8},
+    )
+    storage.save_heartbeat(APARTMENT_A, heartbeat, now)
+    storage.raise_alarm(APARTMENT_A, "battery_low", "medium", now)
+    _login(client, password, totp_secret)
+
+    page = client.get(f"/ui/apartments/{APARTMENT_A}?ansicht=ueberblick").text
+
+    boxes = page.split('class="tabs"')[1].split('id="history-heading"')[0]
+    assert boxes.count("<b>Batterie fast leer</b>") == 1
