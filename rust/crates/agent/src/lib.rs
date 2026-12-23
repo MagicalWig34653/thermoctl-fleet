@@ -7,6 +7,7 @@
 #[macro_use]
 pub mod log;
 pub mod age_identity;
+pub mod backup;
 pub mod commands;
 pub mod docker;
 pub mod encryption;
@@ -18,6 +19,7 @@ pub mod log_filter;
 pub mod pytext;
 pub mod reauth_backoff;
 pub mod registration;
+pub mod restore;
 pub mod safe_io;
 pub mod sources;
 pub mod state;

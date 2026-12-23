@@ -2,6 +2,7 @@
 //! thermoctl's health endpoint and the system values. Never invents a value.
 //! The thermoctl address and token file are local configuration only.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -106,24 +107,31 @@ fn uptime(proc_root: &Path) -> Option<u64> {
     (seconds.is_finite() && seconds >= 0.0).then_some(seconds as u64)
 }
 
-fn memory_free_percent(meminfo: &Path) -> Option<u8> {
+/// `MemTotal`, `MemFree` and `MemAvailable` in bytes, as far as present.
+pub fn read_memory_usage(meminfo: &Path) -> Option<BTreeMap<&'static str, i64>> {
     let text = fs::read_to_string(meminfo).ok()?;
-    let (mut total, mut available) = (None, None);
+    let mut found = BTreeMap::new();
     for line in pytext::splitlines(&text) {
         let Some((key, rest)) = line.split_once(':') else {
             continue;
         };
+        let wanted = ["MemTotal", "MemFree", "MemAvailable"]
+            .into_iter()
+            .find(|wanted| *wanted == key);
         let value = pytext::strip(rest)
             .strip_suffix("kB")
             .and_then(pytext::integer);
-        match (key, value) {
-            ("MemTotal", Some(value)) => total = Some(value),
-            ("MemAvailable", Some(value)) => available = Some(value),
-            _ => {}
+        if let (Some(key), Some(value)) = (wanted, value) {
+            found.insert(key, value.saturating_mul(1024));
         }
     }
-    let total = total.filter(|&total| total != 0)?;
-    share(available? as f64, total as f64)
+    (!found.is_empty()).then_some(found)
+}
+
+fn memory_free_percent(meminfo: &Path) -> Option<u8> {
+    let memory = read_memory_usage(meminfo)?;
+    let total = *memory.get("MemTotal").filter(|&&total| total != 0)?;
+    share(*memory.get("MemAvailable")? as f64, total as f64)
 }
 
 fn share(part: f64, whole: f64) -> Option<u8> {
@@ -131,13 +139,28 @@ fn share(part: f64, whole: f64) -> Option<u8> {
     (0.0..=100.0).contains(&percent).then_some(percent as u8)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct DiskUsage {
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub free_bytes: u64,
+}
+
+pub fn read_disk_usage(path: &Path) -> Option<DiskUsage> {
+    let found = rustix::fs::statvfs(path).ok()?;
+    let bytes = |blocks: u64| blocks.saturating_mul(found.f_frsize);
+    Some(DiskUsage {
+        total_bytes: bytes(found.f_blocks),
+        used_bytes: bytes(found.f_blocks.saturating_sub(found.f_bfree)),
+        free_bytes: bytes(found.f_bavail),
+    })
+}
+
 /// Free share of the file system that holds `path` (thermoctl's data, not the
 /// container's own root).
 fn disk_free_percent(path: &Path) -> Option<u8> {
-    let found = rustix::fs::statvfs(path).ok()?;
-    let total = found.f_blocks.saturating_mul(found.f_frsize);
-    let free = found.f_bavail.saturating_mul(found.f_frsize);
-    (total > 0).then(|| share(free as f64, total as f64))?
+    let disk = read_disk_usage(path).filter(|disk| disk.total_bytes > 0)?;
+    share(disk.free_bytes as f64, disk.total_bytes as f64)
 }
 
 pub fn read_system_state(

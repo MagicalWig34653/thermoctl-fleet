@@ -161,3 +161,20 @@ pub fn json_dumps<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Result
     ))?;
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
+
+/// `json.dumps(value)` with its default `ensure_ascii`.
+pub fn json_dumps_ascii<T: serde::Serialize + ?Sized>(value: &T) -> serde_json::Result<String> {
+    let text = json_dumps(value)?;
+    let mut out = String::with_capacity(text.len());
+    // Anything outside printable ASCII can only stand inside a string.
+    for c in text.chars() {
+        if c < '\u{7f}' {
+            out.push(c);
+        } else {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+    }
+    Ok(out)
+}
