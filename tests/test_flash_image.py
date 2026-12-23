@@ -489,6 +489,8 @@ def test_main_flash_dry_run_end_to_end_is_read_only(
                 "code123",
                 "--backup-recipient",
                 "age1zzzzzzzz",
+                "--backup-recipient",
+                "age1yyyyyyyy",
                 "--wifi-ssid",
                 "ApartmentNet",
                 "--wifi-password",
@@ -1011,10 +1013,13 @@ def test_main_flash_writes_optional_configuration_after_verification(tmp_path: P
     ):
         assert main(_flash_args(
             image_path, "--yes", "--i-know-this-erases-the-disk",
-            "--backup-recipient", "age1example", "--wifi-ssid", "test-network",
+            "--backup-recipient", "age1example",
+            "--backup-recipient", "age1reserve", "--wifi-ssid", "test-network",
             "--wifi-password", "test-password"
         )) == 0
-    assert (tmp_path / "thermoctl" / "backup-recipients.txt").read_text() == "age1example\n"
+    assert (tmp_path / "thermoctl" / "backup-recipients.txt").read_text() == (
+        "age1example\nage1reserve\n"
+    )
     assert (tmp_path / "thermoctl" / "wifi.env").read_text() == (
         "SSID=test-network\nPASSWORD=test-password\n"
     )

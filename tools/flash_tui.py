@@ -105,7 +105,7 @@ def settings_error_message(error: ValueError | ValidationError) -> str:
     if "ersatzweg" in detail:
         return "Ersatzweg: https-Adresse auf einem anderen Host eingeben."
     if "recipient" in detail:
-        return "Backup-Empfänger: nur öffentliche age1-Schlüssel eingeben."
+        return "Backup-Empfänger: zwei verschiedene öffentliche age1-Schlüssel eingeben."
     return "Einstellungen prüfen und erneut versuchen."
 
 
@@ -377,7 +377,7 @@ class SettingsScreen(WizardScreen):
             ("fleet", "Fleet-Adresse"),
             ("code", "Registrierungscode"),
             ("fallback", "Ersatzweg: zweite Fleet-Adresse (optional)"),
-            ("backup", "Backup-Empfänger (optional)"),
+            ("backup", "Backup-Empfänger: zwei Schlüssel, Leerzeichen dazwischen (optional)"),
             ("ssid", "WLAN SSID (optional)"),
             ("password", "WLAN Passwort (optional)"),
         ):
@@ -401,7 +401,7 @@ class SettingsScreen(WizardScreen):
                 "password",
             )
         }
-        recipients = [line.strip() for line in values["backup"].splitlines() if line.strip()]
+        recipients = values["backup"].split()
         try:
             validate_settings(
                 values["fleet"],

@@ -51,7 +51,7 @@ def flash(  # noqa: PLR0913
     card: Path,
     work: Path,
     fleet: Fleet,
-    backup_recipient: str = "",
+    backup_recipients: tuple[str, ...] = (),
     then: Callable[[Ssh, str], None] | None = None,
 ) -> Flashed:
     """`then` gets the VM and the disk's name once the tool is done, before power-off."""
@@ -116,7 +116,7 @@ def flash(  # noqa: PLR0913
             f"cd tool && sudo python3 -m tools.flash_image flash --image ~/abbild/{packed.name} "
             f"--disk {disk} --fleet-address {fleet.address} "
             f"--registration-code {fleet.code} "
-            + (f"--backup-recipient {backup_recipient} " if backup_recipient else "")
+            + "".join(f"--backup-recipient {key} " for key in backup_recipients)
             + "2>&1",
             stdin=f"{disk}\n".encode(),
         )

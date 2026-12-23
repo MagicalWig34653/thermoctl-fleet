@@ -298,7 +298,7 @@ async def _select_settings(tmp_path: Path) -> None:
                 app.screen.query_one(f"#{field}", Input).value = value
             await _click(pilot, "#next-settings")
             assert "age1" in str(app.screen.query_one("#settings-error", Static).content)
-            app.screen.query_one("#backup", Input).value = "age1public"
+            app.screen.query_one("#backup", Input).value = "age1public age1reserve"
             app.screen.query_one("#ssid", Input).value = "Home"
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
@@ -307,7 +307,7 @@ async def _select_settings(tmp_path: Path) -> None:
             await pilot.pause(0.21)
             await _click(pilot, "#next-settings")
             assert isinstance(app.screen, SummaryScreen)
-            assert app.settings["backup_recipients"] == ["age1public"]
+            assert app.settings["backup_recipients"] == ["age1public", "age1reserve"]
 
 
 # The real home directory, captured at import time -- before any fixture runs.

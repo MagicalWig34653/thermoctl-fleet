@@ -213,7 +213,7 @@ python -m tools.flash_image verify --disk /dev/disk4 --image thermoctl-base-stat
 ```
 
 Drop `--dry-run` to write for real. Optional: `--backup-recipient` (a public
-age recipient, repeatable), `--wifi-ssid` and `--wifi-password`,
+age recipient, given twice: the everyday key and an offline one), `--wifi-ssid` and `--wifi-password`,
 `--boot-mount-point`. The tool offers only external, physical disks and
 **erases the target**; disks over 256 GB additionally need `--allow-large-disk`.
 `--yes` skips the typed confirmation only together with

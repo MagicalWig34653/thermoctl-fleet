@@ -449,7 +449,7 @@ class Journey:
             handle.truncate(CARD_BYTES)
         flashed = flash_vm.flash(
             release=self.args.tool_ref, repo=run.REPO, packed=self.packed, card=self.gateway.card,
-            work=self.work, fleet=fleet, backup_recipient=self.recipient(),
+            work=self.work, fleet=fleet, backup_recipients=self.recipients(),
             then=adapt_card(self.work, self.fleet.bundle.ca_pem, self.args.overlay),
         )  # fmt: skip
         self.report.rows += [row for row in flashed.rows if row["check"] == "flash"]
@@ -461,10 +461,11 @@ class Journey:
                         f"/etc/ssh/ssh_host_*: {'some' if 'ssh_host' in keys else 'none'}; "
                         f"machine-id {keys.splitlines()[-1] if keys else 'empty'}")  # fmt: skip
 
-    def recipient(self) -> str:
+    def recipients(self) -> tuple[str, ...]:
         from agent.age_identity import load_or_create_identity, recipient_for
 
-        return str(recipient_for(load_or_create_identity(self.work / "age")))
+        return tuple(str(recipient_for(load_or_create_identity(self.work / name)))
+                     for name in ("age", "age-reserve"))  # fmt: skip
 
     def first_start(self, landlord: Landlord) -> None:
         landlord.create_apartment()
@@ -536,8 +537,7 @@ class Journey:
 
         def reachable() -> bool:
             landlord.open(f"/ui/apartments/{APARTMENT}")
-            page = landlord.text()
-            return "Letzter Kontakt" in page and "Heizungssteuerung nicht erreichbar" not in page
+            return "In Ordnung" in landlord.text()
 
         done = until(reachable, 780, 10)
         landlord.picture("fleet-ready")

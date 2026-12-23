@@ -279,6 +279,9 @@ def validate_settings(
     for recipient in backup_recipients:
         if "AGE-SECRET-KEY-" in recipient or not recipient.startswith("age1"):
             raise ValueError("backup recipient must be a public age1... key")
+    # agent.encryption.MIN_RECIPIENTS: with fewer the gateway refuses every backup.
+    if backup_recipients and len(set(backup_recipients)) < 2:
+        raise ValueError("backup needs two different recipient keys (everyday and offline)")
     if bool(wifi_ssid) != bool(wifi_password):
         raise ValueError("WLAN SSID und Passwort müssen gemeinsam angegeben werden")
     if wifi_ssid:

@@ -32,6 +32,15 @@ def _validate(**overrides: str) -> None:
     validate_settings(**values)  # type: ignore[arg-type]
 
 
+def test_one_backup_key_alone_is_refused_before_writing() -> None:
+    """The gateway refuses every backup below two different keys
+    (agent.encryption.MIN_RECIPIENTS); say so before the card is written."""
+    _validate(backup_recipients=["age1one", "age1two"])  # type: ignore[arg-type]
+    for keys in (["age1one"], ["age1one", "age1one"]):
+        with pytest.raises(ValueError, match="two different"):
+            _validate(backup_recipients=keys)  # type: ignore[arg-type]
+
+
 def test_no_fallback_is_still_valid() -> None:
     _validate()
 
