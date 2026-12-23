@@ -223,6 +223,7 @@ class Landlord:
 
     def picture(self, name: str, *, dark: bool = False) -> None:
         self.page.emulate_media(color_scheme="dark" if dark else "light")
+        self.page.wait_for_timeout(600)  # colours fade when the theme changes
         self.page.screenshot(path=str(self.work / f"{name}.png"), full_page=True)
         self.page.emulate_media(color_scheme="light")
 
