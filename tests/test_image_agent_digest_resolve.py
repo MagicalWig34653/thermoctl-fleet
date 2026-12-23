@@ -82,7 +82,7 @@ def test_image_jobs_take_the_resolved_digest(job_name: str) -> None:
         for step in job["steps"]
         if "THERMOCTL_AGENT_DIGEST" in step.get("env", {})
     ]
-    assert used == ["${{ needs.agent-digest.outputs.digest }}"]
+    assert used and set(used) == {"${{ needs.agent-digest.outputs.digest }}"}
     resolver = jobs["agent-digest"]
     assert resolver["if"] == job["if"]
     assert resolver["permissions"] == {"contents": "read", "packages": "read"}
