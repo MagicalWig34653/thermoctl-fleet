@@ -1,0 +1,44 @@
+name: Rust
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rust/**"
+      - "protocol/**"
+      - "tools/rust_protocol_fixtures.py"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "rust/**"
+      - "protocol/**"
+      - "tools/rust_protocol_fixtures.py"
+      - ".github/workflows/rust.yml"
+
+# One run per PR: a newer commit cancels the older run, as in ci.yml.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event.pull_request.draft != true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      # rustup on the runner installs the channel pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

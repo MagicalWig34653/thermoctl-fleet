@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
-PR_WORKFLOWS = ["ci.yml", "docker.yml", "go.yml", "image.yml"]
+PR_WORKFLOWS = ["ci.yml", "docker.yml", "go.yml", "image.yml", "rust.yml"]
 RELEASE_WORKFLOWS = {"docker.yml", "image.yml"}
 # Outside a PR every run has its own group (run_id): a shared group on main would let
 # GitHub drop a waiting main run in favour of a newer one even without cancel-in-progress.

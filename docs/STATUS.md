@@ -10,6 +10,12 @@ Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
 anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
 Der Browser-Test lief in der CI von PR 143 grün; offen sind die Bilder an der Karte und sein roter Gegenlauf.
 
+## 2026-12-23: Rust-Portierung begonnen: gemeinsame Typen (Karte D17F92A0)
+
+`rust/crates/protocol` bildet `protocol/` ohne Zertifikats-Pins nach, geprüft gegen Fixtures aus den
+pydantic-Modellen; eigener CI-Lauf `.github/workflows/rust.yml`. Server, Agent, Watchdog und die übrigen Crates
+sind erst geplant. Python und Go bleiben produktiv. Kein Deploy, kein Image.
+
 ## 2026-12-23: Zertifikats-Erneuerung, Lösungsvorschlag (Karte CC44B661)
 
 Vorschlag und Sicherheitsreview liegen an der Karte; Entscheidung offen, nichts umgesetzt
@@ -14374,3 +14380,24 @@ Tests: `tests/test_swarm_secrets.py`, Rotation in `tools/swarm-e2e.sh`.
   statt Log; Signierdienst-Hinweis ohne Variablennamen (Schritte in `docs/BETRIEB.md`).
 - Nachtrag aus der Abnahme: auch Sicherung, unerwarteter Fehler, abgelehnter und
   abgelaufener Auftrag stehen in Alltagssprache; Rohtexte bleiben auf der Basisstation.
+
+## Rust port stage 4: watchdog, status LEDs, restore mover
+
+`rust/crates/{watchdog,leds,restore-mover}` port the three Go programs. Go stays in
+production; nothing is built into an image or deployed. `rust/check_go_parity.sh` compares both
+on generated directories (3504 cases, no difference on x86_64; not run on aarch64, not part
+of CI).
+
+Behaviour of the Go programs ported unchanged, to be decided before the Rust programs replace
+them:
+
+- Restore mover: killed after the first staged file is removed, the next run reports "a file
+  named in the manifest is missing from staging" although the data is in place; killed after
+  the manifest is removed, no success is ever reported.
+- Restore mover: the status directory and the journal directory are not synced after the
+  rename, so a power loss can lose the journal while the live files are already renamed.
+- Restore mover: a destination directory that cannot be written (read-only, full disk) is
+  reported as "staging directory is unsafe".
+- Restore mover: a `-zigbee2mqtt-dir` with a trailing slash can never resume.
+- Watchdog: deadlines use the wall clock; a report from the future counts as fresh.
+- Watchdog: the eSIM lines of the state file are read, no fallback acts on them.
