@@ -453,6 +453,15 @@ def test_sshd_listens_only_on_the_gadget_and_takes_only_certificates(
     assert effective["allowusers"] == ["techniker"]
 
 
+def test_sshd_shows_no_raspberry_pi_first_user_banner(installed: Path, tmp_path: Path) -> None:
+    # pi-gen's export writes sshd_config.d/rename_user.conf ("SSH may not work until a valid
+    # user has been set up") after our stage; sshd takes the first value, and ours sorts first.
+    drop_in = installed / "etc" / "ssh" / "sshd_config.d" / "10-thermoctl-technician.conf"
+    assert drop_in.name < "rename_user.conf"
+    lines = [line.split() for line in drop_in.read_text().splitlines()]
+    assert ["Banner", "none"] in lines
+
+
 def test_ssh_starts_only_after_the_gadget_is_up(installed: Path) -> None:
     drop_in = (
         installed / "etc" / "systemd" / "system" / "ssh.service.d" / "10-thermoctl-usb-gadget.conf"
