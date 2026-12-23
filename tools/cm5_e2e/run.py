@@ -20,7 +20,8 @@ from tools.cm5_e2e import firmware, flash_vm, fleet_check
 
 REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-DEBUGFS = "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
+# Homebrew keeps e2fsprogs off the PATH; Linux has it on it.
+DEBUGFS = shutil.which("debugfs") or "/opt/homebrew/opt/e2fsprogs/sbin/debugfs"
 HELPER_IMAGE = "cm5-e2e-helper"
 CARD_BYTES = 8 * 1024**3  # QEMU's SD card must be a power of two
 REQUIRED = (

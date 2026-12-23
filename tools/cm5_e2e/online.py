@@ -15,10 +15,11 @@ the state to the serial port.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
-import shutil
+import secrets
 import subprocess
 import sys
 import time
@@ -33,7 +34,7 @@ ADDRESS = f"https://10.0.2.2:{HOST_PORT}"
 
 
 
-def start_fleet(work: Path) -> tuple[fleet_check.Fleet, bytes]:
+def start_fleet(work: Path, *, totp_key: str) -> tuple[fleet_check.Fleet, bytes]:
     fleet_check.stop(None)
     tls = work / "tls"
     tls.mkdir(parents=True, exist_ok=True)
@@ -43,7 +44,7 @@ def start_fleet(work: Path) -> tuple[fleet_check.Fleet, bytes]:
     docker("create", "--name", fleet_check.FLEET, "--network", fleet_check.NETWORK,
            "-p", f"127.0.0.1:{HOST_PORT}:8443", "--tmpfs", "/data:uid=10001",
            "-e", "FLEET_DATABASE_URL=sqlite:////data/fleet.db",
-           "-e", f"FLEET_PUBLIC_URL={ADDRESS}",
+           "-e", f"FLEET_PUBLIC_URL={ADDRESS}", "-e", f"FLEET_TOTP_KEY={totp_key}",
            "-e", f"FLEET_CERT_FINGERPRINT={bundle.fingerprint}", fleet_check.FLEET_IMAGE,
            "uvicorn", "fleet.app:app", "--host", "0.0.0.0", "--port", "8443",  # noqa: S104
            "--ssl-certfile", "/tmp/leaf-cert.pem",  # noqa: S108 -- inside the container
@@ -74,6 +75,65 @@ def trust_test_ca(compose: str) -> str:
         raise ValueError("agent-compose.yml changed: the test CA has no place to go")
     compose = compose.replace(env, env + "      SSL_CERT_FILE: /etc/e2e-ca.pem\n", 1)
     return compose.replace(mount, mount + "      - /etc/e2e-ca.pem:/etc/e2e-ca.pem:ro\n", 1)
+
+
+def flash_linux(*, packed: Path, card: Path, fleet: fleet_check.Fleet) -> list[dict[str, object]]:
+    """On a Linux host (CI): the real flash tool writes a removable disk that the
+    kernel's scsi_debug module provides, then the disk is copied into the card file."""
+    run.sh("sudo", "modprobe", "scsi_debug", "dev_size_mb=7168", "removable=1")
+    tool = ("sudo", sys.executable, "-m", "tools.flash_image")
+    disk = ""
+    for _ in range(30):
+        listed = run.sh(*tool, "list-disks", cwd=run.REPO)
+        disk = next((word for word in listed.split() if word.startswith("/dev/sd")), "")
+        if disk:
+            break
+        time.sleep(2)
+    output = run.sh(
+        *tool, "flash", "--image", packed, "--disk", disk, "--fleet-address", fleet.address,
+        "--certificate-fingerprint", fleet.fingerprint, "--registration-code", fleet.code,
+        input=f"{disk}\n".encode(), cwd=run.REPO,
+    )  # fmt: skip
+    if "verification OK" not in output:
+        raise RuntimeError("flash tool did not finish: " + output[-800:])
+    run.sh("sudo", "sync")
+    run.sh("sudo", "dd", f"if={disk}", f"of={card}", "bs=4M", "conv=notrunc,sparse")
+    run.sh("sudo", "chown", f"{os.getuid()}:{os.getgid()}", card)
+    os.truncate(card, run.CARD_BYTES)
+    run.sh("sudo", "modprobe", "-r", "scsi_debug")
+    return [{"check": "flash", "ok": True, "detail": f"flash tool wrote {disk}, verified"}]
+
+
+def screenshot(target: Path) -> None:
+    """The landlord's view of the gateway that has just come online."""
+    import pyotp
+    from playwright.sync_api import sync_playwright
+
+    from tools.docs_screenshots import _parse_totp_secret
+
+    password = secrets.token_urlsafe(24)
+    created = fleet_check.docker(
+        "exec", "-i", fleet_check.FLEET, "python", "-m", "fleet.admin", "create-user", "e2e",
+        stdin=f"{password}\n{password}\n",
+    )  # fmt: skip
+    totp = pyotp.TOTP(_parse_totp_secret(created))
+    base = f"https://127.0.0.1:{HOST_PORT}"
+    with sync_playwright() as play:
+        browser = play.chromium.launch()
+        page = browser.new_page(ignore_https_errors=True, viewport={"width": 1280, "height": 900})
+        page.goto(f"{base}/ui/login", wait_until="networkidle")
+        page.fill("#username", "e2e")
+        page.press("#username", "Enter")
+        page.fill("#password", password)
+        page.press("#password", "Enter")
+        page.fill("#totp_code", "")
+        page.keyboard.type(totp.now())
+        page.wait_for_load_state("networkidle")
+        time.sleep(3)
+        for name, path in (("apartment", "/ui/apartments/cm5-e2e-apartment"), ("home", "/ui/")):
+            page.goto(f"{base}{path}", wait_until="networkidle")
+            page.screenshot(path=str(target.with_name(f"{target.stem}-{name}.png")))
+        browser.close()
 
 
 def inject(card: Path, work: Path, ca_pem: bytes, code: str) -> None:
@@ -175,6 +235,10 @@ def boot(card: Path, work: Path, *, minutes: int) -> list[dict[str, object]]:
                     )  # fmt: skip
                     if seen != "None" and healthy:
                         online = seen
+                        try:
+                            screenshot(work / "fleet.png")
+                        except Exception as error:  # noqa: BLE001 -- a picture, not a check
+                            print(f"no screenshot: {error!r}", flush=True)  # noqa: T201
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -215,14 +279,18 @@ def main(argv: list[str] | None = None) -> int:
     card.unlink(missing_ok=True)
     with card.open("wb") as handle:
         handle.truncate(run.CARD_BYTES)
-    fleet, ca_pem = start_fleet(work)
+    fleet_env = os.environ.setdefault("E2E_TOTP_KEY", base64.b64encode(os.urandom(32)).decode())
+    fleet, ca_pem = start_fleet(work, totp_key=fleet_env)
     try:
-        flashed = flash_vm.flash(
-            release=args.tool_ref, repo=run.REPO, packed=packed, card=card, work=work, fleet=fleet
-        )
-        shutil.copyfile(card, work / "card.flashed.img")
+        if sys.platform == "linux":
+            flashed_rows = flash_linux(packed=packed, card=card, fleet=fleet)
+        else:
+            flashed_rows = flash_vm.flash(
+                release=args.tool_ref, repo=run.REPO, packed=packed, card=card, work=work,
+                fleet=fleet,
+            ).rows  # fmt: skip
         inject(card, work, ca_pem, fleet.code)
-        rows = [*flashed.rows, *boot(card, work, minutes=args.minutes)]
+        rows = [*flashed_rows, *boot(card, work, minutes=args.minutes)]
     finally:
         if not args.keep_fleet:
             fleet_check.stop(None)
