@@ -969,3 +969,7 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
   als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
 
+## 2026-12-23: Eine Schreibfolge für Kommandozeile und Assistent (Karte 678D7B95)
+- Entscheidung: nur `core.execute_flash` schreibt; `--allow-large-disk` und `--boot-mount-point` sind dort Parameter. Der Hinweis auf
+  `--allow-large-disk` bleibt in der Kommandozeile, damit er vor der Bestätigung erscheint.
+- Grund: die nachgebaute Folge in `flash` ließ drei Prüfungen aus (`SHA256SUMS`, Endung, Größe des Images).

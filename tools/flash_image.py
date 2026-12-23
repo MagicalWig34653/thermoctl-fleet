@@ -24,11 +24,11 @@ from tools.flash.core import (
     confirm_disk as confirm_disk,
 )
 from tools.flash.core import (
+    execute_flash,
     generate_emergency_key,
     image_size,
     stream_image,
     validate_settings,
-    write_emergency_key,
 )
 from tools.flash.core import (
     validate_wifi_credentials as validate_wifi_credentials,
@@ -139,6 +139,31 @@ def _run_flash(args: argparse.Namespace) -> int:
         print("tools/flash_image.py: aborted, confirmation did not match.", file=sys.stderr)  # noqa: T201, E501
         return 1
 
+    def progress(stage: str, _done: int, _total: int) -> None:
+        # The boot-file stage starts only once the read-back matched.
+        if stage == "Boot-Dateien":
+            print("tools/flash_image.py: verification OK.")  # noqa: T201
+
+    emergency_key = "" if args.dry_run else generate_emergency_key()
+    boot_mount_point = execute_flash(
+        backend,
+        image_path,
+        disk,
+        fleet_address=args.fleet_address,
+        certificate_fingerprint=args.certificate_fingerprint,
+        registration_code=args.registration_code,
+        backup_recipients=args.backup_recipients,
+        wifi_ssid=args.wifi_ssid or "",
+        wifi_password=args.wifi_password or "",
+        emergency_key=emergency_key,
+        fallback_fleet_address=args.fallback_fleet_address,
+        fallback_certificate_fingerprint=args.fallback_certificate_fingerprint,
+        allow_large_disk=args.allow_large_disk,
+        boot_mount_point=Path(args.boot_mount_point) if args.boot_mount_point else None,
+        dry_run=args.dry_run,
+        progress=progress,
+    )
+
     if args.dry_run:
         print("[dry-run] registration: code=<redacted>")  # noqa: T201
         print(f"[dry-run] fleet address: {args.fleet_address}")  # noqa: T201
@@ -152,42 +177,6 @@ def _run_flash(args: argparse.Namespace) -> int:
             f"to {disk.raw_device}"
         )
         return 0
-
-    backend.require_write_access()
-    backend.validate_disk_identity(disk)
-    backend.unmount_disk(disk)
-    backend.validate_disk_identity(disk)
-    digest = backend.flash_image(image_path, disk.raw_device)
-    byte_count = image_size(image_path)
-
-    backend.validate_disk_identity(disk)
-    if not backend.verify_disk(disk.raw_device, digest, byte_count):
-        print(
-            "tools/flash_image.py: verification FAILED -- disk does not match image.",
-            file=sys.stderr,
-        )  # noqa: T201, E501
-        return 1
-    print("tools/flash_image.py: verification OK.")  # noqa: T201
-
-    boot_mount_point = (
-        Path(args.boot_mount_point)
-        if getattr(args, "boot_mount_point", None)
-        else backend.mount_boot_partition(disk.device)
-    )
-    write_registration_file(
-        boot_mount_point,
-        fleet_address=args.fleet_address,
-        certificate_fingerprint=args.certificate_fingerprint,
-        registration_code=args.registration_code,
-        fallback_fleet_address=args.fallback_fleet_address,
-        fallback_certificate_fingerprint=args.fallback_certificate_fingerprint,
-    )
-    if args.backup_recipients:
-        write_backup_recipients(boot_mount_point, args.backup_recipients)
-    if args.wifi_ssid:
-        write_wifi_config(boot_mount_point, ssid=args.wifi_ssid, password=args.wifi_password or "")
-    emergency_key = generate_emergency_key()
-    write_emergency_key(boot_mount_point, emergency_key)
 
     print(f"tools/flash_image.py: done, boot partition at {boot_mount_point}.")  # noqa: T201
     print(  # noqa: T201
