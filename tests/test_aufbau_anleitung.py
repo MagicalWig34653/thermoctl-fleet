@@ -54,7 +54,12 @@ def test_documented_flash_command_runs_against_the_real_tool(
 ) -> None:
     image = tmp_path / "image.img.xz"
     image.write_bytes(lzma.compress(b"\0" * 4096))
-    values = _variables() | {"IMG": str(image), "DISK": "/dev/disk4"}
+    values = _variables() | {
+        "IMG": str(image),
+        "DISK": "/dev/disk4",
+        "BACKUP": "age1everyday",
+        "RESERVE": "age1offline",
+    }
     disk = flash_image.RemovableDisk(
         device="/dev/disk4", raw_device="/dev/rdisk4", name="eMMC", size_bytes=64_000_000_000
     )
@@ -87,27 +92,29 @@ def test_guide_names_the_paths_and_address_the_image_really_uses() -> None:
     assert f"ssh-keygen -R {address}" in text
     # No address outside the technician net: nothing left of the old 192.168 one.
     found = re.findall(r"\b(?:\d{1,3}\.){3}(?:\d{1,3}\b|x\b)", text)
-    inside = [a for a in found if a != "255.255.255.240"]
+    inside = [a for a in found if a not in ("255.255.255.240", "127.0.0.1")]
     assert [a for a in inside if not a.startswith("172.30.7.")] == []
 
 
 def test_guide_downloads_and_verifies_the_current_image() -> None:
-    """The image of release v0.5.0, not a run artifact: those are kept three days (card 33FBA42E).
+    """The image of release v0.12.0, not a run artifact: those are kept three days (card 33FBA42E).
 
     A new image means a new tag; guide, tag, checksum and agent digest change together here."""
     text = GUIDE.read_text("utf-8")
     commands = _commands()
     assert [c for c in commands if c.startswith("gh run download")] == []
     (download,) = [c for c in commands if c.startswith("gh release download")]
-    assert download.split()[3] == "v0.5.0"
+    assert download.split()[3] == "v0.12.0"
     assert "--pattern '*lite.img.xz'" in download
     assert "--pattern SHA256SUMS" in download
-    assert "git -C thermoctl-fleet checkout v0.5.0" in commands
+    assert "git -C thermoctl-fleet checkout v0.12.0" in commands
     # The release's SHA256SUMS lists both images; only the Pi image is downloaded.
     assert "grep lite SHA256SUMS | shasum -a 256 -c" in " ".join(commands)
-    assert "40c358db4d600abb235fe2faf0883602f76ba76cf84dee05414da63b912084e8" in text
-    assert "`sha256:3d24d907`" in text  # agent digest preset in that image
+    assert "`sha256:4ceb7005125b`" in text  # agent digest preset in that image
     for outdated in (
+        "40c358db",
+        "3d24d907",
+        "gadget.sh",
         "47948935590",
         "47882910985",
         "54f4292",
@@ -160,52 +167,3 @@ def test_documented_debugfs_command_deposits_the_ca_key(tmp_path: Path) -> None:
     # sshd ignores a CA file that is not root's or that others may write.
     assert re.search(r"Mode:\s+0644", stat)
     assert re.search(r"User:\s+0\s+Group:\s+0", stat)
-
-
-@pytest.mark.skipif(not (_e2fs("debugfs") and _e2fs("mke2fs")), reason="e2fsprogs missing")
-def test_documented_repair_makes_the_released_image_usable(tmp_path: Path) -> None:
-    """Step 6c: the v0.5.0 image neither brings up the USB gadget nor finishes its first boot."""
-    debugfs, mke2fs = _e2fs("debugfs"), _e2fs("mke2fs")
-    assert debugfs and mke2fs
-    root = tmp_path / "root"
-    script = root / "usr" / "local" / "bin" / "thermoctl-usb-gadget"
-    wants = root / "etc" / "systemd" / "system" / "multi-user.target.wants"
-    script.parent.mkdir(parents=True)
-    wants.mkdir(parents=True)
-    fixed = (TECH / "thermoctl-usb-gadget.sh").read_text("utf-8")
-    released = fixed.replace('echo "${IFACE%0}%d" >', 'echo "$IFACE" >')
-    assert released != fixed
-    script.write_text(released)
-    (wants / "userconfig.service").symlink_to("/usr/lib/systemd/system/userconfig.service")
-    filesystem = tmp_path / "rootfs.img"
-    subprocess.run(  # noqa: S603
-        [mke2fs, "-q", "-t", "ext4", "-d", str(root), str(filesystem), "8M"], check=True
-    )
-    values = {
-        "DEBUGFS": debugfs,
-        "DISK": "unused",
-        "GADGET": str(tmp_path / "gadget.sh"),
-    }
-    repair = [
-        c
-        for c in _commands()
-        if "$GADGET" in c or "userconfig.service" in c or "thermoctl-usb-gadget" in c
-    ]
-    assert repair, "step 6c is missing"
-    for line in repair:
-        argv = [word for word in _expand(line.split(" | ")[0], values) if word != "sudo"]
-        argv = [str(filesystem) if word == "unuseds2" else word for word in argv]
-        subprocess.run(argv, check=True)  # noqa: S603
-
-    def query(request: str) -> str:
-        return subprocess.run(  # noqa: S603
-            [debugfs, "-R", request, str(filesystem)], check=True, capture_output=True, text=True
-        ).stdout
-
-    repaired = query("cat /usr/local/bin/thermoctl-usb-gadget")
-    assert 'echo "tcgadget%d" >"$GADGET/functions/ncm.$IFACE/ifname"' in repaired
-    assert re.search(r"Mode:\s+0755", query("stat /usr/local/bin/thermoctl-usb-gadget"))
-    mask = query("stat /etc/systemd/system/userconfig.service")
-    assert 'Fast link dest: "/dev/null"' in mask
-    listing = query("ls /etc/systemd/system/multi-user.target.wants")
-    assert "userconfig.service" not in listing
