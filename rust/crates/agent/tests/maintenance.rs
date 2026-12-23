@@ -414,3 +414,129 @@ fn connectivity_uses_the_normal_certificate_checks() {
     assert_eq!(foreign[2]["name"], "fleet_tls");
     assert_eq!(foreign[2]["error"], "tls");
 }
+
+/// An executor at 12:10, inside the window of `signed_request`'s grant.
+fn at_ten_past(root: &Path, sources: Sources) -> (SigningKey, Executor) {
+    std::fs::create_dir_all(root.join("state")).unwrap();
+    let key = SigningKey::from_bytes(&[9; 32]);
+    let mut executor = Executor::new(
+        "flat-1".into(),
+        Some(key.verifying_key()),
+        root.join("state/maintenance_state.json"),
+        root.join("state/agent.log"),
+        sources,
+    );
+    executor.now = Box::new(|| "2026-12-23T12:10:00Z".parse().unwrap());
+    (key, executor)
+}
+
+fn answer(executor: &mut Executor, request: &MaintenanceRequest) -> Value {
+    serde_json::to_value(executor.handle(request)).unwrap()
+}
+
+#[test]
+fn a_state_file_that_cannot_be_trusted_or_is_full_refuses_everything() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let state = root.join("state/maintenance_state.json");
+    let entries = |count: usize, until: &str| -> Value {
+        (0..count)
+            .map(|n| (format!("{n:032x}"), json!(until)))
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    let later = "2026-12-23T13:00:00+00:00";
+    let empty = r#"{"seen": {}, "revoked": {}}"#;
+    let refused = [
+        ("not json", "torn".to_owned()),
+        ("empty", String::new()),
+        ("half", r#"{"seen": {}}"#.to_owned()),
+        ("too large", format!("{empty}{}", " ".repeat(300 * 1024))),
+        (
+            "seen full",
+            json!({"seen": entries(1000, later), "revoked": {}}).to_string(),
+        ),
+        (
+            "revoked full",
+            json!({"seen": {}, "revoked": entries(1000, later)}).to_string(),
+        ),
+    ];
+    let request = signed_request(&key, "self_test", "check", json!({}));
+    for (name, content) in refused {
+        std::fs::write(&state, &content).unwrap();
+        let result = answer(&mut executor, &request);
+        assert_eq!(result["rejection"], "not_configured", "{name}");
+        // Nothing is rewritten: a revocation in there must not be lost.
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), content, "{name}");
+    }
+    // One below the limit, and entries that have expired, are no obstacle.
+    for seen in [
+        entries(999, later),
+        entries(1000, "2026-12-23T12:00:00+00:00"),
+    ] {
+        std::fs::write(&state, json!({"seen": seen, "revoked": {}}).to_string()).unwrap();
+        let request = signed_request(&key, "self_test", "check", json!({}));
+        assert_eq!(answer(&mut executor, &request)["ok"], true);
+    }
+}
+
+#[test]
+fn a_command_gets_at_most_fifteen_seconds_and_its_output_is_not_logged() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let served = runner(&root.join("shell.sock"), |mut connection| {
+        connection
+            .write_all(b"SENSITIVE-OUTPUT\n\0thermoctl-shell-exit=0\n")
+            .unwrap();
+    });
+    let request = signed_request(&key, "shell", "shell", json!({"command": "uname -a"}));
+    let result = answer(&mut executor, &request);
+    assert_eq!(result["output"]["output"], "SENSITIVE-OUTPUT\n", "{result}");
+    // Twenty minutes are left on the grant.
+    assert_eq!(served.join().unwrap(), "15\nuname -a\n");
+    let log = std::fs::read_to_string(root.join("state/agent.log")).unwrap();
+    assert!(log.contains("befehl=\"uname -a\"") && log.contains("rueckgabe=0"));
+    assert!(!log.contains("SENSITIVE"), "{log}");
+}
+
+#[test]
+fn nothing_reaches_the_runner_without_a_shell_grant() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let listener = UnixListener::bind(root.join("shell.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let shell = json!({"command": "uname -a"});
+    let see_grant = signed_request(&key, "shell", "see", shell.clone());
+    assert_eq!(
+        answer(&mut executor, &see_grant)["rejection"],
+        "class_not_granted"
+    );
+    // Signed by someone else, for the right class.
+    let mut forged = signed_request(&SigningKey::from_bytes(&[1; 32]), "shell", "shell", shell);
+    forged.request_id = "f".repeat(32);
+    assert_eq!(answer(&mut executor, &forged)["rejection"], "bad_signature");
+    assert!(listener.accept().is_err(), "the runner was contacted");
+}
+
+#[test]
+fn a_token_file_with_more_than_one_word_sends_nothing() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (url, thermoctl) = plain_http(|_| "{}");
+    let mut sources = sources_in(root);
+    sources.probe = Some(ProbeClient {
+        base_url: url,
+        token_file: root.join("token"),
+    });
+    let (key, mut executor) = at_ten_past(root, sources);
+    for (number, content) in ["two words\n", "one\ntwo", "", "  \n"].iter().enumerate() {
+        std::fs::write(root.join("token"), content).unwrap();
+        let mut request = signed_request(&key, "control_probe", "fix", json!({"output": 7}));
+        request.request_id = format!("{number:032x}");
+        assert_eq!(answer(&mut executor, &request)["rejection"], "tool_failed");
+    }
+    assert!(thermoctl.try_recv().is_err(), "thermoctl was contacted");
+}

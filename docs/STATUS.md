@@ -7,6 +7,8 @@ auf der Platte, Wohnungskennung aus dem Token, kein Pinning, `PROTOCOL_VERSION` 
 CI (`agent-parity`): Python-Fleet gegen den Rust-Agenten, dann der Python-Agent auf demselben Datenverzeichnis und
 zurück. Offen: Python bleibt in Produktion, kein Abbild nutzt den Rust-Agenten; Wartungszugriff liegt auf
 `brain/rust-remote-access` und braucht sein eigenes Sicherheitsreview. Kein Deploy.
+Auf `brain/rust-remote-access` ist der Wartungszugriff nachgezogen; 26 absichtlich eingebaute Fehler werden alle von
+Tests erkannt (sechs davon erst durch neue Tests).
 
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 
