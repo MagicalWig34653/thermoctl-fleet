@@ -582,7 +582,8 @@ class Journey:
                 return row if row.startswith(name) and row.split("|")[1] != "None" else ""
 
             row = until(answered, 300, 5)
-            self.report.add(f"command_{name}", "|1|" in (row or "") or "|True|" in (row or ""),
+            done = "|1|" in (row or "") or "|True|" in (row or "")
+            self.report.add(f"command_{name}", done and "|0 Zeilen" not in (row or ""),
                             row or "no answer")  # fmt: skip
         landlord.open(f"/ui/apartments/{APARTMENT}?ansicht=wartung")
         landlord.picture("fleet-commands")

@@ -953,3 +953,10 @@ def test_the_image_starts_the_agent_and_not_its_help_text(
     assert command[:3] == ["python", "-m", "agent"]
     agent_main.main(command[3:])
     assert reached
+
+
+def test_the_image_makes_thermoctl_log_in_the_form_the_agent_can_read() -> None:
+    """thermoctl logs JSON by default; the agent's filter reads the text form and
+    drops everything else, so "fetch logs" returned nothing at all."""
+    compose = yaml.safe_load((IMAGE_DIR / "common" / "agent-compose.yml").read_text())
+    assert compose["services"]["thermoctl"]["environment"]["THERMOCTL_LOG_FORMAT"] == "text"
