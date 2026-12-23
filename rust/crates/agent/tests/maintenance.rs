@@ -1,0 +1,416 @@
+//! Maintenance access: replay of what the real Python executor decided, and the
+//! parts that need a live peer (shell runner, control probe, connectivity).
+
+mod common;
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::mpsc;
+use std::thread;
+
+use common::TempDir;
+use common::docker::{FakeDocker, frames};
+use common::tls::{Authority, Reply, Server};
+use ed25519_dalek::{Signer, SigningKey};
+use fleet_agent::control_probe::ProbeClient;
+use fleet_agent::http::Trust;
+use fleet_agent::maintenance::{self, Executor, Sources};
+use fleet_protocol::maintenance::{MaintenanceRequest, encode_signature, grant_signing_message};
+use jiff::Timestamp;
+use serde_json::{Value, json};
+
+fn sources_in(root: &Path) -> Sources {
+    let mut sources = Sources::new(root.join("state"));
+    sources.agent_version = Some("0.1.0-dev".into());
+    sources.zigbee_snapshot_path = Some(root.join("zigbee.json"));
+    sources.docker_socket = root.join("no-docker.sock");
+    sources.shell_socket = root.join("shell.sock");
+    sources.sys_class_net = root.join("net");
+    sources.resolv_conf = root.join("resolv.conf");
+    sources.proc_route = root.join("route");
+    sources.proc_dir = root.join("proc");
+    sources.thermal_path = root.join("thermal");
+    sources.throttled_path = root.join("throttled");
+    sources.rtc_path = root.join("rtc0");
+    sources
+}
+
+/// Durations and the size of this machine's disk differ between runs.
+fn comparable(mut result: Value) -> Value {
+    if let Some(output) = result["output"].as_object_mut() {
+        output.remove("disk_total_bytes");
+        output.remove("disk_free_bytes");
+        if let Some(checks) = output.get_mut("checks").and_then(Value::as_array_mut) {
+            for check in checks {
+                check.as_object_mut().unwrap().remove("duration_ms");
+            }
+        }
+    }
+    result
+}
+
+fn instants(state: &Value) -> Vec<(String, String, Timestamp)> {
+    let mut found = Vec::new();
+    for table in ["seen", "revoked"] {
+        for (id, until) in state[table].as_object().into_iter().flatten() {
+            let until = until.as_str().unwrap().parse().unwrap();
+            found.push((table.to_owned(), id.clone(), until));
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn every_decision_matches_the_python_executor() {
+    let corpus: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/maintenance.json")).unwrap();
+    let case = &corpus[0];
+    let directory = TempDir::new();
+    let root = directory.path();
+    for (name, content) in case["files"].as_object().unwrap() {
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content.as_str().unwrap()).unwrap();
+    }
+    std::fs::create_dir(root.join("state")).unwrap();
+    let logs: Vec<String> = case["logs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| format!("{}\n", line.as_str().unwrap()))
+        .collect();
+    let inspect = case["inspect"].clone();
+    let docker = FakeDocker::start(move |seen| {
+        let path = seen.target.split('?').next().unwrap();
+        let name = path.split('/').nth(2).unwrap_or_default();
+        if path.ends_with("/logs") {
+            let tail: usize = seen.target.rsplit_once("tail=").unwrap().1.parse().unwrap();
+            let kept: Vec<&str> = logs
+                .iter()
+                .skip(logs.len().saturating_sub(tail))
+                .map(String::as_str)
+                .collect();
+            return Reply {
+                status: 200,
+                headers: Vec::new(),
+                body: frames(&kept),
+            };
+        }
+        match inspect.get(name) {
+            Some(found) => Reply::json(200, &found.to_string()),
+            None => Reply::new(404),
+        }
+    });
+    let public_key = root.join("key.txt");
+    std::fs::write(&public_key, case["public_key"].as_str().unwrap()).unwrap();
+    let log = root.join("state/agent.log");
+    let executor = |with_key: bool| {
+        let mut sources = sources_in(root);
+        sources.docker_socket = docker.socket();
+        let key = maintenance::load_public_key(&public_key).unwrap().unwrap();
+        Executor::new(
+            "flat-1".into(),
+            with_key.then_some(key),
+            root.join("state/maintenance_state.json"),
+            log.clone(),
+            sources,
+        )
+    };
+    let mut current = executor(true);
+    let mut written = String::new();
+    let steps = case["steps"].as_array().unwrap();
+    for (number, step) in steps.iter().enumerate() {
+        let flag = |name: &str| {
+            step["flags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|flag| flag == name)
+        };
+        if flag("restart") {
+            current = executor(true);
+        }
+        if flag("broken_log") {
+            if log.is_file() {
+                written += &std::fs::read_to_string(&log).unwrap();
+                std::fs::remove_file(&log).unwrap();
+            }
+            std::fs::create_dir_all(&log).unwrap();
+        } else if log.is_dir() {
+            std::fs::remove_dir(&log).unwrap();
+        }
+        if flag("corrupt_state") {
+            std::fs::write(root.join("state/maintenance_state.json"), "{\"seen\": []}").unwrap();
+        }
+        let request: MaintenanceRequest = serde_json::from_value(step["request"].clone()).unwrap();
+        let at: Timestamp = step["at"].as_str().unwrap().parse().unwrap();
+        let mut keyless;
+        let user = if flag("no_key") {
+            keyless = executor(false);
+            &mut keyless
+        } else {
+            &mut current
+        };
+        user.now = Box::new(move || at);
+        let result = serde_json::to_value(user.handle(&request)).unwrap();
+        assert_eq!(
+            comparable(result),
+            comparable(step["result"].clone()),
+            "step {number}: {}",
+            step["request"]
+        );
+        let state: Value = serde_json::from_slice(
+            &std::fs::read(root.join("state/maintenance_state.json")).unwrap(),
+        )
+        .unwrap();
+        if !flag("corrupt_state") {
+            assert_eq!(instants(&state), instants(&step["state"]), "step {number}");
+        }
+    }
+    if log.is_file() {
+        written += &std::fs::read_to_string(&log).unwrap();
+    }
+    let lines: Vec<&str> = written
+        .lines()
+        .map(|line| line.split_once(' ').unwrap().1)
+        .collect();
+    let expected: Vec<&str> = case["local_log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line.as_str().unwrap())
+        .collect();
+    assert_eq!(lines, expected);
+}
+
+#[test]
+fn an_unusable_key_file_means_not_configured_and_a_link_is_refused() {
+    let directory = TempDir::new();
+    let path = directory.path().join("key");
+    assert!(maintenance::load_public_key(&path).unwrap().is_none());
+    for content in ["", "not base64 !!", "AAAA", &"A".repeat(43), "ümlaut"] {
+        std::fs::write(&path, content).unwrap();
+        assert!(
+            maintenance::load_public_key(&path).unwrap().is_none(),
+            "{content}"
+        );
+    }
+    std::os::unix::fs::symlink(&path, directory.path().join("link")).unwrap();
+    assert!(maintenance::load_public_key(&directory.path().join("link")).is_err());
+}
+
+/// A runner that reads the request and then lets `answer` write.
+fn runner(
+    socket: &Path,
+    answer: impl FnOnce(UnixStream) + Send + 'static,
+) -> thread::JoinHandle<String> {
+    let listener = UnixListener::bind(socket).unwrap();
+    thread::spawn(move || {
+        let (mut connection, _) = listener.accept().unwrap();
+        let mut request = String::new();
+        connection.read_to_string(&mut request).unwrap();
+        answer(connection);
+        request
+    })
+}
+
+#[test]
+fn the_exit_code_counts_only_at_the_end_of_a_closed_stream() {
+    let directory = TempDir::new();
+    let run = |name: &str, answer: &'static [u8], stay_open: bool| {
+        let socket = directory.path().join(name);
+        let served = runner(&socket, move |mut connection| {
+            connection.write_all(answer).unwrap();
+            if stay_open {
+                thread::sleep(std::time::Duration::from_secs(7));
+            }
+        });
+        let output = maintenance::run_shell(&socket, "uname -a", 1).unwrap();
+        assert_eq!(served.join().unwrap(), "1\nuname -a\n");
+        output
+    };
+    let plain = run("a", b"Linux\n\0thermoctl-shell-exit=3\n", false);
+    assert_eq!((plain.exit_code, plain.timed_out), (Some(3), false));
+    assert_eq!(plain.output, "Linux\n");
+    let faked = run("b", b"\0thermoctl-shell-exit=0\nmore\xff\0", false);
+    assert_eq!((faked.exit_code, faked.timed_out), (None, true));
+    assert_eq!(faked.output, "thermoctl-shell-exit=0\nmore\u{fffd}");
+    let out_of_range = run("c", b"\0thermoctl-shell-exit=256\n", false);
+    assert_eq!(out_of_range.exit_code, None);
+    let open = run("d", b"\0thermoctl-shell-exit=0\n", true);
+    assert_eq!((open.exit_code, open.timed_out), (None, true));
+}
+
+#[test]
+fn a_flood_of_output_is_cut_off() {
+    let directory = TempDir::new();
+    let socket = directory.path().join("s");
+    let served = runner(&socket, |mut connection| {
+        // The reader hangs up once it has enough.
+        while connection.write_all(&[b'x'; 4096]).is_ok() {}
+    });
+    let output = maintenance::run_shell(&socket, "yes", 2).unwrap();
+    served.join().unwrap();
+    assert!(output.truncated && output.exit_code.is_none());
+    assert_eq!(output.output.len(), 32 * 1024);
+}
+
+/// thermoctl on this device speaks plain HTTP. Hands over each request.
+fn plain_http(
+    answer: impl Fn(&str) -> &'static str + Send + 'static,
+) -> (String, mpsc::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        for connection in listener.incoming() {
+            let mut reader = BufReader::new(connection.unwrap());
+            let mut request = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
+                request.push_str(&line);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            request.push_str(std::str::from_utf8(&body).unwrap());
+            let reply = answer(&request);
+            sender.send(request).unwrap();
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+        }
+    });
+    (url, receiver)
+}
+
+fn signed_request(key: &SigningKey, tool: &str, class: &str, extra: Value) -> MaintenanceRequest {
+    let payload = json!({
+        "grant_id": "a".repeat(32), "apartment_id": "flat-1", "classes": [class],
+        "person": "technician", "reason": "test",
+        "not_before": "2026-12-23T12:00:00Z", "expires_at": "2026-12-23T12:30:00Z",
+    })
+    .to_string();
+    let signature = key.sign(&grant_signing_message(&payload));
+    let mut request = json!({
+        "request_id": uuid(tool), "expires_at": "2026-12-23T12:20:00Z", "tool": tool,
+        "grant": {"payload": payload, "signature": encode_signature(&signature.to_bytes())},
+        "revoke_grant_id": null, "lines": null, "command": null, "output": null,
+    });
+    for (name, value) in extra.as_object().unwrap() {
+        request[name] = value.clone();
+    }
+    serde_json::from_value(request).unwrap()
+}
+
+fn uuid(seed: &str) -> String {
+    let number: u64 = seed.bytes().map(u64::from).sum::<u64>() + seed.len() as u64 * 1000;
+    format!("{number:032x}")
+}
+
+#[test]
+fn a_probe_passes_only_number_person_and_grant_and_refuses_extra_fields() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    std::fs::create_dir(root.join("state")).unwrap();
+    std::fs::write(root.join("token"), "thermoctl-token\n").unwrap();
+    let (url, thermoctl) = plain_http(|request| {
+        if request.starts_with("POST") {
+            r#"{"accepted":true,"rejection":null,"ends_at":"2026-12-23T12:15:00Z"}"#
+        } else {
+            r#"{"outputs":[7],"active_output":null,"active_until":null,"last_switch":null,"temperature":21.5}"#
+        }
+    });
+    let key = SigningKey::from_bytes(&std::array::from_fn(|i| i as u8));
+    let mut sources = sources_in(root);
+    sources.probe = Some(ProbeClient {
+        base_url: url,
+        token_file: root.join("token"),
+    });
+    let mut executor = Executor::new(
+        "flat-1".into(),
+        Some(key.verifying_key()),
+        root.join("state/maintenance_state.json"),
+        root.join("state/agent.log"),
+        sources,
+    );
+    executor.now = Box::new(|| "2026-12-23T12:10:00Z".parse().unwrap());
+    let request = signed_request(&key, "control_probe", "fix", json!({"output": 7}));
+    let result = serde_json::to_value(executor.handle(&request)).unwrap();
+    assert_eq!(result["output"]["accepted"], true, "{result}");
+    let sent = thermoctl.recv().unwrap();
+    let (head, body) = sent.split_once("\r\n\r\n").unwrap();
+    assert!(
+        head.starts_with("POST /api/v1/control-probe HTTP/1.1"),
+        "{head}"
+    );
+    assert!(
+        head.to_lowercase()
+            .contains("authorization: bearer thermoctl-token")
+    );
+    let body: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(
+        body,
+        json!({"output": 7, "person": "technician", "grant_id": "a".repeat(32)})
+    );
+    // A reading in the answer is refused, not passed through.
+    let status = signed_request(&key, "control_probe_status", "see", json!({}));
+    let result = serde_json::to_value(executor.handle(&status)).unwrap();
+    assert_eq!(result["rejection"], "tool_failed");
+    assert!(!result.to_string().contains("21.5"));
+}
+
+#[test]
+fn connectivity_uses_the_normal_certificate_checks() {
+    let authority = Authority::new();
+    let server = Server::start(authority.leaf("127.0.0.1", 2099), |_| Reply::new(204));
+    let port: u16 = server.url().rsplit(':').next().unwrap().parse().unwrap();
+    let directory = TempDir::new();
+    let root = directory.path();
+    std::fs::create_dir(root.join("state")).unwrap();
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let check = |trust: Trust| {
+        let mut sources = sources_in(root);
+        sources.fleet_host = Some("127.0.0.1".into());
+        sources.fleet_port = port;
+        sources.trust = trust;
+        let mut executor = Executor::new(
+            "flat-1".into(),
+            Some(key.verifying_key()),
+            root.join("state/s.json"),
+            root.join("state/agent.log"),
+            sources,
+        );
+        executor.now = Box::new(|| "2026-12-23T12:10:00Z".parse().unwrap());
+        let request = signed_request(&key, "connectivity_check", "check", json!({}));
+        let result = serde_json::to_value(executor.handle(&request)).unwrap();
+        std::fs::remove_file(root.join("state/s.json")).unwrap();
+        result["output"]["checks"].clone()
+    };
+    let trusted = check(Trust::Only(authority.pem.clone()));
+    assert!(
+        trusted.as_array().unwrap().iter().all(|c| c["ok"] == true),
+        "{trusted}"
+    );
+    let foreign = check(Trust::Only(Authority::new().pem));
+    assert_eq!(foreign[2]["name"], "fleet_tls");
+    assert_eq!(foreign[2]["error"], "tls");
+}

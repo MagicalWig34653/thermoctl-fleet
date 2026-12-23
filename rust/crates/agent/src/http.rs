@@ -125,6 +125,53 @@ fn fleet_client(trust: &Trust) -> Result<reqwest::Client, InvalidFleetAddress> {
     build(builder)
 }
 
+/// A bare TLS handshake over an open connection, with the same checking as
+/// every request to fleet.
+pub fn handshake(
+    mut stream: std::net::TcpStream,
+    host: &str,
+    trust: &Trust,
+    timeout: Duration,
+) -> std::io::Result<()> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, ServerName};
+    use rustls_platform_verifier::BuilderVerifierExt;
+
+    let other = |error: &dyn std::fmt::Display| std::io::Error::other(error.to_string());
+    let builder = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| other(&error))?;
+    let config = match trust {
+        Trust::System => builder
+            .with_platform_verifier()
+            .map_err(|error| other(&error))?
+            .with_no_client_auth(),
+        Trust::Only(pem) => {
+            let mut roots = rustls::RootCertStore::empty();
+            for certificate in CertificateDer::pem_slice_iter(pem) {
+                roots
+                    .add(certificate.map_err(|error| other(&error))?)
+                    .map_err(|error| other(&error))?;
+            }
+            builder.with_root_certificates(roots).with_no_client_auth()
+        }
+    };
+    let name = ServerName::try_from(host.to_owned()).map_err(|error| other(&error))?;
+    let mut connection = rustls::ClientConnection::new(std::sync::Arc::new(config), name)
+        .map_err(|error| other(&error))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
+    while connection.is_handshaking() {
+        connection.complete_io(&mut stream)?;
+    }
+    connection.send_close_notify();
+    // The handshake is what was asked about; the goodbye may get lost.
+    let _ = connection.complete_io(&mut stream);
+    Ok(())
+}
+
 pub enum Body {
     Empty,
     Bytes(Vec<u8>),

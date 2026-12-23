@@ -13,11 +13,13 @@ use jiff::Timestamp;
 
 use crate::backup::{self, BackupConfig};
 use crate::commands::{self, ChannelError, ChannelOptions, Item, ReportError};
+use crate::control_probe::ProbeClient;
 use crate::docker::Docker;
 use crate::endpoints::FleetConnection;
 use crate::execute::{self, Context, Outcome};
 use crate::heartbeat::{HEARTBEAT_BUFFER_FILENAME, HeartbeatReporter, ReporterSettings};
-use crate::http::{Client, Trust};
+use crate::http::{self, Client, Trust};
+use crate::maintenance::{self, Executor, Sources};
 use crate::reconcile::{self, Inputs, Reconciler};
 use crate::restore::{self, RestoreTargets};
 use crate::safe_io::StateError;
@@ -49,6 +51,7 @@ pub struct Settings {
     pub restore_poll_interval_s: f64,
     pub restore_staging_dir: PathBuf,
     pub restore_mover_status_path: PathBuf,
+    pub maintenance_public_key_path: PathBuf,
     pub trust: Trust,
     pub docker_socket: PathBuf,
 }
@@ -193,9 +196,10 @@ pub fn run(settings: &Settings) -> Result<(), RunError> {
     };
     let backoff_path = settings.data_dir.join("reauth_backoff");
     let client = clients.build(&token)?;
+    let mut maintenance = maintenance_executor(settings, &config, &token)?;
     let mut reauthenticated = false;
     loop {
-        match session(settings, &clients, &client, &token) {
+        match session(settings, &clients, &client, &token, maintenance.as_mut()) {
             Err(SessionError::ReauthRequired) => {}
             Err(SessionError::Run(error)) => return Err(error),
             Ok(()) => return Ok(()),
@@ -259,17 +263,60 @@ fn heartbeat_reporter(
         apartment,
         agent_version: AGENT_VERSION.to_owned(),
         thermoctl_url: settings.thermoctl_url.clone(),
-        thermoctl_token_file: settings.thermoctl_token_file.clone().unwrap_or_else(|| {
-            settings
-                .data_dir
-                .join(crate::thermoctl_reader::THERMOCTL_TOKEN_FILENAME)
-        }),
+        thermoctl_token_file: thermoctl_token_file(settings),
         buffer_path: settings.data_dir.join(HEARTBEAT_BUFFER_FILENAME),
         sys_root: "/sys".into(),
         proc_root: "/proc".into(),
         data_path: "/var/lib/thermoctl".into(),
         fleet_path: Box::new(move || connection.as_ref().map(|path| path.report())),
     }))))
+}
+
+/// The verification key comes from a local file, never from fleet. A missing
+/// or unusable key still builds the executor: every request is then answered
+/// with `not_configured`.
+fn maintenance_executor(
+    settings: &Settings,
+    config: &AgentRegistrationFile,
+    token: &str,
+) -> Result<Option<Executor>, RunError> {
+    let Some(apartment) = apartment_id(settings, token) else {
+        return Ok(None);
+    };
+    let address = http::parse_fleet_address(&config.fleet_address).map_err(failed)?;
+    let public_key = maintenance::load_public_key(&settings.maintenance_public_key_path)?;
+    let mut sources = Sources::new(settings.data_dir.clone());
+    sources.agent_version = Some(AGENT_VERSION.to_owned());
+    sources.zigbee_snapshot_path = Some(settings.zigbee_snapshot_path.clone());
+    sources.docker_socket = settings.docker_socket.clone();
+    sources.fleet_host = address
+        .host_str()
+        .map(|host| host.trim_matches(['[', ']']).to_owned());
+    sources.fleet_port = address
+        .port_or_known_default()
+        .filter(|port| *port != 0)
+        .unwrap_or(443);
+    sources.trust = settings.trust.clone();
+    // The probe goes to the local thermoctl with the heartbeat's token file.
+    sources.probe = Some(ProbeClient {
+        base_url: settings.thermoctl_url.clone(),
+        token_file: thermoctl_token_file(settings),
+    });
+    Ok(Some(Executor::new(
+        apartment,
+        public_key,
+        settings.data_dir.join(maintenance::STATE_FILENAME),
+        settings.data_dir.join("agent.log"),
+        sources,
+    )))
+}
+
+fn thermoctl_token_file(settings: &Settings) -> PathBuf {
+    settings.thermoctl_token_file.clone().unwrap_or_else(|| {
+        settings
+            .data_dir
+            .join(crate::thermoctl_reader::THERMOCTL_TOKEN_FILENAME)
+    })
 }
 
 /// The health report the watchdog reads, and its `proven` advance.
@@ -306,6 +353,7 @@ fn session(
     clients: &Clients,
     client: &Client,
     token: &str,
+    mut maintenance: Option<&mut Executor>,
 ) -> Result<(), SessionError> {
     let data_dir = &settings.data_dir;
     let executed_path = data_dir.join("executed_command_ids");
@@ -421,8 +469,15 @@ fn session(
     let mut state_error = None;
     let mut handle = |item: Item| {
         let outcome = match item {
-            Item::Maintenance(_) => {
-                info!("Maintenance request ignored: maintenance access is not set up.");
+            Item::Maintenance(request) => {
+                match maintenance.as_deref_mut() {
+                    Some(executor) => {
+                        maintenance::report_result(client, &executor.handle(&request));
+                    }
+                    None => {
+                        info!("Maintenance request ignored: maintenance access is not set up.");
+                    }
+                }
                 return Ok(ControlFlow::Continue(()));
             }
             Item::DesiredState(event) => {

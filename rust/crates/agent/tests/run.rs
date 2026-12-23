@@ -175,3 +175,31 @@ fn only_a_refusal_of_the_rotation_starts_a_backoff() {
     assert!(matches!(error, RunError::Failed(_)), "{error:?}");
     assert!(!settings.data_dir.join("reauth_backoff").exists());
 }
+
+#[test]
+fn a_maintenance_request_is_answered_and_refused_without_a_local_key() {
+    let directory = TempDir::new();
+    let (server, mut settings) = fleet(&directory, |seen| match seen.target.as_str() {
+        "/v1/commands" => sse(concat!(
+            "event: maintenance\n",
+            r#"data: {"request_id":"0123456789abcdef0123456789abcdef","expires_at":"2099-01-01T00:00:00Z","tool":null,"grant":null,"lines":null,"revoke_grant_id":"fedcba9876543210fedcba9876543210","command":null,"output":null}"#,
+            "\n\n",
+            "event: command\nid: 1\n",
+            r#"data: {"id":"r1","command":"agent_restart","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#,
+            "\n\n"
+        )),
+        "/v1/commands/r1/result" | "/v1/maintenance/results" => Reply::new(204),
+        _ => Reply::new(503),
+    });
+    settings.maintenance_public_key_path = directory.path().join("no-key");
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    run::run(&settings).unwrap();
+    let sent = server
+        .seen()
+        .into_iter()
+        .find(|seen| seen.target == "/v1/maintenance/results")
+        .unwrap();
+    let body = String::from_utf8_lossy(&sent.body).into_owned();
+    assert!(body.contains("\"rejection\":\"not_configured\""), "{body}");
+}

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::http::Trust;
 use crate::registration::{self, DEFAULT_DATA_DIR, DEFAULT_REGISTRATION_FILE, RegisterOptions};
 use crate::run::{self, Settings};
-use crate::{docker, encryption, restore, thermoctl_reader, zigbee_report};
+use crate::{docker, encryption, maintenance, restore, thermoctl_reader, zigbee_report};
 
 const USAGE: &str = "usage: thermoctl-agent {register,run} [--option value ...]";
 
@@ -147,6 +147,10 @@ pub fn parse(arguments: &[String], thermoctl_url: Option<String>) -> Result<Invo
                 restore_mover_status_path: options.path(
                     "restore-mover-status-file",
                     "/var/lib/thermoctl-restore-mover/status.json",
+                ),
+                maintenance_public_key_path: options.path(
+                    "maintenance-public-key",
+                    maintenance::DEFAULT_PUBLIC_KEY_PATH,
                 ),
                 trust: Trust::System,
                 docker_socket: docker::DEFAULT_DOCKER_SOCKET.into(),
