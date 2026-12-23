@@ -10,6 +10,14 @@ zurück. Offen: Python bleibt in Produktion, kein Abbild nutzt den Rust-Agenten;
 Auf `brain/rust-remote-access` ist der Wartungszugriff nachgezogen; 26 absichtlich eingebaute Fehler werden alle von
 Tests erkannt (sechs davon erst durch neue Tests).
 
+## 2026-12-23: Aufbau-Anleitung für das Abbild v0.12.0 (Karte E66885D2)
+
+Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet das Gerät vor, das Gateway meldet sich
+selbst, danach nur noch Bestätigungscode und thermoctl einrichten. Schritt 6c und „Zertifikat sichern“ sind weg, zwei
+Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SUMS` aus dem Release; die Agent-Prüfsumme in
+Schritt 11 gehört zum Commit 302142f, auf dem auch der Tag `v0.12.0` sitzen muss.
+Offen: Release `v0.12.0` (braucht die Freigabe).
+
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 
 `tools/cm5_e2e/journey.py` spielt den Weg des Vermieters mit dem Abbild gegen ein Fleet mit Test-Zertifikat: anlegen,
