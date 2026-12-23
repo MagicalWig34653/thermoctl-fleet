@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-23: Vite 8.3.8 in `frontend/` (Karte 6D1D5C68, Dependabot-Warnung 45)
+
+Vite 8.3.4 → 8.3.8 (kritische Lücke im Entwicklungsserver, behoben ab 8.3.7). Die gebauten Dateien in
+`fleet/static/ui/` sind unverändert. Kein Deploy.
+
 ## 2026-12-23: Wohnungsseite und Liste zeigen dasselbe Schild (Karte 995FADF5)
 
 Bei offener Datenträger- (Verschleiß, Dateisystemfehler, Platz) oder Funk-Aufgabe (auch Batterie) steht auf der
