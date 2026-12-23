@@ -27,7 +27,8 @@ REQUIRED = (
     "boot_completes",
     "units", "clock", "root_grown", "wifi_off", "gadget", "gadget_units", "sshd_listens",
     "emergency_key_set", "laptop_dhcp", "ping", "ssh_menu", "status_usb_access",
-    "ssh_no_first_user_banner", "status_agent_digest", "status_addresses", "status_time_sync", "console_menu",
+    "ssh_no_first_user_banner", "status_agent_digest", "status_addresses", "status_time_sync",
+    "console_menu",
     "containers_preloaded", "thermoctl_service", "menu_power_off",
 )  # fmt: skip
 # Open findings the guide already announces: they stay visible as GAP.
