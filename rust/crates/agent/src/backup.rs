@@ -7,7 +7,6 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::Duration;
 
 use fleet_protocol::{BackupKind, BackupUploadAccepted, DiagnosticBundleUploadAccepted};
@@ -20,7 +19,7 @@ use sha2::{Digest, Sha256};
 use crate::docker::Docker;
 use crate::encryption::{encrypt_stream, load_recipients};
 use crate::http::{Body, Client, Request, Response};
-use crate::sync::{Event, lock};
+use crate::sync::{AgentLock, Event};
 use crate::thermoctl_reader::{read_disk_usage, read_memory_usage};
 use crate::{pytext, state};
 
@@ -306,12 +305,12 @@ pub fn run_daily_scheduler(
     client: &Client,
     config: &BackupConfig,
     stop: &Event,
-    agent_lock: &Mutex<()>,
+    agent_lock: &AgentLock,
 ) {
     while !stop.is_set() {
         let now = Timestamp::now();
         for operational_data in [false, true] {
-            let _guard = lock(agent_lock);
+            let _guard = agent_lock.lock();
             if let Err(error) = create_and_upload(client, config, operational_data, now) {
                 warning!(
                     "Scheduled daily backup failed (operational_data={operational_data}): {error}"
