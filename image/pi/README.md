@@ -92,6 +92,13 @@ real end to end on this machine, inside a Lima VM
 (`tools/mac-test-vm`) -- see that tool's own section in
 `../README.md` and this task's final report for what that confirmed.
 
+## Build input: the container archives
+
+`01-thermoctl/files/images/{thermoctl-agent,thermoctl}.tar` must exist; write
+them with `image/common/save-images.sh OUTDIR linux/arm64 AGENT_DIGEST
+THERMOCTL_DIGEST` (needs a Docker that can run privileged containers). The
+thermoctl digest comes from `image/common/resolve-thermoctl-digest.sh`.
+
 ## Build input: `THERMOCTL_AGENT_DIGEST`
 
 The build needs the agent image digest, `sha256:<64 lowercase hex>`, to write

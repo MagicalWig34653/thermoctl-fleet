@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-23: Das Pi-Abbild meldet sich beim ersten Start selbst bei Fleet an (Karte E66885D2)
+
+Agent- und thermoctl-Container liegen im Abbild; `thermoctl-register` liest die Datei aus „Basisstation
+vorbereiten“, meldet an, wartet ohne Netz weiter und löscht den Code danach. Den Prüfcode zeigt die USB-C-Konsole
+(„View logs“, „Fleet registration“). Offen: das x86-Abbild bringt die Container noch nicht mit (dort bliebe die
+Anmeldung in der Wiederholung); der Bestätigungsschritt in Fleet bleibt. Kein Deploy.
+
 ## 2026-12-23: Ersteinrichtung des CM5 in VMs durchgespielt (Karte 81B11645)
 
 `tools/cm5_e2e/` flasht das veröffentlichte Abbild in einer VM, startet es mit dem Pi-Kernel und prüft USB-Gadget,

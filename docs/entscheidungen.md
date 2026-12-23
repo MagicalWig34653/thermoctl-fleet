@@ -984,3 +984,13 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Entscheidung: der Test liegt in `tools/cm5_e2e/` (dort, wo Abbild und Anleitung liegen) und läuft von Hand, nicht in der CI. `userconfig.service` wird im Abbild maskiert; der NCM-Schnittstellenname wird dem Kernel als Muster `tcgadget%d` übergeben; SSH zeigt kein Banner (`Banner none`).
 - Grund: der Lauf braucht Apple Silicon mit hvf und 30 bis 60 Minuten. pi-gen aktiviert im Export den Assistenten für den ersten Benutzer, der ohne Bildschirm ewig wartet; der Kernel lehnt einen festen Namen ab (Ursache des gescheiterten Starts am 13.12.).
 
+
+## 2026-12-23: Das Gateway-Abbild meldet sich selbst an (Karte E66885D2)
+- Entscheidung: Die Container liegen als Archive im Abbild und werden beim ersten Start geladen
+  (`thermoctl-preload`); der Bau prüft, dass der Digest das Laden übersteht. thermoctl kommt per Digest vom Stand
+  `latest` beim Bau (nur Releases setzen ihn), die Repository-Variable `THERMOCTL_DIGEST` geht vor.
+  `thermoctl-register` meldet sich mit der Datei auf der Boot-Partition an, wartet ohne Netz weiter und überschreibt
+  den Code danach; eine unterbrochene Anmeldung wird fortgesetzt statt neu gestellt.
+- Unverändert: Der Vermieter bestätigt das Gerät in Fleet mit dem Prüfcode, den es anzeigt (Spezifikation 15.3).
+  Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
+- Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.

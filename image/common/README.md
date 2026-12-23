@@ -78,8 +78,17 @@ yet.
   the first active user holding `health.read`; thermoctl's audit log shows
   "Token 'thermoctl-fleet-agent' für den Fleet-Agenten ausgestellt"
   (source `system`).
-- **Still open:** preloading `thermoctl:current` at image build (same open
-  point as the agent image below).
+- The Pi image ships both containers: `save-images.sh` writes one archive per
+  image at build time and `thermoctl-preload.service` loads them on the first
+  boot, tagged `:current`. **Still open:** the x86 image does not ship them yet.
+
+## First boot (card E66885D2)
+
+`thermoctl-register.service` reads `agent-registration.json` from the boot
+partition, runs `python -m agent register` in the agent container, retries until
+the network and Fleet answer, overwrites the code afterwards and starts the
+agent. It never logs the code. The verification code the landlord types into
+Fleet is in its journal (USB-C console, "View logs", "Fleet registration").
 
 Restore (section 15.2 step 4, "the landlord enters the decryption key once
 in the fleet UI") is **P5.5b**, not yet built -- see `docs/STATUS.md`.
