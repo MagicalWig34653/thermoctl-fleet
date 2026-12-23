@@ -70,7 +70,7 @@ jobs:
         working-directory: rust
       - run: cargo build --locked -p fleet-server
         working-directory: rust
-      - run: pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
@@ -102,7 +102,7 @@ jobs:
         working-directory: rust
       - run: cargo build --locked -p fleet-server
         working-directory: rust
-      - run: pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
@@ -134,6 +134,6 @@ jobs:
         working-directory: rust
       - run: cargo build --locked -p fleet-server
         working-directory: rust
-      - run: pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
