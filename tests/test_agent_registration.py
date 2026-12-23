@@ -15,6 +15,7 @@ file".
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -941,3 +942,114 @@ def test_registration_over_the_fallback_still_refuses_a_wrong_pin(
         device = landlord_storage.get_device(DEVICE)
         assert device is not None
         assert device.state == "prepared"
+
+
+def _verification_code(storage: Storage) -> str:
+    from protocol.registration import verification_code_for
+
+    registration = storage.get_active_registration_for_device(DEVICE)
+    assert registration is not None and registration.public_key is not None
+    return verification_code_for(registration.public_key)
+
+
+def test_registration_resumes_after_an_interruption_without_spending_a_second_code(
+    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
+) -> None:
+    """The code is one-time (15.3 step 2). A device that loses the network or
+    power while waiting for the landlord must go on polling for the same
+    registration; a second POST would be refused for good."""
+
+    _make_apartment_and_device(landlord_storage)
+
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+        raw_code = landlord_storage.prepare_device(
+            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
+        )
+        registration_file = tmp_path / "agent-registration.json"
+        _write_registration_file(registration_file, base_url, fingerprint, raw_code)
+        data_dir = tmp_path / "data"
+
+        def _register() -> RegistrationOutcome:
+            return register(
+                registration_file_path=registration_file, data_dir=data_dir,
+                max_polls=1, ca_file=ca_file, sleep=lambda seconds: None,
+            )
+
+        with pytest.raises(RegistrationError, match="Timed out"):
+            _register()
+        landlord_storage.confirm_device(
+            DEVICE, APARTMENT, _verification_code(landlord_storage), ui_user=USERNAME,
+            reason="Setup", replace_previous=False, previous_device_target_state=None,
+            now=datetime.now(UTC),
+        )
+
+        assert _register().already_registered is False
+        assert load_token(data_dir) is not None
+        assert not (data_dir / "registration_pending").exists()
+        assert raw_code not in "".join(
+            path.read_text(errors="replace") for path in data_dir.iterdir()
+        )
+
+
+def test_an_unknown_pending_registration_is_forgotten(
+    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
+) -> None:
+    """Fleet does not know the remembered registration (404): the id is
+    dropped, so the next run starts over with the file."""
+
+    _make_apartment_and_device(landlord_storage)
+
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+        raw_code = landlord_storage.prepare_device(
+            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
+        )
+        registration_file = tmp_path / "agent-registration.json"
+        _write_registration_file(registration_file, base_url, fingerprint, raw_code)
+        data_dir = tmp_path / "data"
+        data_dir.mkdir()
+        (data_dir / "registration_pending").write_text(
+            json.dumps(
+                {
+                    "registration_id": "no-such-registration",
+                    "code_sha256": hashlib.sha256(raw_code.encode()).hexdigest(),
+                }
+            )
+        )
+        with pytest.raises(RegistrationError, match="refused"):
+            register(
+                registration_file_path=registration_file, data_dir=data_dir,
+                max_polls=1, ca_file=ca_file, sleep=lambda seconds: None,
+            )
+        assert not (data_dir / "registration_pending").exists()
+
+
+def test_a_refusal_never_quotes_the_registration_code() -> None:
+    """A validation error of the server echoes the request body; the text
+    ends up in the journal."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, text=request.content.decode())
+
+    client = httpx.Client(
+        base_url="https://fleet.invalid", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(RegistrationError) as refused:
+        _submit_registration_request(client, "secret-one-time-code", "key", "age1x")
+    assert "secret-one-time-code" not in str(refused.value)
+    assert "422" in str(refused.value)
+
+
+def test_a_broken_registration_file_error_never_quotes_the_code() -> None:
+    from protocol.registration import AgentRegistrationFile
+
+    with pytest.raises(ValueError) as broken:
+        AgentRegistrationFile.model_validate_json(
+            '{"fleet_address": "", "certificate_fingerprint": "x", '
+            '"registration_code": "secret-one-time-code"}'
+        )
+    assert "secret-one-time-code" not in str(broken.value)
+    with pytest.raises(ValueError) as unparsable:
+        AgentRegistrationFile.model_validate_json(
+            '{"registration_code": "secret-one-time-code",'
+        )
+    assert "secret-one-time-code" not in str(unparsable.value)

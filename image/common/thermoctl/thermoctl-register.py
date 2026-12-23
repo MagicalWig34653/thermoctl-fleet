@@ -13,6 +13,8 @@ The code is never printed. Standard library only.
 
 from __future__ import annotations
 
+# Fixed docker commands, nothing from outside.
+# ruff: noqa: S603, S607
 import json
 import os
 import subprocess
@@ -71,7 +73,8 @@ def main() -> int:
 
     if code not in ("", USED):
         erase_code(content)
-    return subprocess.run([*COMPOSE, "up", "-d", "--pull", "never", "agent"], check=False).returncode
+    up = [*COMPOSE, "up", "-d", "--pull", "never", "agent"]
+    return subprocess.run(up, check=False).returncode
 
 
 if __name__ == "__main__":

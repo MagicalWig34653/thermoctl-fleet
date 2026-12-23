@@ -48,6 +48,8 @@ always-verifying HTTPS client (section 4). Nothing in this module ever sets
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import os
@@ -98,6 +100,7 @@ DEFAULT_DATA_DIR = Path("/var/lib/thermoctl-agent")
 _PRIVATE_KEY_FILENAME = "device_private_key.pem"  # noqa: S105 -- a filename, not a secret
 _TOKEN_FILENAME = "agent_token"  # noqa: S105 -- a filename, not a secret
 _STATUS_FILENAME = "registration_status"
+_PENDING_FILENAME = "registration_pending"
 
 # Section 3's own poll cadence, reused here for "has the landlord confirmed
 # me yet?" (matches `fleet.app.request_token_challenge`'s own documented
@@ -121,6 +124,10 @@ class RegistrationError(Exception):
     accept: a non-2xx status this flow does not otherwise handle, or (via
     the underlying `pydantic.ValidationError`, left uncaught) a response
     that does not match the expected model at all."""
+
+
+class UnknownRegistrationError(RegistrationError):
+    """Fleet does not know (any more) the registration this device waits on."""
 
 
 class InsecureKeyFileError(RegistrationError):
@@ -338,6 +345,20 @@ def _write_status(data_dir: Path, status: str, verification_code: str | None = N
     write_bytes_safe(data_dir / _STATUS_FILENAME, text.encode("utf-8"), mode=0o644)
 
 
+def _load_pending(data_dir: Path, code_digest: str) -> str | None:
+    """The id of a registration already accepted for this very code, so an
+    interrupted wait goes on instead of spending the one-time code again. Not a
+    secret: the token still needs a signature with the private key."""
+
+    try:
+        pending = json.loads((data_dir / _PENDING_FILENAME).read_text(encoding="utf-8"))
+        if pending["code_sha256"] != code_digest:
+            return None
+        return str(pending["registration_id"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def register(
     registration_file_path: Path = DEFAULT_REGISTRATION_FILE,
     data_dir: Path = DEFAULT_DATA_DIR,
@@ -396,10 +417,23 @@ def register(
         connection = FleetConnection.from_registration(registration_file, ca_file=ca_file)
         connection.select_initial_path()
         client = connection.client()
+    code_digest = hashlib.sha256(
+        registration_file.registration_code.encode("utf-8")
+    ).hexdigest()
+    pending_path = data_dir / _PENDING_FILENAME
     with client:
-        accepted = _submit_registration_request(
-            client, registration_file.registration_code, public_key, age_recipient
-        )
+        registration_id = _load_pending(data_dir, code_digest)
+        if registration_id is None:
+            registration_id = _submit_registration_request(
+                client, registration_file.registration_code, public_key, age_recipient
+            ).registration_id
+            write_bytes_safe(
+                pending_path,
+                json.dumps(
+                    {"registration_id": registration_id, "code_sha256": code_digest}
+                ).encode("utf-8"),
+                mode=0o600,
+            )
 
         verification_code = verification_code_for(public_key)
         logger.info(
@@ -409,21 +443,26 @@ def register(
         )
         _write_status(data_dir, "waiting_for_assignment", verification_code)
 
-        challenge = _poll_for_challenge(
-            client, accepted.registration_id, poll_interval_s, max_polls, sleep
-        )
+        try:
+            challenge = _poll_for_challenge(
+                client, registration_id, poll_interval_s, max_polls, sleep
+            )
+        except UnknownRegistrationError:
+            pending_path.unlink(missing_ok=True)
+            raise
 
         message = (
             _TOKEN_DOMAIN_PREFIX
-            + accepted.registration_id.encode("utf-8")
+            + registration_id.encode("utf-8")
             + b"\0"
             + challenge.nonce.encode("utf-8")
         )
         signature = encode_bytes(private_key.sign(message))
         token_request = TokenRequest(nonce=challenge.nonce, signature=signature)
-        issued = _submit_token_request(client, accepted.registration_id, token_request)
+        issued = _submit_token_request(client, registration_id, token_request)
 
     _store_token(data_dir, issued.token)
+    pending_path.unlink(missing_ok=True)
     _write_status(data_dir, "assigned")
     logger.info("Registration complete, agent token stored.")
     return RegistrationOutcome(token=issued.token, already_registered=False)
@@ -450,9 +489,9 @@ def _submit_registration_request(
         },
     )
     if response.status_code != 201:
-        raise RegistrationError(
-            f"POST /v1/registration was refused: {response.status_code} {response.text}"
-        )
+        # No response body: a validation error echoes the request, and with it
+        # the one-time code, into the journal.
+        raise RegistrationError(f"POST /v1/registration was refused: {response.status_code}")
     return RegistrationAccepted.model_validate(response.json())
 
 
@@ -524,6 +563,8 @@ def _poll_for_challenge(
             retry_after = _parse_and_clamp_retry_after(retry_after_raw, poll_interval_s)
             sleep(retry_after)
             continue
+        if response.status_code == 404:
+            raise UnknownRegistrationError("POST .../challenge was refused: 404")
         if response.status_code != 200:
             raise RegistrationError(
                 f"POST .../challenge was refused: {response.status_code} {response.text}"

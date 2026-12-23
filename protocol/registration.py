@@ -83,7 +83,7 @@ import hashlib
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Section 14 applied analogously to registration (P4.2b, project owner
 # decision 2026-09-26): a raw Ed25519 public key is exactly 32 bytes, a raw
@@ -212,6 +212,10 @@ class AgentRegistrationFile(BaseModel):
     the agent is the security boundary, and a compromised cloud must not be
     able to steer an agent to an address of its choosing).
     """
+
+    # A validation error must not quote the file: it holds the one-time code
+    # and ends up in the device's journal.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     fleet_address: str = Field(min_length=1)
     certificate_fingerprint: str = Field(min_length=1)

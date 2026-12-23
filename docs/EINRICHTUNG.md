@@ -56,10 +56,12 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
    `agent-registration.json` (Adresse, Fingerabdruck, Code). Der Code gilt 24 Stunden.
 4. Die Datei kommt auf die Basisstation, siehe
    [Registrierungsdatei auf die Basisstation bringen](#registrierungsdatei-auf-die-basisstation-bringen).
-5. Basisstation einschalten und ans Netz hängen. Sie meldet sich bei Fleet und erzeugt dabei einen
-   **Bestätigungscode**. Den lesen Sie an der Basisstation ab, die LEDs zeigen ihn nicht: mit Bildschirm und
-   Tastatur im Konsolenmenü „View logs“, dann „Agent“, oder per SSH mit `docker logs thermoctl-agent`. Er steht
-   auch in der Datei `/var/lib/thermoctl-agent/registration_status`.
+5. Basisstation einschalten und ans Netz hängen. Sie meldet sich von selbst bei Fleet (ohne Netz versucht sie
+   es weiter) und erzeugt dabei einen **Bestätigungscode**; den Registrierungscode löscht sie danach von der
+   Boot-Partition. Den Bestätigungscode lesen Sie an der Basisstation ab, die LEDs zeigen ihn nicht: per
+   USB-C-Kabel (oder mit Bildschirm und Tastatur) im Konsolenmenü „View logs“, dann „Fleet registration“. Er
+   steht auch in der Datei `/var/lib/thermoctl-agent/registration_status`. Der erste Start braucht einige
+   Minuten: die mitgelieferten Container werden entpackt.
 6. In Fleet unter **Einrichtung > Registrierung bestätigen**: den Bestätigungscode vom Gerät eintragen, die
    Wohnung wählen, beim Grund kurz festhalten, was Sie tun (z. B. „Erstinstallation“). Das Gerät ist
    zugeordnet.

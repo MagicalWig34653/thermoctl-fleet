@@ -81,7 +81,7 @@ status_screen() {
   value=$(state_value proven)
   say "                 ${value:-$NA} (proven)"
   if [ -f "$AGENT_DATA/device_private_key.pem" ]; then
-    value=$(head -n 1 "$AGENT_DATA/registration_status" 2>/dev/null)
+    value=$(head -n 1 "$AGENT_DATA/registration_status" "$AGENT_DATA/registration_pending" 2>/dev/null)
     say "Fleet pairing:   paired (${value:-status unknown})"
   else
     say "Fleet pairing:   not paired"
@@ -242,7 +242,7 @@ stop_agent() {
 
 remove_pairing_files() {
   rm -f -- "$AGENT_DATA/device_private_key.pem" "$AGENT_DATA/agent_token" \
-    "$AGENT_DATA/registration_status" 2>/dev/null
+    "$AGENT_DATA/registration_status" "$AGENT_DATA/registration_pending" 2>/dev/null
 }
 
 reset_pairing() {
@@ -315,12 +315,14 @@ logs_menu() {
     say " 1) Agent"
     say " 2) Watchdog"
     say " 3) System"
+    say " 4) Fleet registration (verification code)"
     say " 0) Back"
     ask "Choice: " || exit 0
     case "$REPLY" in
       1) docker logs --tail 200 "$AGENT_CONTAINER" 2>&1 | plain ;;
       2) journalctl --no-pager -n 200 -u thermoctl-watchdog 2>&1 | plain ;;
       3) journalctl --no-pager -n 200 2>&1 | plain ;;
+      4) journalctl --no-pager -n 200 -u thermoctl-register 2>&1 | plain ;;
       0) return ;;
       "") ;;
       *) say "Unknown choice." ;;

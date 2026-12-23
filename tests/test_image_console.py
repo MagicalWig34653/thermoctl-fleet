@@ -222,6 +222,7 @@ def _agent_files(console: Console) -> dict[str, Path]:
         "key": console.put(f"{data}/device_private_key.pem"),
         "token": console.put(f"{data}/agent_token"),
         "status": console.put(f"{data}/registration_status", "registered\n"),
+        "pending": console.put(f"{data}/registration_pending", "{}\n"),
         "other": console.put(f"{data}/keep.txt"),
     }
 
@@ -751,6 +752,7 @@ def test_a_failing_restart_is_reported_not_hidden(menu) -> None:  # type: ignore
         ("1", "docker logs --tail 200 thermoctl-agent"),
         ("2", "journalctl --no-pager -n 200 -u thermoctl-watchdog"),
         ("3", "journalctl --no-pager -n 200"),
+        ("4", "journalctl --no-pager -n 200 -u thermoctl-register"),
     ],
 )
 def test_logs_are_printed_without_a_pager(menu, choice, expected) -> None:  # type: ignore[no-untyped-def]

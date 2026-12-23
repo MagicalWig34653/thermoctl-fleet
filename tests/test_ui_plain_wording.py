@@ -118,7 +118,7 @@ def test_confirm_page_shows_no_device_path(
     text = _visible(client.get("/ui/inventory/devices/confirm").text)
 
     assert "/var/lib" not in text and "registration_status" not in text
-    assert "„View logs“ (Punkt 5) und dann Punkt 1" in text
+    assert "„View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4)" in text
 
 
 @pytest.mark.parametrize("page", ["/ui/apartments/w-quiet", "/ui/funk"])
@@ -532,6 +532,7 @@ def test_console_menu_numbers_named_in_the_ui_exist() -> None:
     console = (ROOT / "image/common/console/thermoctl-console.sh").read_text()
 
     assert 'say " 5) View logs"' in console
+    assert 'say " 4) Fleet registration (verification code)"' in console
     assert 'say " 1) Agent"' in console
 
 
