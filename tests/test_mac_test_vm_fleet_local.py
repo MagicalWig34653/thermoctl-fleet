@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,12 +28,6 @@ from tools.mac_test_vm.fleet_local import (
 )
 
 
-def test_generate_self_signed_cert_fingerprint_is_sha256_prefixed() -> None:
-    tls = generate_self_signed_cert()
-    assert tls.fingerprint.startswith("sha256:")
-    assert len(tls.fingerprint) == len("sha256:") + 64
-
-
 def test_generate_self_signed_cert_covers_the_vm_name_and_loopback() -> None:
     import ipaddress
 
@@ -51,7 +44,6 @@ def test_generate_self_signed_cert_covers_the_vm_name_and_loopback() -> None:
 def test_ensure_tls_materials_is_stable_across_calls(tmp_path: Path) -> None:
     first = ensure_tls_materials(tmp_path)
     second = ensure_tls_materials(tmp_path)
-    assert first.fingerprint == second.fingerprint
     assert first.cert_pem == second.cert_pem
 
 
@@ -119,7 +111,6 @@ def test_write_registration_file_matches_agent_registration_file_model(tmp_path:
     write_registration_file(
         output_path,
         fleet_address="https://host.lima.internal:8443",
-        certificate_fingerprint="sha256:" + "a" * 64,
         registration_code="the-code",
     )
     loaded = AgentRegistrationFile.model_validate_json(output_path.read_text(encoding="utf-8"))
@@ -161,9 +152,7 @@ def test_main_serve_starts_mocked_server_with_local_state(
     if foreground:
         args.append("--foreground")
     with (
-        patch("tools.mac_test_vm.fleet_local.ensure_tls_materials", return_value=SimpleNamespace(
-            fingerprint="sha256:" + "a" * 64
-        )),
+        patch("tools.mac_test_vm.fleet_local.ensure_tls_materials", return_value=None),
         patch(
             "tools.mac_test_vm.fleet_local.ensure_database", return_value="sqlite:///fixture"
         ) as db,
@@ -205,9 +194,7 @@ def test_main_enroll_reports_unpreparable_fixture_without_writing_registration(
     output_path = tmp_path / "agent-registration.json"
     state_dir = tmp_path / "state"
     with (
-        patch("tools.mac_test_vm.fleet_local.ensure_tls_materials", return_value=SimpleNamespace(
-            fingerprint="sha256:" + "a" * 64
-        )),
+        patch("tools.mac_test_vm.fleet_local.ensure_tls_materials", return_value=None),
         patch("tools.mac_test_vm.fleet_local.ensure_database", return_value="sqlite:///fixture"),
         patch("tools.mac_test_vm.fleet_local.ensure_test_apartment_and_device",
               side_effect=ValueError("cannot reset fixture")),

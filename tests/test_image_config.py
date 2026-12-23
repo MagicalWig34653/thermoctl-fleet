@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tools.check_image_config import (
     BOOT_PARTITION_PATH,
@@ -118,7 +119,7 @@ def test_agent_registration_template_may_omit_the_optional_fallback_fields(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "agent-registration.empty.json"
-    required = {"fleet_address": "", "certificate_fingerprint": "", "registration_code": ""}
+    required = {"fleet_address": "", "registration_code": ""}
     path.write_text(json.dumps(required), encoding="utf-8")
     check_agent_registration_template(path)  # the card's second address is optional
 
@@ -935,3 +936,27 @@ def test_boot_partition_path_consistency_passes_a_complete_minimal_fixture(
         "layout=uki\n",
     )
     check_boot_partition_path_consistency(root)
+
+
+def test_the_image_starts_the_agent_and_not_its_help_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The container's command, run through the agent's real command line, must
+    reach `run`: without it the agent prints a hint and exits, and the gateway
+    never comes online."""
+    from agent import __main__ as agent_main
+
+    reached: list[object] = []
+    monkeypatch.setattr(agent_main, "_run_agent", lambda args: reached.append(args) or 0)
+    service = yaml.safe_load((IMAGE_DIR / "common" / "agent-compose.yml").read_text())["services"]
+    command = service["agent"].get("command", ["python", "-m", "agent"])
+    assert command[:3] == ["python", "-m", "agent"]
+    agent_main.main(command[3:])
+    assert reached
+
+
+def test_the_image_makes_thermoctl_log_in_the_form_the_agent_can_read() -> None:
+    """thermoctl logs JSON by default; the agent's filter reads the text form and
+    drops everything else, so "fetch logs" returned nothing at all."""
+    compose = yaml.safe_load((IMAGE_DIR / "common" / "agent-compose.yml").read_text())
+    assert compose["services"]["thermoctl"]["environment"]["THERMOCTL_LOG_FORMAT"] == "text"

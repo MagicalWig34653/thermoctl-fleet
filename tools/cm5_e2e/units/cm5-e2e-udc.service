@@ -1,0 +1,9 @@
+# Test harness only: the software USB cable must exist before the product's gadget service.
+[Unit]
+Description=cm5-e2e emulated USB device controller
+Before=thermoctl-usb-gadget.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/sbin/insmod /usr/local/lib/cm5-e2e/dummy_hcd.ko

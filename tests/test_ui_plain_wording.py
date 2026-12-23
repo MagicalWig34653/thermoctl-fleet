@@ -88,7 +88,6 @@ def test_prepared_page_points_to_the_settings_page(
     client: TestClient, storage: Storage, admin: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("FLEET_PUBLIC_URL", raising=False)
-    monkeypatch.delenv("FLEET_CERT_FINGERPRINT", raising=False)
     _register(storage, "sn-1")
     form = client.get("/ui/inventory/devices/sn-1/prepare").text
     csrf = re.search(r'name="csrf_token" value="([^"]+)"', form)
@@ -118,7 +117,7 @@ def test_confirm_page_shows_no_device_path(
     text = _visible(client.get("/ui/inventory/devices/confirm").text)
 
     assert "/var/lib" not in text and "registration_status" not in text
-    assert "„View logs“ (Punkt 5) und dann Punkt 1" in text
+    assert "„View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4)" in text
 
 
 @pytest.mark.parametrize("page", ["/ui/apartments/w-quiet", "/ui/funk"])
@@ -276,7 +275,6 @@ def test_following_the_prepare_link_after_the_settings_gives_the_finished_file(
     client: TestClient, storage: Storage, admin: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("FLEET_PUBLIC_URL", raising=False)
-    monkeypatch.delenv("FLEET_CERT_FINGERPRINT", raising=False)
     _register(storage, "sn-1")
     prepare = "/ui/inventory/devices/sn-1/prepare"
     data = {"csrf_token": _csrf(client, prepare)}
@@ -285,13 +283,12 @@ def test_following_the_prepare_link_after_the_settings_gives_the_finished_file(
     assert old_code and f'href="{prepare}"' in first
 
     monkeypatch.setenv("FLEET_PUBLIC_URL", "https://fleet.example.org")
-    monkeypatch.setenv("FLEET_CERT_FINGERPRINT", "sha256:" + "a" * 64)
     form = client.get(prepare).text
     assert "Neuen Registrierungscode erzeugen</button>" in form
     assert "bisherige Code wird dadurch ungültig" in form
     result = client.post(prepare, data=data).text
 
-    assert "https://fleet.example.org" in result and "a" * 64 in result
+    assert "https://fleet.example.org" in result
     assert not storage.record_device_report(
         old_code.group(1), "key", "111111", datetime.now(UTC)
     )
@@ -532,6 +529,7 @@ def test_console_menu_numbers_named_in_the_ui_exist() -> None:
     console = (ROOT / "image/common/console/thermoctl-console.sh").read_text()
 
     assert 'say " 5) View logs"' in console
+    assert 'say " 4) Fleet registration (verification code)"' in console
     assert 'say " 1) Agent"' in console
 
 

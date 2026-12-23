@@ -333,7 +333,6 @@ python -m tools.flash_image flash \
   --image thermoctl-base-station-pi.img.xz \
   --disk /dev/disk4 \
   --fleet-address https://fleet.example.invalid \
-  --certificate-fingerprint sha256:<64 hex chars> \
   --registration-code <the one-time code from the fleet UI> \
   --backup-recipient age1... --backup-recipient age1... \
   --wifi-ssid "ApartmentNet" --wifi-password "..."
@@ -382,7 +381,7 @@ tools/mac-test-vm stop
 tools/mac-test-vm delete --yes
 ```
 
-`enroll` prints the fleet's self-signed certificate fingerprint and the
+`enroll` prints the
 steps to confirm the device in the fleet UI (`https://127.0.0.1:8443/ui/
 inventory` by default). **Security principle 2 is not weakened anywhere by
 this**: the agent image this builds has no registry digest (it was never

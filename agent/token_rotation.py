@@ -20,7 +20,7 @@ itself fails (a network error, the fleet having no rotation pending after
 all, ...), the process exits with a clear error instead of retrying this
 flow again.
 
-**The flow itself, run over the same per-call, pinned HTTPS client
+**The flow itself, run over the same per-call, verifying HTTPS client
 (`agent.transport.build_client`) every other agent call uses:**
 
 1. `POST /v1/apartments/{apartment}/token-rotation/challenge` -- **the OLD
@@ -52,7 +52,6 @@ never reset as a side effect of a tenant change.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,6 +62,7 @@ from agent.registration import (
     load_or_create_private_key,
     token_path,
 )
+from agent.safe_io import write_bytes_safe
 from protocol.registration import (
     TokenChallenge,
     TokenIssued,
@@ -94,21 +94,13 @@ class TokenRotationOutcome:
 def _overwrite_token_file(path: Path, token: str) -> None:
     """Replaces the stored agent token at `path` with `token`, at the same
     mode 0600 `agent.registration._write_private_file` always uses --
-    unlike that function (`O_EXCL`, refuses to overwrite), this call site
-    is **expected** to replace an existing file (the just-rotated-away
-    token), so the old file is removed first, then a fresh one written the
-    same safe way (`O_CREAT | O_EXCL | O_NOFOLLOW`, mode 0600 from the
-    first byte): a window with no token file at all, however short, is
-    preferable to ever widening this file's permissions or following a
-    symlink planted at this path."""
+    unlike that function, this call site is **expected** to replace an
+    existing file (the just-rotated-away token). Atomic and on disk when it
+    returns; a symlink planted at this path is removed, never followed."""
 
-    if path.exists() or path.is_symlink():
+    if path.is_symlink():
         path.unlink()
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    try:
-        os.write(fd, token.encode("utf-8"))
-    finally:
-        os.close(fd)
+    write_bytes_safe(path, token.encode("utf-8"))
 
 
 def reauthenticate(
@@ -131,9 +123,9 @@ def reauthenticate(
     what the caller happened to set `client.headers["Authorization"]` to
     beforehand.
 
-    `client` is the agent's **already pinned, already connected**
+    `client` is the agent's **already connected**
     `httpx.Client` (`agent.transport.build_client`) -- reused as-is, not
-    rebuilt here, since the fleet's TLS certificate/fingerprint have not
+    rebuilt here, since the fleet's address has not
     changed just because the apartment token was rotated. This function
     never mutates `client.headers`; the **caller** is responsible for
     updating it to the newly issued token afterwards.

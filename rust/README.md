@@ -21,8 +21,8 @@ across repositories: the shared part is fixtures.
 `fixtures/protocol/*.json` is produced by running the real pydantic models
 (`tools/rust_protocol_fixtures.py --write`, never edited by hand). A pytest test runs
 `--check`, so a Python change that drifts turns red; `crates/protocol/tests/conformance.rs`
-runs every case. Deliberate difference: certificate pinning is being removed, so
-`AgentRegistrationFile` ignores the two fingerprint fields and never writes them.
+runs every case. `AgentRegistrationFile` ignores the two
+certificate fingerprints of older files, as Python does.
 Known difference: a grant time that falls after the year 9999 once converted to UTC is
 rejected here and accepted by Python.
 

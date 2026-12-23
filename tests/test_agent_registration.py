@@ -15,6 +15,7 @@ file".
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -53,16 +54,12 @@ from agent.registration import (
     register,
     token_path,
 )
-from agent.transport import (
-    CertificateFingerprintMismatch,
-    InvalidCertificateFingerprint,
-    InvalidFleetAddress,
-    build_client,
-)
+from agent.transport import InvalidFleetAddress, build_client
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.registration import RegistrationAccepted, TokenChallenge, TokenIssued, TokenRequest
 from tests.tls_support import run_tls_fleet_app
+from tools.test_tls import generate_ca_and_leaf
 
 APARTMENT = "house7-a03"
 DEVICE = "sn-1"
@@ -82,11 +79,10 @@ def _make_apartment_and_device(storage: Storage) -> None:
 
 
 def _write_registration_file(
-    path: Path, fleet_address: str, certificate_fingerprint: str, registration_code: str
+    path: Path, fleet_address: str, registration_code: str
 ) -> None:
     path.write_text(
         f'{{"fleet_address": "{fleet_address}", '
-        f'"certificate_fingerprint": "{certificate_fingerprint}", '
         f'"registration_code": "{registration_code}"}}',
         encoding="utf-8",
     )
@@ -141,12 +137,12 @@ def test_full_registration_end_to_end(
 
     sleep_calls: list[float] = []
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
         raw_code = landlord_storage.prepare_device(
             DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
         )
         registration_file = tmp_path / "agent-registration.json"
-        _write_registration_file(registration_file, base_url, fingerprint, raw_code)
+        _write_registration_file(registration_file, base_url, raw_code)
         data_dir = tmp_path / "data"
 
         result: dict[str, object] = {}
@@ -221,7 +217,7 @@ def test_full_registration_end_to_end(
         key_mode = stat.S_IMODE(key_path.stat().st_mode)
         assert key_mode == 0o600
 
-        # send_heartbeat against the real fleet app, using the pinned client.
+        # send_heartbeat against the real fleet app, using the verifying client.
         from agent.transport import build_client
 
         heartbeat = {
@@ -244,7 +240,7 @@ def test_full_registration_end_to_end(
             },
             "open_faults": [],
         }
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0) as client:
+        with build_client(base_url, ca_file=ca_file, timeout=5.0) as client:
             response = client.post(
                 "/v1/heartbeat", json=heartbeat, headers={"Authorization": f"Bearer {token}"}
             )
@@ -254,7 +250,7 @@ def test_full_registration_end_to_end(
         # network at all -- point it at a certainly-unreachable address to
         # prove it never tries.
         _write_registration_file(
-            registration_file, "https://127.0.0.1:1", fingerprint, "irrelevant-now"
+            registration_file, "https://127.0.0.1:1", "irrelevant-now"
         )
         second_outcome = register(
             registration_file_path=registration_file, data_dir=data_dir,
@@ -263,48 +259,19 @@ def test_full_registration_end_to_end(
         assert second_outcome.token == token
 
 
-def test_pin_mismatch_during_registration_leaves_no_token_and_device_unchanged(
+def test_untrusted_ca_refuses_registration(
     tmp_path: Path, app_storage: Storage, landlord_storage: Storage
 ) -> None:
     _make_apartment_and_device(landlord_storage)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, _fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, _ca_file):
         raw_code = landlord_storage.prepare_device(
             DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
         )
         registration_file = tmp_path / "agent-registration.json"
-        wrong_fingerprint = "sha256:" + ("0" * 64)
-        _write_registration_file(registration_file, base_url, wrong_fingerprint, raw_code)
+        _write_registration_file(registration_file, base_url, raw_code)
         data_dir = tmp_path / "data"
 
-        with pytest.raises(CertificateFingerprintMismatch):
-            register(
-                registration_file_path=registration_file,
-                data_dir=data_dir,
-                ca_file=ca_file,
-                max_polls=1,
-            )
-
-        assert load_token(data_dir) is None
-        device = landlord_storage.get_device(DEVICE)
-        assert device is not None
-        assert device.state == "prepared"
-
-
-def test_untrusted_ca_with_matching_pin_refuses_registration(
-    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
-) -> None:
-    _make_apartment_and_device(landlord_storage)
-
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, _ca_file, fingerprint):
-        raw_code = landlord_storage.prepare_device(
-            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
-        )
-        registration_file = tmp_path / "agent-registration.json"
-        _write_registration_file(registration_file, base_url, fingerprint, raw_code)
-        data_dir = tmp_path / "data"
-
-        from tools.test_tls import generate_ca_and_leaf
 
         other_ca_file = tmp_path / "other-ca.pem"  # an untrusted CA
         other_ca_file.write_bytes(generate_ca_and_leaf(["127.0.0.1"]).ca_pem)
@@ -323,7 +290,7 @@ def test_untrusted_ca_with_matching_pin_refuses_registration(
 def test_registration_via_http_url_refused_before_any_connection(tmp_path: Path) -> None:
     registration_file = tmp_path / "agent-registration.json"
     _write_registration_file(
-        registration_file, "http://127.0.0.1:1", "sha256:" + "ab" * 32, "irrelevant"
+        registration_file, "http://127.0.0.1:1", "irrelevant"
     )
     data_dir = tmp_path / "data"
 
@@ -346,12 +313,12 @@ def test_registration_timeout_while_unconfirmed(
 
     _make_apartment_and_device(landlord_storage)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
         raw_code = landlord_storage.prepare_device(
             DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
         )
         registration_file = tmp_path / "agent-registration.json"
-        _write_registration_file(registration_file, base_url, fingerprint, raw_code)
+        _write_registration_file(registration_file, base_url, raw_code)
         data_dir = tmp_path / "data"
 
         with pytest.raises(RegistrationError, match="Timed out"):
@@ -374,13 +341,43 @@ def test_load_or_create_private_key_is_stable_across_calls(tmp_path: Path) -> No
     assert first.private_bytes_raw() == second.private_bytes_raw()
 
 
-def test_invalid_certificate_fingerprint_in_registration_file_is_refused(tmp_path: Path) -> None:
-    registration_file = tmp_path / "agent-registration.json"
-    _write_registration_file(registration_file, "https://example.invalid", "not-a-fingerprint", "x")
-    data_dir = tmp_path / "data"
-    with pytest.raises(InvalidCertificateFingerprint):
-        register(registration_file_path=registration_file, data_dir=data_dir)
-    assert load_token(data_dir) is None
+def test_private_files_are_on_disk_before_the_call_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one-time code is erased right after registration: a power cut must
+    not leave an empty key or token behind."""
+
+    from agent import registration
+
+    synced: list[tuple[int, int]] = []
+    real = os.fsync
+
+    def record(fd: int) -> None:
+        synced.append((os.fstat(fd).st_ino, os.fstat(fd).st_size))
+        real(fd)
+
+    monkeypatch.setattr(registration.os, "fsync", record)
+    directory = tmp_path / "data"
+    path = directory / "agent_token"
+    registration._write_private_file(path, b"secret")
+
+    assert (path.stat().st_ino, 6) in synced
+    assert directory.stat().st_ino in [inode for inode, _ in synced]
+    assert [entry.name for entry in directory.iterdir()] == ["agent_token"]
+
+
+def test_a_leftover_temporary_file_does_not_block_the_next_write(tmp_path: Path) -> None:
+    """In the container the process id is always the same."""
+
+    from agent import registration
+    from agent.safe_io import write_bytes_safe
+
+    for name in ("agent_token", "state"):
+        (tmp_path / f"{name}.tmp-{os.getpid()}").write_bytes(b"torn")
+    registration._write_private_file(tmp_path / "agent_token", b"secret")
+    write_bytes_safe(tmp_path / "state", b"new")
+    assert (tmp_path / "agent_token").read_bytes() == b"secret"
+    assert (tmp_path / "state").read_bytes() == b"new"
 
 
 # -- cross-review follow-up ------------------------------------------------
@@ -765,12 +762,12 @@ def test_private_key_and_token_never_leak_during_registration(
     caplog.set_level(logging.DEBUG)
     _make_apartment_and_device(landlord_storage)
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
         raw_code = landlord_storage.prepare_device(
             DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
         )
         registration_file = tmp_path / "agent-registration.json"
-        _write_registration_file(registration_file, base_url, fingerprint, raw_code)
+        _write_registration_file(registration_file, base_url, raw_code)
         data_dir = tmp_path / "data"
 
         # Build the same kind of client `register()` builds internally, but
@@ -792,7 +789,7 @@ def test_private_key_and_token_never_leak_during_registration(
             request.read()
             recorded_requests.append(request)
 
-        client = build_client(base_url, fingerprint, ca_file=ca_file, timeout=5.0)
+        client = build_client(base_url, ca_file=ca_file, timeout=5.0)
         client.event_hooks["request"] = [_record]
 
         private_key = load_or_create_private_key(data_dir)
@@ -875,11 +872,11 @@ def test_registration_reaches_the_fleet_over_the_fallback_when_the_primary_is_do
 ) -> None:
     """Card B307C101: a base station whose main address is unreachable at
     first boot registers over its second address. The request that carries
-    the one-time code really arrives at the fleet app, pinned and verified
+    the one-time code really arrives at the fleet app, verified
     like on the main path."""
 
     _make_apartment_and_device(landlord_storage)
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
         raw_code = landlord_storage.prepare_device(
             DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
         )
@@ -888,10 +885,8 @@ def test_registration_reaches_the_fleet_over_the_fallback_when_the_primary_is_do
             json.dumps(
                 {
                     "fleet_address": "https://localhost:1",  # nothing listens here
-                    "certificate_fingerprint": "sha256:" + "ab" * 32,
                     "registration_code": raw_code,
                     "fallback_fleet_address": base_url,
-                    "fallback_certificate_fingerprint": fingerprint,
                 }
             ),
             encoding="utf-8",
@@ -909,23 +904,23 @@ def test_registration_reaches_the_fleet_over_the_fallback_when_the_primary_is_do
         assert registration.public_key is not None  # the request arrived via the fallback
 
 
-def test_registration_over_the_fallback_still_refuses_a_wrong_pin(
+def test_registration_over_the_fallback_still_refuses_an_unknown_issuer(
     tmp_path: Path, app_storage: Storage, landlord_storage: Storage
 ) -> None:
     _make_apartment_and_device(landlord_storage)
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, _fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, _ca_file):
         raw_code = landlord_storage.prepare_device(
             DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
         )
+        other_ca = tmp_path / "other-ca.pem"
+        other_ca.write_bytes(generate_ca_and_leaf(["127.0.0.1"]).ca_pem)
         registration_file = tmp_path / "agent-registration.json"
         registration_file.write_text(
             json.dumps(
                 {
                     "fleet_address": "https://localhost:1",
-                    "certificate_fingerprint": "sha256:" + "ab" * 32,
                     "registration_code": raw_code,
                     "fallback_fleet_address": base_url,
-                    "fallback_certificate_fingerprint": "sha256:" + "0" * 64,
                 }
             ),
             encoding="utf-8",
@@ -934,10 +929,120 @@ def test_registration_over_the_fallback_still_refuses_a_wrong_pin(
             register(
                 registration_file_path=registration_file,
                 data_dir=tmp_path / "data",
-                ca_file=ca_file,
+                ca_file=other_ca,
                 max_polls=1,
             )
         assert load_token(tmp_path / "data") is None
         device = landlord_storage.get_device(DEVICE)
         assert device is not None
         assert device.state == "prepared"
+
+
+def _verification_code(storage: Storage) -> str:
+    from protocol.registration import verification_code_for
+
+    registration = storage.get_active_registration_for_device(DEVICE)
+    assert registration is not None and registration.public_key is not None
+    return verification_code_for(registration.public_key)
+
+
+def test_registration_resumes_after_an_interruption_without_spending_a_second_code(
+    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
+) -> None:
+    """The code is one-time (15.3 step 2). A device that loses the network or
+    power while waiting for the landlord must go on polling for the same
+    registration; a second POST would be refused for good."""
+
+    _make_apartment_and_device(landlord_storage)
+
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        raw_code = landlord_storage.prepare_device(
+            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
+        )
+        registration_file = tmp_path / "agent-registration.json"
+        _write_registration_file(registration_file, base_url, raw_code)
+        data_dir = tmp_path / "data"
+
+        def _register() -> RegistrationOutcome:
+            return register(
+                registration_file_path=registration_file, data_dir=data_dir,
+                max_polls=1, ca_file=ca_file, sleep=lambda seconds: None,
+            )
+
+        with pytest.raises(RegistrationError, match="Timed out"):
+            _register()
+        landlord_storage.confirm_device(
+            DEVICE, APARTMENT, _verification_code(landlord_storage), ui_user=USERNAME,
+            reason="Setup", replace_previous=False, previous_device_target_state=None,
+            now=datetime.now(UTC),
+        )
+
+        assert _register().already_registered is False
+        assert load_token(data_dir) is not None
+        assert not (data_dir / "registration_pending").exists()
+        assert raw_code not in "".join(
+            path.read_text(errors="replace") for path in data_dir.iterdir()
+        )
+
+
+def test_an_unknown_pending_registration_is_forgotten(
+    tmp_path: Path, app_storage: Storage, landlord_storage: Storage
+) -> None:
+    """Fleet does not know the remembered registration (404): the id is
+    dropped, so the next run starts over with the file."""
+
+    _make_apartment_and_device(landlord_storage)
+
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
+        raw_code = landlord_storage.prepare_device(
+            DEVICE, ui_username=USERNAME, confirmed_reset=False, now=datetime.now(UTC)
+        )
+        registration_file = tmp_path / "agent-registration.json"
+        _write_registration_file(registration_file, base_url, raw_code)
+        data_dir = tmp_path / "data"
+        data_dir.mkdir()
+        (data_dir / "registration_pending").write_text(
+            json.dumps(
+                {
+                    "registration_id": "no-such-registration",
+                    "code_sha256": hashlib.sha256(raw_code.encode()).hexdigest(),
+                }
+            )
+        )
+        with pytest.raises(RegistrationError, match="refused"):
+            register(
+                registration_file_path=registration_file, data_dir=data_dir,
+                max_polls=1, ca_file=ca_file, sleep=lambda seconds: None,
+            )
+        assert not (data_dir / "registration_pending").exists()
+
+
+def test_a_refusal_never_quotes_the_registration_code() -> None:
+    """A validation error of the server echoes the request body; the text
+    ends up in the journal."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, text=request.content.decode())
+
+    client = httpx.Client(
+        base_url="https://fleet.invalid", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(RegistrationError) as refused:
+        _submit_registration_request(client, "secret-one-time-code", "key", "age1x")
+    assert "secret-one-time-code" not in str(refused.value)
+    assert "422" in str(refused.value)
+
+
+def test_a_broken_registration_file_error_never_quotes_the_code() -> None:
+    from protocol.registration import AgentRegistrationFile
+
+    with pytest.raises(ValueError) as broken:
+        AgentRegistrationFile.model_validate_json(
+            '{"fleet_address": "", "registration_code": "secret-one-time-code"}'
+        )
+    assert "secret-one-time-code" not in str(broken.value)
+    with pytest.raises(ValueError) as unparsable:
+        AgentRegistrationFile.model_validate_json(
+            '{"registration_code": "secret-one-time-code",'
+        )
+    assert "secret-one-time-code" not in str(unparsable.value)

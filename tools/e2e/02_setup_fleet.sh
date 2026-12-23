@@ -21,9 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 VM_IP="$(limactl shell "$VM_NAME" -- hostname -I | awk '{print $1}')"
 echo "== generating a throwaway CA/leaf cert (127.0.0.1, 172.17.0.1, $VM_IP) =="
-(cd "$REPO_ROOT" && python3 -m tools.e2e.gen_test_ca "$WORK/tls" 127.0.0.1 172.17.0.1 "$VM_IP") > "$WORK/fingerprint.txt"
-FINGERPRINT="$(cat "$WORK/fingerprint.txt")"
-echo "certificate_fingerprint=$FINGERPRINT"
+(cd "$REPO_ROOT" && python3 -m tools.e2e.gen_test_ca "$WORK/tls" 127.0.0.1 172.17.0.1 "$VM_IP")
 
 lima_sudo mkdir -p /etc/thermoctl-e2e/tls
 lima_sudo chmod 777 /etc/thermoctl-e2e/tls
@@ -41,9 +39,6 @@ lima_sudo bash /repo/tools/e2e/provision/run-fleet.sh
 echo ""
 echo "Fleet reachable at https://127.0.0.1:8443 (from inside the VM) and"
 echo "https://172.17.0.1:8443 (from agent containers on the default bridge)."
-echo "certificate_fingerprint=$FINGERPRINT  <- needed by scenarios/a_registration.sh"
-echo "$FINGERPRINT" > "$REPO_ROOT/tools/e2e/.last-fingerprint"
-echo "(saved to tools/e2e/.last-fingerprint, gitignored, for the scenario scripts)"
 
 echo "== creating the UI admin account (python -m fleet.admin create-user) =="
 lima_sudo bash /repo/tools/e2e/provision/create-ui-user.sh

@@ -222,6 +222,7 @@ def _agent_files(console: Console) -> dict[str, Path]:
         "key": console.put(f"{data}/device_private_key.pem"),
         "token": console.put(f"{data}/agent_token"),
         "status": console.put(f"{data}/registration_status", "registered\n"),
+        "pending": console.put(f"{data}/registration_pending", "{}\n"),
         "other": console.put(f"{data}/keep.txt"),
     }
 
@@ -706,6 +707,7 @@ def test_factory_reset_does_not_reboot_after_a_failed_wipe(menu) -> None:  # typ
         ("2", "systemctl restart thermoctl-watchdog"),
         ("3", "systemctl restart NetworkManager"),
         ("4", "systemctl restart chrony"),
+        ("5", "docker restart thermoctl"),
     ],
 )
 def test_each_service_restarts_with_its_own_command(menu, choice, expected) -> None:  # type: ignore[no-untyped-def]
@@ -751,6 +753,7 @@ def test_a_failing_restart_is_reported_not_hidden(menu) -> None:  # type: ignore
         ("1", "docker logs --tail 200 thermoctl-agent"),
         ("2", "journalctl --no-pager -n 200 -u thermoctl-watchdog"),
         ("3", "journalctl --no-pager -n 200"),
+        ("4", "journalctl --no-pager -n 200 -u thermoctl-register"),
     ],
 )
 def test_logs_are_printed_without_a_pager(menu, choice, expected) -> None:  # type: ignore[no-untyped-def]
@@ -769,6 +772,33 @@ def test_logs_are_printed_without_a_pager(menu, choice, expected) -> None:  # ty
     console.type("q")
     assert console.finish() == 0
     assert console.calls() == [expected]
+
+
+@pytest.mark.parametrize(
+    ("log", "shown"),
+    [
+        ("noise\nEinmal-Token (60 Minuten): OLD-ONE\nEinmal-Token (60 Minuten): NEW-ONE\nnoise\n",
+         "NEW-ONE"),
+        ("noise\n", "Restart services"),
+    ],
+)  # fmt: skip
+def test_the_heating_controllers_setup_code_is_shown(menu, log, shown) -> None:  # type: ignore[no-untyped-def]
+    """thermoctl writes its one-time setup code only to its own log; without this
+    entry nobody on site could finish its first setup."""
+    console = menu()
+    console.can("docker", "logs", "thermoctl", out=log)
+    console.start()
+    console.expect("Choice: ")
+    console.type("5")
+    console.expect("Choice: ")
+    console.type("5")
+    console.expect(shown)
+    console.expect("Choice: ")
+    console.type("0")
+    console.expect("Choice: ")
+    console.type("q")
+    assert console.finish() == 0
+    assert "OLD-ONE" not in console.screen
 
 
 def test_log_text_cannot_smuggle_terminal_escape_sequences(menu) -> None:  # type: ignore[no-untyped-def]
@@ -1099,3 +1129,23 @@ def test_development_vms_without_access_lockdown_get_no_console_menu(tmp_path: P
     assert not (tmp_path / "usr/local/bin/thermoctl-console").exists()
     assert not (tmp_path / "etc/profile.d/thermoctl-console.sh").exists()
     assert not (tmp_path / "etc/sudoers.d/thermoctl-console").exists()
+
+
+def test_status_pairing_line_shows_the_status_and_no_file_headers(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    files = _agent_files(console)
+    files["status"].write_text("status=registered\n")
+    console.start().expect("Choice:")
+    console.type("1")
+    console.expect("Addresses:")
+    assert "Fleet pairing:   paired (status=registered)" in console.screen
+    assert "==>" not in console.screen
+
+
+def test_reset_pairing_says_that_a_new_registration_file_is_needed(menu) -> None:  # type: ignore[no-untyped-def]
+    console = menu()
+    _agent_files(console)
+    console.start().expect("Choice:")
+    console.type("3")
+    console.expect("RESET")
+    assert "new registration file from Fleet" in " ".join(console.screen.split())

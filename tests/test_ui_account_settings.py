@@ -397,7 +397,7 @@ def test_saved_webhook_delivers_without_a_restart(
     monkeypatch.delenv("FLEET_ALERT_WEBHOOK_URLS", raising=False)
     login_with_role(client, database, ensure_admin_role(database))
     page = client.get("/ui/settings")
-    with run_recording_tls_server(tmp_path) as (base, ca, _, received):
+    with run_recording_tls_server(tmp_path) as (base, ca, received):
         monkeypatch.setenv("SSL_CERT_FILE", ca)
         destination = f"{base}/alarm/{secrets.token_urlsafe(24)}"
         saved = client.post(

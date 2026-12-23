@@ -179,9 +179,9 @@ def test_restore_end_to_end_over_the_real_fleet_app(
     zigbee2mqtt_dir = tmp_path / "zigbee2mqtt"
     staging_dir = tmp_path / "restore-staging"
 
-    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file, fingerprint):
+    with run_tls_fleet_app(app, tmp_path / "tls") as (base_url, ca_file):
         # -- Step 1: the device reports its own age recipient over real HTTP.
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as device_client:
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as device_client:
             device_client.headers["Authorization"] = f"Bearer {token}"
             device_identity = load_or_create_identity(agent_data_dir)
             ensure_age_recipient_reported(device_client, agent_data_dir)
@@ -235,7 +235,7 @@ def test_restore_end_to_end_over_the_real_fleet_app(
             assert restore_response.status_code == 303
 
         # -- Step 5: the device fetches and unpacks, over real HTTP.
-        with build_client(base_url, fingerprint, ca_file=ca_file, timeout=20.0) as device_client:
+        with build_client(base_url, ca_file=ca_file, timeout=20.0) as device_client:
             device_client.headers["Authorization"] = f"Bearer {token}"
             targets = RestoreTargets(
                 data_dir=agent_data_dir,
