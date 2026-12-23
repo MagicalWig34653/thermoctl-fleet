@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,9 @@ UEFI = "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
 PORT = "22622"
 
 
+Ssh = Callable[..., bytes]
+
+
 @dataclass
 class Flashed:
     emergency_key: str
@@ -28,16 +32,29 @@ class Flashed:
     rows: list[dict[str, Any]]
 
 
-def run(*command: str, stdin: bytes | None = None) -> str:
+def run_bytes(*command: str, stdin: bytes | None = None) -> bytes:
     done = subprocess.run(command, input=stdin, capture_output=True, check=False)  # noqa: S603
     if done.returncode:
         raise RuntimeError(f"{command[0]} failed: {done.stderr[-1500:].decode(errors='replace')}")
-    return done.stdout.decode(errors="replace")
+    return done.stdout
 
 
-def flash(
-    *, release: str, repo: Path, packed: Path, card: Path, work: Path, fleet: Fleet
+def run(*command: str, stdin: bytes | None = None) -> str:
+    return run_bytes(*command, stdin=stdin).decode(errors="replace")
+
+
+def flash(  # noqa: PLR0913
+    *,
+    release: str,
+    repo: Path,
+    packed: Path,
+    card: Path,
+    work: Path,
+    fleet: Fleet,
+    backup_recipient: str = "",
+    then: Callable[[Ssh, str], None] | None = None,
 ) -> Flashed:
+    """`then` gets the VM and the disk's name once the tool is done, before power-off."""
     vm = work / "flash-vm"
     shutil.rmtree(vm, ignore_errors=True)
     (vm / "seed").mkdir(parents=True)
@@ -58,8 +75,11 @@ def flash(
     ssh_options = ["-i", str(vm / "key"), "-o", "StrictHostKeyChecking=no",
                    "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]  # fmt: skip
 
+    def ssh_bytes(command: str, stdin: bytes | None = None) -> bytes:
+        return run_bytes("ssh", *ssh_options, "-p", PORT, "e2e@127.0.0.1", command, stdin=stdin)
+
     def ssh(command: str, stdin: bytes | None = None) -> str:
-        return run("ssh", *ssh_options, "-p", PORT, "e2e@127.0.0.1", command, stdin=stdin)
+        return ssh_bytes(command, stdin).decode(errors="replace")
 
     process = subprocess.Popen(  # noqa: S603
         ["qemu-system-aarch64", "-M", "virt", "-accel", "hvf", "-cpu", "host", "-smp", "4",  # noqa: S607
@@ -95,7 +115,9 @@ def flash(
         output = ssh(
             f"cd tool && sudo python3 -m tools.flash_image flash --image ~/abbild/{packed.name} "
             f"--disk {disk} --fleet-address {fleet.address} "
-            f"--registration-code {fleet.code} 2>&1",
+            f"--registration-code {fleet.code} "
+            + (f"--backup-recipient {backup_recipient} " if backup_recipient else "")
+            + "2>&1",
             stdin=f"{disk}\n".encode(),
         )
         key = re.search(r"\b(?:[A-Z0-9]{4}-){5}[A-Z0-9]{4}\b", output, re.IGNORECASE)
@@ -108,7 +130,10 @@ def flash(
             "sudo tee -a /mnt/boot/config.txt >/dev/null && tail -n 4 /mnt/boot/config.txt"
         )
         registration = ssh("sudo cat /mnt/boot/agent-registration.json")
-        ssh("sudo umount /mnt/boot && sync && sudo poweroff || true")
+        ssh("sudo umount /mnt/boot")
+        if then is not None:
+            then(ssh_bytes, disk)
+        ssh("sync; sudo poweroff || true")
     finally:
         try:
             process.wait(timeout=90)
