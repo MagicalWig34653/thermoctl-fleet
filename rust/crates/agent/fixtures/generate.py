@@ -12,13 +12,21 @@ import json
 import random
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 OUT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from agent import gateway_config, log_filter, loop, registration, sources  # noqa: E402
+from agent import (  # noqa: E402
+    gateway_config,
+    log_filter,
+    loop,
+    reauth_backoff,
+    registration,
+    sources,
+)
 from protocol.desired_state import Z2mExternalConfig  # noqa: E402
 
 
@@ -205,6 +213,33 @@ def token_cases() -> list:
     return [{"token": t, "apartment": registration.apartment_id_from_token(t)} for t in tokens]
 
 
+def backoff_cases() -> list:
+    now = datetime(2026, 12, 23, 10, 0, 0, 250000, tzinfo=UTC)
+    ahead = ["2026-12-23T10:00:00.250000+00:00", "2026-12-23T10:30:00+00:00",
+             "2026-12-23T11:00:00.250000+00:00", "2026-12-23T11:00:00.250001+00:00",
+             "9999-12-31T23:59:59+00:00", "2020-01-01T00:00:00+00:00",
+             "2026-12-23T12:30:00+02:00", "2026-12-23 10:01:00Z", "nonsense", ""]
+    intervals = ["60.0", "0", "-1", "90.5", "1800", "3600.0", "3600.1", "nan", "inf", " 120 ", "x"]
+    contents = [f"next_attempt_at={a}\ninterval_s={i}\n" for a in ahead for i in intervals]
+    contents += ["", "interval_s=60\n", "next_attempt_at=2026-12-23T10:00:00+00:00\n",
+                 "junk\nnext_attempt_at=2026-12-23T10:01:00+00:00\ninterval_s=60\nx=1\n"]
+    cases = []
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "reauth_backoff"
+        for content in contents:
+            path.write_text(content, encoding="utf-8")
+            slept: list[float] = []
+            reauth_backoff.wait_if_needed(path, now, slept.append)
+            reauth_backoff.record_failure(path, now)
+            cases.append({"content": content, "slept": slept,
+                          "written": path.read_text(encoding="utf-8")})
+        path.unlink()
+        reauth_backoff.record_failure(path, now.replace(microsecond=0))
+        cases.append({"content": None, "slept": [],
+                      "written": path.read_text(encoding="utf-8")})
+    return cases
+
+
 if __name__ == "__main__":
     write("log_filter.json", log_cases())
     write("sources.json", source_cases())
@@ -213,3 +248,4 @@ if __name__ == "__main__":
     write("demux.json", demux_cases())
     write("retry_after.json", retry_after_cases())
     write("tokens.json", token_cases())
+    write("backoff.json", backoff_cases())

@@ -3,6 +3,8 @@
 
 use std::sync::LazyLock;
 
+use jiff::Timestamp;
+use jiff::tz::Offset;
 use regex::Regex;
 
 /// `str.isspace()`.
@@ -92,4 +94,24 @@ pub fn integer(text: &str) -> Option<i64> {
         && (0..bytes.len())
             .all(|at| digit(at) || (bytes[at] == b'_' && at > 0 && digit(at - 1) && digit(at + 1)));
     plain.then(|| text.replace('_', "").parse().ok())?
+}
+
+/// `datetime.isoformat()` of a UTC time: microseconds only if there are any.
+pub fn isoformat(at: Timestamp) -> String {
+    let time = Offset::UTC.to_datetime(at);
+    let micros = time.subsec_nanosecond() / 1000;
+    let fraction = if micros == 0 {
+        String::new()
+    } else {
+        format!(".{micros:06}")
+    };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{fraction}+00:00",
+        time.year(),
+        time.month(),
+        time.day(),
+        time.hour(),
+        time.minute(),
+        time.second()
+    )
 }

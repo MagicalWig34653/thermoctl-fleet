@@ -6,12 +6,16 @@
 
 #[macro_use]
 pub mod log;
+pub mod age_identity;
+pub mod encryption;
 pub mod endpoints;
 pub mod gateway_config;
 pub mod http;
 pub mod log_filter;
 pub mod pytext;
+pub mod reauth_backoff;
 pub mod registration;
 pub mod safe_io;
 pub mod sources;
 pub mod sync;
+pub mod token_rotation;

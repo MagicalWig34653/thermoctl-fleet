@@ -1,6 +1,43 @@
-//! Device registration (port of `agent/registration.py`).
+//! Device registration (port of `agent/registration.py`, specification
+//! sections 4, 14, 15.3). The private key never leaves the device: it signs,
+//! and it is written to one file at mode 0600.
 
-use crate::pytext;
+use std::fmt;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use ed25519_dalek::{Signer, SigningKey};
+use fleet_protocol::registration::encode_bytes;
+use fleet_protocol::{
+    AgentRegistrationFile, RegistrationAccepted, TokenChallenge, TokenIssued, TokenRequest,
+    verification_code_for,
+};
+use rustix::fs::OFlags;
+use serde::de::DeserializeOwned;
+
+use crate::endpoints::FleetConnection;
+use crate::http::{Client, Request, Response, Trust};
+use crate::{age_identity, pytext, safe_io};
+
+pub const DEFAULT_REGISTRATION_FILE: &str = "/boot/firmware/agent-registration.json";
+pub const DEFAULT_DATA_DIR: &str = "/var/lib/thermoctl-agent";
+const PRIVATE_KEY_FILENAME: &str = "device_private_key.pem";
+const TOKEN_FILENAME: &str = "agent_token";
+const STATUS_FILENAME: &str = "registration_status";
+const TOKEN_DOMAIN_PREFIX: &[u8] = b"thermoctl-fleet/token/v1\0";
+
+/// PKCS#8 version 1 of an Ed25519 key, up to the 32 bytes of the key itself:
+/// what Python writes and reads.
+const PKCS8_PREFIX: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+const PEM_BEGIN: &str = "-----BEGIN PRIVATE KEY-----";
+const PEM_END: &str = "-----END PRIVATE KEY-----";
 
 /// Section 3: ask about once a minute whether the landlord has confirmed.
 pub const POLL_INTERVAL_S: f64 = 60.0;
@@ -33,4 +70,289 @@ pub fn apartment_id_from_token(token: &str) -> Option<String> {
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     (url_safe && !apartment.is_empty()).then(|| apartment.to_owned())
+}
+
+#[derive(Debug)]
+pub struct RegistrationError(pub String);
+
+impl fmt::Display for RegistrationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RegistrationError {}
+
+pub(crate) fn failed(error: impl fmt::Display) -> RegistrationError {
+    RegistrationError(error.to_string())
+}
+
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(path)
+}
+
+/// A new file at mode 0600 from its first byte; never through a symlink and
+/// never over an existing file.
+pub(crate) fn write_private_file(path: &Path, data: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        create_private_dir(parent)?;
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(OFlags::NOFOLLOW.bits() as i32)
+        .open(path)?
+        .write_all(data)
+}
+
+/// A regular file at mode exactly 0600, checked before and after opening.
+pub(crate) fn read_private_file(path: &Path) -> Result<Vec<u8>, RegistrationError> {
+    let refuse = |what: String| {
+        RegistrationError(format!(
+            "{} {what} -- refusing to load it as a private key/token file.",
+            path.display()
+        ))
+    };
+    let found = fs::symlink_metadata(path).map_err(failed)?;
+    if found.file_type().is_symlink() {
+        return Err(refuse("is a symlink".into()));
+    }
+    if !found.is_file() {
+        return Err(refuse("is not a regular file".into()));
+    }
+    let mode = found.mode() & 0o7777;
+    if mode != 0o600 {
+        return Err(refuse(format!("has mode 0o{mode:o}, expected 0600")));
+    }
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags.bits() as i32)
+        .open(path)
+        .map_err(failed)?;
+    if !file.metadata().map_err(failed)?.is_file() {
+        return Err(refuse("is not a regular file".into()));
+    }
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).map_err(failed)?;
+    Ok(data)
+}
+
+fn to_pem(key: &SigningKey) -> String {
+    let der = [PKCS8_PREFIX.as_slice(), key.as_bytes()].concat();
+    format!("{PEM_BEGIN}\n{}\n{PEM_END}\n", STANDARD.encode(der))
+}
+
+fn from_pem(pem: &[u8]) -> Option<SigningKey> {
+    let text = std::str::from_utf8(pem).ok()?;
+    let (_, rest) = text.split_once(PEM_BEGIN)?;
+    let (body, _) = rest.split_once(PEM_END)?;
+    let body: String = body.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let der = STANDARD.decode(body).ok()?;
+    let secret: [u8; 32] = der.strip_prefix(PKCS8_PREFIX.as_slice())?.try_into().ok()?;
+    Some(SigningKey::from_bytes(&secret))
+}
+
+/// The device's Ed25519 key, generated once.
+pub fn load_or_create_private_key(data_dir: &Path) -> Result<SigningKey, RegistrationError> {
+    let path = data_dir.join(PRIVATE_KEY_FILENAME);
+    if fs::symlink_metadata(&path).is_ok() {
+        return from_pem(&read_private_file(&path)?).ok_or_else(|| {
+            RegistrationError(format!(
+                "{} does not hold an Ed25519 private key.",
+                path.display()
+            ))
+        });
+    }
+    let mut secret = [0u8; 32];
+    getrandom::fill(&mut secret).map_err(failed)?;
+    let key = SigningKey::from_bytes(&secret);
+    write_private_file(&path, to_pem(&key).as_bytes()).map_err(failed)?;
+    Ok(key)
+}
+
+pub fn token_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(TOKEN_FILENAME)
+}
+
+/// `None` if this device has not completed registration yet.
+pub fn load_token(data_dir: &Path) -> Result<Option<String>, RegistrationError> {
+    let path = token_path(data_dir);
+    if fs::symlink_metadata(&path).is_err() {
+        return Ok(None);
+    }
+    let text = String::from_utf8(read_private_file(&path)?)
+        .map_err(|_| RegistrationError("the stored token is not UTF-8".into()))?;
+    Ok(Some(pytext::strip(&text).to_owned()))
+}
+
+/// Read by the status LEDs and anything else on the device.
+fn write_status(
+    data_dir: &Path,
+    status: &str,
+    verification_code: Option<&str>,
+) -> Result<(), RegistrationError> {
+    let mut text = format!("status={status}\n");
+    if let Some(code) = verification_code {
+        text.push_str(&format!("verification_code={code}\n"));
+    }
+    safe_io::write_bytes_safe(&data_dir.join(STATUS_FILENAME), text.as_bytes(), 0o644)
+        .map_err(failed)
+}
+
+/// The defaults are production; the rest are for tests.
+pub struct RegisterOptions {
+    pub trust: Trust,
+    pub poll_interval_s: f64,
+    pub max_polls: Option<u32>,
+    pub sleep: Box<dyn Fn(f64)>,
+}
+
+impl Default for RegisterOptions {
+    fn default() -> Self {
+        Self {
+            trust: Trust::System,
+            poll_interval_s: POLL_INTERVAL_S,
+            max_polls: None,
+            sleep: Box::new(|seconds| {
+                std::thread::sleep(Duration::try_from_secs_f64(seconds).unwrap_or_default());
+            }),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct RegistrationOutcome {
+    pub token: String,
+    pub already_registered: bool,
+}
+
+impl fmt::Debug for RegistrationOutcome {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RegistrationOutcome")
+            .field("already_registered", &self.already_registered)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A response that must have this status and fit this model.
+pub(crate) fn expect<T: DeserializeOwned>(
+    response: &Response,
+    status: u16,
+    what: &str,
+) -> Result<T, RegistrationError> {
+    if response.status != status {
+        return Err(RegistrationError(format!(
+            "{what} was refused: {} {}",
+            response.status,
+            response.text()
+        )));
+    }
+    serde_json::from_slice(&response.body)
+        .map_err(|_| RegistrationError(format!("{what}: unexpected answer from the server")))
+}
+
+pub(crate) fn json(model: &impl serde::Serialize) -> Result<String, RegistrationError> {
+    serde_json::to_string(model).map_err(failed)
+}
+
+fn connect(config: &AgentRegistrationFile, trust: &Trust) -> Result<Client, RegistrationError> {
+    let Some(fallback) = &config.fallback_fleet_address else {
+        return Client::new(&config.fleet_address, trust.clone()).map_err(failed);
+    };
+    // Registration is a few single requests: start on the path that answers.
+    let connection =
+        FleetConnection::from_addresses(&config.fleet_address, Some(fallback), trust.clone())
+            .map_err(failed)?;
+    connection.select_initial_path();
+    Client::following(connection).map_err(failed)
+}
+
+/// The whole registration. An existing token means nothing is contacted.
+pub fn register(
+    registration_file: &Path,
+    data_dir: &Path,
+    options: &RegisterOptions,
+) -> Result<RegistrationOutcome, RegistrationError> {
+    create_private_dir(data_dir).map_err(failed)?;
+    if let Some(token) = load_token(data_dir)? {
+        return Ok(RegistrationOutcome {
+            token,
+            already_registered: true,
+        });
+    }
+    let text = fs::read_to_string(registration_file)
+        .map_err(|error| failed(format!("{}: {error}", registration_file.display())))?;
+    let config: AgentRegistrationFile = serde_json::from_str(&text).map_err(failed)?;
+    let private_key = load_or_create_private_key(data_dir)?;
+    let public_key = encode_bytes(private_key.verifying_key().as_bytes());
+    let identity = age_identity::load_or_create_identity(data_dir).map_err(failed)?;
+    let client = connect(&config, &options.trust)?;
+
+    let body = serde_json::json!({
+        "registration_code": config.registration_code,
+        "public_key": public_key,
+        "age_recipient": age_identity::recipient_for(&identity),
+    });
+    let response = client
+        .send(Request::post("/v1/registration").json(body.to_string()))
+        .map_err(failed)?;
+    let accepted: RegistrationAccepted = expect(&response, 201, "POST /v1/registration")?;
+
+    let code = verification_code_for(&public_key).map_err(failed)?;
+    info!("Registered, waiting for assignment in the fleet UI. Verification code: {code}");
+    write_status(data_dir, "waiting_for_assignment", Some(&code))?;
+
+    let id = &accepted.registration_id;
+    let challenge = poll_for_challenge(&client, id, options)?;
+    let message = [
+        TOKEN_DOMAIN_PREFIX,
+        id.as_bytes(),
+        b"\0",
+        challenge.nonce.as_bytes(),
+    ]
+    .concat();
+    let request = TokenRequest {
+        signature: encode_bytes(&private_key.sign(&message).to_bytes()),
+        nonce: challenge.nonce,
+    };
+    let response = client
+        .send(Request::post(&format!("/v1/registration/{id}/token")).json(json(&request)?))
+        .map_err(failed)?;
+    let issued: TokenIssued = expect(&response, 200, "POST .../token")?;
+
+    write_private_file(&token_path(data_dir), issued.token.as_bytes()).map_err(failed)?;
+    write_status(data_dir, "assigned", None)?;
+    info!("Registration complete, agent token stored.");
+    Ok(RegistrationOutcome {
+        token: issued.token,
+        already_registered: false,
+    })
+}
+
+fn poll_for_challenge(
+    client: &Client,
+    registration_id: &str,
+    options: &RegisterOptions,
+) -> Result<TokenChallenge, RegistrationError> {
+    let mut polls = 0;
+    let path = format!("/v1/registration/{registration_id}/challenge");
+    loop {
+        let response = client.send(Request::post(&path)).map_err(failed)?;
+        if response.status != 202 {
+            return expect(&response, 200, "POST .../challenge");
+        }
+        polls += 1;
+        if options.max_polls.is_some_and(|max| polls >= max) {
+            return Err(RegistrationError(format!(
+                "Timed out waiting for the fleet UI to confirm this device (after {polls} poll(s))."
+            )));
+        }
+        (options.sleep)(parse_and_clamp_retry_after(
+            response.header("Retry-After"),
+            options.poll_interval_s,
+        ));
+    }
 }
