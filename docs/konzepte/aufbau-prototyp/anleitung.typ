@@ -1,9 +1,9 @@
-// Aufbau-Anleitung für den ersten thermoctl-Prototypen (Karte 522A13B8).
+// Aufbau-Anleitung für den ersten thermoctl-Prototypen (Karten 522A13B8, E66885D2).
 // PDF bauen: typst compile anleitung.typ (im selben Ordner).
 // tests/test_aufbau_anleitung.py führt die Befehle aus den ```sh-Blöcken gegen den Code aus.
 #set document(title: "thermoctl-Prototyp: zusammenbauen und erstmals starten")
 #set page(paper: "a4", margin: (x: 1.7cm, y: 1.5cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte 522A13B8 · Stand 23.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte E66885D2 · Abbild v0.12.0 · Stand 23.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 10pt, font: "Helvetica Neue", fallback: false)
 #set par(justify: false, leading: 0.55em)
 #show table: it => block(breakable: false, it)
@@ -23,19 +23,21 @@
 #let linie = box(width: 1fr, stroke: (bottom: 0.5pt), height: 9pt)
 
 = thermoctl-Prototyp: zusammenbauen und erstmals starten
-CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenfolge von oben nach unten
+CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, ab 28.12. · Reihenfolge von oben nach unten
 
-#kasten(rot)[*Neu am 23.12.: Schritt 6c ist Pflicht.* Mit dem Abbild v0.5.0 erscheint sonst kein Gerät am Mac (so am 13.12. passiert). Ist das Modul schon beschrieben: Schritte 4, 6b und 6c wiederholen, nicht neu schreiben.]
-
-#kasten(rot)[*Neue Fassung vom 8.12., die vom 7.12. ist überholt* (nicht mehr benutzen). Neu: Der Mac holt sich seine Adresse jetzt selbst, das Gerät heißt `172.30.7.1` (Netz `172.30.7.0/28`), und es gibt ein neues Abbild. Hast du nach der alten Fassung schon etwas heruntergeladen oder geschrieben: ab Schritt 3 neu machen. Den Ordner `~/thermoctl-aufbau` vorher löschen; deine Schlüssel in `~/.ssh` bleiben.]
+#kasten(rot)[*Diese Fassung gilt für das Abbild v0.12.0. Alle früheren Fassungen sind überholt* (auch die mit Schritt 6c), ebenso der Hinweis „Zertifikat sichern“. Ist das Modul noch mit v0.5.0 beschrieben: ab Schritt 3 neu machen, es wird überschrieben. Den Ordner `~/thermoctl-aufbau` vorher löschen; deine Schlüssel in `~/.ssh` bleiben.]
 
 #kasten(gelb)[
-*Was heute Abend geht:* zusammenbauen, System auf den Speicher schreiben, starten, per USB-Kabel anmelden, Grundprüfung.
+*So läuft es:* In Fleet die Basisstation vorbereiten (Schritt 3d), das Abbild auf den Speicher schreiben, einschalten. Das Gateway meldet sich selbst bei Fleet. Du liest am Gerät einen kurzen Bestätigungscode ab und tippst ihn in Fleet ein. Danach ist es online.
 
-*Was noch nicht geht:* thermoctl und der Fleet-Agent laufen auf diesem Abbild noch nicht, weil es die beiden Programmpakete (Container) nicht mitbringt. Das ist ein bekannter offener Punkt im Projekt, kein Fehler von dir. Fleet zeigt das Gerät deshalb noch nicht an. Auch *WLAN ist in diesem Abbild abgeschaltet*: Antenne montieren ja, WLAN testen nein.
+*Was noch nicht geht:* *Neue Versionen spielt Fleet noch nicht auf*, dafür schreibst du das Abbild neu. *WLAN ist abgeschaltet*, das Gateway braucht das Netzwerkkabel. Antenne trotzdem montieren.
 ]
 
-== Heute Abend bereitlegen
+== Vorher: Fleet auf v0.12.0 bringen
+
+Die Seite „Basisstation vorbereiten“ der älteren Fleet-Fassungen verlangt noch einen Fingerabdruck des Zertifikats. Deshalb zuerst den Fleet-Server aktualisieren (Weg in der Release-Notiz zu v0.12.0). In Fleet muss unter *Einstellungen > Adresse und Proxy* die öffentliche `https://`-Adresse stehen.
+
+== Bereitlegen
 
 #table(columns: (auto, 1fr, 1.15fr),
   kopf[da?][Teil][Hinweis],
@@ -46,9 +48,9 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
   k, [Knopfzelle CR1220], [Hält die Uhr ohne Strom.],
   k, [*USB-C-auf-USB-C-Kabel mit Datenleitungen*], [*Nicht bestellt.* Bestellt war auch kein USB-A-auf-USB-C. Das USB-C-auf-USB-C-Ladekabel eines iPhone (ab 15), iPad oder MacBook überträgt Daten und reicht. *Ein MagSafe-Kabel passt nicht ans Board.* Reine Ladekabel ohne Datenleitungen gehen auch nicht.],
   k, [Mac mit freiem USB-C-Anschluss, Internet, `brew` und `gh`], [Andere USB-Festplatten vorher abziehen, damit du nicht die falsche überschreibst.],
-  k, [Netzwerkkabel zum Router], [Für Internet und Uhrzeit beim ersten Start, nicht Pflicht.],
+  k, [Netzwerkkabel zum Router], [*Pflicht:* Darüber meldet sich das Gateway bei Fleet.],
   k, [Stift, Ausdruck der letzten Seite, Umschlag], [Für den Notschlüssel.],
-  k, [Optional: Fleet-Adresse, Registrierungscode], [Ohne diese Werte nimmst du die Platzhalter aus Schritt 3.],
+  k, [Zugang zu Fleet im Browser], [Für Schritt 3d und Schritt 9.],
   k, [Nur für Messung M1: USB-Seriell-Adapter *3,3 V* mit zwei Steckkabeln], [Nicht Teil der Bestellung. Ohne Adapter: M1 nur halb (Aufdruck ablesen).],
   k, [Nur für Messung M2: USB-Hub oder USB-C-Strommessgerät, 12-V-Netzteil, Elektrofachkraft], [Fehlt etwas davon: M2 weglassen.],
 )
@@ -59,7 +61,7 @@ CM5 auf dem Waveshare CM5-IO-WIRELESS-BASE · für Lino, 8.12. abends · Reihenf
 
 #kasten(rot)[
 *Strom, bitte lesen*
-- Heute Abend versorgt *nur das USB-C-Kabel vom Mac* das Board. Kein Netzteil an DC-Buchse oder Klemmen.
+- Beim Einrichten versorgt *nur das USB-C-Kabel vom Mac* das Board. Kein Netzteil an DC-Buchse oder Klemmen.
 - *Nie 12 V und USB-C zum Mac gleichzeitig.* Waveshare sagt nicht, ob das sicher ist, und im Schaltplan gibt es einen Weg, auf dem das Board selbst 5 V auf den USB-C-Anschluss legen kann. Der Mac-Anschluss könnte Schaden nehmen.
 - DC-Buchse und DC-Schraubklemme nie gleichzeitig benutzen (Waveshare).
 - *Das 12-V-Netzteil (230 V) schließt nur eine Elektrofachkraft an.*
@@ -90,7 +92,7 @@ Strom ist ab. Vorher einmal an die Heizung oder anderes geerdetes Metall fassen.
 + *Modul stecken:* Richtung beachten. Die Modulseite mit der Antennenbuchse und der silbernen Funk-Kappe (FCC, CE) zeigt zum Funk-Zeichen *((•* am rechten Rand des Umrisses, also zur Buchse FAN. Falsch herum passen die Löcher auch, das kann das Modul zerstören. Die vier Löcher liegen über den vier Löchern des Umrisses, nichts steht über. Auf beiden Steckerleisten gleichmäßig drücken, bis es flach sitzt. Nicht verkanten. Waveshare beschreibt die Richtung nicht in Worten, sie folgt aus dem Platinenaufdruck. Siehst du kein Funk-Zeichen oder bist du unsicher: nicht einschalten, Foto schicken.
 + *Kühler:* Wärmeleitpad zwischen Kühler und Modul, festschrauben, Lüfterstecker in die 4-polige Buchse *FAN*.
 + *Batterie* CR1220 in den Halter (Plus-Seite wie am Halter markiert).
-+ Das andere Ende des Antennenkabels (SMA, mit Gewinde) nach außen führen und die Stabantenne aufschrauben. Ohne Bohrung heute einfach aus der offenen Seite hängen lassen.
++ Das andere Ende des Antennenkabels (SMA, mit Gewinde) nach außen führen und die Stabantenne aufschrauben. Ohne Bohrung erst einmal einfach aus der offenen Seite hängen lassen.
 + Den Schalter *BOOT* auf der Platine suchen. Gehäuse noch offen lassen, bis er bedient ist.
 
 #erfolg[Modul liegt flach und fest, Antenne klickt am Modul, Lüfterkabel steckt, nichts Metallisches liegt lose im Gehäuse.]
@@ -101,21 +103,11 @@ Alle Befehle im Programm *Terminal*, alle im selben Fenster, in dieser Reihenfol
 
 === 3a Werkzeuge
 
-Eine Zeile, die mit `\` endet, geht in der nächsten weiter: beide zusammen kopieren.
-
 ```sh
-brew install libusb pkgconf e2fsprogs python@3.13 gh
+brew install rpiboot e2fsprogs age python@3.13 gh
 mkdir -p ~/thermoctl-aufbau && cd ~/thermoctl-aufbau
 git clone https://github.com/MagicalWig34653/thermoctl-fleet
-git -C thermoctl-fleet checkout v0.5.0
-git clone --recurse-submodules --shallow-submodules --depth=1 \
-  https://github.com/raspberrypi/usbboot
-```
-
-Dann `rpiboot` bauen:
-
-```sh
-cd ~/thermoctl-aufbau/usbboot && make INSTALL_PREFIX=/usr/local
+git -C thermoctl-fleet checkout v0.12.0
 ```
 
 Dann das Flash-Programm einrichten:
@@ -125,35 +117,18 @@ cd ~/thermoctl-aufbau/thermoctl-fleet
 python3.13 -m venv .venv && .venv/bin/pip install .
 ```
 
-*Bricht `make` ab,* hilft einer der zwei Wege aus der Raspberry-Pi-Anleitung. Danach den `make`-Block wiederholen und weitermachen.
-
-Fehler „`libusb.h` nicht gefunden“:
-
-```sh
-export PKG_CONFIG_PATH="$(brew --prefix libusb)/lib/pkgconfig"
-```
-
-Fehler mit „`found architecture 'x86_64', required architecture 'arm64'`“ (eine alte Intel-Fassung von libusb liegt im Weg): libusb selbst bauen.
-
-```sh
-cd ~/thermoctl-aufbau
-curl -OL \
-https://github.com/libusb/libusb/releases/download/v1.0.27/libusb-1.0.27.tar.bz2
-tar -xf libusb-1.0.27.tar.bz2 && cd libusb-1.0.27
-./configure && make && make check
-sudo make INSTALL_PREFIX=/usr/local install
-```
-
 Ist `gh` noch nicht angemeldet: `gh auth login`.
 
-#erfolg[In `~/thermoctl-aufbau/usbboot` liegt eine Datei `rpiboot`, und `pip` endet mit „Successfully installed“.]
+#erfolg[`which rpiboot` zeigt einen Pfad, und `pip` endet mit „Successfully installed“.]
 
 === 3b Abbild herunterladen
 
-Das Abbild für heute hängt am Release *v0.5.0* auf GitHub (Raspberry-Pi-Abbild und Prüfsummen). Ein Lauf-Artefakt wäre nach 3 Tagen weg. Der Befehl `git … checkout v0.5.0` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
+Eine Zeile, die mit `\` endet, geht in der nächsten weiter: alle zusammen kopieren.
+
+Das Abbild hängt am Release *v0.12.0* auf GitHub (Raspberry-Pi-Abbild und Prüfsummen). Der Befehl `git … checkout v0.12.0` aus 3a holt das Flash-Programm vom selben Stand; den Hinweis „detached HEAD“ kannst du ignorieren.
 
 ```sh
-gh release download v0.5.0 \
+gh release download v0.12.0 \
   --repo MagicalWig34653/thermoctl-fleet \
   --pattern '*lite.img.xz' --pattern SHA256SUMS \
   --dir ~/thermoctl-aufbau/abbild
@@ -162,7 +137,7 @@ grep lite SHA256SUMS | shasum -a 256 -c
 IMG="$(ls ~/thermoctl-aufbau/abbild/*.img.xz)"
 ```
 
-#erfolg[`shasum` meldet hinter dem Dateinamen `OK`. Und `cat SHA256SUMS` zeigt in der Zeile mit `lite` genau diese Prüfsumme (sonst ist es ein anderes Abbild): \ #text(8pt)[`40c358db4d600abb235fe2faf0883602f76ba76cf84dee05414da63b912084e8`]]
+#erfolg[`shasum` meldet hinter dem Dateinamen `OK`. Steht dort etwas anderes, die Datei löschen und neu laden.]
 
 === 3c Techniker-Schlüssel anlegen (einmalig)
 
@@ -180,24 +155,41 @@ Gibt es die Dateien schon, nicht überschreiben (Frage mit `n` beantworten), nur
 
 #erfolg[Der dritte Befehl meldet `Signed user key`, und es gibt jetzt die Datei `~/.ssh/thermoctl-techniker-cert.pub`.]
 
-=== 3d Fleet-Werte
+=== 3d In Fleet vorbereiten
 
-Ohne Fleet-Server nimmst du diese Platzhalter. Das Gerät meldet sich dann nirgends an, alles andere funktioniert.
+Im Browser in Fleet, Menü *Einrichtung*:
+
++ Gibt es noch keine: unter *Objekte & Wohnungen* erst *Liegenschaft anlegen*, dann *Wohnung anlegen*.
++ Unter *Basisstationen* auf *Gerät registrieren* und die neue Basisstation eintragen.
++ Bei dieser Basisstation auf *Vorbereiten*, dann *Registrierungscode erzeugen*. Der Code wird *nur einmal* gezeigt und gilt 24 Stunden. Die Seite offen lassen.
+
+Adresse und Code im Terminal eintragen (deine Werte statt der Beispiele):
 
 ```sh
 FLEET=https://fleet.example.invalid
-CODE=ohne-fleet
-```
-
-Mit echtem Fleet-Server: `FLEET` ist seine `https://`-Adresse, `CODE` kommt aus Fleet (Inventar: „Gerät registrieren“, dann bei diesem Gerät unter „Basisstation vorbereiten“ auf „Registrierungscode erzeugen“; er wird nur einmal angezeigt). Das Zertifikat des Servers prüft das Gerät selbst; da ist nichts einzutragen.
-
-Kontrolle, mit Platzhaltern wie mit echten Werten:
-
-```sh
+CODE=dein-code-aus-fleet
 echo "$FLEET $CODE"
 ```
 
-#erfolg[Es erscheinen zwei Werte: die Adresse und der Code. Nichts fehlt.]
+Das Zertifikat des Servers prüft das Gateway selbst, da ist nichts einzutragen.
+
+#erfolg[Es erscheinen zwei Werte: die Adresse von Fleet und der Code.]
+
+=== 3e Zwei Schlüssel für die Sicherung (einmalig)
+
+Das Gateway sichert täglich verschlüsselt zu Fleet. Lesen kannst es nur du, mit einem dieser zwei Schlüssel: einer für den Alltag, einer als Reserve. Ohne beide lehnt das Gateway Sicherungen ab.
+
+```sh
+age-keygen -o ~/.ssh/thermoctl-sicherung.key
+age-keygen -o ~/.ssh/thermoctl-sicherung-reserve.key
+BACKUP="$(age-keygen -y ~/.ssh/thermoctl-sicherung.key)"
+RESERVE="$(age-keygen -y ~/.ssh/thermoctl-sicherung-reserve.key)"
+echo "$BACKUP $RESERVE"
+```
+
+Gibt es die Dateien schon, nur die letzten drei Zeilen ausführen. Den Reserveschlüssel danach auf einen USB-Stick legen, den Alltagsschlüssel in den Passwortmanager.
+
+#erfolg[Es erscheinen zwei verschiedene Werte, beide beginnen mit `age1`.]
 
 == Schritt 4: Den eingebauten Speicher am Mac sichtbar machen
 
@@ -208,7 +200,8 @@ echo "$FLEET $CODE"
 + Im Terminal starten, das Mac-Passwort eingeben. Das Programm wartet:
 
 ```sh
-cd ~/thermoctl-aufbau/usbboot && sudo ./rpiboot -d mass-storage-gadget64
+sudo rpiboot \
+  -d "$(brew --prefix rpiboot)/share/rpiboot/mass-storage-gadget64"
 ```
 
 #block(breakable: false)[
@@ -227,7 +220,7 @@ diskutil list external physical
 
 #kasten(rot)[*Alles auf der gewählten Platte wird gelöscht.* Nimm die Nummer der 64-GB-Platte aus Schritt 4, keine andere. Lege den Ausdruck der letzten Seite bereit: Der Notschlüssel wird *nur einmal* angezeigt.]
 
-Im selben Terminalfenster wie Schritt 3 (sonst die Zeilen mit `IMG=`, `FLEET=`, `CODE=` wiederholen). `diskN` durch deine Nummer ersetzen:
+Im selben Terminalfenster wie Schritt 3 (sonst die Zeilen mit `IMG=`, `FLEET=`, `CODE=`, `BACKUP=` und `RESERVE=` wiederholen). `diskN` durch deine Nummer ersetzen:
 
 ```sh
 DISK=/dev/diskN
@@ -235,7 +228,8 @@ cd ~/thermoctl-aufbau/thermoctl-fleet
 .venv/bin/python -m tools.flash_image flash \
   --image "$IMG" --disk "$DISK" \
   --fleet-address "$FLEET" \
-  --registration-code "$CODE"
+  --registration-code "$CODE" \
+  --backup-recipient "$BACKUP" --backup-recipient "$RESERVE"
 ```
 
 Zur Bestätigung den Plattennamen genau abtippen (`/dev/diskN`), dann fragt `sudo` nach dem Mac-Passwort. Schreiben und Zurücklesen dauern mehrere Minuten.
@@ -263,39 +257,16 @@ CA=$HOME/.ssh/thermoctl-technician-ca.pub
 diskutil unmountDisk "$DISK"
 sudo $DEBUGFS -w -R "write $CA /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
 sudo $DEBUGFS -R "stat /etc/ssh/thermoctl-technician-ca.pub" "$DISK"s2
-```
-
-#erfolg[Bei 6a steht `dtparam=ant2` als letzte Zeile. Bei 6b zeigt `stat`: `Mode: 0644`, `User: 0`, `Group: 0`.]
-
-*6c Zwei Fehler im Abbild v0.5.0 beheben.* Ohne das bleibt die USB-Verbindung aus, und der erste Start wartet auf einen Bildschirm, den es nicht gibt. Im selben Terminal-Fenster wie 6b ausführen.
-
-```sh
-GADGET=$HOME/thermoctl-aufbau/gadget.sh
-sudo $DEBUGFS -R \
-  "dump /usr/local/bin/thermoctl-usb-gadget $GADGET" "$DISK"s2
-perl -pi -e 's/echo ".IFACE" >/echo "tcgadget%d" >/' "$GADGET"
-sudo $DEBUGFS -w -R \
-  "rm /usr/local/bin/thermoctl-usb-gadget" "$DISK"s2
-sudo $DEBUGFS -w -R \
-  "write $GADGET /usr/local/bin/thermoctl-usb-gadget" "$DISK"s2
-sudo $DEBUGFS -w -R \
-  "sif /usr/local/bin/thermoctl-usb-gadget mode 0100755" "$DISK"s2
-sudo $DEBUGFS -w -R \
-  "rm /etc/systemd/system/multi-user.target.wants/userconfig.service" "$DISK"s2
-sudo $DEBUGFS -w -R \
-  "symlink /etc/systemd/system/userconfig.service /dev/null" "$DISK"s2
-sudo $DEBUGFS -R "cat /usr/local/bin/thermoctl-usb-gadget" "$DISK"s2 \
-  | grep ifname
 diskutil eject "$DISK"
 ```
 
-#erfolg[Die vorletzte Zeile zeigt unter anderem `echo "tcgadget%d"`. `eject` meldet „ejected“. Die Zeile `rm: File not found` wäre ein Fehler: dann ist es ein anderes Abbild.]
+#erfolg[Bei 6a steht `dtparam=ant2` als letzte Zeile. Bei 6b zeigt `stat`: `Mode: 0644`, `User: 0`, `Group: 0`. `eject` meldet „ejected“.]
 
 Danach: USB-C-Kabel ziehen, Schalter *BOOT zurück auf OFF* (entspricht „Jumper entfernen“), Gehäuse schließen.
 
 == Schritt 7: Erster Start über USB-C
 
-+ Netzwerkkabel zum Router in *ETH* (wenn vorhanden).
++ Netzwerkkabel zum Router in *ETH*.
 + USB-C-Kabel vom Mac in *TYPE-C*. Das Board startet. Es startet beim ersten Mal von selbst neu (Speicher vergrößern): *5 Minuten warten.*
 + Der Mac erkennt ein neues Netzwerkgerät („thermoctl Gateway (Technikerzugang)“) und bekommt seine Adresse *von selbst* (aus dem Netz `172.30.7.0/28`, also `172.30.7.2` bis `172.30.7.14`). Du stellst nichts ein. Dein Internet am Mac läuft weiter wie vorher.
 + Prüfen:
@@ -336,32 +307,58 @@ Einmal Enter drücken. Benutzer `techniker`, Passwort = Notschlüssel samt Binde
 
 #erfolg[Nach der Anmeldung erscheint ein nummeriertes Menü (Status, Netzwerk, …). Beide Wege führen in dasselbe Menü.]
 
-== Schritt 9: Grundprüfung (Smoke-Check)
+== Schritt 9: In Fleet bestätigen
 
-Im Menü `1` (Status) wählen und die Werte mit dieser Tabelle vergleichen.
++ Im Menü am Gerät `5` (View logs), dann `4` (Fleet registration) wählen. Dort steht hinter „verification code“ ein Code wie `ABCD-1234`. Steht er noch nicht da: eine Minute warten und noch einmal wählen.
++ In Fleet unter *Einrichtung > Basisstationen* auf *Geräteregistrierungen bestätigen*. Dort steht das Gateway.
++ Wohnung wählen, den Code eintippen, als Grund zum Beispiel „Erstinstallation“, dann *Bestätigen und zuweisen*.
+
+#erfolg[Nach etwa zwei Minuten zeigt die Seite der Wohnung in Fleet das Gateway als verbunden, mit einem Lebenszeichen von eben. Am Gerät ist nichts weiter zu tun, auch nicht nach einem Neustart.]
+
+== Schritt 10: thermoctl auf dem Gateway einrichten
+
+Fleet zeigt nach Schritt 9 noch „Heizungssteuerung nicht erreichbar“. Das ist richtig: thermoctl läuft schon, wartet aber auf seinen ersten Benutzer.
+
++ Im Menü am Gerät `5` (View logs), dann `5` (Heating controller). Die Zeile mit „Einmal-Token“ enthält den Code am Ende. Er gilt 60 Minuten. Ist er abgelaufen: im Hauptmenü `4` (Restart services), `5`, eine Minute warten, dann den neuen ablesen.
++ Am Mac ein *zweites* Terminalfenster öffnen und offen lassen (es erscheint dasselbe Menü):
+
+```sh
+ssh -L 8000:127.0.0.1:8000 -i ~/.ssh/thermoctl-techniker \
+  techniker@172.30.7.1
+```
+
+3. Im Browser am Mac `http://127.0.0.1:8000` öffnen. Benutzer, Passwort und Zeitzone (`Europe/Berlin`) wählen, den Code eintragen, abschließen.
+
+#erfolg[Du bist in thermoctl angemeldet. Spätestens nach etwa 12 Minuten verschwindet in Fleet „Heizungssteuerung nicht erreichbar“ von selbst.]
+
+== Schritt 11: Grundprüfung
+
+Im Menü am Gerät `1` (Status) wählen und die Werte mit dieser Tabelle vergleichen.
 
 #table(columns: (1.1fr, 1.5fr, 1fr),
   kopf[Was][So ist es richtig][Dein Ergebnis],
   [Ping auf 172.30.7.1], [3 von 3], [],
   [SSH-Anmeldung], [Menü erscheint], [],
   [USB-C access], [`ssh techniker@172.30.7.1 (DHCP: active)`], [],
-  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:3d24d907`], [],
+  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:4ceb7005125b`], [],
   [Konsole mit Notschlüssel], [Menü erscheint], [],
   [Disk (Zeile `/`)], [Größe ungefähr 55 bis 60 GB], [],
   [Temperature], [unter 70 C], [],
-  [Addresses], [`tcgadget0` mit 172.30.7.1; mit Netzwerkkabel auch `eth0` mit Adresse], [],
-  [Time sync], [`active` (Uhrzeit stimmt nur mit Netzwerk oder Batterie)], [],
-  [Agent container], [*leer oder „not available“ ist heute normal* (siehe Seite 1)], [],
-  [Watchdog], [notieren, ohne Container kann er nichts starten], [],
+  [Addresses], [`tcgadget0` mit 172.30.7.1 und `eth0` mit einer Adresse], [],
+  [Time sync], [`active`], [],
+  [Agent container], [läuft (`Up …`)], [],
+  [Watchdog], [`active`], [],
 )
 
-*WLAN:* steht im Status als nicht verbunden oder nicht verfügbar. Das ist heute richtig so.
+*WLAN:* steht im Status als nicht verbunden oder nicht verfügbar. Das ist richtig so.
+
+*Zum Ausprobieren in Fleet* (Seite der Wohnung): einen Statusbericht anfordern, Protokolle abrufen, den Agent neu starten. Netzwerkkabel ziehen: Nach einiger Zeit meldet Fleet das Gateway als ausgefallen und nimmt den Alarm zurück, wenn das Kabel wieder steckt.
 
 Ausschalten: im Menü `8` (Power off), auf die Rückfrage `yes` eintippen, 20 Sekunden warten, dann Kabel ziehen.
 
 == Messen und notieren (offene Punkte am Muster)
 
-Beide Punkte stehen im Projekt als offen. Heute reicht M1. *M2 nur, wenn eine Elektrofachkraft das 12-V-Netzteil angeschlossen hat.*
+Beide Punkte stehen im Projekt als offen. Zum Einrichten nicht nötig. *M2 nur, wenn eine Elektrofachkraft das 12-V-Netzteil angeschlossen hat.*
 
 === M1: Liegt die serielle Konsole (UART) auf einer der sechs GPIO-Klemmen?
 
@@ -396,8 +393,11 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
   [Kein Netzwerkgerät am Mac, auch nach 10 Minuten], [Schritt 4 wiederholen (BOOT ON, `rpiboot`). In `/Volumes/bootfs/config.txt` die Zeile `dtoverlay=dwc2,dr_mode=host` unter `[cm5]` mit `#` davor abschalten, auswerfen, BOOT OFF. Und Bescheid geben.],
   [SSH: `REMOTE HOST IDENTIFICATION HAS CHANGED` nach neuem Schreiben], [Normal, das Gerät hat neue Schlüssel: `ssh-keygen -R 172.30.7.1`, dann neu anmelden.],
   [SSH: `Permission denied`], [Schritt 6b prüfen (Schritt 4 wiederholen, dann `stat`). Beglaubigung abgelaufen? Dritten Befehl aus 3c erneut.],
+  [Fleet zeigt kein Gerät zum Bestätigen], [Netzwerkkabel steckt? Im Menü `5`, dann `4`: Dort steht der Grund. „not prepared in Fleet“: Adresse oder Code fehlten beim Schreiben. Code älter als 24 Stunden: in Fleet einen neuen erzeugen und Schritt 4 bis 6 wiederholen. Das Gateway versucht es sonst von selbst weiter.],
+  [Gateway neu beschrieben, war schon in Fleet], [In Fleet bei der Wohnung *Gerät ausbauen/tauschen* wählen (Ziel „Im Lager“), dann *Vorbereiten*, „Gerät wurde zurückgesetzt“ ankreuzen und mit dem neuen Code ab Schritt 4.],
+  [Neu beschrieben, *bevor* du in Fleet bestätigt hast], [Unter *Einrichtung > Basisstationen* den Gerätezustand auf „Defekt“ setzen, dann im Filter „Defekt“ auf „Im Lager“. Danach *Vorbereiten* mit Haken bei „Gerät wurde zurückgesetzt“.],
   [Konsole: Passwort falsch], [Bindestriche mittippen. Sonst Schritt 4 bis 6 wiederholen, das gibt einen neuen Notschlüssel.],
-  [Alles neu aufsetzen], [Schritt 4 bis 6 wiederholen. Du kannst nichts kaputtmachen, was ein neues Schreiben nicht behebt.],
+  [Alles neu aufsetzen], [In Fleet neuen Code holen (Zeile „Gateway neu beschrieben“), dann Schritt 4 bis 6 wiederholen. Du kannst nichts kaputtmachen, was ein neues Schreiben nicht behebt.],
 )
 
 == Woher die Angaben stammen
@@ -406,12 +406,12 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
 #show raw: set text(7.2pt)
 
 - Modulnummern, Antennen-Einstellung: Raspberry Pi, „Compute Module 5 datasheet“, Abschnitte 6.2 und 2.1.
-- `rpiboot` auf dem Mac und beim CM5: `github.com/raspberrypi/usbboot`, README („macOS“, „Compute Module 5“). Auf diesem Rechner *nicht probegebaut*.
+- `rpiboot` auf dem Mac und beim CM5: `github.com/raspberrypi/usbboot`, README („macOS“, „Compute Module 5“); Paket `rpiboot` aus Homebrew, auf diesem Mac installiert.
 - Feld MEMORY/eMMC und Lage der Antennenbuchse am Modul: dasselbe Datenblatt, Abbildungen 1 und 4. Einbaurichtung: daraus und aus dem Funk-Zeichen auf der Platine abgeleitet.
 - Lage der Teile, BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
 - Flashen, Notschlüssel, Zugang, Menü: Projekt thermoctl-fleet, `tools/flash_image.py`, `image/common/technician/`, `image/common/console/`.
-- Am fertigen Abbild (als Datei) geprüft: Prüfsumme, Bootpartition `bootfs`, Schritt 6b, USB-Konsole eingeschaltet, WLAN aus, Netz `172.30.7.0/28` mit DHCP, Agent-Stand.
-- Noch nie an echter Hardware ausprobiert: der ganze Ablauf. Notiere, wo er von der Wirklichkeit abweicht.
+- In virtuellen Maschinen mit genau diesem Abbild durchgespielt: Schreiben, erster Start, Anmeldung bei Fleet, Bestätigen, Lebenszeichen, Wartungsbefehle, Ausfallalarm, Neustart ohne Netz, neu beschreiben (`tools/cm5_e2e/`).
+- Noch nie an echter Hardware ausprobiert: der Zusammenbau, `rpiboot` und der Start auf dem CM5. Notiere, wo es von der Wirklichkeit abweicht.
 ]
 
 #pagebreak()
