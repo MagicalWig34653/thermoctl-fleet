@@ -78,8 +78,8 @@
 <details class="inventory-create inventory-create--apartment" id="apartment-create"{% if apartment_values %} open{% endif %}><summary class="button">{{ icons.icon("plus") }} Wohnung anlegen</summary>
 <div class="inventory-form-card">
     <h2>Wohnung anlegen</h2>
-    {% if apartment_values %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     <form class="ui-form" method="post" action="/ui/inventory/apartments#apartment-create">
+        {% if apartment_values %}<p class="error" role="alert">{{ error }}</p>{% endif %}
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="apartment_id"><span class="field-label-text">Wohnungs-ID (dauerhaft, z. B. house7-a03)<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             {# Browsers compile `pattern` with the `v` flag, where a bare "-" in a class is a syntax error. #}
