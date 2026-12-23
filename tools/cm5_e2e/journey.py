@@ -578,7 +578,7 @@ class Journey:
 
             def answered(name: str = name) -> str:
                 row = self.fleet.rows(state).splitlines()[0]
-                return row if row.startswith(name) and "|None" not in row[:40] else ""
+                return row if row.startswith(name) and row.split("|")[1] != "None" else ""
 
             row = until(answered, 300, 5)
             self.report.add(f"command_{name}", "|1|" in (row or "") or "|True|" in (row or ""),
