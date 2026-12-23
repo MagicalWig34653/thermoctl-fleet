@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-23: Bestätigungsseiten nennen die Wohnung nur einmal (Karte 00F5EB78)
+
+Mieterwechsel, Befehl, Sollzustand bearbeiten und bestätigen schrieben „Wohnung Wohnung 02“. Der Seitenkopf nutzt
+jetzt `apartment_phrase` (im gemeinsamen Makro `apartment_ref`). Test:
+`tests/test_ui_checklist_fixes.py::test_confirmation_pages_say_wohnung_exactly_once`. Kein Deploy.
+
 ## 2026-12-23: Vite 8.3.8 in `frontend/` (Karte 6D1D5C68, Dependabot-Warnung 45)
 
 Vite 8.3.4 → 8.3.8 (kritische Lücke im Entwicklungsserver, behoben ab 8.3.7). Die gebauten Dateien in
