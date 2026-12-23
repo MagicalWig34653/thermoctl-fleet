@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-23: „Wohnung“ steht im Seitenkopf einmal, gebaut im Makro (Karte 00F5EB78)
+
+- Entscheidung: `apartment_ref` in `fleet/templates/ui/_confirm.html` wendet `apartment_phrase` an; die vier Seiten
+  schreiben kein eigenes „Wohnung“ davor. Fett ist damit die ganze Angabe („Wohnung 02“).
+- Grund: Eine Stelle statt vier; dieselbe Regel wie auf „Wohnung bearbeiten“.
+
 ## 2026-12-23: Überblick nennt alle offenen Aufgaben, nicht nur die schlimmste (Karte 995FADF5, Nachbesserung)
 
 - Entscheidung: `ApartmentSign.tasks` hält alle offenen Aufgaben der Wohnung (rot zuerst); der Reiter „Überblick“ zeigt

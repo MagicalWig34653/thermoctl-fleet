@@ -7,6 +7,7 @@ Real database, real app, real login -- the fixtures of
 # ruff: noqa: F811 -- imported fixtures are used as parameters
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 from fleet.storage import Storage
 from fleet.ui_inventory import apartment_phrase
 from tests.conftest import assign_device
+from tests.test_ui_desired_state import _valid_form
 from tests.test_ui_device_registration import (  # noqa: F401, F811 -- fixtures
     _extract_hidden_field,
     _login_and_get_csrf,
@@ -352,3 +354,38 @@ def test_a_choice_that_is_no_longer_offered_falls_back_to_please_choose(
     page = _confirm(client, csrf, "verif-abc").text
 
     assert '<option value="" selected disabled>Bitte wählen</option>' in page
+
+
+@pytest.mark.parametrize("label", ["Wohnung 02", LABEL])
+def test_confirmation_pages_say_wohnung_exactly_once(
+    client, storage, password, totp_secret, user_id, label
+) -> None:
+    property_ = storage.create_property("Lindenhaus", "Lindenstraße 4")
+    storage.create_apartment(
+        APARTMENT,
+        property_id=property_.id,
+        label=label,
+        floor=None,
+        orientation=None,
+        heating_circuits=1,
+        state="occupied",
+        pilot_mode=False,
+    )
+    csrf = _sign_in(client, password, totp_secret)
+    base = f"/ui/apartments/{APARTMENT}"
+    pages = {
+        "command": client.get(f"{base}/commands/fetch_logs/confirm"),
+        "tenant change": client.get(f"{base}/tenant-change/confirm"),
+        "desired state edit": client.get(f"{base}/desired-state/edit"),
+        "desired state confirm": client.post(
+            f"{base}/desired-state/edit", data={**_valid_form(), "csrf_token": csrf}
+        ),
+    }
+
+    for name, response in pages.items():
+        assert response.status_code == 200, name
+        # Markup stripped: "Wohnung <strong>Wohnung 02</strong>" reads doubled too.
+        text = " ".join(re.sub(r"<[^>]+>", " ", response.text).split())
+        # The one allowed neighbourhood: back link "zur Wohnung" next to "Wohnung übergeben".
+        assert not re.search(r"Wohnung Wohnung(?! übergeben)", text), name
+        assert f"{apartment_phrase(label)} ({APARTMENT})" in text, name
