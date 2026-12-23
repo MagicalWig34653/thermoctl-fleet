@@ -500,6 +500,20 @@ SHELL_SRC="$COMMON_DIR/shell"
 install -m 0644 "$SHELL_SRC/thermoctl-shell.socket" "$UNIT_DIR/thermoctl-shell.socket"
 install -m 0644 "$SHELL_SRC/thermoctl-shell@.service" "$UNIT_DIR/thermoctl-shell@.service"
 enable_unit sockets.target.wants thermoctl-shell.socket /etc/systemd/system/thermoctl-shell.socket
+
+# First boot (card E66885D2): load the shipped container images, then register
+# with Fleet. Both do nothing on later boots.
+for first_boot in preload register; do
+  install -m 0644 "$COMMON_DIR/thermoctl/thermoctl-$first_boot.service" "$UNIT_DIR/"
+  enable_unit multi-user.target.wants "thermoctl-$first_boot.service" \
+    "/etc/systemd/system/thermoctl-$first_boot.service"
+done
+install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-preload.sh" "$BIN_DIR/thermoctl-preload"
+install -m 0755 "$COMMON_DIR/thermoctl/thermoctl-register.py" "$BIN_DIR/thermoctl-register"
+# Raspberry Pi OS asks for a new user name on the first boot and waits for a
+# keyboard without a time limit. A gateway has none; the accounts it needs are
+# declared here. (No such unit on x86: the mask is then just unused.)
+mask_unit userconfig.service
 install -m 0755 "$SHELL_SRC/thermoctl-shell-run" "$BIN_DIR/thermoctl-shell-run"
 install -m 0755 "$SHELL_SRC/thermoctl-shell-hilfe" "$BIN_DIR/thermoctl-shell-hilfe"
 install -d -m 0755 "$(root_path /etc/sudoers.d)"

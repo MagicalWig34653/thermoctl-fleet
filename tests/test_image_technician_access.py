@@ -692,7 +692,7 @@ def test_gadget_script_names_the_network_interface_in_configfs(tmp_path: Path) -
     assert result.returncode == 0, result.stderr
     gadget = configfs / "usb_gadget" / "thermoctl"
     assert (gadget / "functions" / f"ncm.{GADGET_IFACE}" / "ifname").read_text().strip() == (
-        GADGET_IFACE
+        "tcgadget%d"  # the kernel's pattern form, see the test at the end
     )
 
 
@@ -725,3 +725,30 @@ def test_interface_name_is_the_same_everywhere_and_not_kernel_default() -> None:
         for line in (technician / name).read_text().splitlines():
             if not line.lstrip().startswith("#"):
                 assert not re.search(r"\busb\d\b", line), (name, line)
+
+
+def test_gadget_interface_name_is_one_the_kernel_accepts(tmp_path: Path) -> None:
+    """`ifname` in configfs must contain exactly one `%d` (u_ether.c,
+    `gether_set_ifname`), otherwise the write fails with EINVAL, the script
+    aborts and no USB device appears at all (CM5 first boot, 2026-12-13)."""
+
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name in ("modprobe", "ip"):
+        (stubs / name).write_text("#!/bin/sh\nexit 0\n")
+        (stubs / name).chmod(0o755)
+    (tmp_path / "udc" / "dummy_udc.0").mkdir(parents=True)
+    subprocess.run(  # noqa: S603 -- fixed argument list
+        [BASH, str(GADGET_SH)],
+        check=True,
+        env={
+            "PATH": f"{stubs}:/usr/bin:/bin",
+            "THERMOCTL_GADGET_CONFIGFS": str(tmp_path / "configfs"),
+            "THERMOCTL_GADGET_UDC_DIR": str(tmp_path / "udc"),
+        },
+    )
+    functions = tmp_path / "configfs" / "usb_gadget" / "thermoctl" / "functions"
+    written = (functions / f"ncm.{GADGET_IFACE}" / "ifname").read_text().strip()
+    assert written.count("%d") == 1 and written.count("%") == 1
+    # The first (only) gadget interface of the device gets number 0.
+    assert written % 0 == GADGET_IFACE

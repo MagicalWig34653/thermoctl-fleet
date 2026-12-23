@@ -12,6 +12,7 @@ to prove that part of the script actually works end to end.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -254,3 +255,18 @@ def test_recipe_state_file_is_accepted_by_the_watchdog(tmp_path: Path) -> None:
     assert check.returncode == 0, check.stderr
     assert f"DESIRED={DIGEST}" in check.stdout
     assert f"PROVEN={DIGEST}" in check.stdout
+
+
+def test_first_boot_services_are_installed_enabled_and_no_user_wizard_runs(
+    tmp_path: Path,
+) -> None:
+    result = _run_install_sh(tmp_path, *DRY_RUN)
+    assert result.returncode == 0, result.stderr
+    for script in ("thermoctl-preload", "thermoctl-register"):
+        assert (tmp_path / "usr/local/bin" / script).stat().st_mode & 0o111
+        wanted = tmp_path / f"etc/systemd/system/multi-user.target.wants/{script}.service"
+        assert wanted.is_symlink(), script
+    # Raspberry Pi OS asks for a user name on first boot, without a time
+    # limit (card E66885D2): a gateway has no keyboard.
+    masked = tmp_path / "etc/systemd/system/userconfig.service"
+    assert os.readlink(masked) == "/dev/null"
