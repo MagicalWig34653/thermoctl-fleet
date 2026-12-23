@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
+
+`rust/crates/agent` ist portiert und nachgezogen (Anmeldung fortsetzbar, Schlüssel und Token vor dem Löschen des Codes
+auf der Platte, Wohnungskennung aus dem Token, kein Pinning, `PROTOCOL_VERSION` 18). `e2e/parity.py` läuft jetzt in der
+CI (`agent-parity`): Python-Fleet gegen den Rust-Agenten, dann der Python-Agent auf demselben Datenverzeichnis und
+zurück. Offen: Python bleibt in Produktion, kein Abbild nutzt den Rust-Agenten; Wartungszugriff liegt auf
+`brain/rust-remote-access` und braucht sein eigenes Sicherheitsreview. Kein Deploy.
+
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 
 `tools/cm5_e2e/journey.py` spielt den Weg des Vermieters mit dem Abbild gegen ein Fleet mit Test-Zertifikat: anlegen,
