@@ -44,6 +44,7 @@ from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.desired_state_sources import DISPLAY_SOURCES
 from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
+from fleet.hardening import UiRefusal
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
 from fleet.server_settings import (
@@ -878,7 +879,7 @@ def webauthn_register_complete(
         now,
     )
     if not outcome.ok or outcome.credential_id is None:
-        raise HTTPException(status_code=400, detail="Could not register this passkey.")
+        raise UiRefusal("Der Passkey wurde nicht gespeichert. Versuchen Sie es noch einmal.")
 
     storage.write_webauthn_credential_audit_log(
         authenticated.user.username, "created", outcome.credential_id, stripped_label
@@ -2589,16 +2590,15 @@ def desired_state_confirm_submit(
     if apartment is None:
         raise HTTPException(status_code=404, detail="Unbekannte Wohnung.")
     if apartment.state == "retired":
-        raise HTTPException(
-            status_code=400,
-            detail="Diese Wohnung ist außer Betrieb, ein Sollzustand kann nicht gesetzt werden.",
+        raise UiRefusal(
+            "Diese Wohnung ist außer Betrieb, ein Sollzustand kann nicht gesetzt werden."
         )
 
     if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
+        raise UiRefusal("Ein Grund ist erforderlich.")
     too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
     if too_long is not None:
-        raise HTTPException(status_code=400, detail=too_long)
+        raise UiRefusal(too_long)
 
     service_versions = {
         "thermoctl": version_thermoctl,
@@ -2911,9 +2911,7 @@ def rollout_confirm_submit(
         stagger_hours_value = float(stagger_hours)
         timeout_hours_value = float(timeout_hours)
     except ValueError as error:
-        raise HTTPException(
-            status_code=400, detail="Wartezeit und Zeitüberschreitung müssen Zahlen sein."
-        ) from error
+        raise UiRefusal("Wartezeit und Zeitüberschreitung müssen Zahlen sein.") from error
 
     def _refused(refusal: RolloutRefusal) -> HTMLResponse:
         return _rollout_confirm_response(
@@ -2988,7 +2986,7 @@ def rollout_resume_submit(
     """P5.4c scope item 2: "resumed ... only by explicit UI action"."""
 
     if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
+        raise UiRefusal("Ein Grund ist erforderlich.")
 
     try:
         storage.resume_rollout(
@@ -2998,7 +2996,9 @@ def rollout_resume_submit(
             now=datetime.now(UTC),
         )
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        raise UiRefusal(
+            "Dieser Rollout lässt sich nicht fortsetzen. Er ist nicht mehr angehalten."
+        ) from error
 
     return RedirectResponse(
         url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303
@@ -3015,7 +3015,7 @@ def rollout_cancel_submit(
     """P5.4c scope item 2: "cancelled ... only by explicit UI action"."""
 
     if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
+        raise UiRefusal("Ein Grund ist erforderlich.")
 
     try:
         storage.cancel_rollout(
@@ -3025,7 +3025,9 @@ def rollout_cancel_submit(
             now=datetime.now(UTC),
         )
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        raise UiRefusal(
+            "Dieser Rollout lässt sich nicht mehr abbrechen. Er ist schon beendet."
+        ) from error
 
     return RedirectResponse(
         url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303
@@ -3085,7 +3087,7 @@ def apartment_restore_create(
     try:
         key_block = base64.b64decode(key_block_b64, validate=True)
     except (binascii.Error, ValueError) as error:
-        raise HTTPException(status_code=400, detail="Ungültiger Schlüssel-Block.") from error
+        raise UiRefusal("Ungültiger Schlüssel-Block.") from error
 
     try:
         validate_single_x25519_stanza(key_block)
@@ -3381,18 +3383,18 @@ def fault_acknowledge_submit(
     try:
         parsed_kind = FaultKind(fault_kind)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Unbekannte Störungsart.") from exc
+        raise UiRefusal("Unbekannte Störungsart.") from exc
 
     try:
         parsed_since = datetime.fromisoformat(since)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Ungültiger Zeitpunkt.") from exc
+        raise UiRefusal("Ungültiger Zeitpunkt.") from exc
 
     stripped_note = note.strip() or None
     if stripped_note is not None:
         too_long = length_error(("Hinweis", stripped_note, MAX_FAULT_ACK_NOTE_LENGTH))
         if too_long is not None:
-            raise HTTPException(status_code=400, detail=too_long)
+            raise UiRefusal(too_long)
 
     latest = storage.get_latest_heartbeat(apartment_id)
     currently_open = latest is not None and any(
@@ -3402,10 +3404,7 @@ def fault_acknowledge_submit(
         for fault in latest.heartbeat.open_faults
     )
     if not currently_open:
-        raise HTTPException(
-            status_code=400,
-            detail="Diese Störung ist derzeit nicht offen.",
-        )
+        raise UiRefusal("Diese Störung ist derzeit nicht offen.")
 
     storage.acknowledge_fault(
         apartment_id,

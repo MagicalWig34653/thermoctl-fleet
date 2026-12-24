@@ -522,6 +522,7 @@ def test_register_complete_rejects_replayed_challenge(
 
     second = client.post("/ui/account/webauthn/register/complete", data=payload)
     assert second.status_code == 400
+    assert second.json()["detail"].startswith("Der Passkey wurde nicht gespeichert.")
 
 
 def _confirm_account(
