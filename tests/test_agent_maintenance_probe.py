@@ -360,6 +360,24 @@ def test_client_without_a_token_file_fails(tmp_path: Path) -> None:
         client.status()
 
 
+@pytest.mark.parametrize("content", [None, "", "two words\n"])
+def test_client_with_missing_or_unusable_token_sends_nothing(
+    tmp_path: Path, content: str | None
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request without a token")
+
+    token_file = tmp_path / "thermoctl-token"
+    if content is not None:
+        token_file.write_text(content, encoding="ascii")
+    client = ThermoctlProbeClient(
+        "http://127.0.0.1:8000", token_file, transport=httpx.MockTransport(handler)
+    )
+
+    with pytest.raises((OSError, ValueError)):
+        client.status()
+
+
 def test_cli_wires_the_probe_to_the_local_thermoctl(tmp_path: Path) -> None:
     from agent.__main__ import _maintenance_executor
     from protocol.registration import AgentRegistrationFile
