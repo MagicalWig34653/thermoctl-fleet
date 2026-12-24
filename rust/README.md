@@ -7,7 +7,7 @@ One owner per folder:
 | Folder | Status | Content |
 | --- | --- | --- |
 | `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
-| `crates/server` | planned | Fleet server. |
+| `crates/server` | device side | Fleet server: database layer, device API, background jobs. Login, web interface, external API, MCP and remote access are not ported. |
 | `crates/agent` | ported, not shipped | Gateway agent. Remote access (maintenance shell) is reviewed on its own. |
 | `crates/watchdog` | ported | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
 | `crates/leds` | ported | Status LEDs. No dependency. |
@@ -60,3 +60,33 @@ are verified strictly; a `registration_pending` whose id is not a string is igno
     cargo fmt --check
     cargo clippy --locked --all-targets -- -D warnings
     cargo test --locked
+
+## Fleet server (`crates/server`)
+
+**Not ported: the maintenance requests.** An agent connected to the Rust server loses
+`/v1/maintenance/requests`, `/v1/maintenance/results` and `event: maintenance` on the command
+stream. They must be ported, as their own series with their own security review, before any
+switch-over.
+
+It runs on the schema the Alembic migrations create, creates and migrates nothing, and refuses
+to start on a revision it does not know (`SCHEMA_REVISION` in `src/db/mod.rs`). The environment
+variables are the Python service's. A new migration needs, in this crate:
+`python crates/server/tools/schema.py --write` (from the repository root) and the new revision.
+
+    fleet-server [--host ADDRESS] [--port PORT]
+    fleet-server run-once JOB [--now 'YYYY-MM-DD HH:MM:SS']
+
+Comparison with the Python server, from the repository root:
+
+    FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
+        python -m pytest --no-cov rust/crates/server/tests/parity
+
+The existing Python HTTP tests can also be answered by the Rust server, run by hand (not in CI):
+
+    FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
+        PYTHONPATH=$PWD/rust/crates/server/tests/parity \
+        python -m pytest -p forward --no-cov tests/test_fleet.py
+
+Tests that patch Python internals or send headers httpx refuses fail there;
+`test_fleet_maintenance.py` does not apply, see above.
+`FLEET_TEST_DATABASE_URL` selects MariaDB or PostgreSQL for both kinds of test.

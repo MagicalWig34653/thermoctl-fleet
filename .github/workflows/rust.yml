@@ -5,16 +5,22 @@ on:
     paths:
       - "rust/**"
       - "protocol/**"
-      - "agent/**"
       - "tools/rust_protocol_fixtures.py"
+      # The fleet server is compared against the Python one, on its schema.
+      - "fleet/**"
+      - "agent/**"
+      - "tests/server_database.py"
       - ".github/workflows/rust.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "rust/**"
       - "protocol/**"
-      - "agent/**"
       - "tools/rust_protocol_fixtures.py"
+      # The fleet server is compared against the Python one, on its schema.
+      - "fleet/**"
+      - "agent/**"
+      - "tests/server_database.py"
       - ".github/workflows/rust.yml"
 
 # One run per PR: a newer commit cancels the older run, as in ci.yml.
@@ -44,6 +50,93 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  # The fleet server against the Python server on the same database: HTTP
+  # requests, background jobs, and the Python agent moving between the two.
+  server-parity:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      # The SQLite schema the Rust tests use is what the migrations make today.
+      - run: python rust/crates/server/tools/schema.py --check
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-server
+        working-directory: rust
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+        env:
+          FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  server-mariadb:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: fleettest
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      FLEET_TEST_DATABASE_URL: mysql+pymysql://root:fleettest@127.0.0.1:3306/?charset=utf8mb4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo test --locked -p fleet-server
+        working-directory: rust
+      - run: cargo build --locked -p fleet-server
+        working-directory: rust
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+        env:
+          FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  server-postgresql:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fleettest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      FLEET_TEST_DATABASE_URL: postgresql+psycopg://postgres:fleettest@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent,postgresql]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo test --locked -p fleet-server
+        working-directory: rust
+      - run: cargo build --locked -p fleet-server
+        working-directory: rust
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+        env:
+          FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
   # The Python fleet server against the Rust agent, then the Python agent on the
   # data directory it left behind, and back.
