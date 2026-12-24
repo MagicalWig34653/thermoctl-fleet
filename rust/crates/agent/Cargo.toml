@@ -21,6 +21,7 @@ reqwest.workspace = true
 rusqlite.workspace = true
 rustix.workspace = true
 rustls.workspace = true
+rustls-platform-verifier.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -29,6 +30,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
+# `listen`, to fill the queue of a runner socket.
+rustix = { workspace = true, features = ["net"] }
 tokio-rustls.workspace = true
 
 [lints]

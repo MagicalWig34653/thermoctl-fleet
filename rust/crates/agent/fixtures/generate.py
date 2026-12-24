@@ -448,6 +448,202 @@ def state_file_cases() -> list:
     return cases
 
 
+def maintenance_cases() -> list:
+    """The real `MaintenanceExecutor` answering a sequence of requests: the
+    security boundary, decision by decision. Only the public key is recorded."""
+    import socket as sockets
+    import uuid
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from agent import maintenance
+    from fleet.maintenance_signer import sign_grant
+    from protocol import maintenance as wire
+
+    key, other = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    public = wire.encode_signature(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+    base = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+    digest = "sha256:" + "ab" * 32
+    files = {
+        "proc/uptime": "3601.75 100.00\n",
+        "proc/loadavg": "0.42 0.30 0.20 1/100 999\n",
+        "proc/meminfo": "MemTotal:        1000 kB\nMemFree: 1 kB\nMemAvailable:     500 kB\n",
+        "thermal": "48312\n",
+        "throttled": "throttled=0x50005\n",
+        "resolv.conf": "nameserver 192.0.2.1\nsearch x.invalid\nnameserver 192.0.2.2\n",
+        "route": "Iface\tDestination\tGateway\neth0\t00000000\t0100A8C0\n",
+        "net/eth0/operstate": "up\n",
+        "net/wlan0/operstate": "dormant\n",
+        "net/wg0/operstate": "unknown\n",
+        "net/wwan0/operstate": "down\n",
+        "net/br-1/operstate": "up\n",
+        "net/lo/operstate": "unknown\n",
+        "rtc0": "",
+        "zigbee.json": json.dumps({
+            "taken_at": "2026-12-03T11:00:00Z",
+            "nodes": [{"role": "coordinator", "depth": 0, "lqi": None},
+                      {"role": "router", "depth": 1, "lqi": 200},
+                      {"role": "end_device", "depth": None, "lqi": 40}],
+            "links": [{"source": 1, "target": 0, "lqi": 200},
+                      {"source": 2, "target": 1, "lqi": 40}],
+        }),
+    }
+    logs = [
+        "2026-12-03 10:00:00,000 INFO thermoctl.control zone=Secret temperature=21.5",
+        "2026-12-03 10:00:01,000 ERROR thermoctl.zigbee device 0x00124b0012345678 gone",
+        "Traceback (most recent call last):",
+    ]
+    inspect = {
+        "thermoctl": {"Image": digest, "RestartCount": 2,
+                      "State": {"Status": "running", "Health": {"Status": "healthy"}}},
+        "mosquitto": {"Image": "not-a-digest", "RestartCount": -1,
+                      "State": {"Status": "weird"}},
+        "zigbee2mqtt": {"Image": digest, "RestartCount": 0,
+                        "State": {"Status": "exited", "Health": {"Status": "odd"}}},
+    }
+
+    def state_of(name: str) -> dict:
+        data = inspect[name]
+        health = data["State"].get("Health") or {}
+        return {"status": data["State"].get("Status"), "started_at": None,
+                "restart_count": data.get("RestartCount"), "health": health.get("Status"),
+                "image": data.get("Image")}
+
+    def hexid() -> str:
+        return uuid.uuid4().hex
+
+    def signed(classes, *, start=-60, end=3000, apartment="flat-1", by=key, grant_id=None):
+        grant = wire.MaintenanceGrant(
+            grant_id=grant_id or hexid(), apartment_id=apartment, classes=classes,
+            person="technician", reason="parity",
+            not_before=base + timedelta(seconds=start),
+            expires_at=base + timedelta(seconds=end),
+        )
+        return sign_grant(by, grant)
+
+    def call(tool, grant, *, expires=120, **extra):
+        return wire.MaintenanceRequest(
+            request_id=hexid(), expires_at=base + timedelta(seconds=expires),
+            tool=tool, grant=grant, **extra,
+        )
+
+    def revoke(grant_id):
+        return wire.MaintenanceRequest(
+            request_id=hexid(), expires_at=base + timedelta(seconds=120),
+            revoke_grant_id=grant_id,
+        )
+
+    steps: list[dict] = []
+
+    def step(request, *, at=0, **flags):
+        steps.append({"request": request, "at": at, **flags})
+
+    see = signed(["see"])
+    for tool in ("system_status", "services", "network", "zigbee", "logs",
+                 "control_probe_status"):
+        step(call(tool, see))
+    step(call("logs", see, lines=1))
+    check_grant = signed(["check"])
+    step(call("self_test", check_grant))
+    step(call("connectivity_check", check_grant))
+    step(call("self_test", see))
+    first = call("system_status", see)
+    step(first)
+    step(first, at=1)
+    step(first, at=2, restart=True)
+    step(call("system_status", see, expires=0))
+    step(call("system_status", signed(["see"], by=other)))
+    tampered = signed(["see"])
+    step(call("system_status", tampered.model_copy(
+        update={"payload": tampered.payload.replace("technician", "somebody..")})))
+    step(call("system_status", signed(["see"], apartment="flat-2")))
+    step(call("system_status", signed(["see"], start=301)))
+    step(call("system_status", signed(["see"], start=300)))
+    step(call("system_status", signed(["see"], start=-600, end=0)))
+    step(call("system_status", see, expires=10**8), at=-(400 * 86400))
+    revoked_id = hexid()
+    revocation = revoke(revoked_id)
+    step(revocation)
+    step(revocation, at=1)
+    step(call("system_status", signed(["see"], grant_id=revoked_id)), at=2)
+    step(call("system_status", signed(["see"], grant_id=revoked_id)), at=3, restart=True)
+    step(call("shell", signed(["shell"], end=3), command="true"))
+    step(call("shell", signed(["shell"]), command='printf "\\n\u00e4"'))
+    step(call("shell", see, command="true"))
+    step(call("control_probe", signed(["fix"]), output=7))
+    step(call("self_test", check_grant), broken_log=True)
+    step(call("shell", signed(["shell"]), command="true"), broken_log=True)
+    step(call("system_status", see), broken_log=True)
+    step(call("system_status", see), no_key=True)
+    step(revoke(hexid()), at=-(400 * 86400))
+    step(call("system_status", see), corrupt_state=True)
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        for name, content in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(content, encoding="utf-8")
+        listener = sockets.socket(sockets.AF_UNIX)
+        listener.bind(str(root / "docker.sock"))
+        state_dir = root / "state"
+        state_dir.mkdir()
+        log = state_dir / "agent.log"
+        sources = maintenance.MaintenanceSources(
+            state_dir=state_dir, agent_version="0.1.0-dev",
+            zigbee_snapshot_path=root / "zigbee.json",
+            log_reader=lambda container, lines: logs[-lines:],
+            container_state_reader=state_of,
+            shell_runner=lambda command, timeout: maintenance.run_shell_via_socket(
+                command, timeout, root / "no-shell.sock"),
+            sys_class_net=root / "net", resolv_conf=root / "resolv.conf",
+            proc_route=root / "route", proc_dir=root / "proc", thermal_path=root / "thermal",
+            throttled_path=root / "throttled", rtc_path=root / "rtc0",
+            docker_socket=root / "docker.sock",
+        )
+        now = [base]
+
+        def executor(with_key=True):
+            return maintenance.MaintenanceExecutor(
+                apartment_id="flat-1", public_key=key.public_key() if with_key else None,
+                state_path=state_dir / "maintenance_state.json", local_log_path=log,
+                sources=sources, now=lambda: now[0],
+            )
+
+        current = executor()
+        recorded = []
+        written: list[str] = []
+        for item in steps:
+            now[0] = base + timedelta(seconds=item["at"])
+            if item.get("restart"):
+                current = executor()
+            if item.get("broken_log"):
+                if log.is_file():
+                    written += log.read_text(encoding="utf-8").splitlines()
+                    log.unlink()
+                log.mkdir(exist_ok=True)
+            elif log.is_dir():
+                log.rmdir()
+            if item.get("corrupt_state"):
+                (state_dir / "maintenance_state.json").write_text('{"seen": []}')
+            user = executor(with_key=False) if item.get("no_key") else current
+            result = user.handle(item["request"])
+            recorded.append({
+                "request": json.loads(item["request"].model_dump_json()),
+                "at": now[0].isoformat(),
+                "flags": sorted(k for k in item if k not in ("request", "at")),
+                "result": json.loads(result.model_dump_json()),
+                "state": json.loads((state_dir / "maintenance_state.json").read_text()),
+            })
+        written += log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+        listener.close()
+    return [{
+        "public_key": public, "files": files, "logs": logs, "inspect": inspect,
+        "steps": recorded,
+        "local_log": [line.split(" ", 1)[1] for line in written],
+    }]
+
+
 def cli_cases() -> list:
     """What argparse hands to `_run_agent`/`_run_register` for these arguments."""
     from agent import __main__ as cli
@@ -547,6 +743,7 @@ def pending_cases() -> list:
 
 
 if __name__ == "__main__":
+    write("maintenance.json", maintenance_cases())
     write("cli.json", cli_cases())
     write("log_filter.json", log_cases())
     write("sources.json", source_cases())
