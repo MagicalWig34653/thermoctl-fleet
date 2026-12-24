@@ -91,9 +91,18 @@ mod tests {
         assert_eq!(
             names,
             [
-                "view", "faults.acknowledge", "commands.send", "backups.manage", "tenant_change",
-                "desired_state.edit", "pilot_mode.set", "inventory.manage", "rollouts.manage",
-                "users.manage", "settings.manage", "maintenance.mcp",
+                "view",
+                "faults.acknowledge",
+                "commands.send",
+                "backups.manage",
+                "tenant_change",
+                "desired_state.edit",
+                "pilot_mode.set",
+                "inventory.manage",
+                "rollouts.manage",
+                "users.manage",
+                "settings.manage",
+                "maintenance.mcp",
             ]
         );
     }
@@ -111,7 +120,11 @@ mod tests {
             let mut permissions = Permissions::default();
             permissions.insert(granted);
             for asked in Permission::ALL {
-                assert_eq!(permissions.has(asked), asked == granted, "{granted:?} {asked:?}");
+                assert_eq!(
+                    permissions.has(asked),
+                    asked == granted,
+                    "{granted:?} {asked:?}"
+                );
             }
         }
         for asked in Permission::ALL {

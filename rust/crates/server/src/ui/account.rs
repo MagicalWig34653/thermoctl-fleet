@@ -82,12 +82,8 @@ async fn use_code(
     code: &str,
 ) -> Result<bool, ApiError> {
     let now = context.now();
-    let Some(step) = totp::verify(
-        secret,
-        code,
-        unix_seconds(now),
-        visitor.user.last_totp_step,
-    ) else {
+    let Some(step) = totp::verify(secret, code, unix_seconds(now), visitor.user.last_totp_step)
+    else {
         return Ok(false);
     };
     let same = |stored: &str| open_secret(context, visitor, stored).as_deref() == Some(secret);
@@ -146,12 +142,8 @@ async fn register_begin(context: &Context, visitor: &Visitor) -> Result<Response
             CHALLENGE_LIFETIME,
         )
         .await?;
-    let mut options = webauthn::registration_options(
-        &party,
-        visitor.user.id,
-        &visitor.user.username,
-        &challenge,
-    );
+    let mut options =
+        webauthn::registration_options(&party, visitor.user.id, &visitor.user.username, &challenge);
     options["fleetChallengeId"] = id.into();
     Ok(json(&options))
 }
@@ -163,11 +155,7 @@ async fn register_complete(context: &Context, visitor: &Visitor) -> Result<Respo
     let label = form.required("label")?;
     let party = configured(context).await?;
     let label: String = names::strip(label).chars().take(255).collect();
-    let label = if label.is_empty() {
-        "Passkey"
-    } else {
-        &label
-    };
+    let label = if label.is_empty() { "Passkey" } else { &label };
     let number: i64 = number
         .trim()
         .parse()
@@ -398,8 +386,9 @@ async fn reauth(context: &Context, visitor: &Visitor) -> Result<Response, ApiErr
     }
     let same = |stored: &str| {
         stored == visitor.user.totp_secret
-            || open_secret(context, visitor, stored)
-                .is_some_and(|s| open_secret(context, visitor, &visitor.user.totp_secret) == Some(s))
+            || open_secret(context, visitor, stored).is_some_and(|s| {
+                open_secret(context, visitor, &visitor.user.totp_secret) == Some(s)
+            })
     };
     let marked = context
         .state

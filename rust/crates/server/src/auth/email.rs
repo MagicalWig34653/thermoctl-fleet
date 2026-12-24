@@ -196,8 +196,18 @@ mod tests {
     #[test]
     fn what_python_accepts() {
         for text in [
-            "a@b", "\"a b\"@c", "a@[1.2.3.4]", "a(x)@b", "a @b", "a@ b", "a\t@b", "a@b(c)",
-            "(c)a@b", "a@(c)b", "a@-", "first.last+tag@sub.example",
+            "a@b",
+            "\"a b\"@c",
+            "a@[1.2.3.4]",
+            "a(x)@b",
+            "a @b",
+            "a@ b",
+            "a\t@b",
+            "a@b(c)",
+            "(c)a@b",
+            "a@(c)b",
+            "a@-",
+            "first.last+tag@sub.example",
         ] {
             assert!(is_address(text), "{text:?}");
         }
@@ -206,10 +216,37 @@ mod tests {
     #[test]
     fn what_python_refuses() {
         for text in [
-            "", "a", "a@", "@b", "a b@c", "a@b c", "a..b@c", ".a@b", "a.@b", "a@b.", "ä@ö.de",
-            "a@b,c", "<a@b>", "a@@b", "x y <a@b>", "\"\"@b", "a@[", "a@\"b\"", "a\u{1}@b",
-            "a@b\u{1}", "a;@b", "a:b@c", "a@.b", "=?utf-8?q?x?=@b", "a@b..c", "\"a\"b@c",
-            "a.\"b\"@c", "a\\b@c", "a@b]", "\u{7f}@b", "a\u{a0}@b",
+            "",
+            "a",
+            "a@",
+            "@b",
+            "a b@c",
+            "a@b c",
+            "a..b@c",
+            ".a@b",
+            "a.@b",
+            "a@b.",
+            "ä@ö.de",
+            "a@b,c",
+            "<a@b>",
+            "a@@b",
+            "x y <a@b>",
+            "\"\"@b",
+            "a@[",
+            "a@\"b\"",
+            "a\u{1}@b",
+            "a@b\u{1}",
+            "a;@b",
+            "a:b@c",
+            "a@.b",
+            "=?utf-8?q?x?=@b",
+            "a@b..c",
+            "\"a\"b@c",
+            "a.\"b\"@c",
+            "a\\b@c",
+            "a@b]",
+            "\u{7f}@b",
+            "a\u{a0}@b",
         ] {
             assert!(!is_address(text), "{text:?}");
         }

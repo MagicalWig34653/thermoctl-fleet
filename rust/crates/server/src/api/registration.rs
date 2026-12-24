@@ -99,7 +99,11 @@ struct Caller {
 }
 
 fn caller(state: &AppState, request: Request) -> Caller {
-    let ip = client_ip(state.config.trusted_proxies(), request.headers(), peer(&request));
+    let ip = client_ip(
+        state.config.trusted_proxies(),
+        request.headers(),
+        peer(&request),
+    );
     let (parts, body) = request.into_parts();
     Caller {
         ip,

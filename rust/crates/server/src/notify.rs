@@ -121,10 +121,7 @@ impl Webhooks {
             .into();
         let mut failures = Vec::new();
         for (index, url) in self.0.iter().enumerate() {
-            let result = agent
-                .post(url)
-                .content_type("application/json")
-                .send(body);
+            let result = agent.post(url).content_type("application/json").send(body);
             let failure = match result {
                 Ok(response) if response.status().is_success() => continue,
                 Ok(response) => format!("HTTP {}", response.status().as_u16()),

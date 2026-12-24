@@ -106,14 +106,7 @@ async fn begin(context: &Context, purpose: &str) -> Result<Response, ApiError> {
     }
     let challenge = crypto::random_bytes::<64>().map_err(ApiError::internal)?;
     let id = store
-        .create_challenge(
-            purpose,
-            None,
-            &challenge,
-            pre_csrf,
-            now,
-            CHALLENGE_LIFETIME,
-        )
+        .create_challenge(purpose, None, &challenge, pre_csrf, now, CHALLENGE_LIFETIME)
         .await?;
     let mut options = webauthn::authentication_options(&party, &[], &challenge);
     options["fleetChallengeId"] = id.into();
@@ -270,7 +263,11 @@ async fn start_session(context: &Context, user: &User) -> Result<Response, ApiEr
         .get(header::USER_AGENT)
         .map(|v| {
             // As Starlette reads header bytes.
-            v.as_bytes().iter().take(255).map(|&b| char::from(b)).collect()
+            v.as_bytes()
+                .iter()
+                .take(255)
+                .map(|&b| char::from(b))
+                .collect()
         })
         .filter(|a: &String| !a.is_empty());
     let env = &context.state.env;
@@ -326,9 +323,8 @@ async fn passkey_submit(context: &Context) -> Result<Response, ApiError> {
     }
     let answer = form.text("webauthn_assertion");
     let number = form.text("webauthn_challenge_id");
-    let is_number = !number.is_empty()
-        && number.len() <= 18
-        && number.bytes().all(|b| b.is_ascii_digit());
+    let is_number =
+        !number.is_empty() && number.len() <= 18 && number.bytes().all(|b| b.is_ascii_digit());
     let Some(challenge_id) = is_number.then(|| number.parse().ok()).flatten() else {
         return passkey_failure();
     };
@@ -522,7 +518,10 @@ fn environment_address(context: &Context) -> String {
 
 /// The one answer for unknown, expired, used and throttled links.
 fn dead_link() -> Response {
-    let mut response = page(StatusCode::NOT_FOUND, "Dieser Einladungslink ist nicht mehr gültig.");
+    let mut response = page(
+        StatusCode::NOT_FOUND,
+        "Dieser Einladungslink ist nicht mehr gültig.",
+    );
     delete_cookie(&mut response, PRE_CSRF_COOKIE, INVITE_PATH);
     response
 }
@@ -674,10 +673,7 @@ async fn invite_submit(context: &Context) -> Result<Response, ApiError> {
     };
     if created.is_none() {
         if open_invitation(context, token).await?.is_none()
-            || store
-                .ui_user_by_name(&invitation.username)
-                .await?
-                .is_some()
+            || store.ui_user_by_name(&invitation.username).await?.is_some()
         {
             return Ok(dead_link());
         }

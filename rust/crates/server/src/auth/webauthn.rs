@@ -199,10 +199,9 @@ fn cose_key(attestation_object: &[u8]) -> Option<Vec<u8>> {
     let Some(Cbor::Bytes(bytes)) = map.get(&Cbor::Text("authData".to_owned())) else {
         return None;
     };
-    let data = AuthenticatorData::<webauthn_rs_core::proto::Registration>::try_from(
-        bytes.as_slice(),
-    )
-    .ok()?;
+    let data =
+        AuthenticatorData::<webauthn_rs_core::proto::Registration>::try_from(bytes.as_slice())
+            .ok()?;
     serde_cbor_2::to_vec(&data.acd?.credential_pk).ok()
 }
 
@@ -256,7 +255,7 @@ pub fn verify_assertion(
     let flags = assertion_data(assertion_json)?;
     let key: serde_cbor_2::Value = serde_cbor_2::from_slice(public_key).ok()?;
     let credential = Credential {
-        cred_id: response.raw_id.clone().into(),
+        cred_id: response.raw_id.clone(),
         cred: COSEKey::try_from(&key).ok()?,
         counter: stored_count,
         transports: None,

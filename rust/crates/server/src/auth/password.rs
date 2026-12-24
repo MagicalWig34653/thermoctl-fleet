@@ -45,7 +45,10 @@ mod tests {
     #[test]
     fn a_new_hash_has_the_parameters_of_python() {
         let stored = hash("correct horse battery").unwrap();
-        assert!(stored.starts_with("$argon2id$v=19$m=65536,t=3,p=4$"), "{stored}");
+        assert!(
+            stored.starts_with("$argon2id$v=19$m=65536,t=3,p=4$"),
+            "{stored}"
+        );
         assert!(verify(&stored, "correct horse battery"));
         assert!(!verify(&stored, "another password"));
         assert_ne!(stored, hash("correct horse battery").unwrap());

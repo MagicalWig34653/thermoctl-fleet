@@ -610,12 +610,7 @@ impl Store {
     }
 
     /// Removes one of the account's own passkeys, with its audit row.
-    pub async fn delete_credential(
-        &self,
-        id: &[u8],
-        user_id: i64,
-        username: &str,
-    ) -> Result<bool> {
+    pub async fn delete_credential(&self, id: &[u8], user_id: i64, username: &str) -> Result<bool> {
         let mut tx = self.database().begin().await?;
         let removed = tx
             .execute(
@@ -985,11 +980,7 @@ impl Store {
                 "SELECT COUNT(*) FROM ui_users WHERE id <> ? \
                  AND (locked_until IS NULL OR locked_until < ?) AND role_id IN \
                  (SELECT role_id FROM ui_role_permissions WHERE permission = ?)",
-                &args![
-                    user_id,
-                    manual_lock_until(),
-                    Permission::UsersManage.name()
-                ],
+                &args![user_id, manual_lock_until(), Permission::UsersManage.name()],
             )
             .await?
             .map_or(Ok(0), |row| row.int(0))?;

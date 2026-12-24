@@ -99,7 +99,9 @@ mod tests {
 
     #[test]
     fn only_the_whole_code_counts() {
-        for code in ["", "27903", "2790370", "279038", " 279037", "279037 ", "27 9037"] {
+        for code in [
+            "", "27903", "2790370", "279038", " 279037", "279037 ", "27 9037",
+        ] {
             assert_eq!(verify(SECRET, code, 2_000_000_000, None), None, "{code:?}");
         }
         // As pyotp: compatibility forms of the digits are the same code.
@@ -109,7 +111,11 @@ mod tests {
     #[test]
     fn a_secret_that_is_no_base32_matches_nothing() {
         for secret in ["", "1!", "A"] {
-            assert_eq!(verify(secret, "279037", 2_000_000_000, None), None, "{secret:?}");
+            assert_eq!(
+                verify(secret, "279037", 2_000_000_000, None),
+                None,
+                "{secret:?}"
+            );
         }
     }
 
@@ -117,7 +123,11 @@ mod tests {
     fn a_new_secret_has_the_shape_pyotp_makes() {
         let secret = new_secret().unwrap();
         assert_eq!(secret.len(), 32);
-        assert!(secret.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7')));
+        assert!(
+            secret
+                .bytes()
+                .all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
+        );
         assert_ne!(secret, new_secret().unwrap());
     }
 
@@ -125,7 +135,9 @@ mod tests {
     fn the_provisioning_uri_is_the_one_of_pyotp() {
         assert_eq!(
             provisioning_uri("anna b@x", SECRET),
-            format!("otpauth://totp/thermoctl-fleet:anna%20b%40x?secret={SECRET}&issuer=thermoctl-fleet")
+            format!(
+                "otpauth://totp/thermoctl-fleet:anna%20b%40x?secret={SECRET}&issuer=thermoctl-fleet"
+            )
         );
     }
 }

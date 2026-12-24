@@ -101,9 +101,9 @@ pub fn in_networks(networks: &[(IpAddr, u8)], address: IpAddr) -> bool {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4),
         IpAddr::V4(_) => None,
     };
-    networks.iter().any(|&network| {
-        contains(network, address) || mapped.is_some_and(|m| contains(network, m))
-    })
+    networks
+        .iter()
+        .any(|&network| contains(network, address) || mapped.is_some_and(|m| contains(network, m)))
 }
 
 fn contains((base, prefix): (IpAddr, u8), address: IpAddr) -> bool {
@@ -196,9 +196,21 @@ mod tests {
     fn trusted_proxies_accept_addresses_and_networks() {
         let env = Env::from_pairs([("FLEET_UI_TRUSTED_PROXIES", "192.0.2.7/24, nonsense, ::1")]);
         let config = ServerConfig::from_env(&env).unwrap();
-        assert!(in_networks(config.trusted_proxies(), "192.0.2.200".parse().unwrap()));
-        assert!(in_networks(config.trusted_proxies(), "::ffff:192.0.2.1".parse().unwrap()));
-        assert!(in_networks(config.trusted_proxies(), "::1".parse().unwrap()));
-        assert!(!in_networks(config.trusted_proxies(), "198.51.100.1".parse().unwrap()));
+        assert!(in_networks(
+            config.trusted_proxies(),
+            "192.0.2.200".parse().unwrap()
+        ));
+        assert!(in_networks(
+            config.trusted_proxies(),
+            "::ffff:192.0.2.1".parse().unwrap()
+        ));
+        assert!(in_networks(
+            config.trusted_proxies(),
+            "::1".parse().unwrap()
+        ));
+        assert!(!in_networks(
+            config.trusted_proxies(),
+            "198.51.100.1".parse().unwrap()
+        ));
     }
 }

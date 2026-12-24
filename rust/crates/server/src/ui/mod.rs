@@ -210,7 +210,10 @@ impl Form {
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.split(';').next())
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/x-www-form-urlencoded"));
+            .is_some_and(|v| {
+                v.trim()
+                    .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+            });
         if !urlencoded {
             return Self::default();
         }
@@ -591,7 +594,10 @@ mod tests {
     fn a_pattern_matches_as_in_starlette() {
         assert_eq!(matches("/ui/users", "/ui/users"), Some(vec![]));
         assert_eq!(matches("/ui/users", "/ui/users/"), None);
-        assert_eq!(matches("/ui/users/{id}/lock", "/ui/users/7/lock"), Some(vec!["7"]));
+        assert_eq!(
+            matches("/ui/users/{id}/lock", "/ui/users/7/lock"),
+            Some(vec!["7"])
+        );
         assert_eq!(matches("/ui/users/{id}/lock", "/ui/users//lock"), None);
         assert_eq!(matches("/ui/users/{id}/lock", "/ui/users/7/8/lock"), None);
         assert_eq!(
@@ -624,7 +630,10 @@ mod tests {
             (Some("abc"), Some("abd")),
             (Some("abc"), Some("ab")),
         ] {
-            assert!(check_csrf(expected, presented).is_err(), "{expected:?} {presented:?}");
+            assert!(
+                check_csrf(expected, presented).is_err(),
+                "{expected:?} {presented:?}"
+            );
         }
     }
 
