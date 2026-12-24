@@ -22,6 +22,11 @@ Serverstart, Prüfung der Größengrenze schon beim Start). Lokal nur SQLite gel
 GitHub. Offen: Anmeldung und Rechte, Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
 Kein Deploy, kein Image.
 
+## 2026-12-24: Rote Wohnungen stehen in der Liste oben (Karte 802FC529)
+
+Die Wohnungsliste und „Übersicht → Liste“ sind nach der Farbe des Schilds sortiert (rot, gelb, Rest), auch wenn die
+Farbe aus einer offenen Aufgabe stammt. Test: `tests/test_ui_apartments_order.py`. Ansicht „Gebäude“ unverändert.
+
 ## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
 
 `rust/crates/agent` ist portiert und nachgezogen (Anmeldung fortsetzbar, Schlüssel und Token vor dem Löschen des Codes
