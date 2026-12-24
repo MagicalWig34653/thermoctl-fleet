@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +46,17 @@ struct Engine {
     pulls: Vec<String>,
     /// What the engine claims every pulled image is, if not what was asked for.
     foreign_repo_digest: Option<String>,
+    /// Containers that are stopped; every other one runs.
+    stopped: BTreeSet<String>,
+    /// Requests whose target contains this are answered with a 500.
+    broken: Option<&'static str>,
+    /// The same, for a second kind of request at the same time.
+    unreadable: Option<&'static str>,
+    /// Removing a container that runs this image fails.
+    irremovable: Option<String>,
+    /// Whether this file existed when thermoctl was asked to stop.
+    record_at_stop: Option<std::path::PathBuf>,
+    record_seen: Option<bool>,
 }
 
 fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
@@ -65,6 +76,60 @@ fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
     let docker = FakeDocker::start(move |seen| {
         let mut engine = state.lock().unwrap();
         let (path, query) = seen.target.split_once('?').unwrap_or((&seen.target, ""));
+        if path == "/containers/thermoctl/stop"
+            && let Some(record) = engine.record_at_stop.take()
+        {
+            engine.record_seen = Some(record.exists());
+        }
+        if engine
+            .unreadable
+            .is_some_and(|broken| seen.target.contains(broken))
+        {
+            return Reply::new(500);
+        }
+        if engine
+            .broken
+            .is_some_and(|broken| seen.target.contains(broken))
+        {
+            return Reply::new(500);
+        }
+        if let Some(name) = path.strip_prefix("/containers/") {
+            if let Some(name) = name.strip_suffix("/stop") {
+                engine.stopped.insert(name.into());
+                return Reply::new(204);
+            }
+            if let Some(name) = name.strip_suffix("/start") {
+                if !engine.running.contains_key(name) {
+                    return Reply::new(404);
+                }
+                engine.stopped.remove(name);
+                return Reply::new(204);
+            }
+            if let Some(name) = name.strip_suffix("/rename") {
+                let new = query.strip_prefix("name=").unwrap().to_owned();
+                if engine.running.contains_key(&new) {
+                    return Reply::new(409);
+                }
+                let Some(image) = engine.running.remove(name) else {
+                    return Reply::new(404);
+                };
+                if engine.stopped.remove(name) {
+                    engine.stopped.insert(new.clone());
+                }
+                engine.running.insert(new, image);
+                return Reply::new(204);
+            }
+            if seen.method == "DELETE" {
+                if engine.running.get(name) == engine.irremovable.as_ref()
+                    && engine.irremovable.is_some()
+                {
+                    return Reply::new(500);
+                }
+                engine.stopped.remove(name);
+                let found = engine.running.remove(name).is_some();
+                return Reply::new(if found { 204 } else { 404 });
+            }
+        }
         if let Some(name) = path
             .strip_prefix("/containers/")
             .and_then(|rest| rest.strip_suffix("/json"))
@@ -98,6 +163,10 @@ fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
         if path == "/containers/create" {
             let name = query.strip_prefix("name=").unwrap().to_owned();
             let body: Value = serde_json::from_slice(&seen.body).unwrap();
+            if engine.running.contains_key(&name) {
+                return Reply::new(409);
+            }
+            engine.stopped.insert(name.clone());
             engine
                 .running
                 .insert(name, body["Image"].as_str().unwrap().to_owned());
@@ -629,4 +698,151 @@ fn a_gateway_setting_is_checked_applied_and_undone_if_unhealthy() {
     let env = created[0]["Env"].to_string();
     assert!(env.contains("A=1") && env.contains("broker.lan"), "{env}");
     assert!(setup.image("thermoctl").ends_with(&digest('a')));
+}
+
+// Card 903DF6BF: a failed or interrupted swap must not leave thermoctl stopped.
+
+fn image_of(letter: char) -> String {
+    format!("{}@{}", repo("thermoctl"), digest(letter))
+}
+
+impl Setup {
+    fn assert_runs(&self, letter: char) {
+        let engine = self.engine.lock().unwrap();
+        assert_eq!(engine.running.get("thermoctl"), Some(&image_of(letter)));
+        assert!(
+            !engine.stopped.contains("thermoctl"),
+            "thermoctl is stopped"
+        );
+        assert!(!engine.running.contains_key("thermoctl-previous"));
+    }
+
+    /// What a power cut leaves behind: the record and whatever the engine holds.
+    fn cut(&self, containers: &[(&str, char)], new: char) {
+        let mut engine = self.engine.lock().unwrap();
+        engine.running.remove("thermoctl");
+        for (name, letter) in containers {
+            engine.running.insert((*name).into(), image_of(*letter));
+            engine.stopped.insert((*name).into());
+        }
+        let swap = state::PendingSwap {
+            service: "thermoctl".into(),
+            previous_digest: digest('a'),
+            new_digest: digest(new),
+            since: 0.0,
+        };
+        state::save_pending_swap(&self.reconciler.pending_swap_path, Some(&swap)).unwrap();
+    }
+}
+
+#[test]
+fn a_swap_that_fails_keeps_the_old_container_running() {
+    for broken in ["/containers/create", "/rename?name=thermoctl-previous"] {
+        let mut setup = setup();
+        setup.engine.lock().unwrap().broken = Some(broken);
+        setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+        assert_eq!(setup.attempt()["successful"], false, "{broken}");
+        setup.assert_runs('a');
+        assert!(!setup.reconciler.pending_swap_path.exists(), "{broken}");
+    }
+}
+
+#[test]
+fn the_started_update_is_on_disk_before_the_container_is_touched() {
+    let mut setup = setup();
+    setup.engine.lock().unwrap().broken = Some("/thermoctl/stop");
+    let path = setup.reconciler.pending_swap_path.clone();
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    setup.engine.lock().unwrap().record_at_stop = Some(path);
+    setup.attempt();
+    assert_eq!(setup.engine.lock().unwrap().record_seen, Some(true));
+}
+
+#[test]
+fn a_power_cut_mid_swap_is_settled_after_the_restart() {
+    // Removed or renamed away, nothing under the name yet.
+    let mut setup = setup();
+    setup.hold(&desired(1, false, &[]));
+    setup.cut(&[("thermoctl-previous", 'a')], 'b');
+    assert_eq!(setup.attempt()["successful"], false);
+    setup.assert_runs('a');
+    assert!(!setup.reconciler.pending_swap_path.exists());
+
+    // Stopped, not yet renamed.
+    setup.cut(&[("thermoctl", 'a')], 'b');
+    setup.hold(&desired(2, false, &[]));
+    setup.attempt();
+    setup.assert_runs('a');
+    assert!(!setup.reconciler.pending_swap_path.exists());
+
+    // Created, not yet started.
+    setup.cut(&[("thermoctl", 'b'), ("thermoctl-previous", 'a')], 'b');
+    setup.hold(&desired(3, false, &[]));
+    assert_eq!(setup.attempt()["successful"], true);
+    setup.assert_runs('b');
+    assert!(!setup.reconciler.pending_swap_path.exists());
+}
+
+#[test]
+fn a_failed_rollback_is_retried() {
+    let mut setup = setup();
+    {
+        let mut engine = setup.engine.lock().unwrap();
+        engine.healthy = false;
+        engine.irremovable = Some(image_of('b'));
+    }
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    let report = setup.attempt();
+    assert!(
+        report["reason"]
+            .as_str()
+            .unwrap()
+            .contains("manual intervention required"),
+        "{report}"
+    );
+    assert!(setup.reconciler.pending_swap_path.exists());
+
+    setup.engine.lock().unwrap().irremovable = None;
+    setup.reconciler.attempt().unwrap();
+    setup.assert_runs('a');
+    assert!(!setup.reconciler.pending_swap_path.exists());
+}
+
+const PREVIOUS_STATE: &str = "/containers/thermoctl-previous/json";
+
+#[test]
+fn an_unanswered_question_never_costs_the_only_container() {
+    let mut setup = setup();
+    {
+        let mut engine = setup.engine.lock().unwrap();
+        engine.broken = Some("/rename?name=thermoctl-previous");
+        engine.unreadable = Some(PREVIOUS_STATE);
+    }
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    assert_eq!(setup.attempt()["successful"], false);
+    assert_eq!(setup.image("thermoctl"), image_of('a'));
+}
+
+#[test]
+fn an_unreadable_kept_container_is_not_a_successful_rollback() {
+    let mut setup = setup();
+    {
+        let mut engine = setup.engine.lock().unwrap();
+        engine.healthy = false;
+        engine.unreadable = Some(PREVIOUS_STATE);
+    }
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    let report = setup.attempt();
+    assert!(
+        report["reason"]
+            .as_str()
+            .unwrap()
+            .contains("manual intervention required"),
+        "{report}"
+    );
+    assert!(setup.reconciler.pending_swap_path.exists());
+
+    setup.engine.lock().unwrap().unreadable = None;
+    setup.reconciler.attempt().unwrap();
+    setup.assert_runs('a');
 }

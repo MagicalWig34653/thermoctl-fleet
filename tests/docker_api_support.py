@@ -230,6 +230,12 @@ class FakeDockerAPI:
             query = dict(_parse_query_string(scope.get("query_string", b"")))
             name = query.get("name", "")
             body = await _read_body(receive)
+            if "create" in self.force_status:
+                await _send(send, self.force_status["create"], b'{"message": "forced"}')
+                return
+            if name in self.inspect:
+                await _send(send, 409, json.dumps({"message": "name in use"}).encode())
+                return
             request = json.loads(body) if body else {}
             host_config = request.pop("HostConfig", {})
             image_ref = request.get("Image")
@@ -284,6 +290,27 @@ class FakeDockerAPI:
                 await _send(send, 304, b"")
                 return
             state["Running"] = True
+            await _send(send, 204, b"")
+            return
+
+        if (
+            method == "POST"
+            and len(parts) == 3
+            and parts[0] == "containers"
+            and parts[2] == "rename"
+        ):
+            name = parts[1]
+            new_name = dict(_parse_query_string(scope.get("query_string", b""))).get("name", "")
+            if "rename" in self.force_status:
+                await _send(send, self.force_status["rename"], b'{"message": "forced"}')
+                return
+            if name not in self.inspect:
+                await _send(send, 404, json.dumps({"message": "no such container"}).encode())
+                return
+            if new_name in self.inspect:
+                await _send(send, 409, json.dumps({"message": "name in use"}).encode())
+                return
+            self.inspect[new_name] = self.inspect.pop(name)
             await _send(send, 204, b"")
             return
 
