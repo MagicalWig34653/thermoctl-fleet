@@ -1082,3 +1082,10 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
   nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
 - Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
+
+## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
+- Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.
+  Der Vermerk über den Wechsel wird vor dem ersten Eingriff geschrieben und erst nach Erfolg oder geglücktem
+  Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
+- Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
+  hätte eine manipulierbare Vorlage für neue Container geschaffen.

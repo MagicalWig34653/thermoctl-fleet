@@ -1,11 +1,12 @@
 # Status
 
-## 2026-12-24: Rote CI ohne Fehler im Code (Karte 61BD161D)
+## 2026-12-24: Gescheiterter Wechsel legt thermoctl nicht mehr still (Karte 903DF6BF)
 
-Behoben, je mit nachgestellter CI-Meldung: Token-Rotation und Registrierung (Test bestätigte vor Ende der Anmeldung),
-eMMC-Ablauf und Fußzeile im Flash-Werkzeug (Widgets noch nicht aufgebaut), Wartungstest (Messwert „19.46“ stand
-zufällig in einem Zeitstempel), Zigbee-Netzkarte (Zeitgrenze durch Zählen der Funktionsaufrufe ersetzt) und
-`swarm-deploy.sh`/`admin.sh` („update out of sequence“ wird bis zu fünfmal wiederholt). Kein Deploy.
+Python- und Rust-Agent: Der alte Container wird beim Wechsel nur gestoppt und zu `<name>-previous` umbenannt, gelöscht
+erst, wenn der neue gesund ist. Der angefangene Wechsel steht vorher auf Platte (auch bei der Gateway-Konfiguration),
+ein gescheitertes Zurückschalten wird beim nächsten Durchlauf wiederholt. `thermoctl-start` setzt beim Booten einen
+unbestätigten Wechsel zurück. Offen: nicht gegen eine echte Docker-Engine und keinen echten Stromausfall geprüft;
+Basisstationen mit älterem Abbild haben das Startskript noch nicht. Kein Deploy.
 
 ## 2026-12-24: Eine Längenprüfung, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
 
@@ -17,6 +18,13 @@ unverändert. Kein Deploy.
 
 Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
 Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
+
+## 2026-12-24: Rote CI ohne Fehler im Code (Karte 61BD161D)
+
+Behoben, je mit nachgestellter CI-Meldung: Token-Rotation und Registrierung (Test bestätigte vor Ende der Anmeldung),
+eMMC-Ablauf und Fußzeile im Flash-Werkzeug (Widgets noch nicht aufgebaut), Wartungstest (Messwert „19.46“ stand
+zufällig in einem Zeitstempel), Zigbee-Netzkarte (Zeitgrenze durch Zählen der Funktionsaufrufe ersetzt) und
+`swarm-deploy.sh`/`admin.sh` („update out of sequence“ wird bis zu fünfmal wiederholt). Kein Deploy.
 
 ## 2026-12-24: Alarm-Mail verlinkt die Wohnung (Karte 2A6670BB)
 
@@ -1720,7 +1728,7 @@ Drift is re-applied by `_DesiredStateReconciler`. Step 4 (done): section in the
 desired-state form and confirmation page (light/dark checked), no password input.
 Step 5 (done): `docs/BETRIEB.md`, `image/common/README.md`.
 **Known limits:** the effect starts only with the container restart; an agent
-restart mid health-wait is not persisted (next check re-compares, idempotent);
+restart mid health-wait is picked up from the pending-swap record (card 903DF6BF);
 the thermoctl side (PR #12 of thermoctl) must be merged and its image used before
 the variables do anything. `CommandType` unchanged, watchdog untouched.
 
