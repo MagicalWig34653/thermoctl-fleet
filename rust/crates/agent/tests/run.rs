@@ -6,10 +6,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::TempDir;
+use common::maintenance::{plain_http, signed_request};
 use common::tls::{Authority, Reply, Seen, Server};
+use ed25519_dalek::SigningKey;
 use fleet_agent::cli::{self, Invocation};
 use fleet_agent::http::Trust;
 use fleet_agent::run::{self, RunError, Settings};
+use fleet_protocol::maintenance::encode_signature;
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
 
 const TOKEN: &str = "agent_flat-1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
@@ -204,4 +209,110 @@ fn only_a_refusal_of_the_rotation_starts_a_backoff() {
     let error = run::run(&settings).unwrap_err();
     assert!(matches!(error, RunError::Failed(_)), "{error:?}");
     assert!(!settings.data_dir.join("reauth_backoff").exists());
+}
+
+#[test]
+fn a_maintenance_request_is_answered_and_refused_without_a_local_key() {
+    let directory = TempDir::new();
+    let (server, mut settings) = fleet(&directory, |seen| match seen.target.as_str() {
+        "/v1/commands" => sse(concat!(
+            "event: maintenance\n",
+            r#"data: {"request_id":"0123456789abcdef0123456789abcdef","expires_at":"2099-01-01T00:00:00Z","tool":null,"grant":null,"lines":null,"revoke_grant_id":"fedcba9876543210fedcba9876543210","command":null,"output":null}"#,
+            "\n\n",
+            "event: command\nid: 1\n",
+            r#"data: {"id":"r1","command":"agent_restart","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#,
+            "\n\n"
+        )),
+        "/v1/commands/r1/result" | "/v1/maintenance/results" => Reply::new(204),
+        _ => Reply::new(503),
+    });
+    settings.maintenance_public_key_path = directory.path().join("no-key");
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    run::run(&settings).unwrap();
+    let sent = server
+        .seen()
+        .into_iter()
+        .find(|seen| seen.target == "/v1/maintenance/results")
+        .unwrap();
+    let body = String::from_utf8_lossy(&sent.body).into_owned();
+    assert!(body.contains("\"rejection\":\"not_configured\""), "{body}");
+}
+
+#[test]
+fn maintenance_tools_use_the_settings_of_this_run() {
+    let key = SigningKey::from_bytes(&[11; 32]);
+    let at = |minutes| {
+        (Timestamp::now() + SignedDuration::from_mins(minutes))
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+    };
+    let (from, until) = (at(-1), at(10));
+    let events: String = [
+        ("control_probe", "fix", json!({"output": 7})),
+        ("connectivity_check", "check", json!({})),
+    ]
+    .into_iter()
+    .map(|(tool, class, extra)| {
+        let request = signed_request(&key, tool, class, [&from, &until], &until, extra);
+        format!(
+            "event: maintenance\ndata: {}\n\n",
+            serde_json::to_string(&request).unwrap()
+        )
+    })
+    .collect();
+    let channel = format!(
+        "{events}event: command\nid: 1\ndata: {}\n\n",
+        r#"{"id":"r1","command":"agent_restart","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#
+    );
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (server, mut settings) = fleet(&directory, move |seen| match seen.target.as_str() {
+        "/v1/commands" => sse(&channel),
+        "/v1/commands/r1/result" | "/v1/maintenance/results" => Reply::new(204),
+        _ => Reply::new(503),
+    });
+    let (url, thermoctl) =
+        plain_http(|_| r#"{"accepted":true,"rejection":null,"ends_at":"2099-01-01T00:00:00Z"}"#);
+    std::fs::write(
+        root.join("key"),
+        encode_signature(&key.verifying_key().to_bytes()),
+    )
+    .unwrap();
+    std::fs::write(root.join("probe-token"), "configured-token\n").unwrap();
+    std::fs::write(settings.data_dir.join("thermoctl_token"), "default-token\n").unwrap();
+    settings.maintenance_public_key_path = root.join("key");
+    settings.thermoctl_url = url;
+    settings.thermoctl_token_file = Some(root.join("probe-token"));
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    run::run(&settings).unwrap();
+
+    let results: Vec<Value> = server
+        .seen()
+        .iter()
+        .filter(|seen| seen.target == "/v1/maintenance/results")
+        .map(|seen| serde_json::from_slice(&seen.body).unwrap())
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["output"]["accepted"], true, "{}", results[0]);
+    // The heartbeat talks to the same thermoctl.
+    let probe = thermoctl
+        .try_iter()
+        .find(|sent| sent.starts_with("POST /api/v1/control-probe "))
+        .expect("the probe did not reach the configured address");
+    assert!(
+        probe
+            .to_lowercase()
+            .contains("authorization: bearer configured-token\r\n"),
+        "{probe}"
+    );
+    // The test authority is trusted through the settings only.
+    let checks = results[1]["output"]["checks"].as_array().unwrap();
+    assert!(
+        checks.len() == 3 && checks.iter().all(|check| check["ok"] == true),
+        "{}",
+        results[1]
+    );
+    assert!(settings.data_dir.join("maintenance_state.json").is_file());
 }

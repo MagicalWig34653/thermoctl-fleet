@@ -52,6 +52,10 @@ fn options_and_defaults_match_python() {
                     &settings.restore_mover_status_path,
                     "restore_mover_status_file",
                 );
+                same(
+                    &settings.maintenance_public_key_path,
+                    "maintenance_public_key",
+                );
                 assert_eq!(
                     settings.apartment_id.as_deref(),
                     parsed["apartment_id"].as_str()
