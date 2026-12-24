@@ -915,9 +915,12 @@ fn elapsed_ms(start: Instant) -> u64 {
 pub fn run_shell(socket: &Path, command: &str, timeout_s: u64) -> std::io::Result<ShellOutput> {
     let start = Instant::now();
     let deadline = start + Duration::from_secs(timeout_s) + SHELL_GRACE;
-    let mut connection = UnixStream::connect(socket)?;
-    connection.set_write_timeout(Some(SHELL_GRACE))?;
-    connection.write_all(format!("{timeout_s}\n{command}\n").as_bytes())?;
+    let mut connection = connect_within(socket, SHELL_GRACE)?;
+    write_within(
+        &mut connection,
+        format!("{timeout_s}\n{command}\n").as_bytes(),
+        SHELL_GRACE,
+    )?;
     connection.shutdown(Shutdown::Write)?;
     let longest = MAX_SHELL_OUTPUT_BYTES + SHELL_TRAILER.len() + "255\n".len();
     let mut received = Vec::new();
@@ -972,6 +975,44 @@ pub fn run_shell(socket: &Path, command: &str, timeout_s: u64) -> std::io::Resul
         duration_ms,
         output: String::from_utf8_lossy(body).replace('\0', ""),
     })
+}
+
+/// `connect` has no timeout of its own and waits while the runner's queue is
+/// full: abandon its thread. Nothing is ever written on a late connection.
+fn connect_within(socket: &Path, limit: Duration) -> std::io::Result<UnixStream> {
+    let (sender, receiver) = mpsc::channel();
+    let path = socket.to_owned();
+    thread::Builder::new().spawn(move || {
+        // The receiver may have given up.
+        let _ = sender.send(UnixStream::connect(path));
+    })?;
+    receiver
+        .recv_timeout(limit)
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::TimedOut))?
+}
+
+/// `write_all` under one limit for all of it, as Python's `sendall` has it; the
+/// socket's own timeout starts again with every partial write.
+fn write_within(
+    connection: &mut UnixStream,
+    mut data: &[u8],
+    limit: Duration,
+) -> std::io::Result<()> {
+    let deadline = Instant::now() + limit;
+    while !data.is_empty() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        connection.set_write_timeout(Some(remaining))?;
+        match connection.write(data) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(count) => data = data.get(count..).unwrap_or_default(),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// Where the trailer starts and the exit code it names.

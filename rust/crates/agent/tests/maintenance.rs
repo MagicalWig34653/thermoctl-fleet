@@ -3,21 +3,23 @@
 
 mod common;
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use common::TempDir;
 use common::docker::{FakeDocker, frames};
+use common::maintenance::plain_http;
 use common::tls::{Authority, Reply, Server};
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::SigningKey;
 use fleet_agent::control_probe::ProbeClient;
 use fleet_agent::http::Trust;
 use fleet_agent::maintenance::{self, Executor, Sources};
-use fleet_protocol::maintenance::{MaintenanceRequest, encode_signature, grant_signing_message};
+use fleet_protocol::maintenance::MaintenanceRequest;
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -225,7 +227,7 @@ fn the_exit_code_counts_only_at_the_end_of_a_closed_stream() {
         let served = runner(&socket, move |mut connection| {
             connection.write_all(answer).unwrap();
             if stay_open {
-                thread::sleep(std::time::Duration::from_secs(7));
+                thread::sleep(Duration::from_secs(7));
             }
         });
         let output = maintenance::run_shell(&socket, "uname -a", 1).unwrap();
@@ -258,72 +260,15 @@ fn a_flood_of_output_is_cut_off() {
     assert_eq!(output.output.len(), 32 * 1024);
 }
 
-/// thermoctl on this device speaks plain HTTP. Hands over each request.
-fn plain_http(
-    answer: impl Fn(&str) -> &'static str + Send + 'static,
-) -> (String, mpsc::Receiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        for connection in listener.incoming() {
-            let mut reader = BufReader::new(connection.unwrap());
-            let mut request = String::new();
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap() == 0 {
-                    break;
-                }
-                if let Some((name, value)) = line.split_once(':')
-                    && name.eq_ignore_ascii_case("content-length")
-                {
-                    length = value.trim().parse().unwrap();
-                }
-                request.push_str(&line);
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            request.push_str(std::str::from_utf8(&body).unwrap());
-            let reply = answer(&request);
-            sender.send(request).unwrap();
-            write!(
-                reader.get_mut(),
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                 Content-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
-            )
-            .unwrap();
-        }
-    });
-    (url, receiver)
-}
-
 fn signed_request(key: &SigningKey, tool: &str, class: &str, extra: Value) -> MaintenanceRequest {
-    let payload = json!({
-        "grant_id": "a".repeat(32), "apartment_id": "flat-1", "classes": [class],
-        "person": "technician", "reason": "test",
-        "not_before": "2026-12-23T12:00:00Z", "expires_at": "2026-12-23T12:30:00Z",
-    })
-    .to_string();
-    let signature = key.sign(&grant_signing_message(&payload));
-    let mut request = json!({
-        "request_id": uuid(tool), "expires_at": "2026-12-23T12:20:00Z", "tool": tool,
-        "grant": {"payload": payload, "signature": encode_signature(&signature.to_bytes())},
-        "revoke_grant_id": null, "lines": null, "command": null, "output": null,
-    });
-    for (name, value) in extra.as_object().unwrap() {
-        request[name] = value.clone();
-    }
-    serde_json::from_value(request).unwrap()
-}
-
-fn uuid(seed: &str) -> String {
-    let number: u64 = seed.bytes().map(u64::from).sum::<u64>() + seed.len() as u64 * 1000;
-    format!("{number:032x}")
+    common::maintenance::signed_request(
+        key,
+        tool,
+        class,
+        ["2026-12-23T12:00:00Z", "2026-12-23T12:30:00Z"],
+        "2026-12-23T12:20:00Z",
+        extra,
+    )
 }
 
 #[test]
@@ -539,4 +484,134 @@ fn a_token_file_with_more_than_one_word_sends_nothing() {
         assert_eq!(answer(&mut executor, &request)["rejection"], "tool_failed");
     }
     assert!(thermoctl.try_recv().is_err(), "thermoctl was contacted");
+}
+
+#[test]
+fn the_state_file_is_readable_by_its_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let request = signed_request(&key, "self_test", "check", json!({}));
+    assert_eq!(answer(&mut executor, &request)["ok"], true);
+    let state = std::fs::metadata(root.join("state/maintenance_state.json")).unwrap();
+    assert_eq!(state.permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn a_stop_code_is_a_timeout_only_once_the_time_is_up() {
+    let directory = TempDir::new();
+    let run = |name: &str, code: u8, delay: Duration| {
+        let socket = directory.path().join(name);
+        let served = runner(&socket, move |mut connection| {
+            thread::sleep(delay);
+            writeln!(connection, "\0thermoctl-shell-exit={code}").unwrap();
+        });
+        let output = maintenance::run_shell(&socket, "exit", 1).unwrap();
+        served.join().unwrap();
+        assert_eq!(output.exit_code, Some(code));
+        output.timed_out
+    };
+    for code in [124, 137] {
+        // The command's own exit status.
+        assert!(!run(&format!("early-{code}"), code, Duration::ZERO));
+        assert!(run(
+            &format!("late-{code}"),
+            code,
+            Duration::from_millis(1100)
+        ));
+    }
+}
+
+#[test]
+fn the_last_fifty_answers_are_kept_and_no_more() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let requests: Vec<_> = (0..51)
+        .map(|number| {
+            let mut request = signed_request(&key, "self_test", "check", json!({}));
+            request.request_id = format!("{number:032x}");
+            request
+        })
+        .collect();
+    for request in &requests {
+        assert_eq!(answer(&mut executor, request)["ok"], true);
+    }
+    assert_eq!(answer(&mut executor, &requests[1])["ok"], true);
+    assert_eq!(
+        answer(&mut executor, &requests[0])["rejection"],
+        "duplicate"
+    );
+}
+
+/// Fails, instead of hanging, if `call` has not returned after seven seconds.
+fn within_seven_seconds<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = mpsc::channel();
+    let start = Instant::now();
+    thread::spawn(move || sender.send(call()));
+    let result = receiver
+        .recv_timeout(Duration::from_secs(7))
+        .expect("no time limit");
+    assert!(start.elapsed() >= Duration::from_secs(4), "gave up early");
+    result
+}
+
+#[test]
+fn a_probe_of_a_silent_thermoctl_is_given_up() {
+    let directory = TempDir::new();
+    std::fs::write(directory.path().join("token"), "token").unwrap();
+    // Connections are accepted by the kernel; nothing ever answers.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let probe = ProbeClient {
+        base_url: format!("http://{}", listener.local_addr().unwrap()),
+        token_file: directory.path().join("token"),
+    };
+    assert!(within_seven_seconds(move || probe.status().is_err()));
+}
+
+#[test]
+fn a_tls_handshake_without_an_answer_is_given_up() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut sources = sources_in(root);
+    sources.fleet_host = Some("127.0.0.1".into());
+    sources.fleet_port = listener.local_addr().unwrap().port();
+    sources.trust = Trust::Only(Authority::new().pem);
+    let (key, mut executor) = at_ten_past(root, sources);
+    let request = signed_request(&key, "connectivity_check", "check", json!({}));
+    let result = within_seven_seconds(move || answer(&mut executor, &request));
+    assert_eq!(result["output"]["checks"][2]["name"], "fleet_tls");
+    assert_eq!(result["output"]["checks"][2]["error"], "tls", "{result}");
+}
+
+#[test]
+fn a_runner_that_reads_nothing_is_given_up() {
+    let directory = TempDir::new();
+    let socket = directory.path().join("s");
+    let listener = UnixListener::bind(&socket).unwrap();
+    // Far more than the socket buffers, so that the write has to wait.
+    let command = "x".repeat(8 * 1024 * 1024);
+    let failed =
+        within_seven_seconds(move || maintenance::run_shell(&socket, &command, 1).is_err());
+    assert!(failed);
+    drop(listener);
+}
+
+/// macOS refuses at once when the queue is full; only Linux lets `connect` wait.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_runner_that_accepts_no_connection_is_given_up() {
+    let directory = TempDir::new();
+    let socket = directory.path().join("s");
+    let listener = UnixListener::bind(&socket).unwrap();
+    rustix::net::listen(&listener, 0).unwrap();
+    let _queued = UnixStream::connect(&socket).unwrap();
+    let kind = within_seven_seconds(move || {
+        maintenance::run_shell(&socket, "true", 1)
+            .unwrap_err()
+            .kind()
+    });
+    assert_eq!(kind, std::io::ErrorKind::TimedOut);
 }

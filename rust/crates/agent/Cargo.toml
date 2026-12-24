@@ -30,6 +30,8 @@ tokio.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
+# `listen`, to fill the queue of a runner socket.
+rustix = { workspace = true, features = ["net"] }
 tokio-rustls.workspace = true
 
 [lints]
