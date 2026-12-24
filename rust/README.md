@@ -48,6 +48,11 @@ deeper than 128, an out-of-range number in an unknown field and `-0` as a size a
 
 ## Fleet server (`crates/server`)
 
+**Not ported: the maintenance requests.** An agent connected to the Rust server loses
+`/v1/maintenance/requests`, `/v1/maintenance/results` and `event: maintenance` on the command
+stream. They must be ported, as their own series with their own security review, before any
+switch-over.
+
 It runs on the schema the Alembic migrations create, creates and migrates nothing, and refuses
 to start on a revision it does not know (`SCHEMA_REVISION` in `src/db/mod.rs`). The environment
 variables are the Python service's. A new migration needs, in this crate:
@@ -61,11 +66,12 @@ Comparison with the Python server, from the repository root:
     FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
         python -m pytest --no-cov rust/crates/server/tests/parity
 
-The existing Python HTTP tests can also be answered by the Rust server, run by hand (not in CI):
+Existing Python HTTP tests, answered by the Rust server (also a CI job):
 
     FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
-        PYTHONPATH=$PWD/rust/crates/server/tests/parity \
-        python -m pytest -p forward --no-cov tests/test_fleet.py
+        python rust/crates/server/tests/parity/forwarded.py -n 4
 
-Tests that patch Python internals or send headers httpx refuses fail there.
+`tests/parity/forwarded.py` lists the files that run and, with the reason for each, the tests
+that cannot pass in this setup. Those are strict expected failures: one that starts passing
+turns the run red, as a new failure does. `test_fleet_maintenance.py` is left out, see above.
 `FLEET_TEST_DATABASE_URL` selects MariaDB or PostgreSQL for both kinds of test.
