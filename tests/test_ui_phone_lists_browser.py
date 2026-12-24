@@ -68,6 +68,8 @@ def test_every_card_of_a_list_has_the_same_layout_on_a_phone(
         "rollouts": "/ui/rollouts",
         "apartments": "/ui/apartments",
         "maintenance": "/ui/maintenance",
+        "signal": "/ui/funk",
+        "overview-list": "/ui/?ansicht=liste",
     }
     with sync_playwright() as playwright:
         page = _phone(playwright, scheme, instance)
@@ -100,3 +102,14 @@ def test_users_and_roles_name_their_values_on_a_phone(
             assert cards
             for card in cards:
                 assert card["labels"] == [f'"{name}: "' for name in names]
+
+
+def test_rollout_cards_name_the_position_on_a_phone(instance: Instance) -> None:  # noqa: F811
+    rollout_id = instance.storage.list_rollouts()[0].id
+    with sync_playwright() as playwright:
+        page = _phone(playwright, "light", instance)
+        page.goto(f"{instance.url}/ui/rollouts/{rollout_id}")
+        (cards,) = page.evaluate(_CARDS)
+        assert cards
+        for card in cards:
+            assert card["labels"][0] == '"Position: "'

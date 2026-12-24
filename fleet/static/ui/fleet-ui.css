@@ -796,12 +796,12 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
 .rollout-table{overflow:visible}
 .rollout-table table{min-width:0}
-.rollout-table tbody tr{display:block}
+.rollout-table tbody tr,.rollout-table tbody tr:last-child{display:block}
 .rollout-table tbody td{padding:3px 0}
 .rollout-table tbody td:first-child{font-weight:600}
-.rollout-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.rollout-table tbody td::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
 .rollout-list-apartments tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
-.external-table tbody tr{display:block}
+.external-table tbody tr,.external-table tbody tr:last-child{display:block}
 .external-table tbody td{padding:3px 0}
 .external-table tbody td:first-child{font-weight:600}
 .external-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
@@ -913,7 +913,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .shell-command{display:inline-block;min-width:16ch;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
 /* Results and exit codes in words are longer than the old raw values: they wrap
    instead of pushing the table past its card (acceptance 068303EB, round 2). */
-.labeled-cards table{white-space:normal}
+.labeled-cards:not(.short-values) table{white-space:normal}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}

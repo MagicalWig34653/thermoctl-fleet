@@ -14,12 +14,12 @@
 
 <section class="panel" aria-labelledby="users-heading">
     <h2 id="users-heading">Konten</h2>
-    <div class="table-wrap"><table>
+    <div class="table-wrap labeled-cards short-values"><table>
         <thead><tr><th>Benutzername</th><th>Rolle</th><th>Status</th><th>Aktionen</th></tr></thead>
         <tbody>
         {% for user in users %}
         <tr>
-            <td><strong>{{ user.username }}</strong>{% if user.is_self %} <span class="badge gray">Das sind Sie</span>{% endif %}</td>
+            <td data-label="Benutzername"><strong>{{ user.username }}</strong>{% if user.is_self %} <span class="badge gray">Das sind Sie</span>{% endif %}</td>
             <td data-label="Rolle">
                 {% if user.is_self %}{{ user.role_name }}{% else %}
                 <form class="ui-form" method="post" action="/ui/users/{{ user.id }}/role">
@@ -76,15 +76,15 @@
     </form>
     {% if invitations %}
     <h3>Offene Einladungen</h3>
-    <div class="table-wrap"><table>
+    <div class="table-wrap labeled-cards short-values"><table>
         <thead><tr><th>Benutzername</th><th>Rolle</th><th>Gültig bis</th><th></th></tr></thead>
         <tbody>
         {% for invitation in invitations %}
         <tr>
-            <td><strong>{{ invitation.username }}</strong></td>
+            <td data-label="Benutzername"><strong>{{ invitation.username }}</strong></td>
             <td data-label="Rolle">{{ invitation.role_name }}</td>
             <td data-label="Gültig bis">{{ invitation.expires_text }}</td>
-            <td>
+            <td data-label="Aktionen">
                 <form method="post" action="/ui/users/invitations/{{ invitation.id }}/revoke">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button class="button small" type="submit">Einladung zurückziehen</button>
@@ -102,12 +102,12 @@
 
 <section class="panel" aria-labelledby="roles-heading">
     <div class="section-head"><h2 id="roles-heading">Rollen</h2><a class="button primary" href="/ui/users/roles/new">{{ icons.icon("plus") }} Neue Rolle</a></div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap labeled-cards short-values"><table>
         <thead><tr><th>Rolle</th><th>Darf</th><th>Konten</th><th>Aktionen</th></tr></thead>
         <tbody>
         {% for role in roles %}
         <tr>
-            <td><strong>{{ role.name }}</strong></td>
+            <td data-label="Rolle"><strong>{{ role.name }}</strong></td>
             <td data-label="Darf" class="permissions-cell">{{ role.permissions | join(", ") }}</td>
             <td data-label="Konten">{{ role.members }}</td>
             <td data-label="Aktionen">
