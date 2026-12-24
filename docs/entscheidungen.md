@@ -15,6 +15,15 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   Zigbee2MQTT-Instanz.
 - Grund: `Form(...)` wertet ein leeres Feld als fehlend und antwortete mit rohem JSON.
 
+## 2026-12-24: Link aus der Alarm-Mail führt auch durch die Anmeldung zur Wohnung (Karte 2A6670BB)
+
+- Entscheidung: Wer ohne Sitzung eine Seite unter `/ui/apartments/…` öffnet, bekommt ein zehn Minuten gültiges Cookie
+  `fleet_ui_return_to` (nur `/ui/login`); nach der Anmeldung geht es dorthin statt zur Übersicht. Andere Ziele
+  werden nicht gemerkt und nicht angenommen.
+- Grund: Aus einem Webmail kommt das Sitzungs-Cookie (`SameSite=Strict`, bleibt so) nicht mit; der Link endete
+  sonst auf der Übersicht. Ein Cookie statt `?next=`, weil beide Anmeldeformulare und Fehlversuche es ohne
+  Änderung mittragen.
+
 ## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
 
 - Entscheidung: Die Antwort mit 400 öffnet das Formular, füllt es wieder und zeigt den Hinweis darin statt oben auf der

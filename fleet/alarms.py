@@ -62,6 +62,7 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from enum import StrEnum
 from typing import Literal, Protocol
+from urllib.parse import quote
 
 import httpx
 
@@ -531,6 +532,8 @@ class SmtpConfig:
     password: str | None = field(default=None, repr=False)
     tls_mode: SmtpTlsMode = SmtpTlsMode.STARTTLS
     timeout_s: float = 10.0
+    # The landlord's address of this service; without it mails carry no link.
+    public_url: str | None = None
 
 
 class SmtpNotifier:
@@ -564,6 +567,10 @@ class SmtpNotifier:
             lines.append(f"Beendet: {format_local_datetime(notification.cleared_at)}")
         if is_raise:
             lines += ["", next_step]
+        if self._config.public_url:
+            apartment = quote(notification.apartment_id, safe="")
+            base = self._config.public_url.rstrip("/")
+            lines += ["", f"Zur Wohnung: {base}/ui/apartments/{apartment}"]
         message = self._build_message(
             f"{event_text}: {headline} – {notification.place or notification.apartment_id}", {}
         )
@@ -635,6 +642,7 @@ class LogNotifier:
 
 # -- configuration from the environment ----------------------------------------
 
+PUBLIC_URL_ENV = "FLEET_PUBLIC_URL"
 WEBHOOK_URLS_ENV = "FLEET_ALERT_WEBHOOK_URLS"
 SMTP_HOST_ENV = "FLEET_ALERT_SMTP_HOST"
 SMTP_PORT_ENV = "FLEET_ALERT_SMTP_PORT"
@@ -718,6 +726,7 @@ def _parse_smtp_notifier(env: Mapping[str, str]) -> SmtpNotifier | None:
             user=env.get(SMTP_USER_ENV) or None,
             password=env.get(SMTP_PASSWORD_ENV) or None,
             tls_mode=tls_mode,
+            public_url=env.get(PUBLIC_URL_ENV) or None,
         )
     )
 
