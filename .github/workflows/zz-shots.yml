@@ -15,7 +15,7 @@ jobs:
         with: { python-version: "3.13" }
       - run: pip install -q -e ".[dev,fleet,agent,flash]" playwright && playwright install --with-deps chromium
       - run: |
-          W=$PWD/.shots; mkdir -p $W/before $W/after
+          W=$PWD/.shots; mkdir -p $W/before $W/after $W/shots
           git archive a8e2409^1 | tar -x -C $W/before; git archive a8e2409 | tar -x -C $W/after
           cp vmshots/*.py $W/
           python -B $W/vm_shots.py $W $PWD | tee $W/shots/counts.txt
