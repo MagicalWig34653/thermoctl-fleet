@@ -366,7 +366,10 @@ def test_rollout_pages_count_and_format_like_a_person(
 # Card 9D351332 adds the technical terms of the radio part, the access keys and the logs.
 # Upper-case "Log" only: the console menu entry „View logs“ is quoted by name.
 JARGON = r"[Bb]ridge|Brücke\b|Tokens?\b|[Gg]erätetokens?\b|\bLogs?\b"
-INTERNAL_WORDS = re.compile(rf"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC|{JARGON}")
+# Card B30C0C18: the box in the apartment is the "Basisstation", never the "Gateway".
+INTERNAL_WORDS = re.compile(
+    rf"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC|Gateway|{JARGON}"
+)
 # Command names are identifiers; templates use them as keys, so only texts are checked.
 COMMAND_NAMES = re.compile("|".join(command.value for command in CommandType))
 # Agent-facing API error details, served in English to programs, not rendered.
@@ -416,7 +419,7 @@ def test_no_ui_source_names_internal_parts() -> None:
         # The keys match what older agents send; they are never shown.
         if value not in _KNOWN_REASON_PREFIXES
         and (
-            re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC", value)
+            re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC|Gateway", value)
             or (path.name not in API_ONLY and " " in value and re.search(JARGON, value))
             or value == "Bridge-Fehler"
         )
@@ -769,3 +772,45 @@ def test_grant_kinds_say_what_they_allow_in_one_word_each(
         values = [_template_text(path)] if path.suffix == ".html" else _string_literals(path)
         hits = [v for v in values if re.search(banned, v)]
         assert not hits, f"{source}: {hits[:3]}"
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("/ui/apartments/w-lived/commands/fetch_logs/confirm", ""),
+        ("/ui/apartments/w-lived/tenant-change/confirm", ""),
+        ("/ui/apartments/w-lived/desired-state/confirm", ""),
+        ("/ui/inventory/apartments/w-lived/edit", ""),
+        ("/ui/inventory/devices/sn-1/state", ""),
+        ("/ui/rollouts/any/resume", ""),
+        ("/ui/rollouts/any/cancel", "  "),
+    ],
+)
+def test_empty_reason_past_the_browser_gives_a_german_page(
+    client: TestClient,
+    storage: Storage,
+    admin: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    path: str,
+    reason: str,
+) -> None:
+    """Card B30C0C18: the fields are `required`; whoever gets past that must not read JSON."""
+
+    monkeypatch.setenv("FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR", str(tmp_path))
+    _lived_in(storage, "w-lived", reachable=True)
+    _register(storage, "sn-1")
+    data = {
+        "csrf_token": _csrf(client, "/ui/rollouts/new"),
+        "reason": reason,
+        "label": "A",
+        "state": "occupied",
+        "heating_circuits": "1",
+        "target_state": "faulty",
+    }
+
+    response = client.post(path, data=data, headers={"accept": "text/html"})
+
+    assert response.status_code == 400, response.text
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Ein Grund ist erforderlich." in response.text
