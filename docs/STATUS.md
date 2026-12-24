@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
+
+Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
+Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noch nicht auf dem Board.
+
 ## 2026-12-24: Nach dem Anlegen steht eine Erfolgszeile (Karte 71A88215)
 
 Liegenschaft, Wohnung und Gerät anlegen sowie „Gerätezustand ändern“ melden auf der Folgeseite Erfolg, wie das Ändern.
