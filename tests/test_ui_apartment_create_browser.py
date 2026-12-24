@@ -30,6 +30,67 @@ def _shot(page: Page, name: str) -> None:
     page.set_viewport_size({"width": 1280, "height": 900})
 
 
+def _expect_line(page: Page, title: str | re.Pattern[str]) -> None:
+    """The success line is on the following page and visible without scrolling."""
+    line = page.locator(".notice.success")
+    expect(line.locator("strong")).to_have_text(title)
+    expect(line).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
+def test_creating_and_state_change_are_confirmed_on_screen(
+    instance: Instance, width: int, height: int
+) -> None:
+    """Card 71A88215, at desktop and phone size."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_context(viewport={"width": width, "height": height}).new_page()
+        page.set_default_timeout(20000)
+        _login(page, instance.url, instance.username, instance.password, instance.totp)
+
+        def seen(name: str) -> None:
+            output = os.environ.get("FLEET_CREATE_SCREENSHOTS")
+            if not output:
+                return
+            for scheme in ("light", "dark"):
+                page.emulate_media(color_scheme=scheme)
+                page.wait_for_timeout(700)  # colour transitions
+                page.screenshot(path=str(Path(output) / f"{name}-{scheme}-{width}.png"))
+            page.emulate_media(color_scheme="light")
+
+        page.goto(instance.url + "/ui/inventory?bereich=objekte")
+        page.locator("summary", has_text="Liegenschaft anlegen").click()
+        page.locator("#property_name").fill("Lindenhof 12")
+        page.locator("#property_address").fill("Lindenstr. 12, 30159 Hannover")
+        page.locator("#property_address").press("Enter")
+        _expect_line(page, "Liegenschaft „Lindenhof 12“ angelegt.")
+        seen("property")
+
+        page.locator("#apartment-create summary").click()
+        page.locator("#apartment_id").fill("linden-a01")
+        page.locator("#apartment_property_id").select_option(label="Lindenhof 12")
+        page.locator("#apartment_label").fill("EG links")
+        page.locator("#apartment_heating_circuits").fill("3")
+        page.locator("#apartment-create").get_by_role("button", name="Anlegen").click()
+        _expect_line(page, "Wohnung EG links (Lindenhof 12) angelegt.")
+        seen("apartment")
+
+        page.goto(instance.url + "/ui/inventory?bereich=basisstationen")
+        page.locator("#device_id").fill("sn-neu-1")
+        page.locator("#device_model").fill("Raspberry Pi 5")
+        page.get_by_role("button", name="Registrieren").click()
+        _expect_line(page, "Gerät sn-neu-1 registriert.")
+        seen("device")
+
+        row = page.locator(".inventory-device-row", has_text="sn-neu-1")
+        row.locator("select[name=target_state]").select_option("faulty")
+        row.locator("input[name=reason]").fill("Kein Strom")
+        row.get_by_role("button", name="Zustand ändern").click()
+        _expect_line(page, "Gerät sn-neu-1 steht jetzt auf „Defekt“.")
+        seen("state")
+        browser.close()
+
+
 def test_open_the_list_and_create_an_apartment(instance: Instance) -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -55,8 +116,8 @@ def test_open_the_list_and_create_an_apartment(instance: Instance) -> None:
 
         page.locator("#apartment_label").fill("Wohnung 99")
         form.get_by_role("button", name="Anlegen").click()
-        # The browser keeps the form action's fragment across the redirect.
-        expect(page).to_have_url(re.compile(r"/ui/inventory\?bereich=objekte(#apartment-create)?$"))
+        expect(page).to_have_url(re.compile(r"bereich=objekte&created=neu-01#top$"))
+        _expect_line(page, re.compile(r"^Wohnung 99 \(.+\) angelegt\.$"))
         _shot(page, "03-created")
 
         page.goto(instance.url + "/ui/apartments?q=neu-01")
