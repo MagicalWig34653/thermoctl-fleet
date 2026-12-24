@@ -5,6 +5,12 @@
 Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
 Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
 
+## 2026-12-24: Alarm-Mail verlinkt die Wohnung (Karte 2A6670BB)
+
+Mit gesetzter `FLEET_PUBLIC_URL` (Umgebung oder Einstellungen) tragen Alarm- und Entwarnungs-Mail „Zur Wohnung: …“;
+ohne Adresse bleibt die Mail wie bisher, der Webhook ist unverändert. Ohne Sitzung führt die Anmeldung zurück zur
+Wohnung. Offen: Der Rust-Server setzt den Link noch nicht (vor einer Umstellung nachziehen). Kein Deploy.
+
 ## 2026-12-24: Fleet-Seiten beim Koppeln klarer (Karte E66885D2, Abnahme)
 
 „Basisstation vorbereitet“ zeigt Adresse und Code zum Kopieren statt einer JSON-Datei. Ist die Heizungssteuerung bei einer
