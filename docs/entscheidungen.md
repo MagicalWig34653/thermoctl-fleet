@@ -1074,6 +1074,15 @@ als Aufgabe zählt, was nicht in der Liste steht.
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
 
+## 2026-12-24: Anlegen auch per MCP, derselbe Weg wie im Formular (Karte 310AB986)
+
+- Entscheidung: `create_property` und `create_apartment` liegen am bestehenden `/mcp/maintenance`, mit dem Recht
+  `inventory.manage`. Formular und MCP legen über dieselbe Funktion an (`ui_inventory.create_apartment`). Neue
+  Wohnungen sind immer „bewohnt“ und nie im Pilotbetrieb; beides lässt sich beim Anlegen nicht setzen.
+- Grund: Jede Funktion gibt es auch per MCP (Lino, 18.12.), ohne zweite Regeln.
+- Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch anlegen. Die gemeinsame
+  Prüfung lehnt jetzt auch im Formular mehr als 9999 Heizkreise und eine ID mit Zeilenumbruch ab.
+
 ## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
 - Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.
   Der Vermerk über den Wechsel wird vor dem ersten Eingriff geschrieben und erst nach Erfolg oder geglücktem
