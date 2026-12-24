@@ -55,7 +55,6 @@ from fleet.server_settings import (
 )
 from fleet.storage import (
     COMMAND_EXPIRY,
-    ApartmentIdUsed,
     DeviceExistsError,
     RolloutRefused,
     Storage,
@@ -108,7 +107,6 @@ from fleet.ui_format import display_timezone, format_local_datetime, format_temp
 from fleet.ui_house import status_tone
 from fleet.ui_inventory import (
     APARTMENT_STATE_LABELS,
-    DEFAULT_APARTMENT_STATE,
     DEVICE_LIFECYCLE_LABELS,
     MAX_DEVICE_ID_LENGTH,
     MAX_DEVICE_MODEL_LENGTH,
@@ -123,8 +121,8 @@ from fleet.ui_inventory import (
     build_inventory_view,
     build_replace_device_view,
     build_success_line,
+    create_apartment,
     length_error,
-    new_apartment_error,
     property_error,
     removal_blocker_texts,
 )
@@ -1185,7 +1183,7 @@ def create_apartment_submit(
             },
         )
 
-    error = new_apartment_error(
+    error = create_apartment(
         storage,
         id,
         property_id,
@@ -1195,26 +1193,6 @@ def create_apartment_submit(
         heating_circuits,
     )
     if error is not None:
-        return _rejected(error)
-
-    try:
-        storage.create_apartment(
-            id,
-            property_id=int(property_id),
-            label=label.strip(),
-            floor=floor.strip() or None,
-            orientation=orientation.strip() or None,
-            state=DEFAULT_APARTMENT_STATE,
-            heating_circuits=int(heating_circuits),
-            pilot_mode=False,
-        )
-    except ValueError as exc:
-        error = (
-            "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
-            "wählen Sie eine andere."
-            if isinstance(exc, ApartmentIdUsed)
-            else "Diese Wohnungs-ID gibt es schon. Wählen Sie eine andere."
-        )
         return _rejected(error)
 
     return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
