@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-24: Rust-Portierung, Wartungszugang auf der Serverseite (Stufe 4)
+
+`rust/crates/server`: Speicherung, Regeln für Freigaben und Zugangsschlüssel, die beiden Geräte-Routen und das
+Ereignis `maintenance`, der Signierdienst als eigenes Programm mit Client und die MCP-Werkzeuge als Funktionen.
+Verglichen mit dem Python-Server auf Kopien derselben Datenbank; der Python- und der Rust-Agent liefen mit einem
+nachgestellten Shell-Socket. Nicht eingebaut: die Seiten unter `/ui/maintenance` und die Route
+`POST /mcp/maintenance` (beide brauchen die Anmeldung), die MCP-Werkzeuge zur Einrichtung. Lokal nur SQLite
+gelaufen. Sicherheitsnotiz: `rust/crates/server/MAINTENANCE.md`. Python bleibt produktiv. Kein Deploy.
+
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
 
 `rust/crates/server`: Datenbankschicht auf dem Alembic-Schema (SQLite, MariaDB, PostgreSQL), Geräte-API,
