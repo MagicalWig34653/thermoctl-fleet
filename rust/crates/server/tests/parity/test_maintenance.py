@@ -304,8 +304,10 @@ class RustSide:
     kind = "rust"
 
     def __init__(
-        self, seed: Seed, url: str, signer_url: str | None, processes: Processes, directory: Path
+        self, seed: Seed, url: str, signer_url: str | None, processes: Processes, directory: Path,
+        wait: str | None = None,
     ) -> None:
+        wait = wait or WAIT
         self.seed = seed
         self.url = url
         port = harness.free_port()
@@ -314,8 +316,8 @@ class RustSide:
             "FLEET_DATABASE_URL": url,
             "FLEET_BACKUP_STORAGE_DIR": str(directory / "backups"),
             "FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR": str(directory / "bundles"),
-            "FLEET_MAINTENANCE_MCP_WAIT_S": WAIT,
-            "FLEET_MAINTENANCE_MCP_SHELL_WAIT_S": WAIT,
+            "FLEET_MAINTENANCE_MCP_WAIT_S": wait,
+            "FLEET_MAINTENANCE_MCP_SHELL_WAIT_S": wait,
         }
         if signer_url is not None:
             values["FLEET_MAINTENANCE_SIGNER_URL"] = signer_url
