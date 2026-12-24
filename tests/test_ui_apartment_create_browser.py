@@ -6,6 +6,7 @@ list, is told what is wrong with a new apartment, and creates it. Set
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,8 @@ def test_open_the_list_and_create_an_apartment(instance: Instance) -> None:
 
         page.locator("#apartment_label").fill("Wohnung 99")
         form.get_by_role("button", name="Anlegen").click()
-        expect(page).to_have_url(instance.url + "/ui/inventory?bereich=objekte")
+        # The browser keeps the form action's fragment across the redirect.
+        expect(page).to_have_url(re.compile(r"/ui/inventory\?bereich=objekte(#apartment-create)?$"))
         _shot(page, "03-created")
 
         page.goto(instance.url + "/ui/apartments?q=neu-01")
