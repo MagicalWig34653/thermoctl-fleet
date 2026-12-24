@@ -128,6 +128,9 @@ class Server:
         return [
             sys.executable, "-m", "uvicorn", "fleet.app:app",
             "--host", "127.0.0.1", "--port", str(self.port),
+            # Otherwise uvicorn itself believes X-Forwarded-For from 127.0.0.1;
+            # what is compared is the application's own trusted-proxy rule.
+            "--no-proxy-headers",
         ]
 
     def start(self) -> None:

@@ -13,15 +13,16 @@ import json
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pyrage
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from protocol import CommandType, DesiredState, verification_code_for
+from protocol import BackupKind, CommandType, DesiredState, verification_code_for
 from protocol.registration import encode_bytes
+from sqlalchemy import text
 from tests.conftest import set_apartment_token
 
 import harness
@@ -145,6 +146,14 @@ def seed(url: str) -> dict[str, Any]:
             CommandType.BACKUP_NOW, CommandType.REPORT_NOW,
         )
     }
+    # Another apartment's commands, which A must not be able to report on.
+    for name, kind, lines in (
+        ("other_logs", CommandType.FETCH_LOGS, 50), ("other_report", CommandType.REPORT_NOW, None),
+    ):
+        commands[name] = storage.create_command(
+            B, kind, lines=lines, ui_username="ui", now=now, reason="test"
+        ).id
+    expired_code = prepare_expired(storage)
     service = {"image": "x/y", "version": "1.0.0", "digest": "sha256:" + "a" * 64}
     storage.create_desired_state_revision(
         A,
@@ -158,8 +167,52 @@ def seed(url: str) -> dict[str, Any]:
     storage.engine.dispose()
     return {
         "commands": commands, "key_b": key, "old_token": old_token,
-        "code": prepare_new(url, "gateway-c"),
+        "code": prepare_new(url, "gateway-c"), "expired_code": expired_code,
     }
+
+
+def prepare_expired(storage: Any) -> str:
+    storage.register_device(
+        "gateway-d", model="rpi5", acquisition_date=date(2026, 1, 2),
+        image_version="1.0.0", watchdog_version="1.0.0",
+    )
+    return storage.prepare_device(
+        "gateway-d", ui_username="ui", confirmed_reset=True,
+        now=datetime.now(UTC) - timedelta(days=400),
+    )
+
+
+def change(statement: str) -> Action:
+    """The same direct edit of each server's database."""
+
+    def run(server: harness.Server) -> None:
+        storage = server.storage()
+        with storage.engine.begin() as connection:
+            assert connection.execute(text(statement)).rowcount == 1, statement
+        storage.engine.dispose()
+
+    return Action(run)
+
+
+LONG_AGO = "'2020-01-01 00:00:00.000000'"
+
+
+def other_backup(kind: BackupKind, content: bytes, name: str) -> Action:
+    """A backup of apartment B, newer than anything A has."""
+
+    def run(server: harness.Server) -> None:
+        path = f"{B}/{kind.value}/{name}.bin"
+        target = server.directory / "backups" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+        storage = server.storage()
+        server.values[name] = storage.create_backup_record(
+            B, kind, size_bytes=len(content), content_hash=sha(content), storage_path=path,
+            now=datetime.now(UTC),
+        ).backup_id
+        storage.engine.dispose()
+
+    return Action(run)
 
 
 def prepare_new(url: str, device: str) -> str:
@@ -244,6 +297,7 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
 
     event = {"schluessel": "sensor:bad", "schwere": "stoerung", "titel": "t", "text": "secret"}
     post("event", f"/v1/events/{A}", json=event)
+    post("event, wrong token", f"/v1/events/{A}", json=event, token="nonsense")
     post("event for another apartment", f"/v1/events/{B}", json=event)
     post("event, unknown apartment", "/v1/events/nowhere", json=event)
     post("event, bad severity", f"/v1/events/{A}", json={**event, "schwere": "x"},
@@ -266,6 +320,11 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
          headers={"Last-Event-ID": "2"})
 
     report = f"/v1/commands/{result['id']}/result"
+    post("result, another apartment's command",
+         f"/v1/commands/{commands['other_report']}/result",
+         json={**result, "id": commands["other_report"]})
+    post("logs, another apartment's command", f"/v1/commands/{commands['other_logs']}/logs",
+         json={**excerpt, "command_id": commands["other_logs"]})
     post("result, id mismatch", "/v1/commands/other/result", json=result)
     post("result, unknown command", "/v1/commands/other/result",
          json={**result, "id": "other"})
@@ -337,6 +396,28 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
         storage.engine.dispose()
 
     out.append(Action(pend))
+    out.append(change("UPDATE pending_restores SET device_id = 'gateway-b'"))
+    case("restore, bound to another device", "GET", "/v1/restore")
+    out.append(change("DELETE FROM pending_restores"))
+    out.append(Action(pend))
+    out.append(change(f"UPDATE pending_restores SET expires_at = {LONG_AGO}"))
+    case("restore, expired", "GET", "/v1/restore")
+    out.append(Action(pend))
+    out.append(other_backup(BackupKind.OPERATIONAL_DATA, OPERATIONAL, "foreign"))
+
+    def point_at_foreign(server: harness.Server) -> None:
+        storage = server.storage()
+        with storage.engine.begin() as connection:
+            connection.execute(
+                text("UPDATE pending_restores SET backup_id = :id"),
+                {"id": server.values["foreign"]},
+            )
+        storage.engine.dispose()
+
+    out.append(Action(point_at_foreign))
+    case("restore, another apartment's backup", "GET", "/v1/restore")
+    out.append(Action(pend))
+    out.append(other_backup(BackupKind.DEVICE_CONFIG, b'{"name": "other"}', "foreign_config"))
     case("restore", "GET", "/v1/restore")
     case("restore, second fetch", "GET", "/v1/restore")
     post("restore result", "/v1/restore/result", json={"success": True, "detail": "ok"},
@@ -351,6 +432,8 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
          json={**registration, "age_recipient": "age1zzz"})
     post("registration, unknown code", "/v1/registration", token=None,
          json={**registration, "registration_code": "UNKNOWN0"})
+    post("registration, expired code", "/v1/registration", token=None,
+         json={**registration, "registration_code": seeded["expired_code"]})
     post("registration", "/v1/registration", token=None,
          json={**registration, "age_recipient": OTHER_RECIPIENT},
          capture=remember("registration_id", "registration"))
@@ -386,6 +469,18 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
         return body
 
     as_json = {"Content-Type": "application/json"}
+    out.append(change(
+        f"UPDATE device_registrations SET token_nonce_expires_at = {LONG_AGO} "
+        "WHERE device_id = 'gateway-c'"
+    ))
+    post("token, expired nonce", token_path, token=None, headers=as_json,
+         content=token_body(key_c))
+    post("challenge again", challenge_path, token=None, capture=remember("nonce", "nonce"))
+    ended = "UPDATE assignments SET ended_at = {} WHERE device_id = 'gateway-c'"
+    out.append(change(ended.format(LONG_AGO)))
+    post("token, assignment ended", token_path, token=None, headers=as_json,
+         content=token_body(key_c))
+    out.append(change(ended.format("NULL")))
     post("token, wrong signature", token_path, token=None, headers=as_json,
          content=token_body(key_b))
     post("token", token_path, token=None, headers=as_json, content=token_body(key_c),
@@ -412,6 +507,13 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
 
         return body
 
+    out.append(change(
+        f"UPDATE apartments SET rotation_nonce_expires_at = {LONG_AGO} WHERE id = '{B}'"
+    ))
+    post("rotation, expired nonce", f"{rotation}/token", token=old, headers=as_json,
+         content=rotation_body("token-rotation"))
+    post("rotation challenge again", f"{rotation}/challenge", token=old,
+         capture=remember("nonce", "rotation"))
     post("rotation, wrong domain", f"{rotation}/token", token=old, headers=as_json,
          content=rotation_body("token"))
     post("rotation token", f"{rotation}/token", token=old, headers=as_json,
@@ -421,7 +523,9 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
          token=lambda s: s.values["token_b"])
 
     for attempt in range(12):
+        # An untrusted peer's header must not give every guess its own count.
         post(f"throttle {attempt}", "/v1/registration", token=None,
+             headers={"X-Forwarded-For": f"203.0.113.{attempt}"},
              json={**registration, "registration_code": f"GUESS{attempt:03}"})
     return out
 
@@ -435,6 +539,11 @@ EXPECTED = {
     "registration": 201, "challenge, pending": 202, "challenge": 200, "token": 200,
     "new token works": 204, "rotated token": 401, "rotation challenge": 200,
     "rotation token": 200, "rotated token works": 204, "throttle 11": 429,
+    "event, wrong token": 403, "result, another apartment's command": 404,
+    "logs, another apartment's command": 404, "restore, bound to another device": 204,
+    "restore, expired": 204, "restore, another apartment's backup": 204,
+    "registration, expired code": 400, "token, expired nonce": 404,
+    "token, assignment ended": 404, "rotation, expired nonce": 404,
 }
 
 

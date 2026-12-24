@@ -182,6 +182,19 @@ def seed(url: str, blob_roots: list[Path]) -> None:
             content_hash=hashlib.sha256(str(age).encode()).hexdigest(), storage_path=path,
             now=BASE - timedelta(days=age, hours=age % 3),
         )
+    # The same days as the device configuration: the two kinds are kept apart.
+    for age in range(0, 30):
+        path = f"good/{BackupKind.OPERATIONAL_DATA}/{age}.bin"
+        for root in blob_roots:
+            target = root / "backups" / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(str(age).encode())
+        storage.create_backup_record(
+            "good", BackupKind.OPERATIONAL_DATA, size_bytes=1, content_hash="2" * 64,
+            storage_path=path, now=BASE - timedelta(days=age, hours=2),
+        )
+    # Older than the fault retention and still open: it stays.
+    storage.raise_alarm("silent", "not_reporting", "high", BASE - timedelta(days=400))
     operational = storage.create_backup_record(
         "r1", BackupKind.OPERATIONAL_DATA, size_bytes=1, content_hash="1" * 64,
         storage_path="r1/operational_data/1.bin", now=BASE - timedelta(days=2),
@@ -317,5 +330,5 @@ def test_jobs_change_the_same_rows(
     }
     assert rows["rollouts"][0]["state"] == "stopped"
     assert [r["status"] for r in rows["rollout_apartments"]] == ["converged", "failed", "queued"]
-    assert len(listing(python_files)) < 92
+    assert len(listing(python_files)) < 122
     print(f"\ncompared {compared} rows, {len(received['/python'])} messages")
