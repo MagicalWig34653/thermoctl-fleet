@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-24: Ein Weg zu thermoctl im Python-Agenten (Karte 3816910E)
+
+- Entscheidung: `agent.thermoctl_reader.thermoctl_client` liest die Token-Datei und baut den Client; Heartbeat und
+  Stellprobe nutzen nur ihn. Wächter: `tests/test_doppelwege.py`.
+- Grund: Zwei Kopien von Zugangsdaten-Code können auseinanderlaufen.
+
 ## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
 
 - Entscheidung: Die Antwort mit 400 öffnet das Formular, füllt es wieder und zeigt den Hinweis darin statt oben auf der

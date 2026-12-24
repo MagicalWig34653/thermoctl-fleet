@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-24: Ein Weg zu thermoctl im Agenten (Karte 3816910E)
+
+Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
+Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
+
 ## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
 
 CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
