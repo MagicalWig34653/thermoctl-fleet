@@ -8,7 +8,7 @@ One owner per folder:
 | --- | --- | --- |
 | `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
 | `crates/server` | device side | Fleet server: database layer, device API, background jobs. Login, web interface, external API, MCP and remote access are not ported. |
-| `crates/agent` | planned | Host agent. |
+| `crates/agent` | ported, not shipped | Gateway agent. Remote access (maintenance shell) is reviewed on its own. |
 | `crates/watchdog` | ported | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
 | `crates/leds` | ported | Status LEDs. No dependency. |
 | `crates/restore-mover` | ported | Restore mover. `rustix` for `openat` on held directory descriptors. |
@@ -39,6 +39,21 @@ file-changing system call of the restore mover (x86_64 Linux, needs Go; not part
 
 The restore mover reads the manifest more strictly than Go: a lone surrogate escape, nesting
 deeper than 128, an out-of-range number in an unknown field and `-0` as a size are malformed.
+
+## The gateway agent
+
+`crates/agent` (`thermoctl-agent`) does what `python -m agent` does, with the same wire format
+and the same files in the data directory, so that either can take over from the other.
+Recorded cases in `crates/agent/fixtures/` come from running the Python modules
+(`fixtures/generate.py`, from the repository root). `e2e/parity.py` runs the Python fleet server
+on 127.0.0.1 against both agents on one data directory; CI runs it (`agent-parity`), and it can
+be started by hand (x86_64 Linux, needs the `dev,fleet,agent` extras):
+
+    PYTHONPATH=. python rust/crates/agent/e2e/parity.py rust/target/debug/thermoctl-agent
+
+Intended differences: no proxy from the environment and no redirects; the restore archive is
+read more strictly; a command stream event is limited to 4 MiB; Ed25519 signatures of grants
+are verified strictly; a `registration_pending` whose id is not a string is ignored.
 
 ## Checks
 

@@ -137,3 +137,24 @@ jobs:
       - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  # The Python fleet server against the Rust agent, then the Python agent on the
+  # data directory it left behind, and back.
+  agent-parity:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-agent
+        working-directory: rust
+      - run: python rust/crates/agent/e2e/parity.py rust/target/debug/thermoctl-agent
+        env:
+          PYTHONPATH: .
