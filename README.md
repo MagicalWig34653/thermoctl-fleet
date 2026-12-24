@@ -177,7 +177,7 @@ Required for operation:
 | `FLEET_DATABASE_URL` | SQLAlchemy connection string of the database |
 | `FLEET_TOTP_KEY` | Key under which accounts' TOTP secrets are stored encrypted |
 | `FLEET_WEBAUTHN_RP_ID`, `FLEET_WEBAUTHN_ORIGIN`, `FLEET_WEBAUTHN_RP_NAME` | Passkey (WebAuthn) relying party |
-| `FLEET_PUBLIC_URL` | Public address: written into the generated `agent-registration.json`, and alarm and all-clear mails link to the apartment under it |
+| `FLEET_PUBLIC_URL` | Public address, shown on the "Vorbereiten" page and written to the base station as `agent-registration.json`; alarm and all-clear mails link to the apartment under it |
 
 Many further optional variables (alarm interval, retention periods, session
 and lockout behaviour, registration throttling, SMTP/webhook alerts,

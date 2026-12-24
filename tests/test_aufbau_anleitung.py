@@ -110,7 +110,7 @@ def test_guide_downloads_and_verifies_the_current_image() -> None:
     assert "git -C thermoctl-fleet checkout v0.12.0" in commands
     # The release's SHA256SUMS lists both images; only the Pi image is downloaded.
     assert "grep lite SHA256SUMS | shasum -a 256 -c" in " ".join(commands)
-    assert "`sha256:4ceb7005125b`" in text  # agent digest preset in that image
+    assert "`sha256:f46446eb0815`" in text  # agent digest preset in that image
     for outdated in (
         "40c358db",
         "3d24d907",

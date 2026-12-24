@@ -744,6 +744,9 @@ def test_edit_and_confirm_pages_warn_about_active_rollout(
     assert confirm_response.status_code == 200
     assert rollout.id in confirm_response.text
     assert "laufenden Rollouts" in confirm_response.text
+    assert "nicht unter −2,0 °C" in confirm_response.text
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik").text
+    assert "nicht unter −2,0 °C" in technik
 
 
 def test_edit_page_shows_no_rollout_warning_when_none_active(

@@ -174,7 +174,8 @@ ALARM_TEXTS: dict[AlarmKind, AlarmText] = {
         "Heizungssteuerung nicht erreichbar",
         "Heizungssteuerung wieder erreichbar",
         "Die Basisstation meldet sich, erreicht aber die Heizungssteuerung nicht. "
-        "Bitte prüfen, ob die Heizungssteuerung auf der Basisstation läuft.",
+        "Bei einer neuen Basisstation bitte zuerst die Heizungssteuerung einrichten (ersten "
+        "Benutzer anlegen), sonst prüfen, ob die Heizungssteuerung auf der Basisstation läuft.",
     ),
     AlarmKind.CONTROL_STALLED: AlarmText(
         "Regelung steht", "Regelung läuft wieder", CONTROL_STALLED_NEXT_STEP
