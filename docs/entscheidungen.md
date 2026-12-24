@@ -32,7 +32,9 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 
 - Entscheidung: Formularfelder „Grund“ haben einen leeren Vorgabewert, damit die deutsche Prüfung der Route
   antwortet. Ein 400 einer Oberflächen-Adresse wird für Browser zur Seite „Das hat nicht geklappt.“ mit der Meldung;
-  Programme bekommen weiter JSON. Ein laufender Zeitraum heißt „seit X“, ein beendeter „vor X bis vor Y“, bei gleichem
+  Programme bekommen weiter JSON.
+  Nachtrag (Abnahme): Die Seite zeigt nur Sätze aus `UiRefusal`, sonst einen festen deutschen Satz; „Zurück“ führt
+  zur Seite des Formulars (ohne Skript). Ein laufender Zeitraum heißt „seit X“, ein beendeter „vor X bis vor Y“, bei gleichem
   Text nur „vor X“. Das Gerät in der Wohnung heißt in der Oberfläche immer „Basisstation“, auch bei der externen
   Zigbee2MQTT-Instanz.
 - Grund: `Form(...)` wertet ein leeres Feld als fehlend und antwortete mit rohem JSON.

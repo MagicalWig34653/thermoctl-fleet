@@ -471,6 +471,8 @@ body.menu-open .sidebar{transform:translateX(0)}
 .confirm-card{background:var(--background);border:1px solid var(--border);border-radius:14px;padding:28px;max-width:520px;box-shadow:0 12px 40px color-mix(in oklch, var(--foreground) 8%, transparent)}
 .confirm-card.wide{max-width:720px}
 .confirm-card .eyebrow{margin-bottom:8px}
+.confirm-card.refusal .notice{margin:16px 0}
+.confirm-card.refusal .button{min-height:44px}
 .confirm-card h1{font-size:26px;letter-spacing:-1px}
 .confirm-card .subtitle{font-size:13px;margin-top:10px}
 .confirm-card .notice{margin:18px 0 0}

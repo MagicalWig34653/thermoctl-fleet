@@ -11,8 +11,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from fleet.hardening import _page_of, install_error_handlers
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
 from fleet.ui_format import _KNOWN_REASON_PREFIXES, format_technical_reason
 from protocol import Event, Heartbeat
@@ -814,3 +816,72 @@ def test_empty_reason_past_the_browser_gives_a_german_page(
     assert response.status_code == 400, response.text
     assert response.headers["content-type"].startswith("text/html")
     assert "Ein Grund ist erforderlich." in response.text
+
+
+def _ended_rollout(client: TestClient, storage: Storage) -> str:
+    _make_rollout_apartment(storage, "w-pilot", pilot_mode=True)
+    rollout = storage.create_rollout(
+        service="thermoctl",
+        version="1.1",
+        digest="sha256:" + "a" * 64,
+        apartment_ids=["w-pilot"],
+        stagger_hours=48.0,
+        timeout_hours=2.0,
+        ui_username="tester",
+        reason="test",
+        now=datetime.now(UTC),
+    )
+    storage.cancel_rollout(rollout.id, ui_username="tester", reason="x", now=datetime.now(UTC))
+    return rollout.id
+
+
+@pytest.mark.parametrize(
+    ("action", "sentence"),
+    [("cancel", "lässt sich nicht mehr abbrechen"), ("resume", "lässt sich nicht fortsetzen")],
+)
+def test_refused_rollout_action_is_german_and_leads_back(
+    client: TestClient, storage: Storage, admin: None, action: str, sentence: str
+) -> None:
+    rollout_id = _ended_rollout(client, storage)
+    data = {"csrf_token": _csrf(client, "/ui/rollouts/new"), "reason": "again"}
+
+    response = client.post(
+        f"/ui/rollouts/{rollout_id}/{action}", data=data, headers={"accept": "text/html"}
+    )
+
+    assert response.status_code == 400
+    box = response.text.split('role="alert"')[1].split("</div></div>")[0]
+    assert sentence in box
+    assert "cancelled" not in _visible(response.text) and rollout_id not in _visible(response.text)
+    assert f'<a class="button primary" href="/ui/rollouts/{rollout_id}">Zurück<' in response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "back"),
+    [
+        ("/ui/rollouts/x/cancel", "/ui/rollouts/x"),
+        ("/ui/apartments/w-1/desired-state/confirm", "/ui/apartments/w-1/desired-state/edit"),
+        ("/ui/apartments/w-1/restore", "/ui/apartments/w-1"),
+        ("/ui/account/webauthn/register", "/ui/account"),
+        ("/ui/inventory/devices", "/ui/inventory"),
+        ("/ui/other", "/ui/"),
+    ],
+)
+def test_back_leads_to_the_page_of_the_form(path: str, back: str) -> None:
+    assert _page_of(path) == back
+
+
+def test_text_meant_for_programs_never_reaches_the_refusal_page() -> None:
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.post("/ui/x")
+    def refuse() -> None:
+        raise HTTPException(status_code=400, detail="Unknown rollout 'abc'.")
+
+    with TestClient(app) as plain:
+        page = plain.post("/ui/x", headers={"accept": "text/html"})
+        api = plain.post("/ui/x")
+
+    assert "Unknown" not in page.text and "Laden Sie die Seite neu" in page.text
+    assert api.json() == {"detail": "Unknown rollout 'abc'."}
