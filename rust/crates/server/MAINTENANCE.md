@@ -38,5 +38,5 @@ the gateway, the signer's audit log and the database, including the maintenance 
 
 The server holds the signer's URL and bearer token (environment), never a private key; only
 `maintenance/signer.rs` touches one (tested). Device and MCP tokens are stored as SHA-256. Shell
-output stays in process memory for at most 2 minutes, is handed over once and is neither stored nor
-logged; this needs the single server process the stack runs today.
+output stays in process memory, is handed over once and is neither stored nor logged; what nobody
+collects is dropped when the next output arrives after 2 minutes, as in Python; this needs the single server process the stack runs today.
