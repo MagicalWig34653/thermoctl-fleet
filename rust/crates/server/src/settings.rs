@@ -19,8 +19,17 @@ pub const RETENTION_LOG_DAYS: &str = "FLEET_LOG_RETENTION_DAYS";
 pub const RETENTION_BUNDLE_DAYS: &str = "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS";
 
 /// Environment variables by name; a test supplies its own.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Env(HashMap<String, String>);
+
+/// Names only: the values hold keys, passwords and database URLs.
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut names: Vec<_> = self.0.keys().collect();
+        names.sort();
+        f.debug_tuple("Env").field(&names).finish()
+    }
+}
 
 impl Env {
     /// The process environment. Variables that are not UTF-8 are left out.
@@ -178,4 +187,15 @@ pub async fn retention_periods(
         logs: days(RETENTION_LOG_DAYS)?,
         bundles: days(RETENTION_BUNDLE_DAYS)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_shows_names_and_no_values() {
+        let env = Env::from_pairs([(TOTP_KEY_ENV, "do-not-print"), ("A", "nor-this")]);
+        assert_eq!(format!("{env:?}"), r#"Env(["A", "FLEET_TOTP_KEY"])"#);
+    }
 }
