@@ -50,8 +50,15 @@ deeper than 128, an out-of-range number in an unknown field and `-0` as a size a
 
 It runs on the schema the Alembic migrations create, creates and migrates nothing, and refuses
 to start on a revision it does not know (`SCHEMA_REVISION` in `src/db/mod.rs`). The environment
-variables are the Python service's. A new migration needs, in this crate:
-`python crates/server/tools/schema.py --write` (from the repository root) and the new revision.
+variables are the Python service's.
+
+**Every new Alembic migration needs a step in this crate, in the same change:** run
+`python crates/server/tools/schema.py --write` (from the repository root) and set
+`SCHEMA_REVISION` to the new revision. CI fails otherwise.
+
+Under `/ui` the login, the invitation link, the own account and the user administration are
+ported; their pages are placeholders until the templates are. `FLEET_TOTP_KEY` opens the stored
+authenticator secrets, as in Python.
 
     fleet-server [--host ADDRESS] [--port PORT]
     fleet-server run-once JOB [--now 'YYYY-MM-DD HH:MM:SS']

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use super::{Audit, Store, audit};
 use crate::crypto::{self, hash_token};
-use crate::db::{Backend, DbError, Result, args};
+use crate::db::{Arg, Backend, DbError, Result, args};
 use crate::pyjson::Json;
 use crate::time::Micros;
 
@@ -49,18 +49,56 @@ impl Store {
         now: Micros,
         limits: ThrottleLimits,
     ) -> Result<bool> {
+        let key = [("ip", ip), ("purpose", purpose)];
+        self.reserve_throttle("device_registration_throttle", &key, now, limits)
+            .await
+    }
+
+    /// The login's throttle, by address or by another key in its place.
+    pub async fn reserve_login_attempt(
+        &self,
+        ip: &str,
+        now: Micros,
+        limits: ThrottleLimits,
+    ) -> Result<bool> {
+        self.reserve_throttle("ui_login_throttle", &[("ip", ip)], now, limits)
+            .await
+    }
+
+    pub async fn release_login_attempt(&self, ip: &str) -> Result<()> {
+        self.release_throttle("ui_login_throttle", &[("ip", ip)])
+            .await
+    }
+
+    /// Counts an attempt before it is checked, in one statement, so that
+    /// concurrent ones cannot pass together.
+    async fn reserve_throttle(
+        &self,
+        table: &str,
+        key: &[(&str, &str)],
+        now: Micros,
+        limits: ThrottleLimits,
+    ) -> Result<bool> {
         let mut tx = self.database().begin().await?;
+        let columns: Vec<&str> = key.iter().map(|(column, _)| *column).collect();
+        let columns = columns.join(", ");
+        let marks = super::marks(key.len());
+        let first = key.first().map_or("ip", |(column, _)| *column);
         let conflict = match tx.backend() {
-            Backend::MySql => "ON DUPLICATE KEY UPDATE ip = ip",
-            _ => "ON CONFLICT (ip, purpose) DO NOTHING",
+            Backend::MySql => format!("ON DUPLICATE KEY UPDATE {first} = {first}"),
+            _ => format!("ON CONFLICT ({columns}) DO NOTHING"),
         };
+        let condition: Vec<String> = key.iter().map(|(c, _)| format!("{c} = ?")).collect();
+        let condition = condition.join(" AND ");
+        let values: Vec<Arg> = key.iter().map(|&(_, value)| value.into()).collect();
+        let mut args = values.clone();
+        args.push(now.into());
         tx.execute(
             &format!(
-                "INSERT INTO device_registration_throttle \
-                 (ip, purpose, failures, window_started_at, blocked_until) \
-                 VALUES (?, ?, 0, ?, NULL) {conflict}"
+                "INSERT INTO {table} ({columns}, failures, window_started_at, blocked_until) \
+                 VALUES ({marks}, 0, ?, NULL) {conflict}"
             ),
-            &args![ip, purpose, now],
+            &args,
         )
         .await?;
         let deadline = now.minus(limits.window);
@@ -70,7 +108,8 @@ impl Store {
         // `failures` is assigned last: MariaDB runs with
         // SIMULTANEOUS_ASSIGNMENT, the others read the old row anyway.
         tx.execute(
-            "UPDATE device_registration_throttle SET \
+            &format!(
+                "UPDATE {table} SET \
              blocked_until = CASE \
                WHEN blocked_until IS NOT NULL AND blocked_until > ? THEN blocked_until \
                WHEN window_started_at < ? THEN ? \
@@ -84,8 +123,10 @@ impl Store {
                WHEN blocked_until IS NOT NULL AND blocked_until > ? THEN failures \
                WHEN window_started_at < ? THEN 1 \
                ELSE failures + 1 END \
-             WHERE ip = ? AND purpose = ?",
-            &args![
+             WHERE {condition}"
+            ),
+            &[
+                args![
                 now,
                 deadline,
                 fresh_block,
@@ -96,15 +137,16 @@ impl Store {
                 now,
                 now,
                 deadline,
-                ip,
-                purpose
-            ],
+            ].to_vec(),
+                values.clone(),
+            ]
+            .concat(),
         )
         .await?;
         let row = tx
             .fetch_optional(
-                "SELECT failures FROM device_registration_throttle WHERE ip = ? AND purpose = ?",
-                &args![ip, purpose],
+                &format!("SELECT failures FROM {table} WHERE {condition}"),
+                &values,
             )
             .await?;
         let within = match row {
@@ -115,14 +157,24 @@ impl Store {
         Ok(within)
     }
 
-    /// Gives a legitimate request's reservation back.
     pub async fn release_registration_throttle(&self, ip: &str, purpose: &str) -> Result<()> {
+        let key = [("ip", ip), ("purpose", purpose)];
+        self.release_throttle("device_registration_throttle", &key)
+            .await
+    }
+
+    /// Gives a legitimate request's reservation back.
+    async fn release_throttle(&self, table: &str, key: &[(&str, &str)]) -> Result<()> {
+        let condition: Vec<String> = key.iter().map(|(c, _)| format!("{c} = ?")).collect();
+        let values: Vec<Arg> = key.iter().map(|&(_, value)| value.into()).collect();
         self.database()
             .execute(
-                "UPDATE device_registration_throttle SET failures = \
-                 CASE WHEN failures > 0 THEN failures - 1 ELSE 0 END \
-                 WHERE ip = ? AND purpose = ?",
-                &args![ip, purpose],
+                &format!(
+                    "UPDATE {table} SET failures = \
+                     CASE WHEN failures > 0 THEN failures - 1 ELSE 0 END WHERE {}",
+                    condition.join(" AND ")
+                ),
+                &values,
             )
             .await?;
         Ok(())

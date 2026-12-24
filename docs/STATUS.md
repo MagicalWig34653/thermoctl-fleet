@@ -1,5 +1,17 @@
 # Status
 
+## 2026-12-23: Rust-Fleet-Server, Anmeldung und Rechte (Karte D17F92A0)
+
+`rust/crates/server` kann jetzt Anmeldung (Passwort mit Code oder Passkey, nur Passkey), Einladungen, Sitzungen,
+das eigene Konto und die Benutzer- und Rollenverwaltung; eine Tabelle der Aktionen und eine Prüfung davor, was
+nicht in der Tabelle steht, gibt es nicht. Verglichen mit dem Python-Server über dieselben Anfragen (jede Ablehnung
+einzeln, Rollen mal Aktionen als Matrix, Eingaben wie E-Mail-Adressen und Benutzernamen) und im Wechselbetrieb auf
+derselben Datenbank in beide Richtungen. Die Seiten sind bis zu den Vorlagen nur Platzhalter; die lesenden Seiten
+und alles Weitere unter `/ui` antworten hinter ihrer Rechteprüfung mit 501. Strenger als Python: E-Mail-Adressen in
+der Form `=?…?=` werden abgelehnt. In der Geräte-API war die Prüfung des age-Empfängers strenger als
+`pyrage` (ungenutzte Füllbits); jetzt wie Python. Offen: Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
+Kein Deploy, kein Image.
+
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
 
 `rust/crates/server`: Datenbankschicht auf dem Alembic-Schema (SQLite, MariaDB, PostgreSQL), Geräte-API,

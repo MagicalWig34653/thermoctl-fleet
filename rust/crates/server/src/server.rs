@@ -148,6 +148,7 @@ pub async fn serve(
     let state = AppState::new(Inner {
         store: context.store,
         config,
+        env: context.env.clone(),
         backups: context.backups,
         bundles: context.bundles,
         shutdown: stopped,

@@ -26,6 +26,19 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+argon2 = "0.6"
+totp-rs = "6"
+webauthn-rs-core = "0.6.3"
+webauthn-rs-proto = "0.6.3"
+serde_cbor_2 = "0.13"
+url = "2"
+unicode-normalization = "0.1"
+icu_casemap = "2"
+form_urlencoded = "1"
+percent-encoding = "2"
+subtle = "2"
+hmac = "0.12"
+unicode-general-category = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

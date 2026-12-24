@@ -195,3 +195,30 @@ async fn concurrent_attempts_cannot_pass_the_throttle() {
     assert_eq!(allowed, 5);
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_code_step_is_taken_once() {
+    let db = TestDb::new().await;
+    let store = db.store().await;
+    run(
+        &store,
+        "INSERT INTO ui_roles (id, name, created_at) \
+         VALUES (70, 'r', '2026-01-01 00:00:00.000000')",
+        &[],
+    )
+    .await;
+    run(
+        &store,
+        "INSERT INTO ui_users (id, username, password_hash, totp_secret, failed_attempts, \
+         created_at, role_id) VALUES (70, 'u', 'h', 's', 0, '2026-01-01 00:00:00.000000', 70)",
+        &[],
+    )
+    .await;
+    let take = |step| store.record_totp_success(70, step, "s", |_| false);
+    assert!(take(100).await.unwrap());
+    assert!(!take(100).await.unwrap(), "the same step again");
+    assert!(!take(99).await.unwrap(), "an earlier step");
+    assert!(take(101).await.unwrap());
+    drop(store);
+    db.close().await;
+}

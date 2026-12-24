@@ -30,6 +30,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// never carries an address: a webhook URL often holds its token.
 pub trait Notifier: Send + Sync {
     fn notify(&self, notification: &AlarmNotification) -> Result<(), String>;
+    /// A message that is no apartment alarm, such as a locked account.
+    fn notify_raw(&self, subject: &str, payload: &[(&str, &str)]) -> Result<(), String>;
 }
 
 pub type Notifiers = Vec<Arc<dyn Notifier>>;
@@ -75,6 +77,11 @@ impl Notifier for LogNotifier {
         );
         Ok(())
     }
+
+    fn notify_raw(&self, subject: &str, payload: &[(&str, &str)]) -> Result<(), String> {
+        tracing::warn!("{subject}: {payload:?}");
+        Ok(())
+    }
 }
 
 struct Webhooks(Vec<String>);
@@ -91,6 +98,20 @@ impl Notifier for Webhooks {
     fn notify(&self, notification: &AlarmNotification) -> Result<(), String> {
         let body = serde_json::to_string(&webhook_body(notification))
             .map_err(|_| "cannot serialize the notification".to_owned())?;
+        self.post(&body)
+    }
+
+    fn notify_raw(&self, _subject: &str, payload: &[(&str, &str)]) -> Result<(), String> {
+        let body: serde_json::Map<String, serde_json::Value> = payload
+            .iter()
+            .map(|&(key, value)| (key.to_owned(), value.into()))
+            .collect();
+        self.post(&serde_json::Value::Object(body).to_string())
+    }
+}
+
+impl Webhooks {
+    fn post(&self, body: &str) -> Result<(), String> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
             .max_redirects(0)
@@ -103,7 +124,7 @@ impl Notifier for Webhooks {
             let result = agent
                 .post(url)
                 .content_type("application/json")
-                .send(body.as_str());
+                .send(body);
             let failure = match result {
                 Ok(response) if response.status().is_success() => continue,
                 Ok(response) => format!("HTTP {}", response.status().as_u16()),
@@ -170,6 +191,17 @@ fn mail_text(n: &AlarmNotification) -> (String, String) {
 impl Notifier for Smtp {
     fn notify(&self, notification: &AlarmNotification) -> Result<(), String> {
         let (subject, body) = mail_text(notification);
+        self.send(subject, body)
+    }
+
+    fn notify_raw(&self, subject: &str, payload: &[(&str, &str)]) -> Result<(), String> {
+        let lines: Vec<String> = payload.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+        self.send(subject.to_owned(), lines.join("\n"))
+    }
+}
+
+impl Smtp {
+    fn send(&self, subject: String, body: String) -> Result<(), String> {
         let mut builder = Message::builder()
             .from(self.from.clone())
             .subject(subject)

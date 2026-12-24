@@ -4,8 +4,6 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Nonce};
 use fleet_protocol::registration::decode_bytes;
 
 use crate::store::Store;
@@ -89,29 +87,9 @@ pub fn check_keys(env: &Env) -> Result<(), SettingsError> {
 }
 
 fn decrypt(env: &Env, name: &str, blob: &str) -> Result<String, SettingsError> {
-    let failed = || SettingsError(format!("the stored value of {name} cannot be decrypted"));
-    let raw = decode_bytes(blob).map_err(|_| failed())?;
-    if raw.len() <= 12 {
-        return Err(failed());
-    }
-    let (nonce, ciphertext) = raw.split_at(12);
-    let nonce: [u8; 12] = nonce.try_into().map_err(|_| failed())?;
     let context = format!("fleet-setting:{name}");
-    let mut keys = vec![load_key(env, TOTP_KEY_ENV)?];
-    if env.non_empty(TOTP_KEY_PREVIOUS_ENV).is_some() {
-        keys.push(load_key(env, TOTP_KEY_PREVIOUS_ENV)?);
-    }
-    for key in keys {
-        let cipher = Aes256Gcm::new(&key.into());
-        let payload = Payload {
-            msg: ciphertext,
-            aad: context.as_bytes(),
-        };
-        if let Ok(plain) = cipher.decrypt(&Nonce::from(nonce), payload) {
-            return String::from_utf8(plain).map_err(|_| failed());
-        }
-    }
-    Err(failed())
+    crate::auth::seal::open(env, context.as_bytes(), blob)
+        .ok_or_else(|| SettingsError(format!("the stored value of {name} cannot be decrypted")))
 }
 
 /// The effective values of `(name, default, secret)` fields; empty ones are
