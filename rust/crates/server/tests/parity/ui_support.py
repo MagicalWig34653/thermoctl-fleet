@@ -137,7 +137,8 @@ class Browser:
             sent["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
         sent.update(headers or {})
         response = httpx.request(
-            method, self.server.base + path, data=form, headers=sent, timeout=30
+            # Argon2 in two debug-or-loaded servers can take long on a busy machine.
+            method, self.server.base + path, data=form, headers=sent, timeout=120
         )
         for line in response.headers.get_list("set-cookie"):
             name, _, value = line.split(";", 1)[0].partition("=")

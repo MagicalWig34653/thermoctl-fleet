@@ -622,9 +622,10 @@ def test_unlocking_does_not_bring_sessions_back(refused) -> None:
         _, admin = manager(side, f"{name}-admin")
         account = side.account(name)
         browser = side.browser(account)
+        token = browser.csrf()  # the row is gone after the lock
         assert admin.act(f"/ui/users/{account.id}/lock").status_code == 303
         assert admin.act(f"/ui/users/{account.id}/unlock").status_code == 303
-        return browser.act("/ui/account/totp/cancel")
+        return browser.post("/ui/account/totp/cancel", {"csrf_token": token})
 
     refused(scenario, 303)
 
@@ -760,7 +761,8 @@ def test_the_last_user_manager_keeps_the_permission(tmp_path: Path) -> None:
                 f"/ui/users/roles/{managers}/edit", {"name": "managers", "permissions": "view"}
             ))
             assert database.scalar(
-                "SELECT COUNT(*) FROM ui_role_permissions WHERE permission = 'users_manage'"
+                "SELECT COUNT(*) FROM ui_role_permissions "
+                "WHERE permission = 'users.manage' AND role_id = :r", r=managers,
             ) == 1
         finally:
             side.server.stop()

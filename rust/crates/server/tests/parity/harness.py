@@ -136,7 +136,7 @@ class Server:
             self.process = subprocess.Popen(
                 self.command(), cwd=REPOSITORY, env=self.environment, stdout=log, stderr=log
             )
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 90
         while True:
             try:
                 httpx.get(f"{self.base}/healthz", timeout=1).raise_for_status()
