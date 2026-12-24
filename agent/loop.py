@@ -844,16 +844,26 @@ def container_is_healthy(
 PREVIOUS_CONTAINER_SUFFIX = "-previous"
 
 
-def _container_missing(container: str, *, socket_path: Path) -> bool:
-    """`True` only if the engine says so (404), never when it cannot be asked."""
+def _container_exists(container: str, *, socket_path: Path) -> bool:
+    """`False` only on the engine's own 404; raises `httpx.HTTPError` if it
+    cannot be asked, so that no unanswered question ever leads to a removal."""
 
     try:
         inspect_container_full(container, socket_path=socket_path)
     except httpx.HTTPStatusError as error:
-        return error.response.status_code == 404
+        if error.response.status_code == 404:
+            return False
+        raise
+    return True
+
+
+def _container_missing(container: str, *, socket_path: Path) -> bool:
+    """`True` only if the engine says so, never when it cannot be asked."""
+
+    try:
+        return not _container_exists(container, socket_path=socket_path)
     except httpx.HTTPError:
         return False
-    return False
 
 
 def _container_call(
@@ -895,7 +905,7 @@ def _restore_kept_container(container: str, *, socket_path: Path) -> None:
     that far) and starts whatever then carries the name."""
 
     kept = f"{container}{PREVIOUS_CONTAINER_SUFFIX}"
-    if not _container_missing(kept, socket_path=socket_path):
+    if _container_exists(kept, socket_path=socket_path):
         _remove_container(container, socket_path=socket_path)
         _container_call(
             "POST",
@@ -970,11 +980,17 @@ def _rollback_to_previous(
     """Gets `container` running `previous_digest` again: from the kept previous
     container if there is one, else by starting the current one if it already is
     that digest, else by creating it anew. Swallows `httpx.HTTPError` and
-    reports `False`, since every caller already has a failure to report."""
+    reports `False`, since every caller already has a failure to report -- also
+    when there is a kept container whose digest cannot be read right now."""
 
     kept = f"{container}{PREVIOUS_CONTAINER_SUFFIX}"
     try:
-        if current_repo_digest(kept, repo, socket_path=socket_path) == previous_digest:
+        kept_digest = None
+        if _container_exists(kept, socket_path=socket_path):
+            kept_digest = current_repo_digest(kept, repo, socket_path=socket_path)
+            if kept_digest is None:
+                return False
+        if kept_digest == previous_digest:
             _restore_kept_container(container, socket_path=socket_path)
         elif current_repo_digest(container, repo, socket_path=socket_path) == previous_digest:
             _start_container(container, socket_path=socket_path)

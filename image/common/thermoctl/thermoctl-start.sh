@@ -42,11 +42,18 @@ fi
 chown root:docker "$ENV_FILE"
 chmod 0640 "$ENV_FILE"
 
+# Nothing is removed before the previous one carries the name: the agent may be
+# doing the same at this very moment.
 if docker container inspect thermoctl-previous >/dev/null 2>&1; then
   if docker container inspect thermoctl >/dev/null 2>&1; then
-    docker rm -f thermoctl
+    docker rm -f thermoctl-failed >/dev/null 2>&1 || true
+    docker rename thermoctl thermoctl-failed || true
   fi
-  docker rename thermoctl-previous thermoctl
+  if docker rename thermoctl-previous thermoctl; then
+    docker rm -f thermoctl-failed >/dev/null 2>&1 || true
+  else
+    docker rename thermoctl-failed thermoctl || true
+  fi
 fi
 
 exec docker compose -f "$ETC/compose.yml" up -d --pull never --no-recreate thermoctl

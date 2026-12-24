@@ -234,13 +234,25 @@ impl Docker {
         format!("{container}{PREVIOUS_SUFFIX}")
     }
 
+    /// `false` only on the engine's own 404; an error if it cannot be asked, so
+    /// that no unanswered question ever leads to a removal.
+    pub fn exists(&self, container: &str) -> Result<bool, DockerError> {
+        let target = format!("/containers/{container}/json");
+        let response = self
+            .client
+            .send(Request::get(&target).timeout(TIMEOUT))
+            .map_err(failed)?;
+        if response.status == 404 {
+            return Ok(false);
+        }
+        success(&response, &[])?;
+        Ok(true)
+    }
+
     /// `true` only if the engine says so, never when it cannot be asked.
     #[must_use]
     pub fn missing(&self, container: &str) -> bool {
-        let target = format!("/containers/{container}/json");
-        self.client
-            .send(Request::get(&target).timeout(TIMEOUT))
-            .is_ok_and(|response| response.status == 404)
+        matches!(self.exists(container), Ok(false))
     }
 
     fn call(&self, request: Request, also: &[u16]) -> Result<(), DockerError> {
@@ -261,7 +273,7 @@ impl Docker {
     /// far) and starts whatever then carries the name.
     pub fn restore(&self, container: &str) -> Result<(), DockerError> {
         let kept = Self::previous_name(container);
-        if !self.missing(&kept) {
+        if self.exists(&kept)? {
             self.remove(container)?;
             let target = format!("/containers/{kept}/rename?name={container}");
             self.call(Request::post(&target), &[])?;

@@ -287,7 +287,16 @@ impl Pass<'_> {
         let kept = Docker::previous_name(container);
         let runs =
             |name: &str| self.docker.current_repo_digest(name, repo).as_deref() == Some(digest);
-        let done = if runs(&kept) {
+        let kept_digest = match self.docker.exists(&kept) {
+            Ok(false) => None,
+            Ok(true) => match self.docker.current_repo_digest(&kept, repo) {
+                Some(found) => Some(found),
+                // There is a kept container, but it cannot be read right now.
+                None => return false,
+            },
+            Err(_) => return false,
+        };
+        let done = if kept_digest.as_deref() == Some(digest) {
             self.docker.restore(container)
         } else if runs(container) {
             self.docker.start(container)
