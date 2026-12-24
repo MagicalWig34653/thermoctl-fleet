@@ -8,11 +8,22 @@ ein gescheitertes Zurückschalten wird beim nächsten Durchlauf wiederholt. `the
 unbestätigten Wechsel zurück. Offen: nicht gegen eine echte Docker-Engine und keinen echten Stromausfall geprüft;
 Basisstationen mit älterem Abbild haben das Startskript noch nicht. Kein Deploy.
 
+## 2026-12-24: Ein Weg zu thermoctl im Agenten (Karte 3816910E)
+
+Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
+Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
+
 ## 2026-12-24: Alarm-Mail verlinkt die Wohnung (Karte 2A6670BB)
 
 Mit gesetzter `FLEET_PUBLIC_URL` (Umgebung oder Einstellungen) tragen Alarm- und Entwarnungs-Mail „Zur Wohnung: …“;
 ohne Adresse bleibt die Mail wie bisher, der Webhook ist unverändert. Ohne Sitzung führt die Anmeldung zurück zur
 Wohnung. Offen: Der Rust-Server setzt den Link noch nicht (vor einer Umstellung nachziehen). Kein Deploy.
+
+## 2026-12-24: Drei schiefe Texte in der Oberfläche (Karte B30C0C18)
+
+Vergebene Wohnungs-ID („ist schon vergeben“), Zeiträume im Erreichbarkeits-Verlauf („seit …“, „vor … bis vor …“),
+„Basisstation“ statt „Gateway“ und eine deutsche Seite statt JSON bei leerem Grund. Offen: Die Meldungen aus
+`Storage.resume_rollout`/`cancel_rollout` sind noch englisch (nur bei veraltetem Seitenstand erreichbar). Kein Deploy.
 
 ## 2026-12-24: Fleet-Seiten beim Koppeln klarer (Karte E66885D2, Abnahme)
 

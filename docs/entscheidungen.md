@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-24: Ein Weg zu thermoctl im Python-Agenten (Karte 3816910E)
+
+- Entscheidung: `agent.thermoctl_reader.thermoctl_client` liest die Token-Datei und baut den Client; Heartbeat und
+  Stellprobe nutzen nur ihn. Wächter: `tests/test_doppelwege.py`.
+- Grund: Zwei Kopien von Zugangsdaten-Code können auseinanderlaufen.
+
 ## 2026-12-24: Link aus der Alarm-Mail führt auch durch die Anmeldung zur Wohnung (Karte 2A6670BB)
 
 - Entscheidung: Wer ohne Sitzung eine Seite unter `/ui/apartments/…` öffnet, bekommt ein zehn Minuten gültiges Cookie
@@ -14,6 +20,15 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Aus einem Webmail kommt das Sitzungs-Cookie (`SameSite=Strict`, bleibt so) nicht mit; der Link endete
   sonst auf der Übersicht. Ein Cookie statt `?next=`, weil beide Anmeldeformulare und Fehlversuche es ohne
   Änderung mittragen.
+
+## 2026-12-24: Deutsche Fehlerseite statt JSON, Zeiträume „seit“ und „vor … bis vor“ (Karte B30C0C18)
+
+- Entscheidung: Formularfelder „Grund“ haben einen leeren Vorgabewert, damit die deutsche Prüfung der Route
+  antwortet. Ein 400 einer Oberflächen-Adresse wird für Browser zur Seite „Das hat nicht geklappt.“ mit der Meldung;
+  Programme bekommen weiter JSON. Ein laufender Zeitraum heißt „seit X“, ein beendeter „vor X bis vor Y“, bei gleichem
+  Text nur „vor X“. Das Gerät in der Wohnung heißt in der Oberfläche immer „Basisstation“, auch bei der externen
+  Zigbee2MQTT-Instanz.
+- Grund: `Form(...)` wertet ein leeres Feld als fehlend und antwortete mit rohem JSON.
 
 ## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
 
