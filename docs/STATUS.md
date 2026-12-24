@@ -6,6 +6,16 @@
 neuen Basisstation nicht erreichbar, nennt Fleet zuerst den üblichen Grund: In thermoctl fehlt der erste Benutzer.
 Die Änderung liegt nur im Fleet-Server, das Abbild v0.12.0 bleibt gültig. Kein Deploy.
 
+## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
+
+`rust/crates/server`: Datenbankschicht auf dem Alembic-Schema (SQLite, MariaDB, PostgreSQL), Geräte-API,
+Alarme, Rollout und Aufbewahrung. Verglichen mit dem Python-Server über gleiche Anfragen und Job-Läufe sowie
+im Wechselbetrieb mit dem Python-Agenten. Dreizehn vorhandene Python-Testdateien gegen den Rust-Server: 340
+bestanden, 14 scheitern am Testaufbau (gepatchte Python-Interna, Header, die httpx nicht sendet, Alarmlauf beim
+Serverstart, Prüfung der Größengrenze schon beim Start). Lokal nur SQLite gelaufen; MariaDB und PostgreSQL laufen erst in
+GitHub. Offen: Anmeldung und Rechte, Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
+Kein Deploy, kein Image.
+
 ## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
 
 `rust/crates/agent` ist portiert und nachgezogen (Anmeldung fortsetzbar, Schlüssel und Token vor dem Löschen des Codes
@@ -13,6 +23,8 @@ auf der Platte, Wohnungskennung aus dem Token, kein Pinning, `PROTOCOL_VERSION` 
 CI (`agent-parity`): Python-Fleet gegen den Rust-Agenten, dann der Python-Agent auf demselben Datenverzeichnis und
 zurück. Offen: Python bleibt in Produktion, kein Abbild nutzt den Rust-Agenten; Wartungszugriff liegt auf
 `brain/rust-remote-access` und braucht sein eigenes Sicherheitsreview. Kein Deploy.
+Auf `brain/rust-remote-access` ist der Wartungszugriff nachgezogen; 26 absichtlich eingebaute Fehler werden alle von
+Tests erkannt (sechs davon erst durch neue Tests).
 
 ## 2026-12-23: Aufbau-Anleitung für das Abbild v0.12.0 (Karte E66885D2)
 
