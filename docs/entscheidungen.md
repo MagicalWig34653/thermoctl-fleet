@@ -1056,6 +1056,15 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
   als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
 
+## 2026-12-24: CI wird nur bei echten Fehlern rot (Karte 61BD161D)
+- Entscheidung: Die Netzkarte am Protokolllimit wird nicht mehr in Sekunden geprüft, sondern an der Zahl der
+  Python-Funktionsaufrufe (Grenze 9 Mio.; jetzt 4,6 Mio., vor der damaligen Beschleunigung 17,8 Mio.).
+- Grund: Dieselbe Berechnung dauerte auf CI-Läufern 3 bis 12 s; jede Zeitgrenze fiel ohne Codeänderung. Die Zahl ist
+  auf jeder Maschine gleich.
+- Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
+  nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
+- Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
+
 ## 2026-12-23: Eine Schreibfolge für Kommandozeile und Assistent (Karte 678D7B95)
 - Entscheidung: nur `core.execute_flash` schreibt; `--allow-large-disk` und `--boot-mount-point` sind dort Parameter. Der Hinweis auf
   `--allow-large-disk` bleibt in der Kommandozeile, damit er vor der Bestätigung erscheint.

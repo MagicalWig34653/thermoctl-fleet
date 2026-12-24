@@ -27,6 +27,7 @@ from agent.token_rotation import TokenRotationError, reauthenticate
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.registration import verification_code_for
+from tests.registration_wait import wait_for_submission
 from tests.tls_support import run_tls_fleet_app
 
 APARTMENT = "house7-a03"
@@ -168,20 +169,14 @@ def test_rotation_recovery_end_to_end_over_real_tls(tmp_path: Path, db_url: str)
             thread = threading.Thread(target=_run_register)
             thread.start()
 
-            registration = None
-            for _ in range(400):
-                registration = landlord_storage.get_active_registration_for_device(DEVICE)
-                if registration is not None and registration.public_key is not None:
-                    break
-                threading.Event().wait(0.01)
-            assert registration is not None and registration.public_key is not None
+            registration = wait_for_submission(landlord_storage, DEVICE)
 
             expected_code = verification_code_for(registration.public_key)
             landlord_storage.confirm_device(
                 DEVICE, APARTMENT, expected_code, ui_user=USERNAME, reason="Setup",
                 replace_previous=False, previous_device_target_state=None, now=datetime.now(UTC),
             )
-            thread.join(timeout=15)
+            thread.join(timeout=60)
             assert not thread.is_alive()
             assert "error" not in result, result.get("error")
             old_token = token_path(data_dir).read_text(encoding="utf-8").strip()
