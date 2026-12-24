@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
+
+Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
+Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noch nicht auf dem Board.
+
 ## 2026-12-24: Am Handy jede Liste mit gleichen, beschrifteten Karten (Karten 34C6CC09, 694BFB0E)
 
 „Benutzer und Rollen“ nutzt das Muster `labeled-cards`; die letzte Karte bei „Externe Instanzen“, deren Backups und im
