@@ -73,8 +73,12 @@ impl BlobRoot {
         })
     }
 
-    pub fn read(&self, relative: &str) -> io::Result<Vec<u8>> {
-        std::fs::read(self.path(relative)?)
+    /// The whole file, read off the async threads.
+    pub async fn read(&self, relative: &str) -> io::Result<Vec<u8>> {
+        let path = self.path(relative)?;
+        tokio::task::spawn_blocking(move || std::fs::read(path))
+            .await
+            .map_err(io::Error::other)?
     }
 
     /// A missing file is fine.
