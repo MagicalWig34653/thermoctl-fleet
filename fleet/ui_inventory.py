@@ -617,7 +617,7 @@ def create_apartment(
             "wählen Sie eine andere."
         )
     except ValueError:
-        return "Diese Wohnungs-ID gibt es schon. Wählen Sie eine andere."
+        return "Diese Wohnungs-ID ist schon vergeben. Wählen Sie eine andere."
     return None
 
 

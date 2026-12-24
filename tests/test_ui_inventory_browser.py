@@ -176,7 +176,7 @@ def test_create_apartment_explains_wrong_input_and_keeps_the_form(
         page.locator("#apartment_property_id").select_option(label="Lindenhof")
         page.get_by_role("button", name="Anlegen").click()
 
-        expect(page.get_by_role("alert")).to_contain_text("Diese Wohnungs-ID gibt es schon.")
+        expect(page.get_by_role("alert")).to_contain_text("Diese Wohnungs-ID ist schon vergeben.")
         expect(page.get_by_role("alert")).to_be_in_viewport()
         for selector, value in entered.items():
             expect(page.locator(selector)).to_have_value(value)
