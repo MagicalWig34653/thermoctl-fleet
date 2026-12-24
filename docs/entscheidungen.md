@@ -1054,6 +1054,15 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
   als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
 
+## 2026-12-24: CI wird nur bei echten Fehlern rot (Karte 61BD161D)
+- Entscheidung: Die Netzkarte am Protokolllimit wird nicht mehr in Sekunden geprüft, sondern an der Zahl der
+  Python-Funktionsaufrufe (Grenze 9 Mio.; jetzt 4,6 Mio., vor der damaligen Beschleunigung 17,8 Mio.).
+- Grund: Dieselbe Berechnung dauerte auf CI-Läufern 3 bis 12 s; jede Zeitgrenze fiel ohne Codeänderung. Die Zahl ist
+  auf jeder Maschine gleich.
+- Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
+  nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
+- Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
+
 ## 2026-12-23: Eine Schreibfolge für Kommandozeile und Assistent (Karte 678D7B95)
 - Entscheidung: nur `core.execute_flash` schreibt; `--allow-large-disk` und `--boot-mount-point` sind dort Parameter. Der Hinweis auf
   `--allow-large-disk` bleibt in der Kommandozeile, damit er vor der Bestätigung erscheint.
@@ -1074,14 +1083,14 @@ als Aufgabe zählt, was nicht in der Liste steht.
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
 
-## 2026-12-24: CI wird nur bei echten Fehlern rot (Karte 61BD161D)
-- Entscheidung: Die Netzkarte am Protokolllimit wird nicht mehr in Sekunden geprüft, sondern an der Zahl der
-  Python-Funktionsaufrufe (Grenze 9 Mio.; jetzt 4,6 Mio., vor der damaligen Beschleunigung 17,8 Mio.).
-- Grund: Dieselbe Berechnung dauerte auf CI-Läufern 3 bis 12 s; jede Zeitgrenze fiel ohne Codeänderung. Die Zahl ist
-  auf jeder Maschine gleich.
-- Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
-  nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
-- Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
+## 2026-12-24: Anlegen auch per MCP, derselbe Weg wie im Formular (Karte 310AB986)
+
+- Entscheidung: `create_property` und `create_apartment` liegen am bestehenden `/mcp/maintenance`, mit dem Recht
+  `inventory.manage`. Formular und MCP legen über dieselbe Funktion an (`ui_inventory.create_apartment`). Neue
+  Wohnungen sind immer „bewohnt“ und nie im Pilotbetrieb; beides lässt sich beim Anlegen nicht setzen.
+- Grund: Jede Funktion gibt es auch per MCP (Lino, 18.12.), ohne zweite Regeln.
+- Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch anlegen. Die gemeinsame
+  Prüfung lehnt jetzt auch im Formular mehr als 9999 Heizkreise und eine ID mit Zeilenumbruch ab.
 
 ## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
 - Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.

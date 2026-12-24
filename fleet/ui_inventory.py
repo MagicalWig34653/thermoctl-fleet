@@ -73,7 +73,13 @@ from fleet.device_lifecycle import (
     REMOVE_DEVICE_TARGET_STATES,
     allowed_manual_target_states,
 )
-from fleet.storage import ApartmentRecord, DeviceRecord, PropertyRecord, Storage
+from fleet.storage import (
+    ApartmentIdUsed,
+    ApartmentRecord,
+    DeviceRecord,
+    PropertyRecord,
+    Storage,
+)
 from fleet.ui_format import format_local_date, format_local_datetime
 from protocol.inventory import ApartmentState, DeviceLifecycle
 
@@ -544,7 +550,7 @@ def new_apartment_error(
     """Checks the fields of a new apartment (text fields already stripped), for UI and
     MCP. Without an error, `property_id` and `heating_circuits` both parse as `int`."""
 
-    if not APARTMENT_ID_PATTERN.match(apartment_id):
+    if not APARTMENT_ID_PATTERN.fullmatch(apartment_id):
         return (
             "Die Wohnungs-ID darf nur Kleinbuchstaben, Ziffern und '-' "
             "(nicht am Anfang oder Ende) enthalten und darf nicht leer sein."
@@ -566,12 +572,52 @@ def new_apartment_error(
     except ValueError:
         return "Ungültige Liegenschaft."
     try:
-        if int(heating_circuits) < 0:
+        if not 0 <= int(heating_circuits) <= 9999:
             raise ValueError
     except ValueError:
         return "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
-    if storage.get_property(parsed_property_id) is None:
+    # Numbers outside the column overflow the database.
+    if not 0 < parsed_property_id < 2**31 or storage.get_property(parsed_property_id) is None:
         return "Ungültige Liegenschaft."
+    return None
+
+
+def create_apartment(
+    storage: Storage,
+    apartment_id: str,
+    property_id: str,
+    label: str,
+    floor: str,
+    orientation: str,
+    heating_circuits: str,
+) -> str | None:
+    """Checks and creates a new apartment (text fields already stripped), for UI and MCP.
+    Returns the message for the operator, or `None` once it exists. A new apartment is
+    always `occupied` and never in pilot mode (section 21.4)."""
+
+    error = new_apartment_error(
+        storage, apartment_id, property_id, label, floor, orientation, heating_circuits
+    )
+    if error is not None:
+        return error
+    try:
+        storage.create_apartment(
+            apartment_id,
+            property_id=int(property_id),
+            label=label,
+            floor=floor or None,
+            orientation=orientation or None,
+            state=DEFAULT_APARTMENT_STATE,
+            heating_circuits=int(heating_circuits),
+            pilot_mode=False,
+        )
+    except ApartmentIdUsed:
+        return (
+            "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
+            "wählen Sie eine andere."
+        )
+    except ValueError:
+        return "Diese Wohnungs-ID ist schon vergeben. Wählen Sie eine andere."
     return None
 
 
@@ -793,6 +839,7 @@ __all__ = [
     "device_state_href",
     "inventory_edit_href",
     "apartment_error",
+    "create_apartment",
     "property_error",
     "removal_blocker_texts",
     "replace_device_href",

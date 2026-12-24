@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Liegenschaft und Wohnung auch per MCP anlegen (Karte 310AB986)
+
+Neue Werkzeuge `create_property` und `create_apartment` am Wartungs-Endpunkt, Recht `inventory.manage`, dieselben
+Regeln wie das Formular. Offen (bestand schon vorher): Notizen haben keine Längengrenze; die Ändern-Werkzeuge prüfen
+ungültige Zeichen nicht. Der Rust-Server kennt die neuen Werkzeuge nicht. Kein Deploy.
+
 ## 2026-12-24: Gescheiterter Wechsel legt thermoctl nicht mehr still (Karte 903DF6BF)
 
 Python- und Rust-Agent: Der alte Container wird beim Wechsel nur gestoppt und zu `<name>-previous` umbenannt, gelöscht
