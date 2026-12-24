@@ -155,7 +155,6 @@ from protocol.desired_state import (
 )
 from protocol.heartbeat import FaultKind
 from protocol.inventory import ApartmentState
-from protocol.registration import AgentRegistrationFile
 
 logger = logging.getLogger(__name__)
 
@@ -1738,12 +1737,6 @@ def device_prepare_submit(
 
     settings = read_settings(storage, PUBLIC_URL)
     fleet_address = settings.get(PUBLIC_URL)
-    registration_file_json: str | None = None
-    if fleet_address:
-        registration_file_json = AgentRegistrationFile(
-            fleet_address=fleet_address,
-            registration_code=raw_code,
-        ).model_dump_json(indent=2)
 
     registration = storage.get_active_registration_for_device(device_id)
     expires_at = (
@@ -1758,7 +1751,7 @@ def device_prepare_submit(
             "csrf_token": authenticated.session.csrf_token,
             "device_id": device_id,
             "registration_code": raw_code,
-            "registration_file_json": registration_file_json,
+            "fleet_address": fleet_address,
             "expires_at": expires_at,
         },
     )
