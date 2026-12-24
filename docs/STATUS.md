@@ -10,6 +10,8 @@ derselben Datenbank in beide Richtungen. Die Seiten sind bis zu den Vorlagen nur
 und alles Weitere unter `/ui` antworten hinter ihrer Rechteprüfung mit 501. Strenger als Python: E-Mail-Adressen in
 der Form `=?…?=` werden abgelehnt. In der Geräte-API war die Prüfung des age-Empfängers strenger als
 `pyrage` (ungenutzte Füllbits); jetzt wie Python. Offen: Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
+Noch offen für diese Scheibe: ein vollständiger Vergleichslauf auf dem letzten Stand und jeder Lauf der
+Anmeldung gegen MariaDB und PostgreSQL.
 Kein Deploy, kein Image.
 
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
