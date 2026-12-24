@@ -17,6 +17,10 @@
 #    swaps thermoctl to a new digest over the Engine API (section 13); a plain
 #    `up` at the next boot would put the image's preloaded version back.
 #    --pull never: the image is preloaded, a registry is never asked.
+# 3. Before that: a `thermoctl-previous` container means a swap by the agent
+#    was never confirmed (power cut, reboot during the health wait). The
+#    previous one is put back, so compose sees exactly one thermoctl and the
+#    heating runs even if the agent does not come up (card 903DF6BF).
 set -euo pipefail
 umask 077
 
@@ -37,5 +41,12 @@ fi
 # Every boot, not only when created: also repairs a file from an older start.
 chown root:docker "$ENV_FILE"
 chmod 0640 "$ENV_FILE"
+
+if docker container inspect thermoctl-previous >/dev/null 2>&1; then
+  if docker container inspect thermoctl >/dev/null 2>&1; then
+    docker rm -f thermoctl
+  fi
+  docker rename thermoctl-previous thermoctl
+fi
 
 exec docker compose -f "$ETC/compose.yml" up -d --pull never --no-recreate thermoctl

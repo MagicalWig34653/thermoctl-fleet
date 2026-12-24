@@ -12,14 +12,19 @@ import pytest
 
 from agent.loop import ReconcileOutcome, reconcile_desired_state
 from tests.docker_api_support import FakeDockerAPI, run_fake_docker_api_with_app
-from tests.test_agent_gateway_config import _config, _inspect, _release, _state
+from tests.test_agent_gateway_config import (
+    _backup_config_once,
+    _config,
+    _inspect,
+    _release,
+    _state,
+)
 from tests.test_agent_gateway_config import _reconcile as _apply
 from tests.test_agent_reconcile import (
     NEW_THERMOCTL,
     NOW,
     OLD_THERMOCTL,
     REPO_THERMOCTL,
-    _backup_config,
     _baseline_images,
     _baseline_inspect,
     _desired_state,
@@ -47,7 +52,7 @@ def _reconcile(tmp_path: Path, socket_path: Path) -> ReconcileOutcome:
     return reconcile_desired_state(
         _desired_state(thermoctl_digest=NEW_THERMOCTL),
         pilot_mode=True,
-        backup_config=_backup_config(tmp_path),
+        backup_config=_backup_config_once(tmp_path),
         watchdog_state_path=paths["watchdog"],
         pending_swap_path=paths["pending"],
         local_log_path=paths["log"],
@@ -111,7 +116,7 @@ def test_a_power_cut_mid_swap_is_noticed_after_the_restart(
         # otherwise the old one is back.
         expected = NEW_IMAGE if step == "/thermoctl/start" else OLD_IMAGE
         assert app.inspect["thermoctl"]["Image"] == expected
-        assert outcome.successful is (step in ("/thermoctl/start", "/thermoctl/stop"))
+        assert outcome.successful is (step == "/thermoctl/start")
     assert not _paths(tmp_path)["pending"].exists()
 
 
@@ -159,3 +164,26 @@ def test_a_power_cut_while_applying_the_gateway_configuration_is_recovered(
         assert app.inspect["thermoctl"]["Config"]["Env"] == before
         assert app.inspect["thermoctl"]["State"]["Running"] is True
         assert "thermoctl-previous" not in app.inspect
+
+
+def test_a_previous_container_that_cannot_be_removed_yet_is_removed_later(tmp_path: Path) -> None:
+    with _engine() as (socket_path, app):
+
+        class KeepsPrevious(dict[str, dict[str, Any]]):
+            broken = True
+
+            def __delitem__(self, key: str) -> None:
+                if self.broken and key == "thermoctl-previous":
+                    raise RuntimeError("engine cannot remove the container")
+                super().__delitem__(key)
+
+        app.inspect = KeepsPrevious(app.inspect)
+        assert _reconcile(tmp_path, socket_path).successful is True
+        assert _paths(tmp_path)["pending"].exists()
+
+        app.inspect.broken = False
+        assert _reconcile(tmp_path, socket_path).successful is True
+
+        assert "thermoctl-previous" not in app.inspect
+        assert app.inspect["thermoctl"]["Image"] == NEW_IMAGE
+    assert not _paths(tmp_path)["pending"].exists()

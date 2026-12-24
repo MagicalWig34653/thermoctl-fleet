@@ -1051,3 +1051,10 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Unverändert: Der Vermieter bestätigt das Gerät in Fleet mit dem Prüfcode, den es anzeigt (Spezifikation 15.3).
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
+
+## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
+- Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.
+  Der Vermerk über den Wechsel wird vor dem ersten Eingriff geschrieben und erst nach Erfolg oder geglücktem
+  Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
+- Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
+  hätte eine manipulierbare Vorlage für neue Container geschaffen.
