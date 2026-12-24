@@ -7,6 +7,11 @@ eMMC-Ablauf und Fußzeile im Flash-Werkzeug (Widgets noch nicht aufgebaut), Wart
 zufällig in einem Zeitstempel), Zigbee-Netzkarte (Zeitgrenze durch Zählen der Funktionsaufrufe ersetzt) und
 `swarm-deploy.sh`/`admin.sh` („update out of sequence“ wird bis zu fünfmal wiederholt). Kein Deploy.
 
+## 2026-12-24: Ein Weg zu thermoctl im Agenten (Karte 3816910E)
+
+Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
+Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
+
 ## 2026-12-24: Alarm-Mail verlinkt die Wohnung (Karte 2A6670BB)
 
 Mit gesetzter `FLEET_PUBLIC_URL` (Umgebung oder Einstellungen) tragen Alarm- und Entwarnungs-Mail „Zur Wohnung: …“;
