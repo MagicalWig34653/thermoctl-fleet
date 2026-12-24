@@ -413,7 +413,7 @@ def test_inventory_sections_and_apartment_line_render_without_script(
     assert "<code>house7-a01</code>" in objects.text
     assert '<summary class="button">' in objects.text
     assert 'action="/ui/inventory/properties"' in objects.text
-    assert 'action="/ui/inventory/apartments"' in objects.text
+    assert 'action="/ui/inventory/apartments#apartment-create"' in objects.text
     assert 'action="/ui/inventory/devices"' not in objects.text
     assert 'Name<span class="field-required"' in objects.text
     assert 'id="property_name" name="name" required' in objects.text
@@ -2142,3 +2142,77 @@ def test_prepare_page_shows_the_state_in_german(
     page = client.get("/ui/inventory/devices/sn-1/prepare").text
     assert f"Zustand: {DEVICE_LIFECYCLE_LABELS['registered']}" in page
     assert "Zustand: registered" not in page
+
+
+@pytest.mark.parametrize(
+    ("apartment_id", "hint"),
+    [
+        ("Wohnung 3", "Kleinbuchstaben"),
+        ("house7-a03", "Diese Wohnungs-ID gibt es schon."),
+    ],
+)
+def test_create_apartment_error_page_keeps_the_entered_values(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    apartment_id: str,
+    hint: str,
+) -> None:
+    first = storage.create_property("House 6", "Sample Street 6")
+    second = storage.create_property("House 7", "Sample Street 7")
+    storage.create_apartment(
+        "house7-a03",
+        property_id=first.id,
+        label="A",
+        floor=None,
+        orientation=None,
+        state="occupied",
+        heating_circuits=1,
+        pilot_mode=False,
+    )
+    csrf_token = _login_and_get_csrf(client, password, totp_secret)
+
+    response = client.post(
+        "/ui/inventory/apartments",
+        data={
+            "id": apartment_id,
+            "property_id": str(second.id),
+            "label": "Dachgeschoss links",
+            "floor": "3. OG",
+            "orientation": "Süd",
+            "heating_circuits": "4",
+            "csrf_token": csrf_token,
+        },
+    )
+
+    assert response.status_code == 400
+    page = response.text
+    assert hint in page
+    assert 'id="apartment-create" open>' in page
+    for value in (apartment_id, "Dachgeschoss links", "3. OG", "Süd", "4"):
+        assert f'value="{value}"' in page
+    assert f'<option value="{second.id}" selected>' in page
+    assert page.count('role="alert"') == 1
+
+
+def test_heating_circuits_hint_uses_plain_words(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    property_ = storage.create_property("House 7", "Sample Street 7")
+    csrf_token = _login_and_get_csrf(client, password, totp_secret)
+
+    response = client.post(
+        "/ui/inventory/apartments",
+        data={
+            "id": "house7-a04",
+            "property_id": str(property_.id),
+            "label": "B",
+            "heating_circuits": "vier",
+            "csrf_token": csrf_token,
+        },
+    )
+
+    assert response.status_code == 400
+    assert "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3." in response.text

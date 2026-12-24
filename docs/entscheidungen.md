@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
+
+- Entscheidung: Die Antwort mit 400 öffnet das Formular, füllt es wieder und zeigt den Hinweis darin statt oben auf der
+  Seite (Sprung per Anker, ohne Skript).
+- Grund: Oben stand der Hinweis weit weg vom zugeklappten Formular.
+
 ## 2026-12-23: Rust-Portierung: Verzeichnisschnitt und gemeinsame Typen (Karte D17F92A0)
 
 - Entscheidung: Die Rust-Portierung liegt unter `rust/` als ein Cargo-Workspace mit je einem Besitzer pro Ordner.

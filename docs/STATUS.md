@@ -28,6 +28,16 @@ Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SU
 Schritt 11 gehört zum Commit 302142f, auf dem auch der Tag `v0.12.0` sitzen muss.
 Offen: Release `v0.12.0` (braucht die Freigabe).
 
+## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
+
+Das Eingabemuster der Wohnungs-ID war in heutigen Browsern ungültig und fiel still aus; jetzt gilt es und deckt sich
+mit der Server-Prüfung. Nach einer Ablehnung bleibt das Formular offen, mit allen Angaben und dem Hinweis darin.
+Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
+`test_create_apartment_error_page_keeps_the_entered_values`,
+`test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
+anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+Der Browser-Test ist am Stand ohne Fix rot (`53453ac`) und in der CI von PR 143 grün.
+
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 
 `tools/cm5_e2e/journey.py` spielt den Weg des Vermieters mit dem Abbild gegen ein Fleet mit Test-Zertifikat: anlegen,
