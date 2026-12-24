@@ -6,6 +6,11 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-24: Karten am Handy tragen überall Beschriftungen (Karten 34C6CC09, 694BFB0E)
+- Entscheidung: Listen nutzen am Handy `labeled-cards`; `short-values` lässt die Tabelle am Rechner ohne Umbruch. Im
+  Rollout ist auch der erste Wert („Position“) beschriftet.
+- Grund: Eine Zahl ohne Namen versteht niemand; das Muster soll am Rechner nichts ändern.
+
 ## 2026-12-24: Anlege-Regeln und Längenprüfung stehen in `ui_inventory`, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
 
 - Entscheidung: `new_apartment_error` und `length_error` in `fleet/ui_inventory.py` sind in der Einrichtung die einzige Stelle;

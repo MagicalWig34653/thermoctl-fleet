@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Am Handy jede Liste mit gleichen, beschrifteten Karten (Karten 34C6CC09, 694BFB0E)
+
+„Benutzer und Rollen“ nutzt das Muster `labeled-cards`; die letzte Karte bei „Externe Instanzen“, deren Backups und im
+Rollout ist wie die anderen aufgebaut; im Rollout ist die Position beschriftet. Am Rechner unverändert. Test
+`tests/test_ui_phone_lists_browser.py`. Kein Deploy.
+
 ## 2026-12-24: Liegenschaft und Wohnung auch per MCP anlegen (Karte 310AB986)
 
 Neue Werkzeuge `create_property` und `create_apartment` am Wartungs-Endpunkt, Recht `inventory.manage`, dieselben
