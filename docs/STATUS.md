@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-24: Rote Wohnungen stehen in der Liste oben (Karte 802FC529)
+
+Die Wohnungsliste und „Übersicht → Liste“ sind nach der Farbe des Schilds sortiert (rot, gelb, Rest), auch wenn die
+Farbe aus einer offenen Aufgabe stammt. Test: `tests/test_ui_apartments_order.py`. Ansicht „Gebäude“ unverändert.
+
 ## 2026-12-23: Aufbau-Anleitung für das Abbild v0.12.0 (Karte E66885D2)
 
 Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet das Gerät vor, das Gateway meldet sich

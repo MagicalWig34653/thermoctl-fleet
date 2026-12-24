@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-24: Wohnungsliste sortiert nach der Farbe des Schilds (Karte 802FC529)
+
+- Entscheidung: Die Liste (`/ui/apartments` und „Übersicht → Liste“) steht rot, dann gelb, dann der Rest, nach der
+  Farbe aus `apartment_sign`. Innerhalb einer Farbe bleibt die Reihenfolge „nach Störung“ aus `build_house_overview`.
+  Sortiert wird an einer Stelle, in `build_apartments_list_view`.
+- Grund: Offene Aufgaben färben das Schild erst nach der Sortierung; eine rote Wohnung stand unter gelben und grünen.
+
 ## 2026-12-23: Rust-Portierung: Verzeichnisschnitt und gemeinsame Typen (Karte D17F92A0)
 
 - Entscheidung: Die Rust-Portierung liegt unter `rust/` als ein Cargo-Workspace mit je einem Besitzer pro Ordner.
