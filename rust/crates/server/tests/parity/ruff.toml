@@ -1,0 +1,6 @@
+extend = "../../../../../pyproject.toml"
+
+[lint]
+# Test harness: fixed local commands, SQL over table names read from the
+# database, throwaway tokens.
+extend-ignore = ["S105", "S106", "S603", "S608"]
