@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
+
+CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
+für den Rust-Agenten: Prüfsumme des geladenen Abbilds, laufender Wechsel auf der Platte, Verknüpfung im Archiv und
+die Schleifen für Abgleich, Heartbeat, Statusbericht und tägliche Sicherung. Kein Produktivcode geändert.
+
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
 
 `rust/crates/server`: Datenbankschicht auf dem Alembic-Schema (SQLite, MariaDB, PostgreSQL), Geräte-API,

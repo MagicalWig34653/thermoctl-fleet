@@ -9,7 +9,8 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
-      - "tests/server_database.py"
+      - "tests/**"
+      - "pyproject.toml"
       - ".github/workflows/rust.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,7 +21,8 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
-      - "tests/server_database.py"
+      - "tests/**"
+      - "pyproject.toml"
       - ".github/workflows/rust.yml"
 
 # One run per PR: a newer commit cancels the older run, as in ci.yml.

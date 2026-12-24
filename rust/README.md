@@ -88,5 +88,7 @@ Existing Python HTTP tests, answered by the Rust server (also a CI job):
 
 `tests/parity/forwarded.py` lists the files that run and, with the reason for each, the tests
 that cannot pass in this setup. Those are strict expected failures: one that starts passing
-turns the run red, as a new failure does. `test_fleet_maintenance.py` is left out, see above.
+turns the run red, as a new failure does. One test of the system alarms is skipped instead, because
+its result depends on timing. `test_fleet_maintenance.py`, `test_external_instances_e2e.py` and
+`test_external_backups_e2e.py` are left out: the server has no maintenance or external API yet.
 `FLEET_TEST_DATABASE_URL` selects MariaDB or PostgreSQL for both kinds of test.

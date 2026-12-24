@@ -3,8 +3,9 @@ the ones among them that cannot pass in this setup.
 
     python rust/crates/server/tests/parity/forwarded.py [pytest options]
 
-`test_fleet_maintenance.py` is left out: the maintenance endpoints are not
-ported (rust/README.md).
+`test_fleet_maintenance.py`, `test_external_instances_e2e.py` and
+`test_external_backups_e2e.py` are left out: the maintenance endpoints and the
+external API are not ported (rust/README.md).
 """
 
 from __future__ import annotations
