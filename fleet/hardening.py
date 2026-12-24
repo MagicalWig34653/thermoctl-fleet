@@ -155,6 +155,15 @@ async def _not_found_handler(request: Request, exc: Exception) -> Response:
             {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
         )
         return templates.TemplateResponse(request, "not_found.html", context, status_code=404)
+    if exc.status_code == 400 and is_ui and wants_html:
+        # A form sent past the browser's own checks: a sentence, not JSON.
+        from fleet.ui_routes import templates
+
+        session = getattr(request.state, "ui_session", None)
+        context = {"message": exc.detail} | (
+            {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
+        )
+        return templates.TemplateResponse(request, "bad_request.html", context, status_code=400)
     return await http_exception_handler(request, exc)
 
 

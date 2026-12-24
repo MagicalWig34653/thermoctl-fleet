@@ -787,10 +787,17 @@ def test_grant_kinds_say_what_they_allow_in_one_word_each(
     ],
 )
 def test_empty_reason_past_the_browser_gives_a_german_page(
-    client: TestClient, storage: Storage, admin: None, path: str, reason: str
+    client: TestClient,
+    storage: Storage,
+    admin: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    path: str,
+    reason: str,
 ) -> None:
     """Card B30C0C18: the fields are `required`; whoever gets past that must not read JSON."""
 
+    monkeypatch.setenv("FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR", str(tmp_path))
     _lived_in(storage, "w-lived", reachable=True)
     _register(storage, "sn-1")
     data = {

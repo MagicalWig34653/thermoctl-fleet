@@ -428,7 +428,7 @@ def test_two_runs_separated_by_a_gap_produce_run_gap_run(storage: Storage) -> No
     runs = [entry for entry in _known(detail) if not entry.is_gap]
     assert {run.heartbeat_count for run in runs} == {3, 4}
     gap = next(entry for entry in detail.timeline if entry.is_gap)
-    assert gap.when_text == "vor 57 Min. bis vor 7 Min."
+    assert gap.when_text == "vor 1 Std. bis vor 7 Min."
     assert gap.heartbeat_count is None
     assert gap.duration_text is not None
 
