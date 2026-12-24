@@ -7351,8 +7351,18 @@ class Storage:
             session.add(record)
             session.flush()
             self._drop_stale_passkeys(session, record.id)
+            self._end_maintenance_access(session, record.id, created_at)
             session.expunge(record)
             return record
+
+    @staticmethod
+    def _end_maintenance_access(session: Session, user_id: int, now: datetime) -> None:
+        """MCP tokens and grants belong to one account and end with it. Also called
+        for a new account, for rows an earlier version left behind under its id."""
+
+        from fleet.maintenance import end_access_of_user
+
+        end_access_of_user(session, user_id, now)
 
     @staticmethod
     def _drop_stale_passkeys(session: Session, user_id: int) -> None:
@@ -7506,7 +7516,8 @@ class Storage:
 
     @_busy_outcome
     def remove_ui_user(self, user_id: int, now: datetime) -> AdminOutcome:
-        """Deletes an account, its sessions and its passkeys, unless it is the
+        """Deletes an account, its sessions, its passkeys and its maintenance
+        access, unless it is the
         last usable `users.manage` holder. The passkeys must go with it: the
         credential table has no foreign key, and since the passkey login
         (card 9F48F785) finds the account *from* the passkey, a leftover
@@ -7522,6 +7533,7 @@ class Storage:
             session.execute(
                 delete(WebauthnCredentialRecord).where(WebauthnCredentialRecord.user_id == user_id)
             )
+            self._end_maintenance_access(session, user_id, now)
             session.execute(delete(UiUserRecord).where(UiUserRecord.id == user_id))
             session.flush()
             if before > 0 and self._usable_manager_count(session, moment) == 0:
@@ -7754,6 +7766,7 @@ class Storage:
                 record.totp_secret = encrypt_totp_secret(totp_secret, record.id, key)
                 session.flush()
                 self._drop_stale_passkeys(session, record.id)
+                self._end_maintenance_access(session, record.id, now)
                 session.expunge(record)
                 return record
         except IntegrityError:
@@ -8219,12 +8232,16 @@ class Storage:
                     window_started_at=new_window_started_at,
                     blocked_until=new_blocked_until_expr,
                 ),
-                [model.failures],
+                [model.failures, model.blocked_until],
             )
             if row is None:  # pragma: no cover -- the insert above guarantees a row
                 return True
-            resulting_failures = row[0]
-            return bool(resulting_failures <= throttle_threshold)
+            failures, blocked_until = row
+            # The count alone is not enough: a success given back while the block runs
+            # lowers it below the threshold again.
+            if blocked_until is not None and blocked_until > normalized_now:
+                return False
+            return bool(failures <= throttle_threshold)
 
     def _release_throttle(
         self,

@@ -33,7 +33,7 @@ from fleet.maintenance import (
 from fleet.maintenance_mcp import is_account_locked
 from fleet.maintenance_signer import GrantSigner, SignerRefused, SignerUnavailable
 from fleet.permissions import Permission
-from fleet.storage import Storage, get_storage
+from fleet.storage import Storage, UiUserRecord, get_storage
 from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_auth import (
     AuthenticatedUiSession,
@@ -287,6 +287,33 @@ def maintenance_page(
     )
 
 
+def _second_factor_error(
+    storage: Storage, user: UiUserRecord, totp_code: str, now: datetime
+) -> str | None:
+    """Checks and consumes a fresh code like a login does (`record_ui_login_success`),
+    so a code seen once cannot be used again. `None` means confirmed."""
+
+    failure = "Der Code aus der Authenticator-App stimmt nicht."
+    try:
+        secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
+    except (TotpKeyError, TotpDecryptionError):
+        logger.exception("Could not decrypt TOTP secret for user %r.", user.username)
+        return failure
+    if is_account_locked(user, now):
+        return _LOCKED
+    step = verify_totp(secret, totp_code.strip(), now, user.last_totp_step)
+    if step is None:
+        # Counts against the same account lockout as the login: a stolen session
+        # cannot try codes without limit.
+        storage.record_ui_login_failure(
+            user.id, now, lockout_threshold(), lockout_window_s(), lockout_duration_s()
+        )
+        return failure
+    if not storage.record_ui_login_success(user.id, step):
+        return failure
+    return None
+
+
 @router.post("/maintenance/grants")
 def maintenance_grant_create(
     request: Request,
@@ -294,6 +321,7 @@ def maintenance_grant_create(
     reason: str = Form(""),
     hours: str = Form(""),
     kind: str = Form("maintenance"),
+    totp_code: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
     signer: GrantSigner | None = Depends(get_grant_signer),  # noqa: B008
@@ -340,6 +368,13 @@ def maintenance_grant_create(
             return _error(
                 "Bitte die Dauer als Zahl in Stunden angeben, z. B. 1 oder 0,5.", field="hours"
             )
+    now = datetime.now(UTC)
+
+    def confirm() -> None:
+        problem = _second_factor_error(storage, authenticated.user, totp_code, now)
+        if problem is not None:
+            raise GrantError(problem, "totp_code")
+
     try:
         grant = MaintenanceStore(storage).create_grant(
             signer,
@@ -348,9 +383,10 @@ def maintenance_grant_create(
             username=authenticated.user.username,
             reason=reason,
             hours=duration_hours,
-            now=datetime.now(UTC),
+            now=now,
             shell=shell,
             probe=probe,
+            confirm=confirm,
         )
     except GrantError as error:
         return _error(str(error), field=error.field)
@@ -391,29 +427,15 @@ def maintenance_token_create(
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
 ) -> HTMLResponse:
-    """A fresh second factor for every token: the TOTP step is consumed like a
-    login (`record_ui_login_success`), so a code seen once cannot mint a token."""
+    """A fresh second factor for every token."""
 
     now = datetime.now(UTC)
     user = authenticated.user
-    failure = "Der Code aus der Authenticator-App stimmt nicht. Kein Zugangsschlüssel erstellt."
-    try:
-        secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
-    except (TotpKeyError, TotpDecryptionError):
-        logger.exception("Could not decrypt TOTP secret for user %r.", user.username)
-        return _render(request, authenticated, storage, error=failure, status_code=400)
-    if is_account_locked(user, now):
-        return _render(request, authenticated, storage, error=_LOCKED, status_code=400)
-    step = verify_totp(secret, totp_code.strip(), now, user.last_totp_step)
-    if step is None:
-        # Counts against the same account lockout as the login: a stolen session
-        # cannot try codes without limit.
-        storage.record_ui_login_failure(
-            user.id, now, lockout_threshold(), lockout_window_s(), lockout_duration_s()
-        )
-        return _render(request, authenticated, storage, error=failure, status_code=400)
-    if not storage.record_ui_login_success(user.id, step):
-        return _render(request, authenticated, storage, error=failure, status_code=400)
+    problem = _second_factor_error(storage, user, totp_code, now)
+    if problem is not None:
+        if problem != _LOCKED:
+            problem += " Kein Zugangsschlüssel erstellt."
+        return _render(request, authenticated, storage, error=problem, status_code=400)
     raw, info = MaintenanceStore(storage).create_token(user.id, now)
     return _render(request, authenticated, storage, new_token=raw, new_token_info=info)
 
