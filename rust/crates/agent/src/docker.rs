@@ -11,6 +11,9 @@ use crate::http::{Client, Request, Response};
 use crate::pytext;
 
 pub const DEFAULT_DOCKER_SOCKET: &str = "/var/run/docker.sock";
+/// The container a swap replaces is renamed, not removed, until the new one is
+/// healthy. `image/common/thermoctl/thermoctl-start.sh` uses the same suffix.
+const PREVIOUS_SUFFIX: &str = "-previous";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const RECREATE_TIMEOUT: Duration = Duration::from_secs(120);
 const PULL_TIMEOUT: Duration = Duration::from_secs(600);
@@ -225,8 +228,50 @@ impl Docker {
             .find_map(|entry| entry.strip_prefix(&prefix).map(str::to_owned))
     }
 
-    /// Stops, removes and re-creates `container` with `image`, keeping the rest
-    /// of its configuration; `env` replaces the environment if given.
+    /// Where the replaced `container` is kept.
+    #[must_use]
+    pub fn previous_name(container: &str) -> String {
+        format!("{container}{PREVIOUS_SUFFIX}")
+    }
+
+    /// `true` only if the engine says so, never when it cannot be asked.
+    #[must_use]
+    pub fn missing(&self, container: &str) -> bool {
+        let target = format!("/containers/{container}/json");
+        self.client
+            .send(Request::get(&target).timeout(TIMEOUT))
+            .is_ok_and(|response| response.status == 404)
+    }
+
+    fn call(&self, request: Request, also: &[u16]) -> Result<(), DockerError> {
+        self.send(request.timeout(RECREATE_TIMEOUT), also).map(drop)
+    }
+
+    pub fn start(&self, container: &str) -> Result<(), DockerError> {
+        let target = format!("/containers/{container}/start");
+        self.call(Request::post(&target), &[304])
+    }
+
+    pub fn remove(&self, container: &str) -> Result<(), DockerError> {
+        let target = format!("/containers/{container}?force=true");
+        self.call(Request::delete(&target), &[404])
+    }
+
+    /// Puts the kept container back under its own name (if a swap got that
+    /// far) and starts whatever then carries the name.
+    pub fn restore(&self, container: &str) -> Result<(), DockerError> {
+        let kept = Self::previous_name(container);
+        if !self.missing(&kept) {
+            self.remove(container)?;
+            let target = format!("/containers/{kept}/rename?name={container}");
+            self.call(Request::post(&target), &[])?;
+        }
+        self.start(container)
+    }
+
+    /// Replaces `container` with one running `image`, keeping the rest of its
+    /// configuration; `env` replaces the environment if given. The old one is
+    /// stopped and renamed, not removed; if a step fails it is put back.
     pub fn recreate(
         &self,
         container: &str,
@@ -246,25 +291,24 @@ impl Docker {
             if host.is_null() { json!({}) } else { host },
         );
 
-        let call = |request: Request, also: &[u16]| {
-            self.send(request.timeout(RECREATE_TIMEOUT), also).map(drop)
+        let kept = Self::previous_name(container);
+        self.remove(&kept)?;
+        let swap = || {
+            let stop = format!("/containers/{container}/stop?t=30");
+            self.call(Request::post(&stop), &[304])?;
+            let rename = format!("/containers/{container}/rename?name={kept}");
+            self.call(Request::post(&rename), &[])?;
+            let create = format!("/containers/create?name={container}");
+            self.call(
+                Request::post(&create).json(Value::Object(config).to_string()),
+                &[],
+            )?;
+            self.start(container)
         };
-        call(
-            Request::post(&format!("/containers/{container}/stop?t=30")),
-            &[304],
-        )?;
-        call(
-            Request::delete(&format!("/containers/{container}?force=true")),
-            &[404],
-        )?;
-        call(
-            Request::post(&format!("/containers/create?name={container}"))
-                .json(Value::Object(config).to_string()),
-            &[],
-        )?;
-        call(
-            Request::post(&format!("/containers/{container}/start")),
-            &[304],
-        )
+        swap().inspect_err(|_| {
+            if self.restore(container).is_err() {
+                warning!("Restoring the previous {container} container failed.");
+            }
+        })
     }
 }

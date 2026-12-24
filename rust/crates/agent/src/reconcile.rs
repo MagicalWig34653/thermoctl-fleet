@@ -280,6 +280,43 @@ impl Pass<'_> {
 
     /// Waits for a swap already made, from the moment it was made, so that a
     /// restarted agent does not grant a new deadline.
+    /// Gets `container` running `digest` again: from the kept container if
+    /// there is one, else by starting the current one if it already is that
+    /// digest, else by creating it anew. `false` if that failed.
+    fn roll_back(&self, container: &str, repo: &str, digest: &str) -> bool {
+        let kept = Docker::previous_name(container);
+        let runs =
+            |name: &str| self.docker.current_repo_digest(name, repo).as_deref() == Some(digest);
+        let done = if runs(&kept) {
+            self.docker.restore(container)
+        } else if runs(container) {
+            self.docker.start(container)
+        } else {
+            self.docker
+                .recreate(container, &format!("{repo}@{digest}"), None)
+                .and_then(|()| self.docker.remove(&kept))
+        };
+        done.is_ok()
+    }
+
+    /// Removes the kept container; only then is the swap over.
+    fn confirm_swap(&self, container: &str) -> Result<(), String> {
+        match self.docker.remove(&Docker::previous_name(container)) {
+            Ok(()) => self.clear_swap(),
+            Err(error) => {
+                warning!("Removing the previous {container} container failed ({error}).");
+                Ok(())
+            }
+        }
+    }
+
+    fn clear_swap(&self) -> Result<(), String> {
+        state::save_pending_swap(self.pending_swap_path, None).map_err(local_state)
+    }
+
+    /// The record is written before the swap starts, so it may also describe
+    /// one that was cut off in the middle. It stays until the swap is confirmed
+    /// or rolled back.
     fn finish_swap(&self, swap: &PendingSwap) -> Result<ReconcileOutcome, String> {
         // Container and repository come from this program, never from the file.
         let (Some(container), Some(repo)) =
@@ -293,9 +330,29 @@ impl Pass<'_> {
             new_digest,
             since,
         } = swap;
-        let clear = || state::save_pending_swap(self.pending_swap_path, None).map_err(local_state);
+        let interrupted = self.docker.missing(container)
+            || (previous_digest != new_digest
+                && self.docker.missing(&Docker::previous_name(container))
+                && self.docker.current_repo_digest(container, repo).as_ref()
+                    == Some(previous_digest));
+        if interrupted {
+            let mut reason = format!("{service}: the swap to {new_digest} was interrupted.");
+            if self.roll_back(container, repo, previous_digest) {
+                self.clear_swap()?;
+                reason.push_str(&format!(" {previous_digest} is running again."));
+            } else {
+                reason.push_str(" Rollback itself also failed -- manual intervention required.");
+            }
+            self.context
+                .log(&format!("reconcile_desired_state: {reason}"));
+            return Ok(outcome(false, reason, Some(service)));
+        }
+        // A cut between creating and starting leaves the new container stopped.
+        if let Err(error) = self.docker.start(container) {
+            warning!("Starting {container} failed ({error}); judged by its health.");
+        }
         if self.wait_healthy(container, since + self.inputs.health_deadline_s) {
-            clear()?;
+            self.confirm_swap(container)?;
             self.context
                 .log(&format!("{service}: {new_digest} confirmed healthy."));
             return Ok(outcome(true, "swap confirmed healthy.", Some(service)));
@@ -305,72 +362,85 @@ impl Pass<'_> {
              {previous_digest}.",
             self.inputs.health_deadline_s
         );
-        let back = format!("{repo}@{previous_digest}");
-        if self.docker.recreate(container, &back, None).is_err() {
+        if self.roll_back(container, repo, previous_digest) {
+            self.clear_swap()?;
+        } else {
             reason.push_str(" Rollback itself also failed -- manual intervention required.");
         }
         self.context
             .log(&format!("reconcile_desired_state: {reason}"));
-        clear()?;
         Ok(unhealthy(reason, service))
     }
 
     fn roll_back_gateway(
         &self,
-        image: &str,
-        previous_env: &[String],
+        (container, repo, digest): (&str, &str, &str),
         mut reason: String,
         was_unhealthy: bool,
-    ) -> ReconcileOutcome {
-        match self.docker.recreate("thermoctl", image, Some(previous_env)) {
-            Err(_) => {
-                reason.push_str(" Rollback itself also failed -- manual intervention required.");
-            }
-            Ok(()) if !was_unhealthy => {
+    ) -> Result<ReconcileOutcome, String> {
+        if self.roll_back(container, repo, digest) {
+            self.clear_swap()?;
+            if !was_unhealthy {
                 reason.push_str(" Rolled back to the previous environment.");
             }
-            Ok(()) => {}
+        } else {
+            reason.push_str(" Rollback itself also failed -- manual intervention required.");
         }
         self.context
             .log(&format!("reconcile_desired_state: {reason}"));
-        unhealthy(reason, "thermoctl")
+        Ok(unhealthy(reason, container))
     }
 
     /// Re-creates thermoctl with the same image and the new gateway settings,
     /// and goes back if it does not come up.
-    fn gateway(&self, desired: &DesiredState, config: &Z2mExternalConfig) -> ReconcileOutcome {
+    fn gateway(
+        &self,
+        desired: &DesiredState,
+        config: &Z2mExternalConfig,
+    ) -> Result<ReconcileOutcome, String> {
         const SERVICE: &str = "thermoctl";
         let (env, mounts) = match env_and_mounts(self.docker, SERVICE) {
             Ok(found) => found,
             Err(error) => {
-                return self.rejected(
+                return Ok(self.rejected(
                     format!("{SERVICE}: container could not be inspected ({error})."),
                     Some(SERVICE),
-                );
+                ));
             }
         };
         let target = gateway_config::managed_env(config);
         if gateway_config::same_env(&gateway_config::managed_env_of(&env), &target) {
-            return outcome(true, ALREADY_DESIRED, None);
+            return Ok(outcome(true, ALREADY_DESIRED, None));
         }
         let release = &self.inputs.z2m_hosts_release_path;
         if let Err(error) = gateway_config::check_config(config, &mounts, release) {
-            return self.rejected(
+            return Ok(self.rejected(
                 format!("{SERVICE}: external Zigbee2MQTT configuration rejected: {error}"),
                 Some(SERVICE),
-            );
+            ));
         }
         let Some(repo) = allowed_source(SERVICE) else {
-            return self.rejected(format!("{SERVICE}: no image source."), Some(SERVICE));
+            return Ok(self.rejected(format!("{SERVICE}: no image source."), Some(SERVICE)));
         };
-        let image = format!("{repo}@{}", desired.services.thermoctl.digest);
-        let deadline = self.now_s() + self.inputs.health_deadline_s;
+        let digest = desired.services.thermoctl.digest.as_str();
+        let image = format!("{repo}@{digest}");
+        let started = self.now_s();
+        let deadline = started + self.inputs.health_deadline_s;
         let merged = gateway_config::merge_env(&env, &target);
+        // Same digest twice: an image-preserving swap, recorded like any other
+        // so that a restart or power cut in the middle is noticed.
+        let swap = PendingSwap {
+            service: SERVICE.to_owned(),
+            previous_digest: digest.to_owned(),
+            new_digest: digest.to_owned(),
+            since: started,
+        };
+        state::save_pending_swap(self.pending_swap_path, Some(&swap)).map_err(local_state)?;
         if let Err(error) = self.docker.recreate(SERVICE, &image, Some(&merged)) {
             let reason = format!(
                 "{SERVICE}: applying the external Zigbee2MQTT configuration failed ({error})."
             );
-            return self.roll_back_gateway(&image, &env, reason, false);
+            return self.roll_back_gateway((SERVICE, repo, digest), reason, false);
         }
         self.context.log(&format!(
             "{SERVICE}: external Zigbee2MQTT configuration applied, waiting up to {:.0}s for \
@@ -378,21 +448,22 @@ impl Pass<'_> {
             self.inputs.health_deadline_s
         ));
         if self.wait_healthy(SERVICE, deadline) {
+            self.confirm_swap(SERVICE)?;
             self.context.log(&format!(
                 "{SERVICE}: gateway configuration confirmed healthy."
             ));
-            return outcome(
+            return Ok(outcome(
                 true,
                 "gateway configuration applied, healthy.",
                 Some(SERVICE),
-            );
+            ));
         }
         let reason = format!(
             "{SERVICE}: did not report healthy within {:.0}s after the external Zigbee2MQTT \
              configuration -- rolling back to the previous environment.",
             self.inputs.health_deadline_s
         );
-        self.roll_back_gateway(&image, &env, reason, true)
+        self.roll_back_gateway((SERVICE, repo, digest), reason, true)
     }
 
     /// The agent never swaps itself: the checked digest goes to the watchdog.
@@ -453,7 +524,7 @@ impl Pass<'_> {
         }
         let Some(service) = select_service(desired, self.docker) else {
             return Ok(match &desired.z2m_external {
-                Some(config) => self.gateway(desired, config),
+                Some(config) => self.gateway(desired, config)?,
                 None => outcome(true, ALREADY_DESIRED, None),
             });
         };
@@ -524,13 +595,20 @@ impl Pass<'_> {
                 Some(service),
             ));
         };
+        let swap = PendingSwap {
+            service: service.to_owned(),
+            previous_digest: previous.clone(),
+            new_digest: digest.to_owned(),
+            since: now.timestamp().as_microsecond() as f64 / 1e6,
+        };
+        state::save_pending_swap(self.pending_swap_path, Some(&swap)).map_err(local_state)?;
         if let Err(error) = self
             .docker
             .recreate(container, &format!("{repo}@{digest}"), None)
         {
             let mut reason = format!("{service}: swapping the container failed ({error}).");
-            let back = format!("{repo}@{previous}");
-            if self.docker.recreate(container, &back, None).is_ok() {
+            if self.roll_back(container, repo, &previous) {
+                self.clear_swap()?;
                 reason.push_str(&format!(" Rolled back to {previous}."));
             } else {
                 reason.push_str(" Rollback itself also failed -- manual intervention required.");
@@ -539,13 +617,6 @@ impl Pass<'_> {
                 .log(&format!("reconcile_desired_state: {reason}"));
             return Ok(outcome(false, reason, Some(service)));
         }
-        let swap = PendingSwap {
-            service: service.to_owned(),
-            previous_digest: previous,
-            new_digest: digest.to_owned(),
-            since: now.timestamp().as_microsecond() as f64 / 1e6,
-        };
-        state::save_pending_swap(self.pending_swap_path, Some(&swap)).map_err(local_state)?;
         self.context.log(&format!(
             "{service}: swapped to {digest}, waiting up to {:.0}s for health.",
             self.inputs.health_deadline_s
@@ -649,7 +720,10 @@ impl Reconciler {
 
         // A digest already rolled back would otherwise be swapped again on
         // every tick.
-        if let Some(blocked) = state::load_failed_rollback(&self.failed_rollback_path)
+        // An unfinished swap (or rollback) is settled first: otherwise a failed
+        // rollback would never be retried.
+        if !self.pending_swap_path.exists()
+            && let Some(blocked) = state::load_failed_rollback(&self.failed_rollback_path)
             && blocked.revision == revision
             && service_state(&desired, &blocked.service)
                 .is_some_and(|wanted| wanted.digest == blocked.digest)

@@ -702,7 +702,10 @@ impl Setup {
     fn assert_runs(&self, letter: char) {
         let engine = self.engine.lock().unwrap();
         assert_eq!(engine.running.get("thermoctl"), Some(&image_of(letter)));
-        assert!(!engine.stopped.contains("thermoctl"), "thermoctl is stopped");
+        assert!(
+            !engine.stopped.contains("thermoctl"),
+            "thermoctl is stopped"
+        );
         assert!(!engine.running.contains_key("thermoctl-previous"));
     }
 
