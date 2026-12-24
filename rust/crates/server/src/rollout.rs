@@ -181,21 +181,24 @@ async fn start_next(store: &Store, id: &str, now: Micros) -> Result<()> {
     // carried over.
     let mut state: DesiredState = serde_json::from_str(&current.state_json)
         .map_err(|_| DbError::other("the stored desired state does not validate"))?;
-    let source = DISPLAY_SOURCES
+    // A name this server does not know ends the step, as Python's KeyError
+    // does: never a new revision that changes nothing.
+    let unknown = || DbError::other("the rollout names an unknown service");
+    let (service, image) = DISPLAY_SOURCES
         .iter()
-        .find(|(service, _)| *service == rollout.service);
-    if let Some((service, image)) = source {
-        let target = ServiceState {
-            image: (*image).to_owned(),
-            version: rollout.version.clone(),
-            digest: rollout.digest.clone(),
-        };
-        match *service {
-            "thermoctl" => state.services.thermoctl = target,
-            "agent" => state.services.agent = target,
-            "zigbee2mqtt" => state.services.zigbee2mqtt = target,
-            _ => state.services.mosquitto = target,
-        }
+        .find(|(service, _)| *service == rollout.service)
+        .ok_or_else(unknown)?;
+    let target = ServiceState {
+        image: (*image).to_owned(),
+        version: rollout.version.clone(),
+        digest: rollout.digest.clone(),
+    };
+    match *service {
+        "thermoctl" => state.services.thermoctl = target,
+        "agent" => state.services.agent = target,
+        "zigbee2mqtt" => state.services.zigbee2mqtt = target,
+        "mosquitto" => state.services.mosquitto = target,
+        _ => return Err(unknown()),
     }
     let reason = format!(
         "Rollout {id} ({} -> {}): {}",

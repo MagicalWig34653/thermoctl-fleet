@@ -73,7 +73,17 @@ pub async fn alarm_check(store: &Store, env: &Env, now: Micros) -> Result<(), Se
 }
 
 /// Backups of apartments and of external instances; rows first, then files.
+/// As in Python, one of the two failing does not skip the other.
 pub async fn backup_retention(store: &Store, root: &BlobRoot) -> Result<(), SettingsError> {
+    let apartments = apartment_backup_retention(store, root).await;
+    let external = external_backup_retention(store, root).await;
+    if let (Err(_), Err(error)) = (&apartments, &external) {
+        tracing::error!(%error, "External backup retention failed");
+    }
+    apartments.and(external)
+}
+
+async fn apartment_backup_retention(store: &Store, root: &BlobRoot) -> Result<(), SettingsError> {
     for summaries in store.all_backups_grouped().await?.into_values() {
         let pairs: Vec<_> = summaries
             .into_iter()
@@ -81,6 +91,10 @@ pub async fn backup_retention(store: &Store, root: &BlobRoot) -> Result<(), Sett
             .collect();
         delete_blobs(root, store.delete_backups(&doomed(&pairs)).await?);
     }
+    Ok(())
+}
+
+async fn external_backup_retention(store: &Store, root: &BlobRoot) -> Result<(), SettingsError> {
     for pairs in store.all_external_backups_grouped().await?.into_values() {
         delete_blobs(root, store.delete_external_backups(&doomed(&pairs)).await?);
     }
