@@ -15,6 +15,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -25,10 +26,9 @@ from typing import Any
 
 import httpx
 import pytest
+from protocol.maintenance import MaintenanceRequest, SignedGrant
 from sqlalchemy import text
 from tests.tls_support import write_tls_files
-
-from protocol.maintenance import MaintenanceRequest, SignedGrant
 
 import harness
 from test_maintenance import (
@@ -136,8 +136,7 @@ class Setup:
         self.server = RustSide(seed, self.url, signer_url, processes, tmp_path / "server", "20")
         self.front = TlsFront(tmp_path / "tls", int(self.server.base.rsplit(":", 1)[1]))
         # A short path: unix socket names are limited to about 100 bytes.
-        self.socket_dir = Path(os.environ.get("TMPDIR", "/tmp")) / f"s{uuid.uuid4().hex[:8]}"
-        self.socket_dir.mkdir()
+        self.socket_dir = Path(tempfile.mkdtemp(prefix="s"))
         self.shell = ScriptedShell(self.socket_dir / "sh")
         self.state = tmp_path / "agent-state"
         self.state.mkdir()
