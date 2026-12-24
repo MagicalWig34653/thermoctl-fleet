@@ -5,6 +5,7 @@ on:
     paths:
       - "rust/**"
       - "protocol/**"
+      - "agent/**"
       - "tools/rust_protocol_fixtures.py"
       - ".github/workflows/rust.yml"
   pull_request:
@@ -12,6 +13,7 @@ on:
     paths:
       - "rust/**"
       - "protocol/**"
+      - "agent/**"
       - "tools/rust_protocol_fixtures.py"
       - ".github/workflows/rust.yml"
 
@@ -42,3 +44,24 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  # The Python fleet server against the Rust agent, then the Python agent on the
+  # data directory it left behind, and back.
+  agent-parity:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-agent
+        working-directory: rust
+      - run: python rust/crates/agent/e2e/parity.py rust/target/debug/thermoctl-agent
+        env:
+          PYTHONPATH: .
