@@ -26,6 +26,7 @@ from fleet.storage import get_storage
 from sqlalchemy import text
 from starlette import testclient
 
+import forwarded
 import harness
 
 _servers: dict[tuple[Any, ...], harness.Server] = {}
@@ -97,6 +98,19 @@ def _handle(transport: Any, request: Any) -> Any:
 
 
 testclient._TestClientTransport.handle_request = _handle  # type: ignore[method-assign]
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    listed = set(forwarded.EXPECTED_FAILURES) | set(forwarded.SKIPPED)
+    for item in items:
+        if reason := forwarded.EXPECTED_FAILURES.get(item.nodeid):
+            item.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+        if reason := forwarded.SKIPPED.get(item.nodeid):
+            item.add_marker(pytest.mark.skip(reason=reason))
+    # A renamed test must not stay on the list unnoticed.
+    missing = listed - {item.nodeid for item in items}
+    if missing and os.environ.get("FORWARDED_LIST_COMPLETE"):
+        raise pytest.UsageError(f"listed in forwarded.py but not collected: {sorted(missing)}")
 
 
 @pytest.fixture(autouse=True, scope="session")

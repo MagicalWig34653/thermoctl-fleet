@@ -74,6 +74,26 @@ jobs:
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
+  # The existing Python HTTP tests, answered by the Rust server.
+  server-forwarded:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-server
+        working-directory: rust
+      - run: python rust/crates/server/tests/parity/forwarded.py -n auto
+        env:
+          FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
   server-mariadb:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
