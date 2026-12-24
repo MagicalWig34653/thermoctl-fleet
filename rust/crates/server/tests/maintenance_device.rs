@@ -150,6 +150,7 @@ async fn an_expired_request_is_not_delivered() {
     };
     assert_eq!(pending(Micros(expires.0 - 1)).await, 1);
     assert_eq!(pending(expires).await, 0);
+    assert_eq!(pending(Micros(expires.0 + 1)).await, 0);
     run(&store, "UPDATE maintenance_requests SET body = '{}'", &[]).await;
     assert!(
         fleet_server::maintenance::device::pending(&store, A, now())
