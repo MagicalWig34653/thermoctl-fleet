@@ -125,3 +125,74 @@ def test_fix_a_typo_and_remove_an_empty_test_entry(
         expect(page.get_by_text("Die Wohnung wurde entfernt.")).to_be_visible()
         back_shows_a_plain_page("09-back-after-apartment")
         browser.close()
+
+
+def test_create_apartment_explains_wrong_input_and_keeps_the_form(
+    instance: Instance,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    storage = create_storage(f"sqlite:///{tmp_path / 'fleet.db'}")
+    property_id = storage.create_property("Lindenhof", "Lindenweg 4, Hannover", None).id
+    storage.create_apartment(
+        "lindenhof-02",
+        property_id=property_id,
+        label="Wohnung 02",
+        floor="1. OG",
+        orientation=None,
+        state="occupied",
+        heating_circuits=3,
+        pilot_mode=False,
+    )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.set_default_timeout(20000)
+        console: list[str] = []
+        _login(page, instance.url, instance.username, instance.password, instance.totp)
+        page.on("console", lambda m: console.append(m.text) if m.type == "error" else None)
+
+        page.goto(instance.url + "/ui/inventory")
+        card = page.locator("details.inventory-create--apartment")
+        card.locator("summary").click()
+        field = page.locator("#apartment_id")
+        for wrong in ("Wohnung 3", "-a", "a-"):
+            field.fill(wrong)
+            assert field.evaluate("e => e.validity.patternMismatch"), wrong
+        for right in ("a", "lindenhof-03"):
+            field.fill(right)
+            assert field.evaluate("e => e.validity.valid"), right
+        assert console == []
+
+        entered = {
+            "#apartment_id": "lindenhof-02",
+            "#apartment_label": "Dachgeschoss links",
+            "#apartment_floor": "2. OG",
+            "#apartment_orientation": "Süd",
+            "#apartment_heating_circuits": "4",
+        }
+        for selector, value in entered.items():
+            page.locator(selector).fill(value)
+        page.locator("#apartment_property_id").select_option(label="Lindenhof")
+        page.get_by_role("button", name="Anlegen").click()
+
+        expect(page.get_by_role("alert")).to_contain_text("Diese Wohnungs-ID gibt es schon.")
+        expect(page.get_by_role("alert")).to_be_in_viewport()
+        for selector, value in entered.items():
+            expect(page.locator(selector)).to_have_value(value)
+        expect(page.locator("#apartment_property_id")).to_have_value(str(property_id))
+        hint = page.get_by_role("alert").bounding_box()
+        label = page.locator('label[for="apartment_id"]').bounding_box()
+        assert hint and label
+        assert label["y"] - (hint["y"] + hint["height"]) >= 8, "hint sticks to the first field"
+        _shot(page, "20-create-rejected")
+        # Chromium reports the expected 400 itself; anything else is a fault.
+        assert [m for m in console if "400 (Bad Request)" not in m] == []
+
+        page.locator("#apartment_id").fill("lindenhof-03")
+        page.get_by_role("button", name="Anlegen").click()
+        page.locator("details.inventory-property", has_text="Lindenhof").locator(
+            "summary"
+        ).click()
+        expect(page.get_by_text("Dachgeschoss links")).to_be_visible()
+        browser.close()

@@ -1083,6 +1083,7 @@ def _inventory_response(
     error: str | None,
     status_code: int = 200,
     bereich: str | None = None,
+    apartment_values: dict[str, str] | None = None,
 ) -> HTMLResponse:
     view = build_inventory_view(storage, device_filter)
     if bereich not in {"objekte", "basisstationen", "vorbereiten"}:
@@ -1105,6 +1106,9 @@ def _inventory_response(
             "view": view,
             "error": error,
             "bereich": bereich,
+            # Set only after a rejected "create apartment" form: it reopens
+            # with the entered values and shows the error inside.
+            "apartment_values": apartment_values,
         },
         status_code=status_code,
     )
@@ -1177,6 +1181,24 @@ def create_apartment_submit(
     "edit apartment" form, which requires a reason. No `reason`/audit log
     on *this* form either, same reasoning as `create_property_submit`."""
 
+    def _rejected(message: str) -> HTMLResponse:
+        return _inventory_response(
+            request,
+            storage,
+            authenticated,
+            device_filter=None,
+            error=message,
+            status_code=400,
+            apartment_values={
+                "id": id,
+                "property_id": property_id,
+                "label": label,
+                "floor": floor,
+                "orientation": orientation,
+                "heating_circuits": heating_circuits,
+            },
+        )
+
     error: str | None = None
     parsed_property_id: int | None = None
     parsed_heating_circuits: int | None = None
@@ -1207,7 +1229,7 @@ def create_apartment_submit(
                 if parsed_heating_circuits < 0:
                     raise ValueError
             except ValueError:
-                error = "Anzahl Heizkreise muss eine nicht-negative Zahl sein."
+                error = "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
 
     if error is None and parsed_property_id is not None and storage.get_property(
         parsed_property_id
@@ -1215,9 +1237,7 @@ def create_apartment_submit(
         error = "Ungültige Liegenschaft."
 
     if error is not None:
-        return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=error, status_code=400
-        )
+        return _rejected(error)
 
     assert parsed_property_id is not None
     assert parsed_heating_circuits is not None
@@ -1238,11 +1258,9 @@ def create_apartment_submit(
             "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
             "wählen Sie eine andere."
             if isinstance(exc, ApartmentIdUsed)
-            else str(exc)
+            else "Diese Wohnungs-ID gibt es schon. Wählen Sie eine andere."
         )
-        return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=error, status_code=400
-        )
+        return _rejected(error)
 
     return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
 

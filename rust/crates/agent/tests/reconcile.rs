@@ -44,6 +44,8 @@ struct Engine {
     running: BTreeMap<String, String>,
     healthy: bool,
     pulls: Vec<String>,
+    /// What the engine claims every pulled image is, if not what was asked for.
+    foreign_repo_digest: Option<String>,
 }
 
 fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
@@ -83,7 +85,11 @@ fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
             .strip_prefix("/images/")
             .and_then(|rest| rest.strip_suffix("/json"))
         {
-            return Reply::json(200, &json!({"RepoDigests": [image]}).to_string());
+            let held = match &engine.foreign_repo_digest {
+                Some(foreign) if !image.ends_with(&digest('a')) => foreign,
+                _ => image,
+            };
+            return Reply::json(200, &json!({"RepoDigests": [held]}).to_string());
         }
         if path == "/images/create" {
             engine.pulls.push(query.to_owned());
@@ -390,6 +396,69 @@ fn a_failed_backup_or_a_foreign_image_changes_nothing() {
     );
     assert_eq!(setup.pulls(), 0);
     assert_eq!(setup.fleet.seen().len(), before + 1, "no backup either");
+}
+
+#[test]
+fn a_pulled_image_without_the_requested_digest_is_not_used() {
+    let mut setup = setup();
+    setup.engine.lock().unwrap().foreign_repo_digest =
+        Some(format!("{}@{}", repo("thermoctl"), digest('c')));
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    let report = setup.attempt();
+    assert_eq!(report["successful"], false, "{report}");
+    assert!(
+        report["reason"]
+            .as_str()
+            .unwrap()
+            .contains("RepoDigests does not contain"),
+        "{report}"
+    );
+    assert_eq!(setup.pulls(), 1);
+    assert!(setup.image("thermoctl").ends_with(&digest('a')));
+    // Nothing but the pull changed anything in the engine.
+    assert!(
+        setup
+            .docker
+            .seen()
+            .iter()
+            .all(|seen| seen.method == "GET" || seen.target.starts_with("/images/create"))
+    );
+}
+
+#[test]
+fn a_running_swap_is_on_disk_while_health_is_awaited() {
+    let mut setup = setup();
+    setup.engine.lock().unwrap().healthy = false;
+    let found = Arc::new(Mutex::new(None));
+    let (record, path) = (found.clone(), setup.reconciler.pending_swap_path.clone());
+    let base = inputs();
+    let since = (base.now)().timestamp().as_second() as f64;
+    let sleep = base.sleep;
+    setup.reconciler.inputs = Inputs {
+        sleep: Box::new(move |seconds| {
+            record
+                .lock()
+                .unwrap()
+                .get_or_insert_with(|| state::load_pending_swap(&path).unwrap());
+            sleep(seconds);
+        }),
+        ..base
+    };
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    setup.attempt();
+    assert_eq!(
+        found
+            .lock()
+            .unwrap()
+            .take()
+            .expect("health was not awaited"),
+        Some(state::PendingSwap {
+            service: "thermoctl".into(),
+            previous_digest: digest('a'),
+            new_digest: digest('b'),
+            since,
+        })
+    );
 }
 
 #[test]

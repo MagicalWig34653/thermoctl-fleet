@@ -8,6 +8,12 @@ Ohne angelegte Räume rät Fleet nicht mehr zum Aktualisieren. Der Schlüssel-Fi
 Das Gerät zeigt ihn nirgends, geprüft wird der Bestätigungscode.
 Die Änderung liegt nur im Fleet-Server, das Abbild v0.12.0 bleibt gültig. Kein Deploy.
 
+## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
+
+CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
+für den Rust-Agenten: Prüfsumme des geladenen Abbilds, laufender Wechsel auf der Platte, Verknüpfung im Archiv und
+die Schleifen für Abgleich, Heartbeat, Statusbericht und tägliche Sicherung. Kein Produktivcode geändert.
+
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
 
 `rust/crates/server`: Datenbankschicht auf dem Alembic-Schema (SQLite, MariaDB, PostgreSQL), Geräte-API,
@@ -34,6 +40,16 @@ Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet d
 selbst, danach nur noch Bestätigungscode und thermoctl einrichten. Schritt 6c und „Zertifikat sichern“ sind weg, zwei
 Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SUMS` aus dem Release; die Agent-Prüfsumme in
 Schritt 11 gehört zum Tag `v0.12.0` (f76e026).
+
+## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
+
+Das Eingabemuster der Wohnungs-ID war in heutigen Browsern ungültig und fiel still aus; jetzt gilt es und deckt sich
+mit der Server-Prüfung. Nach einer Ablehnung bleibt das Formular offen, mit allen Angaben und dem Hinweis darin.
+Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
+`test_create_apartment_error_page_keeps_the_entered_values`,
+`test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
+anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+Der Browser-Test ist am Stand ohne Fix rot (`53453ac`) und in der CI von PR 143 grün.
 
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 

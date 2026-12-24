@@ -4,14 +4,18 @@ mod common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use common::TempDir;
+use common::docker::FakeDocker;
 use common::maintenance::{plain_http, signed_request};
 use common::tls::{Authority, Reply, Seen, Server};
 use ed25519_dalek::SigningKey;
 use fleet_agent::cli::{self, Invocation};
 use fleet_agent::http::Trust;
 use fleet_agent::run::{self, RunError, Settings};
+use fleet_agent::sources;
+use fleet_agent::sync::Event;
 use fleet_protocol::maintenance::encode_signature;
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -71,6 +75,104 @@ fn sse(body: &str) -> Reply {
         headers: vec![("Content-Type".into(), "text/event-stream".into())],
         body: body.as_bytes().to_vec(),
     }
+}
+
+/// The command channel of a run that stays up until `done`, then ends it. Gives
+/// up after a while, so that the caller's assertion reports what never happened.
+fn restart_when(done: impl Fn() -> bool) -> Reply {
+    tokio::task::block_in_place(|| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !done() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    sse(concat!(
+        "event: command\nid: 1\n",
+        r#"data: {"id":"r1","command":"agent_restart","expires_at":"2099-01-01T00:00:00Z","protocol_version":1}"#,
+        "\n\n"
+    ))
+}
+
+/// Runs the agent until fleet got a request whose target starts with `wanted`.
+fn run_until_fleet_gets(wanted: &'static str, prepare: impl FnOnce(&Settings)) -> Vec<Seen> {
+    let directory = TempDir::new();
+    let arrived = Arc::new(Event::new());
+    let seen_it = arrived.clone();
+    let (server, settings) = fleet(&directory, move |seen| {
+        if seen.target.starts_with(wanted) {
+            seen_it.set();
+        }
+        match seen.target.as_str() {
+            "/v1/commands" => restart_when(|| seen_it.is_set()),
+            _ => Reply::new(204),
+        }
+    });
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    prepare(&settings);
+    run::run(&settings).unwrap();
+    assert!(arrived.is_set(), "fleet never got {wanted}");
+    server.seen()
+}
+
+#[test]
+fn a_run_reconciles_the_held_desired_state() {
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let service = json!({"image": "x", "version": "1", "digest": digest});
+    let held = json!({
+        "desired_state": {"revision": 7,
+            "services": {"thermoctl": service, "zigbee2mqtt": service,
+                         "mosquitto": service, "agent": service},
+            "window": {"from_": "10:00", "until": "16:00", "not_below_outdoor_temp_c": -5.0}},
+        "pilot_mode": false,
+    });
+    let seen = run_until_fleet_gets("/v1/desired-state/result", |settings| {
+        std::fs::write(
+            settings.data_dir.join("desired_state_held"),
+            held.to_string(),
+        )
+        .unwrap();
+    });
+    let report = seen
+        .iter()
+        .find(|seen| seen.target == "/v1/desired-state/result")
+        .unwrap();
+    let report: Value = serde_json::from_slice(&report.body).unwrap();
+    assert_eq!(report["revision"], 7, "{report}");
+}
+
+#[test]
+fn a_run_sends_heartbeats_without_being_asked() {
+    run_until_fleet_gets("/v1/heartbeat", |_| {});
+}
+
+#[test]
+fn a_run_takes_the_daily_backup_without_being_asked() {
+    run_until_fleet_gets("/v1/backups?kind=device_config", |_| {});
+}
+
+#[test]
+fn a_run_writes_the_health_report_for_the_watchdog() {
+    let digest = format!("sha256:{}", "d".repeat(64));
+    let held = format!("{}@{digest}", sources::allowed_source("agent").unwrap());
+    let docker = FakeDocker::start(move |seen| match seen.target.as_str() {
+        "/containers/thermoctl-agent/json" => Reply::json(200, r#"{"Image":"own"}"#),
+        "/images/own/json" => Reply::json(200, &json!({"RepoDigests": [held]}).to_string()),
+        _ => Reply::new(404),
+    });
+    let directory = TempDir::new();
+    let report = directory.path().join("health.env");
+    let written = report.clone();
+    let (_server, mut settings) = fleet(&directory, move |seen| match seen.target.as_str() {
+        "/v1/commands" => restart_when(|| written.exists()),
+        _ => Reply::new(204),
+    });
+    settings.docker_socket = docker.socket();
+    store_token(&settings);
+    std::fs::write(&settings.watchdog_state_path, "desired=x\nproven=x\n").unwrap();
+    run::run(&settings).unwrap();
+    let report = std::fs::read_to_string(report).expect("no health report");
+    assert!(report.contains(&format!("\ndigest={digest}\n")), "{report}");
 }
 
 #[test]
