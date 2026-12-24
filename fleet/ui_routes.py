@@ -79,6 +79,9 @@ from fleet.ui_apartments_list import build_apartments_list_view
 from fleet.ui_auth import (
     MIN_PASSWORD_LENGTH,
     PRE_SESSION_CSRF_COOKIE_NAME,
+    RETURN_TO_COOKIE_NAME,
+    RETURN_TO_COOKIE_PATH,
+    RETURN_TO_PREFIX,
     SESSION_COOKIE_NAME,
     AuthenticatedUiSession,
     authenticate,
@@ -602,7 +605,10 @@ def _start_session_response(
     )
     if new_session is None:
         return _generic_login_failure_response(request, storage)
-    response: Response = RedirectResponse(url="/ui/", status_code=303)
+    return_to = request.cookies.get(RETURN_TO_COOKIE_NAME, "")
+    target = return_to if return_to.startswith(RETURN_TO_PREFIX) else "/ui/"
+    response: Response = RedirectResponse(url=target, status_code=303)
+    response.delete_cookie(key=RETURN_TO_COOKIE_NAME, path=RETURN_TO_COOKIE_PATH)
     _set_session_cookie(response, new_session.token)
     # The pre-session pair authorized nothing beyond this one POST; clearing
     # it after a successful login leaves no unused credential-shaped cookie

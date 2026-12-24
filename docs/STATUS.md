@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Alarm-Mail verlinkt die Wohnung (Karte 2A6670BB)
+
+Mit gesetzter `FLEET_PUBLIC_URL` (Umgebung oder Einstellungen) tragen Alarm- und Entwarnungs-Mail „Zur Wohnung: …“;
+ohne Adresse bleibt die Mail wie bisher, der Webhook ist unverändert. Ohne Sitzung führt die Anmeldung zurück zur
+Wohnung. Offen: Der Rust-Server setzt den Link noch nicht (vor einer Umstellung nachziehen). Kein Deploy.
+
 ## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
 
 CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests

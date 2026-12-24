@@ -100,11 +100,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import overload
+from urllib.parse import quote
 
 import pyotp
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, VerifyMismatchError
-from fastapi import BackgroundTasks, Cookie, Depends, HTTPException, Request
+from fastapi import BackgroundTasks, Cookie, Depends, HTTPException, Request, Response
 
 from fleet import webauthn_auth
 from fleet.alarms import Notifier, notify_ui_account_locked
@@ -182,6 +183,11 @@ _DEFAULT_SESSION_IDLE_TIMEOUT_S = 60 * 60.0
 
 SESSION_COOKIE_NAME = "fleet_ui_session"
 PRE_SESSION_CSRF_COOKIE_NAME = "fleet_ui_pre_csrf"
+# Where the login leads back to: apartment pages only, so it can never leave this service.
+RETURN_TO_COOKIE_NAME = "fleet_ui_return_to"
+RETURN_TO_COOKIE_PATH = "/ui/login"
+RETURN_TO_PREFIX = "/ui/apartments/"
+RETURN_TO_MAX_AGE_S = 600
 
 _TOTP_INTERVAL_S = 30
 _TOTP_WINDOW_STEPS = 1  # +/- one time step, per the P3.0 requirement
@@ -850,10 +856,28 @@ def _session_user(
         detail="Not logged in.",
         headers={"Location": "/ui/login"},
     )
-    if not session_token:
-        raise unauthenticated
-    authenticated = get_valid_session(storage, session_token, datetime.now(UTC))
+    authenticated = (
+        get_valid_session(storage, session_token, datetime.now(UTC)) if session_token else None
+    )
     if authenticated is None:
+        path = request.url.path
+        if request.method == "GET" and path.startswith(RETURN_TO_PREFIX):
+            # A link from an alarm mail: the login leads back to this apartment. A webmail
+            # click arrives without the `SameSite=Strict` session cookie even when logged in.
+            cookie: Response = Response()
+            cookie.set_cookie(
+                RETURN_TO_COOKIE_NAME,
+                quote(path),
+                max_age=RETURN_TO_MAX_AGE_S,
+                path=RETURN_TO_COOKIE_PATH,
+                httponly=True,
+                secure=True,
+                samesite="strict",
+            )
+            unauthenticated.headers = {
+                "Location": "/ui/login",
+                "Set-Cookie": cookie.headers["set-cookie"],
+            }
         raise unauthenticated
     granted = storage.get_ui_role_permissions(authenticated.user.role_id)
     role = storage.get_ui_role(authenticated.user.role_id)

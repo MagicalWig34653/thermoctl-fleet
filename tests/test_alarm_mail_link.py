@@ -1,6 +1,7 @@
 """Card 2A6670BB: alarm and all-clear mails link to the apartment when
 `FLEET_PUBLIC_URL` is set, and the link leads there even through the login."""
 
+# ruff: noqa: F401, F811 -- imported pytest fixtures
 from __future__ import annotations
 
 import email
@@ -21,7 +22,7 @@ from fleet.server_settings import notification_channels
 from fleet.storage import Storage
 from tests.conftest import ensure_admin_role, login_with_role
 from tests.fake_smtp import FakeSmtp
-from tests.test_alarm_delivery import (  # noqa: F401
+from tests.test_alarm_delivery import (
     APARTMENT,
     _silent_apartment,
     _smtp_env,

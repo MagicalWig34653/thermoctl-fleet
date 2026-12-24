@@ -81,7 +81,7 @@ SECTIONS: tuple[tuple[str, tuple[Field, ...]], ...] = (
                 PUBLIC_URL,
                 "Öffentliche Adresse",
                 "url",
-                help="Für Links, etwa Einladungen und die Einrichtung neuer Geräte.",
+                help="Für Links, etwa in Alarm-Mails, Einladungen und bei neuen Geräten.",
             ),
             Field(
                 TRUSTED_PROXIES,
@@ -375,7 +375,7 @@ def retention_days(storage: Storage) -> tuple[int, int, int, int]:
 
 
 def notification_channels(storage: Storage, *, warn_if_empty: bool = False) -> list[Notifier]:
-    values = read_settings(storage, *NOTIFIER_FIELDS)
+    values = read_settings(storage, *NOTIFIER_FIELDS, PUBLIC_URL)
     return configured_notifiers(values, warn_if_empty=warn_if_empty)
 
 
