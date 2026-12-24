@@ -823,7 +823,11 @@ def container_is_healthy(
     now" (container not found, socket error) -- treated by the caller's
     poll loop exactly like "not yet healthy", never like a hard failure,
     since a container can legitimately be briefly uninspectable right
-    after a recreate."""
+    after a recreate.
+
+    Without a `HEALTHCHECK` a single look says little: a container that dies
+    and restarts is "running" most of the time. It counts only once it has been
+    up for `STEADY_WITHOUT_HEALTHCHECK_S` without a restart."""
 
     try:
         state = inspect_container_full(container, socket_path=socket_path)
@@ -835,7 +839,70 @@ def container_is_healthy(
     health = container_state.get("Health")
     if isinstance(health, dict):
         return health.get("Status") == "healthy"
-    return bool(container_state.get("Running"))
+    if not container_state.get("Running") or container_state.get("Restarting"):
+        return False
+    try:
+        started = datetime.fromisoformat(str(container_state.get("StartedAt")))
+    except ValueError:
+        return False
+    if started.tzinfo is None:
+        return False
+    return (datetime.now(UTC) - started).total_seconds() >= STEADY_WITHOUT_HEALTHCHECK_S
+
+
+# Names a swap uses in between: the new container before it takes over, the old
+# one until the new one has started.
+_NEXT_SUFFIX = "-next"
+_PREVIOUS_SUFFIX = "-previous"
+
+
+def _docker_client(socket_path: Path) -> httpx.Client:
+    transport = httpx.HTTPTransport(uds=str(socket_path))
+    return httpx.Client(transport=transport, base_url="http://docker", timeout=120.0)
+
+
+def _expect(response: httpx.Response, *allowed: int) -> None:
+    if response.status_code not in allowed:
+        response.raise_for_status()
+        raise httpx.HTTPError(f"unexpected status {response.status_code}")
+
+
+def _exists(client: httpx.Client, name: str) -> bool:
+    response = client.get(f"/containers/{name}/json")
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    return True
+
+
+def _remove(client: httpx.Client, name: str) -> None:
+    _expect(client.delete(f"/containers/{name}", params={"force": "true"}), 204, 404)
+
+
+def _start(client: httpx.Client, name: str) -> None:
+    _expect(client.post(f"/containers/{name}/start"), 204, 304)
+
+
+def _rename(client: httpx.Client, name: str, new_name: str) -> None:
+    _expect(client.post(f"/containers/{name}/rename", params={"name": new_name}), 204)
+
+
+def _tidy_interrupted_swap(client: httpx.Client, container: str) -> None:
+    """Leaves exactly one container under its own name after a swap that was cut
+    off (power loss, agent restart): if the name is free, the old container takes it
+    back, else the new one. Whatever is left over is removed only once the name is
+    taken, so there is never a moment without any container."""
+
+    if not _exists(client, container):
+        for suffix in (_PREVIOUS_SUFFIX, _NEXT_SUFFIX):
+            if _exists(client, container + suffix):
+                _rename(client, container + suffix, container)
+                _start(client, container)
+                break
+        else:
+            return
+    _remove(client, container + _NEXT_SUFFIX)
+    _remove(client, container + _PREVIOUS_SUFFIX)
 
 
 def _recreate_container_with_image(
@@ -857,11 +924,18 @@ def _recreate_container_with_image(
     digest survives the next boot. Zigbee2MQTT and Mosquitto have no
     compose service yet.
 
-    Raises `httpx.HTTPError` on any step's failure. **Not itself a
-    rollback**: `reconcile_desired_state`/`_rollback_to_previous` call
-    this same function again with the previous digest to roll back, they
-    do not special-case failure here beyond that.
+    **The old container is kept until the new one has started.** The new one is
+    created under a second name first; only then the old one stops and hands over
+    its name. If any step fails, the old container gets its name back and is
+    started again.
+
+    Raises `httpx.HTTPError` on any step's failure. Going back later, because
+    the new container never became healthy, is the caller's business
+    (`_rollback_to_previous`).
     """
+
+    with _docker_client(socket_path) as client:
+        _tidy_interrupted_swap(client, container)
 
     inspect = inspect_container_full(container, socket_path=socket_path)
     raw_config = inspect.get("Config")
@@ -874,19 +948,37 @@ def _recreate_container_with_image(
         config["Env"] = env
     create_body: dict[str, object] = {**config, "HostConfig": host_config}
 
-    transport = httpx.HTTPTransport(uds=str(socket_path))
-    with httpx.Client(transport=transport, base_url="http://docker", timeout=120.0) as client:
-        stop = client.post(f"/containers/{container}/stop", params={"t": "30"})
-        if stop.status_code not in (204, 304):
-            stop.raise_for_status()
-        remove = client.delete(f"/containers/{container}", params={"force": "true"})
-        if remove.status_code not in (204, 404):
-            remove.raise_for_status()
-        create = client.post("/containers/create", params={"name": container}, json=create_body)
+    next_name = container + _NEXT_SUFFIX
+    previous_name = container + _PREVIOUS_SUFFIX
+    with _docker_client(socket_path) as client:
+        create = client.post("/containers/create", params={"name": next_name}, json=create_body)
         create.raise_for_status()
-        start = client.post(f"/containers/{container}/start")
-        if start.status_code not in (204, 304):
-            start.raise_for_status()
+        try:
+            _expect(client.post(f"/containers/{container}/stop", params={"t": "30"}), 204, 304)
+            _rename(client, container, previous_name)
+            _rename(client, next_name, container)
+            _start(client, container)
+        except httpx.HTTPError:
+            _undo_swap(client, container)
+            raise
+        try:
+            _remove(client, previous_name)
+        except httpx.HTTPError:
+            pass  # stopped leftover; the next swap or resume removes it
+
+
+def _undo_swap(client: httpx.Client, container: str) -> None:
+    """Puts the old container back after a failed swap. Best effort: the caller
+    already has a failure to report, and a later pass tidies up again."""
+
+    try:
+        if _exists(client, container + _PREVIOUS_SUFFIX):
+            _remove(client, container)
+            _rename(client, container + _PREVIOUS_SUFFIX, container)
+        _start(client, container)
+        _remove(client, container + _NEXT_SUFFIX)
+    except httpx.HTTPError:
+        pass
 
 
 def _rollback_to_previous(
@@ -896,9 +988,15 @@ def _rollback_to_previous(
     `_recreate_container_with_image` again -- swallows `httpx.HTTPError`
     and reports `False` rather than raising, since every caller already
     has a failure to report regardless of whether this second recreate
-    itself also succeeds."""
+    itself also succeeds. If the previous digest is already in place, it is only
+    started."""
 
     try:
+        with _docker_client(socket_path) as client:
+            _tidy_interrupted_swap(client, container)
+            if current_repo_digest(container, repo, socket_path=socket_path) == previous_digest:
+                _start(client, container)
+                return True
         _recreate_container_with_image(
             container, f"{repo}@{previous_digest}", socket_path=socket_path
         )
@@ -2465,8 +2563,15 @@ class _DesiredStateReconciler:
             # or as a plain, never-converged retry -- purely from local
             # state (the persisted record plus the already-loaded held
             # state), no Docker call needed for the check itself.
+            #
+            # A swap that is still pending always goes through: finishing it, or
+            # trying a failed rollback again, is not a new attempt.
             blocked = _load_failed_rollback(self.failed_rollback_path)
-            if blocked is not None and blocked.revision == revision:
+            if (
+                blocked is not None
+                and blocked.revision == revision
+                and not self.pending_swap_path.exists()
+            ):
                 service_state = getattr(held.desired_state.services, blocked.service, None)
                 if service_state is not None and service_state.digest == blocked.digest:
                     reason = (
@@ -3104,6 +3209,9 @@ PENDING_SWAP_SERVICES: tuple[str, ...] = ("thermoctl", "zigbee2mqtt", "mosquitto
 RECONCILE_HEALTH_DEADLINE_S = 900.0
 RECONCILE_HEALTH_POLL_INTERVAL_S = 5.0
 
+# A container whose image defines no HEALTHCHECK must have been up this long.
+STEADY_WITHOUT_HEALTHCHECK_S = 60.0
+
 # Section 13 step 1: "is there free space (> 20%)?"
 RECONCILE_MIN_FREE_DISK_PERCENT = 20.0
 
@@ -3601,16 +3709,38 @@ def _await_or_rollback_pending_swap(
 
     On success: clears the pending-swap record, reports success. On
     timeout: **rolls back to `swap.previous_digest` on its own** (section
-    13 step 5, "no one has to intervene at night"), then clears the
-    pending-swap record regardless of whether the rollback itself
-    succeeded -- a failed rollback must not leave the agent stuck retrying
-    an ever-stale swap forever; it is reported as failed either way, and
-    the next `reconcile_desired_state` call's own digest comparison starts
-    fresh rather than trusting this stale record any further.
+    13 step 5, "no one has to intervene at night") and clears the record.
+    If the rollback itself fails, the record stays and the next pass tries
+    the rollback again.
+
+    The record is written before the swap starts. If the previous digest is
+    still in place, the swap was cut off before it took effect: that container
+    is started, the record is cleared and a later pass tries again.
     """
 
     container = SERVICE_CONTAINER_NAMES[swap.service]
     repo = agent_sources.ALLOWED_SOURCES[swap.service]
+
+    if swap.previous_digest != swap.new_digest:
+        try:
+            with _docker_client(socket_path) as client:
+                _tidy_interrupted_swap(client, container)
+                running = current_repo_digest(container, repo, socket_path=socket_path)
+                if running == swap.previous_digest:
+                    _start(client, container)
+                    _save_pending_swap(pending_swap_path, None)
+                    reason = (
+                        f"{swap.service}: the swap to {swap.new_digest} was interrupted, "
+                        f"{swap.previous_digest} is still in place."
+                    )
+                    _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
+                    return ReconcileOutcome(
+                        successful=False, reason=reason, service=swap.service
+                    )
+        except httpx.HTTPError as error:
+            _append_local_log(
+                local_log_path, f"{swap.service}: could not tidy up after the swap ({error})."
+            )
 
     deadline = swap.since + health_deadline_s
     while True:
@@ -3634,10 +3764,11 @@ def _await_or_rollback_pending_swap(
     rollback_ok = _rollback_to_previous(
         container, repo, swap.previous_digest, socket_path=socket_path
     )
-    if not rollback_ok:
-        reason += " Rollback itself also failed -- manual intervention required."
+    if rollback_ok:
+        _save_pending_swap(pending_swap_path, None)
+    else:
+        reason += " Rollback itself also failed -- it is tried again."
     _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
-    _save_pending_swap(pending_swap_path, None)
     return ReconcileOutcome(
         successful=False, reason=reason, service=swap.service, rolled_back_unhealthy=True
     )
@@ -3687,8 +3818,8 @@ def reconcile_desired_state(
        -- the checked digest is handed to the watchdog
        (`report_watchdog_state`) and this call returns; the watchdog
        performs the actual two-step self-swap.
-    8. **Any other service**: recreate the container with the new image,
-       persist the pending swap, then wait for health up to
+    8. **Any other service**: persist the pending swap, recreate the
+       container with the new image, then wait for health up to
        `health_deadline_s`, rolling back on timeout
        (`_await_or_rollback_pending_swap`).
     9. **Gateway configuration** (card 8B15C424): once every image matches, a
@@ -3923,18 +4054,8 @@ def reconcile_desired_state(
         _append_local_log(local_log_path, f"reconcile_desired_state rejected: {reason}")
         return ReconcileOutcome(successful=False, reason=reason, service=service)
 
-    image_ref = f"{repo}@{digest}"
-    try:
-        _recreate_container_with_image(container, image_ref, socket_path=socket_path)
-    except httpx.HTTPError as error:
-        reason = f"{service}: swapping the container failed ({error})."
-        if _rollback_to_previous(container, repo, previous_digest, socket_path=socket_path):
-            reason += f" Rolled back to {previous_digest}."
-        else:
-            reason += " Rollback itself also failed -- manual intervention required."
-        _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
-        return ReconcileOutcome(successful=False, reason=reason, service=service)
-
+    # Written before the container is touched: after a power cut in the middle of the
+    # swap the next pass knows what to finish or undo.
     swap = PendingSwap(
         service=service,
         previous_digest=previous_digest,
@@ -3942,6 +4063,19 @@ def reconcile_desired_state(
         since=current_time.timestamp(),
     )
     _save_pending_swap(pending_swap_path, swap)
+    image_ref = f"{repo}@{digest}"
+    try:
+        _recreate_container_with_image(container, image_ref, socket_path=socket_path)
+    except httpx.HTTPError as error:
+        reason = f"{service}: swapping the container failed ({error})."
+        if _rollback_to_previous(container, repo, previous_digest, socket_path=socket_path):
+            _save_pending_swap(pending_swap_path, None)
+            reason += f" Rolled back to {previous_digest}."
+        else:
+            reason += " Rollback itself also failed -- it is tried again."
+        _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
+        return ReconcileOutcome(successful=False, reason=reason, service=service)
+
     _append_local_log(
         local_log_path,
         f"{service}: swapped to {digest}, waiting up to {health_deadline_s:.0f}s for health.",

@@ -146,7 +146,7 @@ def _desired_state(
 def _container(
     image_ref: str, *, running: bool = True, health: str | None = None
 ) -> dict[str, object]:
-    state: dict[str, object] = {"Running": running}
+    state: dict[str, object] = {"Running": running, "StartedAt": "2026-01-01T00:00:00Z"}
     if health is not None:
         state["Health"] = {"Status": health}
     return {"Config": {}, "HostConfig": {}, "Image": image_ref, "State": state}
@@ -1460,8 +1460,9 @@ def test_reconcile_swap_recreate_fails_rollback_also_fails_is_reported(
             socket_path=socket_path,
         )
         assert outcome.successful is False
-        assert "manual intervention required" in outcome.reason
+        assert "tried again" in outcome.reason
         assert outcome.rolled_back_unhealthy is False
+    assert paths["pending"].exists()
 
 
 def test_await_or_rollback_pending_swap_timeout_rollback_also_fails(
@@ -1489,11 +1490,23 @@ def test_await_or_rollback_pending_swap_timeout_rollback_also_fails(
             now=lambda: NOW,
         )
         assert outcome.successful is False
-        assert "manual intervention required" in outcome.reason
+        assert "tried again" in outcome.reason
         # The health-deadline timeout branch -- still a known-bad digest
         # even though the rollback attempt itself also failed.
         assert outcome.rolled_back_unhealthy is True
-    assert not paths["pending"].exists()
+        # The record is only cleared by a rollback that worked.
+        _save_pending_swap(paths["pending"], swap)
+        _await_or_rollback_pending_swap(
+            swap,
+            pending_swap_path=paths["pending"],
+            local_log_path=paths["log"],
+            socket_path=socket_path,
+            health_deadline_s=0.0,
+            poll_interval_s=0.01,
+            sleep=lambda _s: None,
+            now=lambda: NOW,
+        )
+        assert paths["pending"].exists()
 
 
 def _raise_http_error(*_args: object, **_kwargs: object) -> None:
@@ -1576,7 +1589,7 @@ def test_container_is_healthy_none_when_state_is_not_a_dict(tmp_path: Path) -> N
         assert container_is_healthy("thermoctl", socket_path=socket_path) is None
 
 
-@pytest.mark.parametrize("failing_step", ["stop", "remove", "start"])
+@pytest.mark.parametrize("failing_step", ["stop", "remove", "rename", "start"])
 def test_recreate_container_with_image_raises_on_unexpected_status(
     tmp_path: Path, failing_step: str
 ) -> None:
@@ -1737,3 +1750,123 @@ def test_running_clock_starts_at_its_start_and_advances_in_real_time() -> None:
     time_module.sleep(0.01)
     assert clock() > first
     assert running_clock_from(late)().date() == late.date()
+
+
+# --- a swap never leaves the apartment without a container -------------------
+
+_OLD_REF = f"{REPO_THERMOCTL}@{OLD_THERMOCTL}"
+_NEW_REF = f"{REPO_THERMOCTL}@{NEW_THERMOCTL}"
+
+
+def _swap_images() -> dict[str, dict[str, object]]:
+    return {**_baseline_images(), _NEW_REF: {"RepoDigests": [_NEW_REF]}}
+
+
+def _reconcile_swap(tmp_path: Path, socket_path: Path) -> agent_loop.ReconcileOutcome:
+    paths = _paths(tmp_path)
+    return reconcile_desired_state(
+        _desired_state(thermoctl_digest=NEW_THERMOCTL),
+        pilot_mode=True,
+        backup_config=_backup_config(tmp_path),
+        watchdog_state_path=paths["watchdog"],
+        pending_swap_path=paths["pending"],
+        local_log_path=paths["log"],
+        now=lambda: NOW,
+        health_reader=lambda: "ok",
+        outdoor_temp_reader=lambda: 10.0,
+        disk_usage_reader=lambda: {"total_bytes": 100, "free_bytes": 50},
+        socket_path=socket_path,
+        health_deadline_s=0.0,
+        poll_interval_s=0.01,
+    )
+
+
+def test_old_container_keeps_running_when_no_container_can_be_created(tmp_path: Path) -> None:
+    with run_fake_docker_api_with_app(
+        inspect=_baseline_inspect(), images=_swap_images()
+    ) as (socket_path, app):
+        app.create_status = lambda _name: 500
+        outcome = _reconcile_swap(tmp_path, socket_path)
+        assert outcome.successful is False
+        assert app.inspect["thermoctl"]["Image"] == _OLD_REF
+        assert app.inspect["thermoctl"]["State"]["Running"] is True
+        assert "POST containers/thermoctl/stop" not in app.calls
+    assert not _paths(tmp_path)["pending"].exists()
+
+
+def test_old_container_comes_back_when_the_new_one_does_not_start(tmp_path: Path) -> None:
+    with run_fake_docker_api_with_app(
+        inspect=_baseline_inspect(), images=_swap_images(), force_status={"start": 500}
+    ) as (socket_path, app):
+        with pytest.raises(httpx.HTTPStatusError):
+            _recreate_container_with_image("thermoctl", _NEW_REF, socket_path=socket_path)
+        assert app.inspect["thermoctl"]["Image"] == _OLD_REF
+        assert "thermoctl-previous" not in app.inspect
+
+
+def test_a_finished_swap_leaves_one_container(tmp_path: Path) -> None:
+    with run_fake_docker_api_with_app(
+        inspect=_baseline_inspect(), images=_swap_images()
+    ) as (socket_path, app):
+        assert _reconcile_swap(tmp_path, socket_path).successful is True
+        assert sorted(app.inspect) == sorted(_baseline_inspect())
+
+
+def test_the_record_is_there_before_the_container_is_touched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def power_cut(*_args: object, **_kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(agent_loop, "_recreate_container_with_image", power_cut)
+    with run_fake_docker_api_with_app(
+        inspect=_baseline_inspect(), images=_swap_images()
+    ) as (socket_path, _app):
+        with pytest.raises(KeyboardInterrupt):
+            _reconcile_swap(tmp_path, socket_path)
+    pending = _load_pending_swap(_paths(tmp_path)["pending"])
+    assert pending is not None
+    assert (pending.previous_digest, pending.new_digest) == (OLD_THERMOCTL, NEW_THERMOCTL)
+
+
+@pytest.mark.parametrize(
+    ("left_over", "in_place"),
+    [
+        ({"thermoctl": (_OLD_REF, True), "thermoctl-next": (_NEW_REF, False)}, _OLD_REF),
+        ({"thermoctl": (_OLD_REF, False), "thermoctl-next": (_NEW_REF, False)}, _OLD_REF),
+        ({"thermoctl-previous": (_OLD_REF, False), "thermoctl-next": (_NEW_REF, False)}, _OLD_REF),
+        ({"thermoctl-next": (_NEW_REF, False)}, _NEW_REF),
+        ({"thermoctl": (_NEW_REF, True), "thermoctl-previous": (_OLD_REF, False)}, _NEW_REF),
+    ],
+)
+def test_a_swap_that_was_cut_off_is_tidied_up(
+    tmp_path: Path, left_over: dict[str, tuple[str, bool]], in_place: str
+) -> None:
+    inspect = _baseline_inspect()
+    del inspect["thermoctl"]
+    for name, (image, running) in left_over.items():
+        inspect[name] = _container(image, running=running)
+    paths = _paths(tmp_path)
+    swap = PendingSwap("thermoctl", OLD_THERMOCTL, NEW_THERMOCTL, NOW.timestamp())
+    _save_pending_swap(paths["pending"], swap)
+    with run_fake_docker_api_with_app(inspect=inspect, images=_swap_images()) as (
+        socket_path,
+        app,
+    ):
+        outcome = _reconcile_swap(tmp_path, socket_path)
+        assert outcome.successful is (in_place == _NEW_REF)
+        assert outcome.rolled_back_unhealthy is False
+        assert app.inspect["thermoctl"]["Image"] == in_place
+        assert app.inspect["thermoctl"]["State"]["Running"] is True
+        assert sorted(app.inspect) == sorted(_baseline_inspect())
+    assert not paths["pending"].exists()
+
+
+def test_without_a_healthcheck_a_container_must_stay_up_for_a_while() -> None:
+    fresh = _container(_OLD_REF)
+    state = fresh["State"]
+    assert isinstance(state, dict)
+    for started in (datetime.now(UTC).isoformat(), "garbage", "2026-01-01T00:00:00"):
+        state["StartedAt"] = started
+        with run_fake_docker_api_with_app(inspect={"thermoctl": fresh}) as (socket_path, _app):
+            assert container_is_healthy("thermoctl", socket_path=socket_path) is False
