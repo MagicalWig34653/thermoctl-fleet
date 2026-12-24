@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Drei schiefe Texte in der Oberfläche (Karte B30C0C18)
+
+Vergebene Wohnungs-ID („ist schon vergeben“), Zeiträume im Erreichbarkeits-Verlauf („seit …“, „vor … bis vor …“),
+„Basisstation“ statt „Gateway“ und eine deutsche Seite statt JSON bei leerem Grund. Offen: Die Meldungen aus
+`Storage.resume_rollout`/`cancel_rollout` sind noch englisch (nur bei veraltetem Seitenstand erreichbar). Kein Deploy.
+
 ## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
 
 CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
