@@ -1082,3 +1082,10 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: Jede Funktion gibt es auch per MCP (Lino, 18.12.), ohne zweite Regeln.
 - Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch anlegen. Die gemeinsame
   Prüfung lehnt jetzt auch im Formular mehr als 9999 Heizkreise und eine ID mit Zeilenumbruch ab.
+
+## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
+- Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.
+  Der Vermerk über den Wechsel wird vor dem ersten Eingriff geschrieben und erst nach Erfolg oder geglücktem
+  Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
+- Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
+  hätte eine manipulierbare Vorlage für neue Container geschaffen.
