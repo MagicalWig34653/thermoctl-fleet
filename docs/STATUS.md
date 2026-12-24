@@ -7,6 +7,7 @@ den neuen Container und behält den alten, bis der neue läuft. Aufbewahrungsfri
 `update.sh` nennt eine Rückkehr zu einer älteren Version beim Namen und zeigt, was dadurch entfällt.
 Vier Tests hängen nicht mehr von der Geschwindigkeit des Rechners ab. CI: `cargo audit` und Lizenzliste
 (`rust/LICENCES.md`). Der Rust-Server ist nachgezogen, der Rust-Agent bis auf das Diagnosepaket noch nicht. Kein Deploy.
+
 ## 2026-12-24: Ein Weg zu thermoctl im Agenten (Karte 3816910E)
 
 Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
