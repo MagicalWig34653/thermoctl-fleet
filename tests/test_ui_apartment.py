@@ -327,6 +327,36 @@ def test_reports_covering_the_whole_window_leave_nothing_unknown(storage: Storag
     assert run.width_percent == pytest.approx(100.0)
 
 
+@pytest.mark.parametrize(
+    ("first_ago", "last_ago", "expected"),
+    [
+        # still reporting: "bis jetzt"
+        (timedelta(hours=2), timedelta(minutes=1), "seit 2 Std."),
+        # both ends read the same
+        (timedelta(seconds=40), timedelta(seconds=10), "vor < 1 Min."),
+        (timedelta(days=2, hours=2), timedelta(days=2), "vor 2 Tagen"),
+        # over
+        (timedelta(days=3), timedelta(hours=2), "vor 3 Tagen bis vor 2 Std."),
+    ],
+)
+def test_reachable_period_reads_like_a_person_says_it(
+    storage: Storage, first_ago: timedelta, last_ago: timedelta, expected: str
+) -> None:
+    set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
+    sent_at = BASE_TIME - first_ago
+    while sent_at < BASE_TIME - last_ago:
+        storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=sent_at), sent_at)
+        sent_at += ABSENCE_THRESHOLD
+    end = BASE_TIME - last_ago
+    storage.save_heartbeat(APARTMENT, _make_heartbeat(APARTMENT, sent_at=end), end)
+
+    detail = build_apartment_detail(storage, APARTMENT, BASE_TIME, 7)
+
+    assert detail is not None
+    (run,) = _known(detail)
+    assert run.when_text == expected
+
+
 def test_caught_up_heartbeat_is_marked(storage: Storage) -> None:
     set_apartment_token(storage, APARTMENT, secrets.token_urlsafe(32))
     sent_at = BASE_TIME
@@ -371,7 +401,7 @@ def test_a_long_run_of_heartbeats_collapses_into_one_row(storage: Storage) -> No
     assert run.is_gap is False
     assert run.heartbeat_count == count
     assert run.caught_up_count == 0
-    assert "von" in run.when_text
+    assert run.when_text == "seit 49 Min."
 
 
 def test_two_runs_separated_by_a_gap_produce_run_gap_run(storage: Storage) -> None:
@@ -398,6 +428,7 @@ def test_two_runs_separated_by_a_gap_produce_run_gap_run(storage: Storage) -> No
     runs = [entry for entry in _known(detail) if not entry.is_gap]
     assert {run.heartbeat_count for run in runs} == {3, 4}
     gap = next(entry for entry in detail.timeline if entry.is_gap)
+    assert gap.when_text == "vor 57 Min. bis vor 7 Min."
     assert gap.heartbeat_count is None
     assert gap.duration_text is not None
 

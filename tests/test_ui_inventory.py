@@ -2148,7 +2148,7 @@ def test_prepare_page_shows_the_state_in_german(
     ("apartment_id", "hint"),
     [
         ("Wohnung 3", "Kleinbuchstaben"),
-        ("house7-a03", "Diese Wohnungs-ID gibt es schon."),
+        ("house7-a03", "Diese Wohnungs-ID ist schon vergeben."),
     ],
 )
 def test_create_apartment_error_page_keeps_the_entered_values(
