@@ -244,7 +244,11 @@ def test_without_a_thermoctl_connection_the_probe_fails_by_code(
     )
     assert result.rejection == RejectionReason.TOOL_FAILED
     status = executor.handle(
-        call(signed(key, make_grant(APARTMENT, now=NOW)), MaintenanceTool.CONTROL_PROBE_STATUS)
+        call(
+            signed(key, make_grant(APARTMENT, now=NOW)),
+            MaintenanceTool.CONTROL_PROBE_STATUS,
+            now=NOW,
+        )
     )
     assert status.rejection == RejectionReason.TOOL_FAILED
 

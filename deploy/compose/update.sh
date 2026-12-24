@@ -35,7 +35,7 @@ if [[ -z "$digest" ]]; then
 fi
 printf 'Pulled %s\n%s\n' "$image" "$digest"
 # Before the old process is stopped: what the pulled image brings compared to the running one.
-[[ -z "$running_image" ]] || show_whats_new "$image" "" "$running_revision" || true
+[[ -z "$running_image" ]] || show_whats_new "$image" "$running_image" "$running_revision" || true
 
 # Run the image's migrations before serving traffic, with the old process stopped.
 compose stop fleet

@@ -1089,6 +1089,7 @@ class BackupConfig:
     zigbee2mqtt_dir: Path
     client: httpx.Client
     recipients_file: Path = DEFAULT_RECIPIENTS_FILE
+    watchdog_state_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -4671,6 +4672,7 @@ def create_and_upload_backup(
         thermoctl_db_path=config.thermoctl_db_path,
         zigbee2mqtt_dir=config.zigbee2mqtt_dir,
         recipients_file=config.recipients_file,
+        watchdog_state_path=config.watchdog_state_path,
     )
     try:
         return upload_backup(client, artifact)
@@ -4914,10 +4916,12 @@ def create_diagnostic_bundle(
         services_manifest: dict[str, dict[str, object]] = {}
         with tarfile.open(tar_path, mode="w") as tar:
             for container in containers:
+                # The file names carry the service, Docker knows the container name.
+                container_name = SERVICE_CONTAINER_NAMES.get(container, container)
                 log_path = bundle_dir / f"{container}.log"
                 try:
                     lines, truncated = log_window_reader(
-                        container,
+                        container_name,
                         since,
                         DIAGNOSTIC_BUNDLE_MAX_LINES_PER_SERVICE,
                         DIAGNOSTIC_BUNDLE_MAX_BYTES_PER_SERVICE,
@@ -4938,7 +4942,7 @@ def create_diagnostic_bundle(
                         "truncated": truncated,
                     }
                 try:
-                    services_manifest[container]["state"] = state_reader(container)
+                    services_manifest[container]["state"] = state_reader(container_name)
                 except Exception as error:  # noqa: BLE001 -- same "note, do not abort" reasoning
                     services_manifest[container]["state_error"] = str(error)
                 tar.add(log_path, arcname=f"services/{container}.log")

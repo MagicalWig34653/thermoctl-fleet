@@ -270,6 +270,10 @@ class DeviceExistsError(ValueError):
     a German sentence."""
 
 
+class RolloutApartmentNotQueued(ValueError):
+    """Another worker already started this rollout step."""
+
+
 class RolloutRefused(ValueError):
     """`Storage.create_rollout` refused. `code` names the rule, so the UI can
     word it for the landlord; the message itself is for logs."""
@@ -3839,19 +3843,18 @@ class Storage:
         (`tests/test_storage_rollouts.py
         ::test_start_rollout_apartment_atomic_after_injected_failure`).
 
-        Refuses (`ValueError`) unless the apartment is currently
+        Refuses (`RolloutApartmentNotQueued`) unless the apartment is currently
         `"queued"` -- checked, under the same lock, **before** the
         desired-state row is ever inserted, so a double call (two racing
         worker ticks, or a caller retrying a call whose first attempt
         already committed) can create at most one revision, never two."""
 
         with self.session() as session:
-            if self.engine.dialect.name == "sqlite":
-                session.execute(text("BEGIN IMMEDIATE"))
+            self._begin_exclusive(session)
 
             rollout_apartment = self._get_rollout_apartment(session, rollout_id, apartment_id)
             if rollout_apartment.status != "queued":
-                raise ValueError(
+                raise RolloutApartmentNotQueued(
                     f"Apartment {apartment_id!r} in rollout {rollout_id!r} is "
                     f"{rollout_apartment.status!r}, not queued."
                 )
@@ -3954,15 +3957,20 @@ class Storage:
         """Section 13: "a stop at the first apartment that does not come
         back healthy" -- marks one apartment `"failed"` and stops the whole
         rollout (`state="stopped"`) in the same transaction, unless it was
-        already stopped (idempotent under a worker restart racing itself)."""
+        already stopped (idempotent under a worker restart racing itself).
+        An apartment another worker already finished stays as it is."""
 
         with self.session() as session:
+            self._begin_exclusive(session)
             apartment = self._get_rollout_apartment(session, rollout_id, apartment_id)
-            apartment.status = "failed"
-            apartment.last_outcome_reason = reason
             rollout = session.get(RolloutRecord, rollout_id)
             if rollout is None:  # pragma: no cover -- FK guarantees this cannot happen
                 raise ValueError(f"Unknown rollout {rollout_id!r}.")
+            if apartment.status == "converged":
+                session.expunge(rollout)
+                return rollout
+            apartment.status = "failed"
+            apartment.last_outcome_reason = reason
             self._stop_rollout(
                 session, rollout, reason=f"Wohnung {apartment_id!r}: {reason}", now=now
             )
@@ -3979,12 +3987,16 @@ class Storage:
         configured timeout."""
 
         with self.session() as session:
+            self._begin_exclusive(session)
             apartment = self._get_rollout_apartment(session, rollout_id, apartment_id)
-            apartment.status = "timed_out"
-            apartment.last_outcome_reason = "Zeitüberschreitung: keine bestätigte Rückmeldung."
             rollout = session.get(RolloutRecord, rollout_id)
             if rollout is None:  # pragma: no cover -- FK guarantees this cannot happen
                 raise ValueError(f"Unknown rollout {rollout_id!r}.")
+            if apartment.status == "converged":
+                session.expunge(rollout)
+                return rollout
+            apartment.status = "timed_out"
+            apartment.last_outcome_reason = "Zeitüberschreitung: keine bestätigte Rückmeldung."
             self._stop_rollout(
                 session,
                 rollout,

@@ -1051,3 +1051,12 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Unverändert: Der Vermieter bestätigt das Gerät in Fleet mit dem Prüfcode, den es anzeigt (Spezifikation 15.3).
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
+
+## 2026-12-24: Wartungsfreigabe mit frischem zweitem Faktor (Karte E94D908D)
+- Entscheidung (Lino): Wer eine Wartungsfreigabe erteilt, gibt dabei einen frischen Code aus der Authenticator-App ein.
+  Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust.
+- Entscheidung: Ein Containerwechsel legt den neuen Container unter `<name>-next` an und benennt den alten in
+  `<name>-previous` um; gelöscht wird erst nach dem Start des neuen. Ohne Healthcheck gilt ein Dienst nach 60 s als stabil.
+- Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
+- Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
+  noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.

@@ -354,8 +354,14 @@ _OWN_GRANT = (MaintenanceTool.SHELL, MaintenanceTool.CONTROL_PROBE)
 
 
 def test_every_tool_through_mcp_keeps_seeded_data_out(
-    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+    client: TestClient,
+    storage: Storage,
+    ready: str,
+    tmp_path: Path,
+    signer_key: Ed25519PrivateKey,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("FLEET_MAINTENANCE_MCP_WAIT_S", "120")  # a busy runner is slow
     device = _device_token(storage, APARTMENT)
     with _FakeAgent(client, device, _executor(tmp_path, signer_key)):
         for tool in MaintenanceTool:
@@ -366,7 +372,10 @@ def test_every_tool_through_mcp_keeps_seeded_data_out(
                 arguments["lines"] = 50
             result = _tool(client, ready, tool.value, **arguments)
             assert result["isError"] is False, result
-            text = json.dumps(result, ensure_ascii=False)
+            # The clock may show the digits of a seeded value ("10:00:23.71...").
+            text = re.sub(
+                r"\d{4}-\d\d-\d\dT[\d:.]+", "<time>", json.dumps(result, ensure_ascii=False)
+            )
             for seeded in SEEDED:
                 assert seeded not in text, f"{seeded!r} leaked through {tool}"
 
@@ -1675,3 +1684,26 @@ def test_an_open_stream_ends_when_the_token_is_no_longer_valid(
 
     assert len(asyncio.run(run())) == 1
     assert polls == 2
+
+
+def test_a_revocation_the_device_could_not_store_is_sent_again(
+    storage: Storage, ready: str
+) -> None:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    (grant,) = store.list_active_grants(now)
+    assert store.revoke_grant(grant.grant_id, USERNAME, now)
+    (request,) = store.pending_requests(APARTMENT, now)
+
+    def answer(ok: bool) -> None:
+        result = MaintenanceResult(
+            request_id=request.request_id,
+            ok=ok,
+            rejection=None if ok else RejectionReason.NOT_CONFIGURED,
+        )
+        assert store.store_result(APARTMENT, result, now)
+
+    answer(False)
+    assert [r.request_id for r in store.pending_requests(APARTMENT, now)] == [request.request_id]
+    answer(True)
+    assert store.pending_requests(APARTMENT, now) == []

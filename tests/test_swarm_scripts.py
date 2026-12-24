@@ -39,9 +39,18 @@ URL_PASSWORD = "alt p@ss:/%#$(x)"
 #   STUB_DB_FAIL=1      the mariadb `select 1` fails
 #   STUB_URL_FAIL=1     the old database URL cannot be split
 #   STUB_FRESH=1        secrets exist only once the scripts created them
+#   STUB_BUSY=pattern   the first two calls matching it are refused as out of sequence
+#   STUB_BUSY_ERROR=t   the text of that refusal
 DOCKER_STUB = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB/calls.log"
 args="$*"
+if [[ -n "${STUB_BUSY:-}" && "$args" == *$STUB_BUSY* ]]; then
+  echo >> "$STUB/busy"
+  if (( $(wc -l < "$STUB/busy") <= 2 )); then
+    echo "${STUB_BUSY_ERROR:-Error response from daemon: rpc error: update out of sequence}" >&2
+    exit 1
+  fi
+fi
 case "$1" in
   info)
     case "$args" in
@@ -423,6 +432,48 @@ def test_update_shows_what_is_new_since_the_running_revision(
     out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
     assert "Was ist neu" in out
     assert out.index("Was ist neu") < out.index("Bestätigung übersprungen")
+
+
+def test_update_names_a_rollback_and_what_goes_away(stub: dict[str, str], tmp_path: Path) -> None:
+    history, older = typical_history(tmp_path / "history")
+    labels = Path(stub["STUB"]) / "labels"
+    labels.mkdir()
+    safe = re.sub("[/:@]", "_", f"{REPO}:sha-2222222@sha256:{1:064d}")
+    stub["STUB_LIVE_IMAGE"] = "running-image"
+    (labels / f"{safe}.{REVISION_LABEL}").write_text(older)
+    (labels / f"{safe}.{CHANGES_LABEL}").write_text(history.label(older))
+    (labels / f"running-image.{REVISION_LABEL}").write_text(history.head())
+    (labels / f"running-image.{CHANGES_LABEL}").write_text(history.label())
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert "Was ist neu" not in out
+    assert f"Zurück auf eine ältere Version ({older[:7]})" in out
+    assert "- Export als CSV im Projektmenü" in out
+    assert "Running image change" not in out
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "stack deploy",
+        "service scale",
+        "service update --detach --image",
+        "service update --config-rm",
+    ],
+)
+def test_a_deploy_repeats_a_change_that_came_out_of_sequence(
+    stub: dict[str, str], call: str
+) -> None:
+    stub.update(STUB_BUSY=call, SWARM_RETRY_WAIT="0", STUB_ENTRY_CONFIG="t_entrypoint_old")
+    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert len((Path(stub["STUB"]) / "busy").read_text()) >= 3
+
+
+def test_a_deploy_does_not_repeat_other_refusals(stub: dict[str, str]) -> None:
+    stub.update(STUB_BUSY="stack deploy", STUB_BUSY_ERROR="no such network", SWARM_RETRY_WAIT="0")
+    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
+    assert result.returncode != 0
+    assert "no such network" in result.stderr
+    assert len((Path(stub["STUB"]) / "busy").read_text()) == 1
 
 
 # --- takeover of installations from before ------------------------------------

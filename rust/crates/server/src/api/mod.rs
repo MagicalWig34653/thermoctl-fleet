@@ -400,7 +400,20 @@ async fn security_headers(request: Request, next: Next) -> Response {
     response
 }
 
-/// The caps on heartbeat bodies, applied before anything else. Also refuses
+/// Every JSON body under `/v1/` without a cap of its own.
+const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
+
+/// These routes stream their body and enforce their own cap.
+fn is_upload(path: &str) -> bool {
+    path == "/v1/backups"
+        || path == "/v1/external/backups"
+        || path
+            .strip_prefix("/v1/commands/")
+            .and_then(|rest| rest.strip_suffix("/bundle"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// The caps on JSON bodies, applied before anything else. Also refuses
 /// `HEAD`, which the Python routes do not answer.
 async fn body_limits(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if request.method() == Method::HEAD {
@@ -410,6 +423,9 @@ async fn body_limits(State(state): State<AppState>, request: Request, next: Next
         (&Method::POST, "/v1/heartbeat") => state.config.max_heartbeat_body,
         (&Method::POST, "/v1/heartbeats") => state.config.max_heartbeat_batch_body,
         (&Method::POST, "/v1/zigbee-topology") => fleet_protocol::zigbee_topology::MAX_REPORT_BYTES,
+        (&Method::POST, path) if path.starts_with("/v1/") && !is_upload(path) => {
+            MAX_JSON_BODY_BYTES
+        }
         _ => return next.run(request).await,
     };
     if declared_length(request.headers()).is_some_and(|length| length > limit as u64) {

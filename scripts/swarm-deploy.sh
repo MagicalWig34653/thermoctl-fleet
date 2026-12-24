@@ -111,22 +111,22 @@ export FLEET_ROLLOUT_REV
 [[ -z "${FLEET_ROLLOUT_REV_FILE:-}" ]] || printf '%s' "$FLEET_ROLLOUT_REV" > "$FLEET_ROLLOUT_REV_FILE"
 
 # The DB is external: the one-shot migration below fails (without retry) if the DB is unreachable.
-docker stack deploy --detach=true --resolve-image never --with-registry-auth \
+swarm_change stack deploy --detach=true --resolve-image never --with-registry-auth \
   "${migrate_args[@]}" "$STACK"
 # A Fleet deployed by older scripts has an entrypoint that refuses a database newer than its image: after a migration
 # Swarm's automatic rollback would not start. So the running version gets the current entrypoint first.
 entry=$(docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Configs}}{{if eq .File.Name "/fleet-entrypoint.sh"}}{{.ConfigName}}{{end}}{{end}}' "${STACK}_fleet" 2>/dev/null || true)
 if [[ -n "$entry" && "$entry" != "$FLEET_ENTRYPOINT_CONFIG" ]] && (service="${STACK}_fleet" healthy_task >/dev/null 2>&1); then
   echo "Die laufende Version bekommt zuerst den neuen Entrypoint (kurzer Neustart), damit der Rückweg offen bleibt."
-  docker service update --config-rm "$entry" --config-add "source=$FLEET_ENTRYPOINT_CONFIG,target=/fleet-entrypoint.sh" \
+  swarm_change service update --config-rm "$entry" --config-add "source=$FLEET_ENTRYPOINT_CONFIG,target=/fleet-entrypoint.sh" \
     --no-resolve-image --with-registry-auth "${STACK}_fleet" >/dev/null
   switched=$(docker service inspect --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}' "${STACK}_fleet")
   [[ "$switched" == completed ]] || die "Der neue Entrypoint läuft mit der bisherigen Version nicht ($switched); nichts migriert."
 fi
 old_tasks=$(docker service ps --no-trunc --format '{{.ID}}' "${STACK}_migrate")
-docker service scale --detach=true "${STACK}_migrate=0" >/dev/null
+swarm_change service scale --detach=true "${STACK}_migrate=0" >/dev/null
 migration_running=1
-docker service update --detach --image "$FLEET_IMAGE" --with-registry-auth --no-resolve-image --force --replicas 1 "${STACK}_migrate" >/dev/null
+swarm_change service update --detach --image "$FLEET_IMAGE" --with-registry-auth --no-resolve-image --force --replicas 1 "${STACK}_migrate" >/dev/null
 state=''
 for ((i=0; i<120; i++)); do
   task=''
@@ -148,5 +148,5 @@ for ((i=0; i<120; i++)); do
 done
 [[ "$state" == complete ]] || { echo 'Migration timeout' >&2; exit 1; }
 docker service logs --raw --tail 3 "${STACK}_migrate" 2>/dev/null || true
-FLEET_REPLICAS=1 docker stack deploy --detach=true --resolve-image never --with-registry-auth "${compose_args[@]}" "$STACK"
+FLEET_REPLICAS=1 swarm_change stack deploy --detach=true --resolve-image never --with-registry-auth "${compose_args[@]}" "$STACK"
 echo "Migration fertig, Rollout gestartet. Vor der Übernahme die Gesundheit prüfen."

@@ -351,7 +351,11 @@ def test_r_has_one_name_and_the_footer_fits_a_narrow_window() -> None:
                     assert isinstance(app.screen, screen)
                     heading = str(app.screen.query_one(Label).content)
                     assert heading.endswith("r = aktualisieren") and len(heading) <= 46
-                    keys = list(app.screen.query("FooterKey"))
+                    for _ in range(100):  # the footer is built after the screen
+                        keys = list(app.screen.query("FooterKey"))
+                        if len(keys) == 4 and all(key.region.right for key in keys):
+                            break
+                        await pilot.pause(0.05)
                     assert [key.key for key in keys] == ["d", "r", "t", "q"]
                     assert max(key.region.right for key in keys) <= 48
                     if screen is DiskScreen:

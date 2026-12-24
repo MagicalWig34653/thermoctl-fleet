@@ -416,6 +416,10 @@ class MaintenanceStore:
             record = session.get(MaintenanceRequestRecord, result.request_id)
             if record is None or record.apartment_id != apartment_id:
                 return False
+            request = MaintenanceRequest.model_validate_json(record.body)
+            if request.revoke_grant_id is not None and not result.ok:
+                # Not stored on the device: hand the revocation out again.
+                return True
             if record.result_at is None:
                 if isinstance(output, ShellOutput):
                     _keep_shell_output(result.request_id, output.output, now)

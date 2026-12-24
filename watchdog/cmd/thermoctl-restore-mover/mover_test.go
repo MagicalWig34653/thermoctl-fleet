@@ -1047,3 +1047,95 @@ func TestPrepareFileEndToEndProducesARegularFileWithValidatedBytes(t *testing.T)
 		t.Fatalf("moved file has Nlink = %d, want 1", stat.Nlink)
 	}
 }
+
+// cutOffDuringCleanup is the state after a power cut in the cleanup: everything is in
+// place, the journal is there, and the named staged files are already gone.
+func cutOffDuringCleanup(t *testing.T, s setup, gone ...string) {
+	t.Helper()
+	writeFile(t, s.thermoctlDBPath, s.thermoctlBytes)
+	writeFile(t, filepath.Join(s.zigbee2mqttDir, "database.db"), s.z2mDBBytes)
+	writeFile(t, filepath.Join(s.zigbee2mqttDir, "coordinator_backup.json"), s.z2mBackupBytes)
+	manifestBytes, err := os.ReadFile(s.manifestPath)
+	if err != nil {
+		t.Fatalf("reading manifest: %v", err)
+	}
+	journal := Journal{BackupID: "backup-1", ManifestSHA256: sha256Hex(manifestBytes), Files: []JournalFile{
+		{FinalPath: s.thermoctlDBPath, SHA256: sha256Hex(s.thermoctlBytes)},
+		{FinalPath: filepath.Join(s.zigbee2mqttDir, "database.db"), SHA256: sha256Hex(s.z2mDBBytes)},
+		{FinalPath: filepath.Join(s.zigbee2mqttDir, "coordinator_backup.json"), SHA256: sha256Hex(s.z2mBackupBytes)},
+	}}
+	if err := writeJournal(s.journalFile, journal); err != nil {
+		t.Fatalf("writing journal: %v", err)
+	}
+	for _, name := range gone {
+		if err := os.RemoveAll(filepath.Join(s.stagingDir, name)); err != nil {
+			t.Fatalf("removing %s: %v", name, err)
+		}
+	}
+}
+
+func TestRunFinishesACleanupThatWasCutOff(t *testing.T) {
+	for name, gone := range map[string][]string{
+		"before the first file": nil,
+		"after the first file":  {"thermoctl.db"},
+		"after all files":       {"thermoctl.db", "zigbee2mqtt"},
+		"after the manifest":    {"thermoctl.db", "zigbee2mqtt", ManifestFilename},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSetup(t)
+			cutOffDuringCleanup(t, s, gone...)
+			if code := run(s.config(), noopWarn, testNow); code != 0 {
+				t.Fatalf("exit code = %d, want 0", code)
+			}
+			if status := s.readStatus(t); status.Result != ResultSuccess || status.BackupID != "backup-1" {
+				t.Fatalf("unexpected status: %+v", status)
+			}
+			if entries, err := os.ReadDir(s.stagingDir); err != nil || len(entries) != 0 {
+				t.Fatalf("staging not empty: %v %v", entries, err)
+			}
+			if _, err := os.Stat(s.journalFile); !os.IsNotExist(err) {
+				t.Fatalf("journal should be gone: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunReportsNothingWithoutManifestWhenALiveFileDiffers(t *testing.T) {
+	s := newSetup(t)
+	cutOffDuringCleanup(t, s, "thermoctl.db", "zigbee2mqtt", ManifestFilename)
+	writeFile(t, s.thermoctlDBPath, []byte("written since"))
+	if code := run(s.config(), noopWarn, testNow); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if _, err := os.Stat(s.statusFile); !os.IsNotExist(err) {
+		t.Fatalf("no status expected: %v", err)
+	}
+}
+
+func TestRunResumesWithATrailingSlash(t *testing.T) {
+	s := newSetup(t)
+	forcePartialFinalizeState(t, s)
+	cfg := s.config()
+	cfg.Zigbee2mqttDir += "/"
+	if code := run(cfg, noopWarn, testNow); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+}
+
+func TestRunNamesADestinationThatCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	s := newSetup(t)
+	dir := filepath.Dir(s.thermoctlDBPath)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	defer os.Chmod(dir, 0o755)
+	if code := run(s.config(), noopWarn, testNow); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if status := s.readStatus(t); status.Detail != DetailDestinationWrite {
+		t.Fatalf("detail = %q, want %q", status.Detail, DetailDestinationWrite)
+	}
+}

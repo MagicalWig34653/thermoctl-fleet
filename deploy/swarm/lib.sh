@@ -20,6 +20,20 @@ project_dir=$(cd "$swarm_dir/../.." && pwd)
 declare -F say >/dev/null || say() { printf '%s\n' "$*"; }
 declare -F die >/dev/null || die() { echo "$*" >&2; exit 1; }
 fail() { die "$*"; }
+
+# docker ARGS, repeated when Swarm refuses the change because the service changed in between
+# ("update out of sequence"): nothing was applied then, a moment later the same call succeeds.
+swarm_change() {
+  local errors status attempt
+  for attempt in 1 2 3 4 5; do
+    status=0
+    { errors=$(docker "$@" 2>&1 >&3) || status=$?; } 3>&1
+    [[ "$status" != 0 && "$errors" == *'update out of sequence'* && "$attempt" != 5 ]] || break
+    sleep "${SWARM_RETRY_WAIT:-2}"
+  done
+  [[ -z "$errors" ]] || printf '%s\n' "$errors" >&2
+  return "$status"
+}
 # shellcheck source-path=SCRIPTDIR source=secrets.sh
 . "$swarm_dir/secrets.sh"
 

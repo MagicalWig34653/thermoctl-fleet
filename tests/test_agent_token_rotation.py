@@ -171,7 +171,8 @@ def test_rotation_recovery_end_to_end_over_real_tls(tmp_path: Path, db_url: str)
             registration = None
             for _ in range(400):
                 registration = landlord_storage.get_active_registration_for_device(DEVICE)
-                if registration is not None and registration.public_key is not None:
+                # The server sets the id last: only then is the registration complete.
+                if registration is not None and registration.external_id is not None:
                     break
                 threading.Event().wait(0.01)
             assert registration is not None and registration.public_key is not None
@@ -227,3 +228,18 @@ def test_rotation_recovery_end_to_end_over_real_tls(tmp_path: Path, db_url: str)
                 assert stale_again.status_code == 403
     finally:
         app.dependency_overrides.pop(get_storage, None)
+
+
+def test_reauthenticate_refuses_a_token_for_another_apartment(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/challenge"):
+            return httpx.Response(200, json={"nonce": "abc", "expires_at": "2026-10-01T12:05:00Z"})
+        return httpx.Response(200, json={"token": f"agent_another-one_{'x' * 43}"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://fleet.test")
+    with pytest.raises(TokenRotationError):
+        reauthenticate(APARTMENT, data_dir, client, _FAKE_OLD_TOKEN)
+    assert not token_path(data_dir).exists()
