@@ -84,14 +84,20 @@ pub fn repr(text: &str) -> String {
     out
 }
 
-/// `str.isprintable`, as far as the standard library's tables tell.
+/// `str.isprintable`, as far as the standard library tells. It escapes
+/// combining marks, which Python prints: the common blocks are named here,
+/// marks of other scripts stay escaped.
 fn printable(c: char) -> bool {
     if c.is_ascii() {
         return c == ' ' || c.is_ascii_graphic();
     }
-    // Behind a plain character, so that combining marks are not escaped.
-    let probe = format!("x{c}");
-    !c.is_whitespace() && probe.escape_debug().to_string() == probe
+    if matches!(c,
+        '\u{300}'..='\u{36f}' | '\u{1ab0}'..='\u{1abe}' | '\u{1dc0}'..='\u{1dff}'
+        | '\u{20d0}'..='\u{20f0}' | '\u{fe00}'..='\u{fe0f}' | '\u{fe20}'..='\u{fe2f}')
+    {
+        return true;
+    }
+    !c.is_whitespace() && c.escape_debug().len() == 1
 }
 
 /// `json.dumps(value, ensure_ascii=False)`: fields in declaration order,
