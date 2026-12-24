@@ -187,3 +187,46 @@ def test_a_previous_container_that_cannot_be_removed_yet_is_removed_later(tmp_pa
         assert "thermoctl-previous" not in app.inspect
         assert app.inspect["thermoctl"]["Image"] == NEW_IMAGE
     assert not _paths(tmp_path)["pending"].exists()
+
+
+class Unreadable(dict[str, dict[str, Any]]):
+    """The engine answers 500 when asked about `thermoctl-previous`."""
+
+    broken = True
+
+    def get(self, key: str, default: Any = None) -> Any:
+        if self.broken and key == "thermoctl-previous":
+            raise RuntimeError("engine busy")
+        return super().get(key, default)
+
+
+def test_an_unanswered_question_never_costs_the_only_container(tmp_path: Path) -> None:
+    with _engine() as (socket_path, app):
+        app.force_status["rename"] = 500
+        app.inspect = Unreadable(app.inspect)
+
+        assert _reconcile(tmp_path, socket_path).successful is False
+
+        assert app.inspect["thermoctl"]["Image"] == OLD_IMAGE
+
+
+def test_an_unreadable_kept_container_is_not_a_successful_rollback(tmp_path: Path) -> None:
+    release = _release(tmp_path)
+    with run_fake_docker_api_with_app(inspect=_inspect(), images=_baseline_images()) as (
+        socket_path,
+        app,
+    ):
+        before = list(app.inspect["thermoctl"]["Config"]["Env"])
+        app.default_health_on_create = "unhealthy"
+        app.inspect = Unreadable(app.inspect)
+
+        first = _apply(tmp_path, _state(_config()), socket_path, release=release)
+
+        assert "manual intervention required" in first.reason
+        assert _paths(tmp_path)["pending"].exists()
+
+        app.inspect.broken = False
+        _apply(tmp_path, _state(_config()), socket_path, release=release)
+
+        assert app.inspect["thermoctl"]["Config"]["Env"] == before
+        assert "thermoctl-previous" not in app.inspect

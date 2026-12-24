@@ -50,6 +50,8 @@ struct Engine {
     stopped: BTreeSet<String>,
     /// Requests whose target contains this are answered with a 500.
     broken: Option<&'static str>,
+    /// The same, for a second kind of request at the same time.
+    unreadable: Option<&'static str>,
     /// Removing a container that runs this image fails.
     irremovable: Option<String>,
     /// Whether this file existed when thermoctl was asked to stop.
@@ -78,6 +80,12 @@ fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
             && let Some(record) = engine.record_at_stop.take()
         {
             engine.record_seen = Some(record.exists());
+        }
+        if engine
+            .unreadable
+            .is_some_and(|broken| seen.target.contains(broken))
+        {
+            return Reply::new(500);
         }
         if engine
             .broken
@@ -798,4 +806,43 @@ fn a_failed_rollback_is_retried() {
     setup.reconciler.attempt().unwrap();
     setup.assert_runs('a');
     assert!(!setup.reconciler.pending_swap_path.exists());
+}
+
+const PREVIOUS_STATE: &str = "/containers/thermoctl-previous/json";
+
+#[test]
+fn an_unanswered_question_never_costs_the_only_container() {
+    let mut setup = setup();
+    {
+        let mut engine = setup.engine.lock().unwrap();
+        engine.broken = Some("/rename?name=thermoctl-previous");
+        engine.unreadable = Some(PREVIOUS_STATE);
+    }
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    assert_eq!(setup.attempt()["successful"], false);
+    assert_eq!(setup.image("thermoctl"), image_of('a'));
+}
+
+#[test]
+fn an_unreadable_kept_container_is_not_a_successful_rollback() {
+    let mut setup = setup();
+    {
+        let mut engine = setup.engine.lock().unwrap();
+        engine.healthy = false;
+        engine.unreadable = Some(PREVIOUS_STATE);
+    }
+    setup.hold(&desired(1, true, &[("thermoctl", 'b')]));
+    let report = setup.attempt();
+    assert!(
+        report["reason"]
+            .as_str()
+            .unwrap()
+            .contains("manual intervention required"),
+        "{report}"
+    );
+    assert!(setup.reconciler.pending_swap_path.exists());
+
+    setup.engine.lock().unwrap().unreadable = None;
+    setup.reconciler.attempt().unwrap();
+    setup.assert_runs('a');
 }
