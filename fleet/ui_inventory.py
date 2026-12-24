@@ -539,10 +539,58 @@ def apartment_phrase(label: str) -> str:
     return label if label.startswith("Wohnung ") else f"Wohnung {label}"
 
 
-def _length_error(*fields: tuple[str, str, int]) -> str | None:
+def length_error(*fields: tuple[str, str, int]) -> str | None:
+    """`fields` is `(german_field_name, value, max_length)` triples, checked in order;
+    returns the first "too long" message, or `None`. Every free-text field is bounded to
+    its column's length before `Storage` sees it: PostgreSQL and MariaDB (strict mode)
+    raise on an over-length VARCHAR, SQLite (the test database) does not."""
+
     for name, value, max_length in fields:
         if len(value) > max_length:
             return f"{name} darf höchstens {max_length} Zeichen lang sein."
+    return None
+
+
+def new_apartment_error(
+    storage: Storage,
+    apartment_id: str,
+    property_id: str,
+    label: str,
+    floor: str,
+    orientation: str,
+    heating_circuits: str,
+) -> str | None:
+    """Checks the fields of a new apartment (text fields already stripped), for UI and
+    MCP. Without an error, `property_id` and `heating_circuits` both parse as `int`."""
+
+    if not APARTMENT_ID_PATTERN.match(apartment_id):
+        return (
+            "Die Wohnungs-ID darf nur Kleinbuchstaben, Ziffern und '-' "
+            "(nicht am Anfang oder Ende) enthalten und darf nicht leer sein."
+        )
+    error = length_error(("Die Wohnungs-ID", apartment_id, MAX_APARTMENT_ID_LENGTH))
+    if error is not None:
+        return error
+    if not label:
+        return "Bezeichnung darf nicht leer sein."
+    error = length_error(
+        ("Bezeichnung", label, MAX_LABEL_LENGTH),
+        ("Etage", floor, MAX_FLOOR_LENGTH),
+        ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
+    )
+    if error is not None:
+        return error
+    try:
+        parsed_property_id = int(property_id)
+    except ValueError:
+        return "Ungültige Liegenschaft."
+    try:
+        if int(heating_circuits) < 0:
+            raise ValueError
+    except ValueError:
+        return "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
+    if storage.get_property(parsed_property_id) is None:
+        return "Ungültige Liegenschaft."
     return None
 
 
@@ -551,7 +599,7 @@ def property_error(name: str, address: str) -> str | None:
 
     if not name or not address:
         return "Name und Adresse dürfen nicht leer sein."
-    return _length_error(
+    return length_error(
         ("Name", name, MAX_PROPERTY_NAME_LENGTH),
         ("Adresse", address, MAX_PROPERTY_ADDRESS_LENGTH),
     )
@@ -566,7 +614,7 @@ def apartment_error(
         return "Bezeichnung darf nicht leer sein."
     if not reason:
         return "Ein Grund ist erforderlich."
-    error = _length_error(
+    error = length_error(
         ("Bezeichnung", label, MAX_LABEL_LENGTH),
         ("Etage", floor, MAX_FLOOR_LENGTH),
         ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
