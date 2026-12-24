@@ -198,6 +198,10 @@ def call_tool(
     return _result({"updated": True})
 
 
+def _has_surrogate(value: str) -> bool:
+    return any("\ud800" <= char <= "\udfff" for char in value)
+
+
 def _create(storage: Storage, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     on_property = name == "create_property"
     fields = (
@@ -208,7 +212,8 @@ def _create(storage: Storage, name: str, arguments: dict[str, Any]) -> dict[str,
     values: dict[str, str] = {}
     for field in fields:
         value = arguments.get(field, "")
-        if not isinstance(value, str):
+        # Lone surrogates and NUL are valid JSON but not storable text.
+        if not isinstance(value, str) or "\0" in value or _has_surrogate(value):
             return _refuse(f"{field}: Text erwartet.")
         # The id is taken as typed, like on the form.
         values[field] = value if field == "apartment" else value.strip()

@@ -4,6 +4,7 @@ storage methods and permission as the "Einrichtung" page."""
 # ruff: noqa: F811 -- pytest fixtures imported from the neighbouring tests
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -209,4 +210,57 @@ def test_mcp_without_inventory_permission_cannot_create(
     ):
         result = _tool(client, token, tool, **arguments)
         assert result["isError"] and "fehlt das Recht" in result["structuredContent"]["error"]
+    assert len(storage.list_properties()) == 1 and storage.list_apartments() == []
+
+
+def test_mcp_stores_optional_fields_and_leaves_empty_ones_unset(
+    client: TestClient, storage: Storage, user_id: int
+) -> None:
+    token = _token(storage, user_id)
+    created = _tool(
+        client, token, "create_property", name="Haus", address="Weg 1", notes=" Keller "
+    )
+    property_id = created["structuredContent"]["property"]
+    record = storage.get_property(property_id)
+    assert record is not None and record.notes == "Keller"
+
+    for apartment_id, extra in (
+        ("haus-a01", {"floor": " 2. OG ", "orientation": "West", "heating_circuits": 9999}),
+        ("haus-a02", {"heating_circuits": 0}),
+    ):
+        arguments = {"apartment": apartment_id, "label": "links", **extra}
+        result = _tool(client, token, "create_apartment", property=property_id, **arguments)
+        assert not result["isError"], result
+    full, bare = storage.get_apartment("haus-a01"), storage.get_apartment("haus-a02")
+    assert full is not None and bare is not None
+    assert (full.floor, full.orientation, full.heating_circuits) == ("2. OG", "West", 9999)
+    assert (bare.floor, bare.orientation, bare.heating_circuits) == (None, None, 0)
+
+
+@pytest.mark.parametrize("text", ["\ud800", "a\x00b"], ids=["surrogate", "nul"])
+def test_mcp_refuses_text_the_database_cannot_hold(
+    client: TestClient, storage: Storage, user_id: int, text: str
+) -> None:
+    token = _token(storage, user_id)
+    property_id = _property(storage)
+    for tool, arguments, field in (
+        ("create_property", {"name": "Haus", "address": "Weg 1", "notes": text}, "notes"),
+        ("create_apartment", {**APARTMENT, "property": property_id, "label": text}, "label"),
+    ):
+        response = client.post(
+            "/mcp/maintenance",
+            headers={"Authorization": f"Bearer {token}"},
+            # `json=` cannot encode a lone surrogate; send the escaped form, as a client would.
+            content=json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": tool, "arguments": arguments},
+                }
+            ),
+        )
+        result = response.json()["result"]
+        assert result["isError"]
+        assert result["structuredContent"]["error"] == f"{field}: Text erwartet."
     assert len(storage.list_properties()) == 1 and storage.list_apartments() == []
