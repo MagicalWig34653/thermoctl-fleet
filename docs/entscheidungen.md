@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-24: Anlege-Regeln und Längenprüfung stehen in `ui_inventory`, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
+
+- Entscheidung: `new_apartment_error` und `length_error` in `fleet/ui_inventory.py` sind die einzige Stelle; die Routen
+  prüfen nicht selbst. Eine Seite, die `build_overview` braucht, gibt das Ergebnis mit `remember_overview` an die
+  Seitenleiste weiter. Wächter: `tests/test_ui_overview_once.py`.
+- Grund: „Anlegen per MCP“ braucht dieselben Regeln; Wohnungsliste und Wohnungsseite rechneten den Überblick doppelt.
+
 ## 2026-12-24: Ein Weg zu thermoctl im Python-Agenten (Karte 3816910E)
 
 - Entscheidung: `agent.thermoctl_reader.thermoctl_client` liest die Token-Datei und baut den Client; Heartbeat und

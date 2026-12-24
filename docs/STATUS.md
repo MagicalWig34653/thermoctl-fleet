@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Eine Längenprüfung, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
+
+Die Regeln zum Anlegen einer Wohnung stehen in `fleet/ui_inventory.py` (`new_apartment_error`), die Längenprüfung gibt es
+nur noch dort. Wohnungsliste und Wohnungsseite berechnen den Überblick einmal statt zweimal. Verhalten und Aussehen
+unverändert. Kein Deploy.
+
 ## 2026-12-24: Ein Weg zu thermoctl im Agenten (Karte 3816910E)
 
 Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
