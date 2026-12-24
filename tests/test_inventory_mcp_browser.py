@@ -33,6 +33,13 @@ def _shot(page: Page, name: str) -> None:
     page.set_viewport_size({"width": 1280, "height": 900})
 
 
+def _mark(page: Page, selector: str, text: str) -> None:
+    """Frames what the agent created, so the pictures show it at a glance."""
+    page.locator(selector).filter(has_text=text).last.evaluate(
+        "element => element.style.outline = '3px solid #e8590c'"
+    )
+
+
 def _call(url: str, token: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
     response = httpx.post(
         url + "/mcp/maintenance",
@@ -81,9 +88,11 @@ def test_agent_creates_over_mcp_and_the_operator_sees_both(instance: Instance) -
         page.goto(instance.url + "/ui/inventory?bereich=objekte")
         expect(page.locator("main")).to_contain_text("Lindenhof 12")
         expect(page.locator("main")).to_contain_text("Wohnung 1, EG links")
+        _mark(page, "main strong, main h3, main b, main a, main div", "Lindenhof 12")
         _shot(page, "01-inventory")
 
         page.goto(instance.url + "/ui/apartments?q=linden12-a01")
         expect(page.locator("main table tbody tr")).to_have_count(1)
+        _mark(page, "main table tbody tr", "Wohnung 1, EG links")
         _shot(page, "02-apartments")
         browser.close()

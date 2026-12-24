@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-24: Liegenschaft und Wohnung auch per MCP anlegen (Karte 310AB986)
+
+Neue Werkzeuge `create_property` und `create_apartment` am Wartungs-Endpunkt, Recht `inventory.manage`, dieselben
+Regeln wie das Formular. Offen (bestand schon vorher): Notizen haben keine Längengrenze; die Ändern-Werkzeuge prüfen
+ungültige Zeichen nicht. Der Rust-Server kennt die neuen Werkzeuge nicht. Kein Deploy.
+
 ## 2026-12-24: Eine Längenprüfung, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
 
 Die Regeln zum Anlegen einer Wohnung stehen in `fleet/ui_inventory.py` (`new_apartment_error`), die Längenprüfung gibt es
