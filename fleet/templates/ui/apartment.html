@@ -236,7 +236,7 @@
     {% else %}
     {% if not detail.thermoctl_reachable %}
     <p class="subtitle">Keine Angaben je Gerät, solange das Programm auf der Basisstation thermoctl nicht erreicht.</p>
-    {% else %}
+    {% elif detail.zones != 0 %}
     <p class="subtitle">Keine Angaben je Gerät (das Programm auf der Basisstation sendet diese Liste noch nicht).</p>
     {% endif %}
     {% endif %}
@@ -554,7 +554,7 @@
         </span>
     </div>
     {% endfor %}
-    <p class="subtitle">Fenster: {{ detail.desired_state.window_from }}–{{ detail.desired_state.window_until }} Uhr, nicht unter {{ detail.desired_state.window_not_below_outdoor_temp_c }} °C</p>
+    <p class="subtitle">Fenster: {{ detail.desired_state.window_from }}–{{ detail.desired_state.window_until }} Uhr, nicht unter {{ detail.desired_state.window_not_below_outdoor_temp_c | temperature }} °C</p>
     {% else %}
     <p class="subtitle">Kein Sollzustand gesetzt.</p>
     {% endif %}

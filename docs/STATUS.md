@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-24: Fleet-Seiten beim Koppeln klarer (Karte E66885D2, Abnahme)
+
+„Basisstation vorbereitet“ zeigt Adresse und Code zum Kopieren statt einer JSON-Datei. Ist die Heizungssteuerung bei einer
+neuen Basisstation nicht erreichbar, nennt Fleet zuerst den üblichen Grund: In thermoctl fehlt der erste Benutzer.
+Ohne angelegte Räume rät Fleet nicht mehr zum Aktualisieren. Der Schlüssel-Fingerabdruck auf der Bestätigungsseite ist weg:
+Das Gerät zeigt ihn nirgends, geprüft wird der Bestätigungscode.
+Die Änderung liegt nur im Fleet-Server, das Abbild v0.12.0 bleibt gültig. Kein Deploy.
+
 ## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
 
 CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
@@ -36,8 +44,7 @@ Tests erkannt (sechs davon erst durch neue Tests).
 Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet das Gerät vor, das Gateway meldet sich
 selbst, danach nur noch Bestätigungscode und thermoctl einrichten. Schritt 6c und „Zertifikat sichern“ sind weg, zwei
 Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SUMS` aus dem Release; die Agent-Prüfsumme in
-Schritt 11 gehört zum Commit 302142f, auf dem auch der Tag `v0.12.0` sitzen muss.
-Offen: Release `v0.12.0` (braucht die Freigabe).
+Schritt 11 gehört zum Tag `v0.12.0` (f76e026).
 
 ## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
 

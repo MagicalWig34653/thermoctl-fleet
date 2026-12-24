@@ -8,7 +8,7 @@
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">Neue Installation</div><h1>Registrierung bestätigen.</h1><p class="subtitle">Gemeldete Basisstationen einer Wohnung zuordnen.</p></div></div>
 {# "Bestätigen" (P4.2, section 20.2 step 4, 15.3 step 3, 20.3) -- every
-   device currently "reported", with its display fingerprint and report
+   device currently "reported", with its report
    time, never its verification code (see
    fleet/ui_inventory.py::build_confirm_view's own docstring). Already
    derived; this template only iterates and prints. #}
@@ -23,7 +23,6 @@
 {% set kept = submitted if submitted.device_id == row.device_id else {} %}
 <article class="inventory-property panel">
     <h2>{{ row.device_id }} ({{ row.model }})</h2>
-    <p>Schlüssel-Fingerabdruck (zum Abgleich mit dem Fingerabdruck, den die Basisstation ausgibt): {{ row.fingerprint }}</p>
     <p>Gemeldet: {{ row.reported_at }}</p>
     <form class="ui-form" method="post" action="{{ row.confirm_href }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -313,7 +313,7 @@ Einmal Enter drücken. Benutzer `techniker`, Passwort = Notschlüssel samt Binde
 + In Fleet unter *Einrichtung > Basisstationen* auf *Geräteregistrierungen bestätigen*. Dort steht das Gateway.
 + Wohnung wählen, den Code eintippen, als Grund zum Beispiel „Erstinstallation“, dann *Bestätigen und zuweisen*.
 
-#erfolg[Nach etwa zwei Minuten zeigt die Seite der Wohnung in Fleet das Gateway als verbunden, mit einem Lebenszeichen von eben. Am Gerät ist nichts weiter zu tun, auch nicht nach einem Neustart.]
+#erfolg[Nach etwa zwei Minuten steht auf der Seite der Wohnung in Fleet bei *Letzter Kontakt* „vor < 1 Min.“. Am Gerät ist nichts weiter zu tun, auch nicht nach einem Neustart.]
 
 == Schritt 10: thermoctl auf dem Gateway einrichten
 
@@ -340,7 +340,7 @@ Im Menü am Gerät `1` (Status) wählen und die Werte mit dieser Tabelle verglei
   [Ping auf 172.30.7.1], [3 von 3], [],
   [SSH-Anmeldung], [Menü erscheint], [],
   [USB-C access], [`ssh techniker@172.30.7.1 (DHCP: active)`], [],
-  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:4ceb7005125b`], [],
+  [Agent-Abbild (desired und proven)], [beginnt mit `sha256:f46446eb0815`], [],
   [Konsole mit Notschlüssel], [Menü erscheint], [],
   [Disk (Zeile `/`)], [Größe ungefähr 55 bis 60 GB], [],
   [Temperature], [unter 70 C], [],
@@ -410,7 +410,7 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
 - Feld MEMORY/eMMC und Lage der Antennenbuchse am Modul: dasselbe Datenblatt, Abbildungen 1 und 4. Einbaurichtung: daraus und aus dem Funk-Zeichen auf der Platine abgeleitet.
 - Lage der Teile, BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
 - Flashen, Notschlüssel, Zugang, Menü: Projekt thermoctl-fleet, `tools/flash_image.py`, `image/common/technician/`, `image/common/console/`.
-- In virtuellen Maschinen mit genau diesem Abbild durchgespielt: Schreiben, erster Start, Anmeldung bei Fleet, Bestätigen, Lebenszeichen, Wartungsbefehle, Ausfallalarm, Neustart ohne Netz, neu beschreiben (`tools/cm5_e2e/`).
+- In virtuellen Maschinen mit dem Abbild aus dem Release v0.12.0 durchgespielt: Schreiben, erster Start, Anmeldung bei Fleet, Bestätigen, Lebenszeichen, Wartungsbefehle, Ausfallalarm, Neustart ohne Netz, neu beschreiben (`tools/cm5_e2e/`).
 - Noch nie an echter Hardware ausprobiert: der Zusammenbau, `rpiboot` und der Start auf dem CM5. Notiere, wo es von der Wirklichkeit abweicht.
 ]
 

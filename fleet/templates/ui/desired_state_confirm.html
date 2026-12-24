@@ -67,7 +67,7 @@
             <code class="digest" title="{{ service.digest }}">{{ service.digest | shortdigest }}</code>
         </div>
         {% endfor %}
-        <div class="list-row"><span class="muted">Fenster</span><span>{{ window_from }}–{{ window_until }} Uhr, nicht unter {{ window_temp }} °C</span></div>
+        <div class="list-row"><span class="muted">Fenster</span><span>{{ window_from }}–{{ window_until }} Uhr, nicht unter {{ window_temp | temperature }} °C</span></div>
         <div class="list-row"><span class="muted">Externe Zigbee2MQTT-Instanz</span><span>{{ z2m_summary }}</span></div>
     </div>
     {# The full digest of every service stays in the page text (not only in
