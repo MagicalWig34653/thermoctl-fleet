@@ -575,7 +575,7 @@ def apartment_error(
     if error is not None:
         return error
     if not (heating_circuits.isdecimal() and len(heating_circuits) <= 4):
-        return "Anzahl Heizkreise muss eine nicht-negative Zahl sein."
+        return "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
     return None
 
 

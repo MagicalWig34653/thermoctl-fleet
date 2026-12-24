@@ -247,6 +247,38 @@ fn a_wrong_key_or_a_broken_archive_stages_nothing() {
 }
 
 #[test]
+fn a_symlink_inside_the_archive_stages_nothing() {
+    let directory = TempDir::new();
+    let targets = targets(directory.path());
+    for (at, (linked, _)) in FULL.iter().enumerate() {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (index, (name, content)) in FULL.iter().enumerate() {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o600);
+            if index == at {
+                header.set_entry_type(tar::EntryType::Symlink);
+                header.set_size(0);
+                builder
+                    .append_link(&mut header, name, "/etc/hostname")
+                    .unwrap();
+            } else {
+                header.set_size(content.len() as u64);
+                builder
+                    .append_data(&mut header, name, content.as_bytes())
+                    .unwrap();
+            }
+        }
+        let tar = builder.into_inner().unwrap();
+        assert_eq!(
+            detail(&pending(&targets, &tar, false), &targets),
+            (false, "decrypted archive is missing expected files".into()),
+            "{linked}"
+        );
+        assert!(files(&targets.staging_dir).is_empty());
+    }
+}
+
+#[test]
 fn the_mover_outcome_is_forwarded_once_and_retried_until_accepted() {
     let directory = TempDir::new();
     let targets = targets(directory.path());

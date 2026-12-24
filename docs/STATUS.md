@@ -1,9 +1,10 @@
 # Status
 
-## 2026-12-24: Rote Wohnungen stehen in der Liste oben (Karte 802FC529)
+## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
 
-Die Wohnungsliste und „Übersicht → Liste“ sind nach der Farbe des Schilds sortiert (rot, gelb, Rest), auch wenn die
-Farbe aus einer offenen Aufgabe stammt. Test: `tests/test_ui_apartments_order.py`. Ansicht „Gebäude“ unverändert.
+CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
+für den Rust-Agenten: Prüfsumme des geladenen Abbilds, laufender Wechsel auf der Platte, Verknüpfung im Archiv und
+die Schleifen für Abgleich, Heartbeat, Statusbericht und tägliche Sicherung. Kein Produktivcode geändert.
 
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
 
@@ -14,6 +15,11 @@ bestanden, 14 scheitern am Testaufbau (gepatchte Python-Interna, Header, die htt
 Serverstart, Prüfung der Größengrenze schon beim Start). Lokal nur SQLite gelaufen; MariaDB und PostgreSQL laufen erst in
 GitHub. Offen: Anmeldung und Rechte, Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
 Kein Deploy, kein Image.
+
+## 2026-12-24: Rote Wohnungen stehen in der Liste oben (Karte 802FC529)
+
+Die Wohnungsliste und „Übersicht → Liste“ sind nach der Farbe des Schilds sortiert (rot, gelb, Rest), auch wenn die
+Farbe aus einer offenen Aufgabe stammt. Test: `tests/test_ui_apartments_order.py`. Ansicht „Gebäude“ unverändert.
 
 ## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
 
@@ -32,6 +38,16 @@ selbst, danach nur noch Bestätigungscode und thermoctl einrichten. Schritt 6c u
 Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SUMS` aus dem Release; die Agent-Prüfsumme in
 Schritt 11 gehört zum Commit 302142f, auf dem auch der Tag `v0.12.0` sitzen muss.
 Offen: Release `v0.12.0` (braucht die Freigabe).
+
+## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
+
+Das Eingabemuster der Wohnungs-ID war in heutigen Browsern ungültig und fiel still aus; jetzt gilt es und deckt sich
+mit der Server-Prüfung. Nach einer Ablehnung bleibt das Formular offen, mit allen Angaben und dem Hinweis darin.
+Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
+`test_create_apartment_error_page_keeps_the_entered_values`,
+`test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
+anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+Der Browser-Test ist am Stand ohne Fix rot (`53453ac`) und in der CI von PR 143 grün.
 
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 

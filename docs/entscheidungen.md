@@ -6,12 +6,11 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
-## 2026-12-24: Wohnungsliste sortiert nach der Farbe des Schilds (Karte 802FC529)
+## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
 
-- Entscheidung: Die Liste (`/ui/apartments` und „Übersicht → Liste“) steht rot, dann gelb, dann der Rest, nach der
-  Farbe aus `apartment_sign`. Innerhalb einer Farbe bleibt die Reihenfolge „nach Störung“ aus `build_house_overview`.
-  Sortiert wird an einer Stelle, in `build_apartments_list_view`.
-- Grund: Offene Aufgaben färben das Schild erst nach der Sortierung; eine rote Wohnung stand unter gelben und grünen.
+- Entscheidung: Die Antwort mit 400 öffnet das Formular, füllt es wieder und zeigt den Hinweis darin statt oben auf der
+  Seite (Sprung per Anker, ohne Skript).
+- Grund: Oben stand der Hinweis weit weg vom zugeklappten Formular.
 
 ## 2026-12-23: Rust-Portierung: Verzeichnisschnitt und gemeinsame Typen (Karte D17F92A0)
 
@@ -25,6 +24,13 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   (`tools/rust_protocol_fixtures.py`); weicht Python ab, wird der pytest rot. Die Zertifikats-Pins sind nicht
   portiert (Entscheidung des Projektinhabers: das Pinning wird aus dem Produkt entfernt); `AgentRegistrationFile`
   überliest die beiden alten Felder und schreibt sie nie. Python und Go bleiben produktiv, nichts wird ausgeliefert.
+
+## 2026-12-24: Wohnungsliste sortiert nach der Farbe des Schilds (Karte 802FC529)
+
+- Entscheidung: Die Liste (`/ui/apartments` und „Übersicht → Liste“) steht rot, dann gelb, dann der Rest, nach der
+  Farbe aus `apartment_sign`. Innerhalb einer Farbe bleibt die Reihenfolge „nach Störung“ aus `build_house_overview`.
+  Sortiert wird an einer Stelle, in `build_apartments_list_view`.
+- Grund: Offene Aufgaben färben das Schild erst nach der Sortierung; eine rote Wohnung stand unter gelben und grünen.
 
 ## 2026-12-23: Kein Zertifikats-Pinning mehr (Karte CC44B661)
 

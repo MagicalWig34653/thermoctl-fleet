@@ -9,7 +9,8 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
-      - "tests/server_database.py"
+      - "tests/**"
+      - "pyproject.toml"
       - ".github/workflows/rust.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,7 +21,8 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
-      - "tests/server_database.py"
+      - "tests/**"
+      - "pyproject.toml"
       - ".github/workflows/rust.yml"
 
 # One run per PR: a newer commit cancels the older run, as in ci.yml.
@@ -71,6 +73,26 @@ jobs:
       - run: cargo build --locked -p fleet-server
         working-directory: rust
       - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+        env:
+          FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  # The existing Python HTTP tests, answered by the Rust server.
+  server-forwarded:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-server
+        working-directory: rust
+      - run: python rust/crates/server/tests/parity/forwarded.py -n auto
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
