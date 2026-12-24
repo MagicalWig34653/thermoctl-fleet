@@ -234,6 +234,10 @@ async fn a_grant_carries_exactly_its_classes_and_ends_on_time() {
         !has(A, 7, plain.expires_at, ToolClass::See).await,
         "expired"
     );
+    assert!(
+        !has(A, 7, Micros(plain.expires_at.0 + 1), ToolClass::See).await,
+        "expired a moment ago"
+    );
 
     let other = create_grant(&store, &signer.client, &actor(8), shell, start)
         .await
