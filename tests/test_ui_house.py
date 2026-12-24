@@ -24,9 +24,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import fleet.storage as storage_module
+from fleet.alarms import ALARM_TEXTS, AlarmKind
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
-from fleet.ui_house import FAULT_KIND_LABELS, build_house_overview, group_tiles_by_property
+from fleet.ui_house import (
+    FAULT_KIND_LABELS,
+    NEXT_STEP_TEXT,
+    build_house_overview,
+    group_tiles_by_property,
+)
 from protocol import FaultKind, Heartbeat
 from protocol.version import PROTOCOL_VERSION
 from tests.conftest import ensure_admin_role, set_apartment_token, store_encrypted_totp_secret
@@ -785,3 +791,12 @@ def test_overview_stays_quiet_with_a_mail_channel(
     monkeypatch.setenv("FLEET_ALERT_SMTP_TO", "lino@example.org")
     _login(client, password, totp_secret)
     assert _ALARMS_NOWHERE not in client.get("/ui/").text
+
+
+def test_unreachable_heating_names_the_missing_first_user_first() -> None:
+    """A freshly paired base station is red only because thermoctl has no user yet."""
+    page = NEXT_STEP_TEXT["unreachable"]
+    alarm = ALARM_TEXTS[AlarmKind.THERMOCTL_UNREACHABLE].next_step
+    for text in (page, alarm):
+        assert text is not None
+        assert text.index("ersten Benutzer") < text.lower().index("prüfen")
