@@ -63,7 +63,6 @@ it produces (`device_prepare_href`) resolves to a real page now.
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -265,13 +264,10 @@ class ReportedDeviceRow:
     """One `reported` device on the "Bestätigen" page (P4.2, section 20.2
     step 4) -- **never the verification code itself** (work order's
     explicit instruction: the code is compared, never displayed on this
-    listing), only a *display* fingerprint the landlord can eyeball
-    against what the device itself shows (see `_display_fingerprint`
-    below)."""
+    listing). No key fingerprint either: the device never shows one."""
 
     device_id: str
     model: str
-    fingerprint: str
     reported_at: str
     confirm_href: str
 
@@ -403,24 +399,10 @@ def _device_row(device: DeviceRecord) -> DeviceRow:
     )
 
 
-def _display_fingerprint(public_key: str) -> str:
-    """A short, human-comparable fingerprint derived from the public key a
-    device reported (P4.2b, not this package, eventually fills `Device
-    Record.public_key_fingerprint` itself, only once the signed challenge
-    is verified) -- computed the same way `fleet.storage.hash_token` hashes
-    every other secret-shaped value in this codebase, truncated for
-    display. **This is a display aid only, never the actual security
-    check** (`Storage.confirm_device`'s constant-time verification-code
-    comparison is) -- it lets a landlord eyeball this against whatever the
-    device itself shows, nothing more."""
-
-    return hashlib.sha256(public_key.encode("utf-8")).hexdigest()[:16]
-
-
 def build_confirm_view(storage: Storage) -> ConfirmView:
     """Everything the "Bestätigen" page (P4.2, section 20.2 step 4) needs:
     every device currently `reported`, with its active registration's
-    display fingerprint and report time -- **never its verification code**
+    report time -- **never its verification code**
     (work order's explicit instruction) -- plus every non-`retired`
     apartment to offer in the form's dropdown."""
 
@@ -439,7 +421,6 @@ def build_confirm_view(storage: Storage) -> ConfirmView:
             ReportedDeviceRow(
                 device_id=device.id,
                 model=device.model,
-                fingerprint=_display_fingerprint(registration.public_key),
                 reported_at=(
                     format_local_datetime(registration.reported_at)
                     if registration.reported_at

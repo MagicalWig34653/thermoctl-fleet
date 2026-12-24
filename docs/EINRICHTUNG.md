@@ -52,9 +52,9 @@ Haben Sie die Adresse bei `setup.sh` noch offen gelassen, tragen Sie sie jetzt m
 2. **Einrichtung**: Liegenschaft anlegen, dann die Wohnung, dann das Gerät (die Basisstation) mit seiner
    Gerätenummer. Beim Modell reicht, was für ein Rechner es ist (z. B. „Raspberry Pi 5“); Image- und
    Watchdog-Version dürfen leer bleiben.
-3. **Vorbereiten** am Gerät. Fleet zeigt einmalig den *Registrierungscode* und den fertigen Inhalt der Datei
-   `agent-registration.json` (Adresse und Code). Der Code gilt 24 Stunden.
-4. Die Datei kommt auf die Basisstation, siehe
+3. **Vorbereiten** am Gerät. Fleet zeigt seine Adresse und einmalig den *Registrierungscode*. Der Code gilt
+   24 Stunden.
+4. Beides kommt auf die Basisstation, siehe
    [Registrierungsdatei auf die Basisstation bringen](#registrierungsdatei-auf-die-basisstation-bringen).
 5. Basisstation einschalten und ans Netz hängen. Sie meldet sich von selbst bei Fleet (ohne Netz versucht sie
    es weiter) und erzeugt dabei einen **Bestätigungscode**; den Registrierungscode löscht sie danach von der
@@ -86,8 +86,12 @@ Besitzer: Benutzer 10002).
 Am einfachsten beim Beschreiben der Speicherkarte. Das geschieht auf Ihrem Arbeitsrechner aus einem Klon des
 Branches `main` (im Branch `deploy` liegt das Werkzeug nicht): `python -m tools.flash_tui` (Terminal-Assistent; er
 fragt Adresse und Code ab) oder `python -m tools.flash_image flash ... --registration-code <Code>`
-(README, Abschnitt Flash-Tool). Auf ein bereits laufendes Gerät: den Inhalt aus Fleet als
-`/boot/firmware/agent-registration.json` ablegen.
+(README, Abschnitt Flash-Tool). Auf ein bereits laufendes Gerät: Adresse und Code aus Fleet
+in diese Form bringen und als `/boot/firmware/agent-registration.json` ablegen:
+
+```json
+{"fleet_address": "https://fleet.example.invalid", "registration_code": "<Code>"}
+```
 
 ## Zigbee-Netzkarte einschalten
 

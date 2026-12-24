@@ -40,7 +40,17 @@ class _Notifier:
         raise AssertionError("not used")
 
 
-def _save(storage: Storage, reachable: bool, at: datetime) -> None:
+def _save(
+    storage: Storage, reachable: bool, at: datetime, *, zones: int | None = None
+) -> None:
+    control = {} if zones is None else {
+        "control": {
+            "last_decision": None,
+            "zones": zones,
+            "zones_with_heat_demand": 0,
+            "zones_without_reading": 0,
+        }
+    }  # fmt: skip
     storage.save_heartbeat(
         APARTMENT,
         Heartbeat.model_validate(
@@ -52,6 +62,7 @@ def _save(storage: Storage, reachable: bool, at: datetime) -> None:
                 "thermoctl": {"reachable": reachable},
                 "system": {},
                 "open_faults": [],
+                **control,
             }
         ),
         at,
@@ -181,3 +192,18 @@ def test_each_disorder_has_one_term_one_symbol_and_is_not_counted_reachable(
 
     assert (metrics.reachable_count, metrics.reachable_ok) == (0, False)
     assert item.icon == "unplug"
+
+
+def test_new_base_station_without_rooms_is_not_told_to_update(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    now = datetime.now(UTC) - timedelta(seconds=30)
+    _save(storage, True, now, zones=0)
+    _login(client, password, totp_secret)
+
+    for tab in ("ueberblick", "technik"):
+        page = client.get(f"/ui/apartments/{APARTMENT}?ansicht={tab}").text
+        assert "noch keine Räume angelegt" in page, tab
+        assert "aktuellen Stand bringen" not in page, tab
+        assert "sendet diese Liste noch nicht" not in page, tab

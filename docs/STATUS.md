@@ -5,6 +5,14 @@
 Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
 Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
 
+## 2026-12-24: Fleet-Seiten beim Koppeln klarer (Karte E66885D2, Abnahme)
+
+„Basisstation vorbereitet“ zeigt Adresse und Code zum Kopieren statt einer JSON-Datei. Ist die Heizungssteuerung bei einer
+neuen Basisstation nicht erreichbar, nennt Fleet zuerst den üblichen Grund: In thermoctl fehlt der erste Benutzer.
+Ohne angelegte Räume rät Fleet nicht mehr zum Aktualisieren. Der Schlüssel-Fingerabdruck auf der Bestätigungsseite ist weg:
+Das Gerät zeigt ihn nirgends, geprüft wird der Bestätigungscode.
+Die Änderung liegt nur im Fleet-Server, das Abbild v0.12.0 bleibt gültig. Kein Deploy.
+
 ## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
 
 CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
@@ -21,6 +29,11 @@ Serverstart, Prüfung der Größengrenze schon beim Start). Lokal nur SQLite gel
 GitHub. Offen: Anmeldung und Rechte, Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
 Kein Deploy, kein Image.
 
+## 2026-12-24: Rote Wohnungen stehen in der Liste oben (Karte 802FC529)
+
+Die Wohnungsliste und „Übersicht → Liste“ sind nach der Farbe des Schilds sortiert (rot, gelb, Rest), auch wenn die
+Farbe aus einer offenen Aufgabe stammt. Test: `tests/test_ui_apartments_order.py`. Ansicht „Gebäude“ unverändert.
+
 ## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
 
 `rust/crates/agent` ist portiert und nachgezogen (Anmeldung fortsetzbar, Schlüssel und Token vor dem Löschen des Codes
@@ -36,8 +49,7 @@ Tests erkannt (sechs davon erst durch neue Tests).
 Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet das Gerät vor, das Gateway meldet sich
 selbst, danach nur noch Bestätigungscode und thermoctl einrichten. Schritt 6c und „Zertifikat sichern“ sind weg, zwei
 Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SUMS` aus dem Release; die Agent-Prüfsumme in
-Schritt 11 gehört zum Commit 302142f, auf dem auch der Tag `v0.12.0` sitzen muss.
-Offen: Release `v0.12.0` (braucht die Freigabe).
+Schritt 11 gehört zum Tag `v0.12.0` (f76e026).
 
 ## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
 

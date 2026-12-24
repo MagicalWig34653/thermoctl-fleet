@@ -225,6 +225,10 @@ class Landlord:
         self.page.emulate_media(color_scheme="dark" if dark else "light")
         self.page.wait_for_timeout(600)  # colours fade when the theme changes
         self.page.screenshot(path=str(self.work / f"{name}.png"), full_page=True)
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.wait_for_timeout(700)  # the side bar slides out
+        self.page.screenshot(path=str(self.work / f"{name}-390.png"), full_page=True)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
         self.page.emulate_media(color_scheme="light")
 
     def create_apartment(self) -> None:
@@ -243,10 +247,9 @@ class Landlord:
         self.submit(path, values)
         shown = self.page.locator("pre.inventory-code").all_inner_texts()
         self.picture("fleet-prepared")
-        written = json.loads(shown[1])
-        if written["registration_code"] != shown[0].strip():
-            raise RuntimeError("the page shows two different codes")
-        return Fleet(written["fleet_address"], written["registration_code"])
+        self.picture("fleet-prepared-dark", dark=True)
+        address, code = (value.strip() for value in shown)
+        return Fleet(address, code)
 
     def confirm(self, code: str, *, reason: str, **more: str) -> None:
         self.open("/ui/inventory/devices/confirm")
@@ -478,6 +481,7 @@ class Journey:
         code = self.gateway.verification_code()
         landlord.open("/ui/inventory/devices/confirm")
         landlord.picture("fleet-confirm")
+        landlord.picture("fleet-confirm-dark", dark=True)
         self.report.add("waits_for_confirmation", DEVICE in landlord.text()
                         and not self.fleet.last_heartbeat(),
                         "gateway reported itself, no data before the confirmation")  # fmt: skip
@@ -495,6 +499,8 @@ class Journey:
         sh = self.gateway.out
         up = until(self.gateway.containers, 300, 5)
         self.report.add("containers", bool(up), str(up) or sh("docker ps -a"))
+        preset = "sed -n s/^desired=//p /var/lib/thermoctl-watchdog/state.env"
+        self.report.add("agent_digest", "sha256:" in sh(preset), sh(preset))
         failed = sh("systemctl --failed --plain --no-legend | awk '{print $1}'").split()
         # No USB device controller, no hardware watchdog and no Pi EEPROM on this machine.
         expected = {"thermoctl-usb-gadget.service", "thermoctl-usb-dhcp.service", "ssh.service",
@@ -732,6 +738,8 @@ def main(argv: list[str] | None = None) -> int:
     run.sh("shasum", "-a", "256", "-c", "SHA256SUMS", "--ignore-missing", cwd=packed.parent)
 
     journey = Journey(args, work, packed)
+    checksum = run.sh("shasum", "-a", "256", str(packed)).split()[0]
+    journey.report.add("image", True, f"{packed.name} sha256:{checksum}")
     try:
         journey.go()
     except Exception as error:  # noqa: BLE001 -- the report must still be written
