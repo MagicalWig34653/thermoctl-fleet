@@ -1051,3 +1051,12 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Unverändert: Der Vermieter bestätigt das Gerät in Fleet mit dem Prüfcode, den es anzeigt (Spezifikation 15.3).
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
+
+## 2026-12-24: CI wird nur bei echten Fehlern rot (Karte 61BD161D)
+- Entscheidung: Die Netzkarte am Protokolllimit wird nicht mehr in Sekunden geprüft, sondern an der Zahl der
+  Python-Funktionsaufrufe (Grenze 9 Mio.; jetzt 4,6 Mio., vor der damaligen Beschleunigung 17,8 Mio.).
+- Grund: Dieselbe Berechnung dauerte auf CI-Läufern 3 bis 12 s; jede Zeitgrenze fiel ohne Codeänderung. Die Zahl ist
+  auf jeder Maschine gleich.
+- Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
+  nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
+- Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
