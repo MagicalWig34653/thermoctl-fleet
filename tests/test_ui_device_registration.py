@@ -376,6 +376,8 @@ def test_confirm_list_renders_a_reported_device_without_its_verification_code(
     assert response.status_code == 200
     assert "sn-1" in response.text
     assert "verif-secret-abc" not in response.text
+    # The device shows no key fingerprint, so there is nothing to compare it with.
+    assert "Fingerabdruck" not in response.text
     assert response.headers["Cache-Control"] == "no-store"
 
 

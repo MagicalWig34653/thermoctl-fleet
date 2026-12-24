@@ -4,6 +4,8 @@
 
 „Basisstation vorbereitet“ zeigt Adresse und Code zum Kopieren statt einer JSON-Datei. Ist die Heizungssteuerung bei einer
 neuen Basisstation nicht erreichbar, nennt Fleet zuerst den üblichen Grund: In thermoctl fehlt der erste Benutzer.
+Ohne angelegte Räume rät Fleet nicht mehr zum Aktualisieren. Der Schlüssel-Fingerabdruck auf der Bestätigungsseite ist weg:
+Das Gerät zeigt ihn nirgends, geprüft wird der Bestätigungscode.
 Die Änderung liegt nur im Fleet-Server, das Abbild v0.12.0 bleibt gültig. Kein Deploy.
 
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)

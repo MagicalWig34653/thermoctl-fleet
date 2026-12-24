@@ -101,7 +101,7 @@ from fleet.ui_auth import (
     webauthn_begin_throttle_key,
     webauthn_begin_throttle_threshold,
 )
-from fleet.ui_format import display_timezone, format_local_datetime
+from fleet.ui_format import display_timezone, format_local_datetime, format_temperature
 from fleet.ui_house import status_tone
 from fleet.ui_inventory import (
     APARTMENT_ID_PATTERN,
@@ -187,6 +187,7 @@ templates = Jinja2Templates(directory=str(_TEMPLATES_DIR), context_processors=[n
 templates.env.filters["device_state_label"] = lambda state: DEVICE_LIFECYCLE_LABELS.get(
     state, state
 )
+templates.env.filters["temperature"] = lambda value: format_temperature(float(value))
 templates.env.filters["apartment_phrase"] = apartment_phrase
 templates.env.filters["urlpath"] = lambda value: quote(str(value), safe="")
 
