@@ -1,0 +1,24 @@
+name: Throwaway screenshots
+on:
+  push:
+    branches: [brain/shots-39d6ca43]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install -q -e ".[dev,fleet,agent,flash]" playwright && playwright install --with-deps chromium
+      - run: |
+          W=$PWD/.shots; mkdir -p $W/before $W/after
+          git archive a8e2409^1 | tar -x -C $W/before; git archive a8e2409 | tar -x -C $W/after
+          cp vmshots/*.py $W/
+          python -B $W/vm_shots.py $W $PWD | tee $W/shots/counts.txt
+          cp $W/*.log $W/shots/
+      - uses: actions/upload-artifact@v4
+        with: { name: shots, path: .shots/shots, retention-days: 7 }
