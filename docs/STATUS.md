@@ -10,6 +10,16 @@ Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
 anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
 Der Browser-Test ist am Stand ohne Fix rot (`53453ac`) und in der CI von PR 143 grün.
 
+## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
+
+`rust/crates/agent` ist portiert und nachgezogen (Anmeldung fortsetzbar, Schlüssel und Token vor dem Löschen des Codes
+auf der Platte, Wohnungskennung aus dem Token, kein Pinning, `PROTOCOL_VERSION` 18). `e2e/parity.py` läuft jetzt in der
+CI (`agent-parity`): Python-Fleet gegen den Rust-Agenten, dann der Python-Agent auf demselben Datenverzeichnis und
+zurück. Offen: Python bleibt in Produktion, kein Abbild nutzt den Rust-Agenten; Wartungszugriff liegt auf
+`brain/rust-remote-access` und braucht sein eigenes Sicherheitsreview. Kein Deploy.
+Auf `brain/rust-remote-access` ist der Wartungszugriff nachgezogen; 26 absichtlich eingebaute Fehler werden alle von
+Tests erkannt (sechs davon erst durch neue Tests).
+
 ## 2026-12-23: Aufbau-Anleitung für das Abbild v0.12.0 (Karte E66885D2)
 
 Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet das Gerät vor, das Gateway meldet sich
