@@ -11,6 +11,12 @@ Mit gesetzter `FLEET_PUBLIC_URL` (Umgebung oder Einstellungen) tragen Alarm- und
 ohne Adresse bleibt die Mail wie bisher, der Webhook ist unverändert. Ohne Sitzung führt die Anmeldung zurück zur
 Wohnung. Offen: Der Rust-Server setzt den Link noch nicht (vor einer Umstellung nachziehen). Kein Deploy.
 
+## 2026-12-24: Drei schiefe Texte in der Oberfläche (Karte B30C0C18)
+
+Vergebene Wohnungs-ID („ist schon vergeben“), Zeiträume im Erreichbarkeits-Verlauf („seit …“, „vor … bis vor …“),
+„Basisstation“ statt „Gateway“ und eine deutsche Seite statt JSON bei leerem Grund. Offen: Die Meldungen aus
+`Storage.resume_rollout`/`cancel_rollout` sind noch englisch (nur bei veraltetem Seitenstand erreichbar). Kein Deploy.
+
 ## 2026-12-24: Fleet-Seiten beim Koppeln klarer (Karte E66885D2, Abnahme)
 
 „Basisstation vorbereitet“ zeigt Adresse und Code zum Kopieren statt einer JSON-Datei. Ist die Heizungssteuerung bei einer

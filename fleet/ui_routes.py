@@ -1264,7 +1264,7 @@ def create_apartment_submit(
             "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
             "wählen Sie eine andere."
             if isinstance(exc, ApartmentIdUsed)
-            else "Diese Wohnungs-ID gibt es schon. Wählen Sie eine andere."
+            else "Diese Wohnungs-ID ist schon vergeben. Wählen Sie eine andere."
         )
         return _rejected(error)
 
@@ -1392,7 +1392,7 @@ def apartment_edit_submit(
     heating_circuits: str = Form(...),
     state: str = Form(...),
     pilot_mode: str = Form(""),
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1831,7 +1831,7 @@ def device_confirm_submit(
     device_id: str,
     apartment_id: str = Form(...),
     verification_code: str = Form(...),
-    reason: str = Form(...),
+    reason: str = Form(""),
     replace_previous: str = Form(""),
     previous_device_target_state: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
@@ -1947,7 +1947,7 @@ def replace_device_submit(
     apartment_id: str,
     expected_assignment_id: str | None = Form(None),
     target_state: str = Form(...),
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -2041,7 +2041,7 @@ def device_state_submit(
     request: Request,
     device_id: str,
     target_state: str = Form(...),
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -2214,7 +2214,7 @@ def command_confirm_submit(
     request: Request,
     apartment_id: str,
     command: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     lines: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_COMMANDS_SEND,
     lines_submitted: bool = Depends(_command_lines_submitted),  # noqa: B008
@@ -2615,7 +2615,7 @@ def desired_state_edit_submit(
 @router.post("/apartments/{apartment_id}/desired-state/confirm")
 def desired_state_confirm_submit(
     apartment_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     version_thermoctl: str = Form(""),
     digest_thermoctl: str = Form(""),
     version_zigbee2mqtt: str = Form(""),
@@ -2935,7 +2935,7 @@ def _rollout_confirm_response(
 @router.post("/rollouts/confirm")
 def rollout_confirm_submit(
     request: Request,
-    reason: str = Form(...),
+    reason: str = Form(""),
     service: str = Form(""),
     version: str = Form(""),
     digest: str = Form(""),
@@ -3032,7 +3032,7 @@ def rollout_detail_view(
 @router.post("/rollouts/{rollout_id}/resume")
 def rollout_resume_submit(
     rollout_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_ROLLOUTS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -3059,7 +3059,7 @@ def rollout_resume_submit(
 @router.post("/rollouts/{rollout_id}/cancel")
 def rollout_cancel_submit(
     rollout_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_ROLLOUTS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -3319,7 +3319,7 @@ def tenant_change_confirm_form(
 def tenant_change_confirm_submit(
     request: Request,
     apartment_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_TENANT_CHANGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     bundle_storage: DiagnosticBundleBlobStorage = Depends(get_bundle_storage),  # noqa: B008
