@@ -228,7 +228,7 @@ def test_agent_reads_thermoctl_on_the_gateway_image() -> None:
     # Why the image leaves secure cookies off: as shipped the sign-in works, with
     # them on a WebKit browser cannot stay signed in over the plain http tunnel.
     for engine in ("chromium", "webkit"):
-        assert _sign_in(engine, f"{engine}-as-shipped") == (True, [False, False]), engine
+        assert _sign_in(engine) == (True, [False, False]), engine
     override = ETC / "secure-cookies.yml"
     override.write_text(
         'services:\n  thermoctl:\n    environment:\n      THERMOCTL_SECURE_COOKIES: "true"\n',
@@ -238,7 +238,7 @@ def test_agent_reads_thermoctl_on_the_gateway_image() -> None:
         _compose("-f", str(override), "up", "-d", "--pull", "never", "--force-recreate",
                  "thermoctl")  # fmt: skip
         _wait_for_thermoctl()
-        assert _sign_in("webkit", "webkit-secure-cookies-on")[0] is False
+        assert _sign_in("webkit")[0] is False
     finally:
         override.unlink()
 
@@ -259,7 +259,7 @@ def _assert_published_on_loopback_only() -> None:
     assert "THERMOCTL_SECURE_COOKIES ist aus" in logs.stdout + logs.stderr
 
 
-def _sign_in(engine: str, picture: str) -> tuple[bool, list[bool]]:
+def _sign_in(engine: str) -> tuple[bool, list[bool]]:
     """Signs in as the technician does. Returns whether the session survives a new page
     load, and the `secure` flag of every cookie."""
     from playwright.sync_api import sync_playwright
@@ -275,11 +275,10 @@ def _sign_in(engine: str, picture: str) -> tuple[bool, list[bool]]:
         page.goto("http://127.0.0.1:8000/app/")
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(1000)
-        signed_in = "login" not in page.url
+        # The address stays /app/ either way; signed out, the login form is shown there.
+        signed_in = page.get_by_label("Passwort").count() == 0
         flags = [cookie["secure"] for cookie in page.context.cookies()]
-        if target := os.environ.get("THERMOCTL_GATEWAY_SHOTS"):
-            page.screenshot(path=f"{target}/{picture}.png")
-        print(f"SIGN-IN {picture}: signed_in={signed_in} secure={flags} url={page.url}")
+        print(f"SIGN-IN {engine}: signed_in={signed_in} secure={flags} url={page.url}")
         browser.close()
     return signed_in, flags
 

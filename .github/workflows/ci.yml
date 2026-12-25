@@ -87,7 +87,6 @@ jobs:
     timeout-minutes: 30
     env:
       THERMOCTL_IMAGE: ghcr.io/magicalwig34653/thermoctl@sha256:8d3d05b6ba5c156b9f1f30db81ef42980955b8613a7f0f632f6b98a4203036af
-      THERMOCTL_GATEWAY_SHOTS: ${{ github.workspace }}/gateway-shots
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     steps:
       - uses: actions/checkout@v4
@@ -98,14 +97,8 @@ jobs:
       - run: pip install -e ".[dev,fleet,agent,flash,docs]"
       - run: docker pull "$THERMOCTL_IMAGE" && docker tag "$THERMOCTL_IMAGE" thermoctl:current
       - run: docker build -f docker/Dockerfile.agent -t thermoctl-agent:current .
-      - run: playwright install --with-deps chromium webkit && mkdir -p "$THERMOCTL_GATEWAY_SHOTS"
-      - run: sudo -E env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" "THERMOCTL_GATEWAY_SHOTS=$THERMOCTL_GATEWAY_SHOTS" THERMOCTL_GATEWAY_E2E=1 "$(which python)" -m pytest --no-cov -v -s -rs tests/test_gateway_thermoctl_e2e.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gateway-sign-in
-          retention-days: 1
-          path: gateway-shots
+      - run: playwright install --with-deps chromium webkit
+      - run: sudo -E env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" THERMOCTL_GATEWAY_E2E=1 "$(which python)" -m pytest --no-cov -v -s -rs tests/test_gateway_thermoctl_e2e.py
 
   # The restricted maintenance shell (card 068303EB) on a real systemd host: installs
   # account, units and sudo rule as root on the throwaway runner and proves that
