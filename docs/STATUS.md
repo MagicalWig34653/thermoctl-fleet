@@ -22,7 +22,8 @@ Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
 
 „Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
 gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
-`tests/test_ui_role_delete_browser.py` (Desktop und 390 px, hell und dunkel). Offen (nicht Teil der Karte): „Konto
+`tests/test_ui_role_delete_browser.py` (1280, 820 und 390 px, hell und dunkel). Nachbesserung nach Abnahme:
+„Abbrechen“ bleibt auch unter dem Zeiger neutral. Offen (nicht Teil der Karte): „Konto
 löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
 
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
