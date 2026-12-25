@@ -193,5 +193,16 @@ async fn concurrent_attempts_cannot_pass_the_throttle() {
         allowed += usize::from(result.unwrap());
     }
     assert_eq!(allowed, 5);
+    // A success given back lowers the count, but the block runs on.
+    let store = db.store().await;
+    store
+        .release_registration_throttle("192.0.2.1", "token")
+        .await
+        .unwrap();
+    let again = store
+        .reserve_registration_throttle("192.0.2.1", "token", now, limits)
+        .await
+        .unwrap();
+    assert!(!again);
     db.close().await;
 }

@@ -31,6 +31,8 @@ pub struct RolloutApartment {
 /// Why an apartment could not be started; the text is stored as the reason the
 /// rollout stopped, as the Python side words it.
 pub enum StartRefused {
+    /// Another worker already started this step.
+    NotQueued,
     Refused(String),
     Db(DbError),
 }
@@ -164,12 +166,7 @@ impl Store {
         let mut tx = self.database().begin().await?;
         let (row_id, status) = apartment_status(&mut tx, rollout_id, apartment).await?;
         if status != "queued" {
-            return Err(StartRefused::Refused(format!(
-                "Apartment {} in rollout {} is {}, not queued.",
-                quoted(apartment),
-                quoted(rollout_id),
-                quoted(&status)
-            )));
+            return Err(StartRefused::NotQueued);
         }
         let revision =
             match insert_revision(&mut tx, apartment, state, "rollout-worker", reason, now).await {
@@ -226,7 +223,8 @@ impl Store {
         Ok(())
     }
 
-    /// Marks the apartment `failed` or `timed_out` and stops the rollout.
+    /// Marks the apartment `failed` or `timed_out` and stops the rollout. An
+    /// apartment another server already finished stays as it is.
     pub async fn stop_rollout_at_apartment(
         &self,
         rollout_id: &str,
@@ -236,12 +234,16 @@ impl Store {
         rollout_reason: &str,
     ) -> Result<()> {
         let mut tx = self.database().begin().await?;
-        tx.execute(
-            "UPDATE rollout_apartments SET status = ?, last_outcome_reason = ? \
-             WHERE rollout_id = ? AND apartment_id = ?",
-            &args![status, apartment_reason, rollout_id, apartment],
-        )
-        .await?;
+        let changed = tx
+            .execute(
+                "UPDATE rollout_apartments SET status = ?, last_outcome_reason = ? \
+                 WHERE rollout_id = ? AND apartment_id = ? AND status <> 'converged'",
+                &args![status, apartment_reason, rollout_id, apartment],
+            )
+            .await?;
+        if changed == 0 {
+            return tx.commit().await;
+        }
         stop(&mut tx, rollout_id, rollout_reason).await?;
         tx.commit().await
     }

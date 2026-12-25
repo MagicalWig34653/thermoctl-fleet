@@ -6,13 +6,14 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
-## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
+## 2026-12-25: Gateway ohne sichere Cookies (thermoctl-Karte 2E6BF633)
 
-- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); offen heißt
-  der Knopf „Abbrechen“; die Meldung heißt
-  „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
-- Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
-  Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.
+- Entscheidung: `THERMOCTL_SECURE_COOKIES` bleibt im Gateway-Abbild aus; Begründung in `image/common/agent-compose.yml`,
+  im README daneben, in `EINRICHTUNG.md` und Schritt 10 der Aufbau-Anleitung. `tests/test_gateway_cookies.py` hält fest,
+  dass der Port nur an `127.0.0.1` hängt.
+- Grund: Die Seite ist nur über den SSH-Tunnel erreichbar. Mit `Secure` nähme WebKit das Cookie über
+  `http://127.0.0.1` nicht an; TLS auf Loopback brächte eine Browserwarnung ohne Schutzgewinn. Die Warnung von
+  thermoctl bleibt: thermoctl kann die Freigabe nur an Loopback nicht erkennen, und der Agent kennt ihren Wortlaut.
 
 ## 2026-12-25: HIG-Prüfung als Bericht, ohne Änderung am Programm (Karte 39DB8261)
 
@@ -26,6 +27,14 @@ nicht als Mangel, weil er beim Aufräumen bewusst behalten wurde.
 - Grund: Unter Last lief der Alarm-Job erst nach dem Heartbeat des Tests, legte den Alarm ohne dessen Mailversand an,
   und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
   in Produktion an und wurde deshalb nicht gebaut.
+
+## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
+
+- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); offen heißt
+  der Knopf „Abbrechen“; die Meldung heißt
+  „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
+- Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
+  Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.
 
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
@@ -1142,3 +1151,11 @@ als Aufgabe zählt, was nicht in der Liste steht.
   Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
 - Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
   hätte eine manipulierbare Vorlage für neue Container geschaffen.
+
+## 2026-12-24: Wartungsfreigabe mit frischem zweitem Faktor (Karte E94D908D)
+- Entscheidung (Lino): Wer eine Wartungsfreigabe erteilt, gibt dabei einen frischen Code aus der Authenticator-App ein.
+  Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust.
+- Entscheidung: Ohne Healthcheck gilt ein Dienst nach 60 s Laufzeit als stabil.
+- Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
+- Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
+  noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.

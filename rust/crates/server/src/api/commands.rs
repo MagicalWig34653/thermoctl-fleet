@@ -12,7 +12,8 @@ use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use super::{ApiError, ApiResult, AppState, apartment_by_token, json_response};
+use super::{ApiError, ApiResult, AppState, apartment_by_token, bearer, json_response};
+use crate::crypto;
 use crate::time::Micros;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -43,6 +44,7 @@ fn last_event_id(raw: Option<&HeaderValue>, epoch: &str) -> i64 {
 pub async fn stream(State(state): State<AppState>, request: Request) -> ApiResult {
     let headers = request.headers();
     let apartment = apartment_by_token(&state.store, headers).await?;
+    let token_hash = crypto::hash_token(&bearer(headers)?);
     let wait = match query_value(request.uri(), "wait") {
         None => 1,
         Some(text) => text
@@ -70,6 +72,7 @@ pub async fn stream(State(state): State<AppState>, request: Request) -> ApiResul
     let events = Events {
         state: state.clone(),
         apartment,
+        token_hash,
         epoch,
         sequence: after,
         desired_revision: None,
@@ -99,6 +102,7 @@ async fn stopped(shutdown: &mut watch::Receiver<bool>) {
 struct Events {
     state: AppState,
     apartment: String,
+    token_hash: String,
     epoch: String,
     sequence: i64,
     desired_revision: Option<i64>,
@@ -131,6 +135,11 @@ impl Events {
     /// Desired state first: a command may make the agent leave the session.
     async fn poll(&mut self) -> Result<(), End> {
         let store = &self.state.store;
+        // Rotated or removed: the stream ends, the agent reconnects and is told why.
+        let owner = store.apartment_by_token_hash(&self.token_hash).await?;
+        if owner.as_ref() != Some(&self.apartment) {
+            return Err(End::Gone);
+        }
         if let Some(row) = store.desired_state(&self.apartment).await?
             && self.desired_revision != Some(row.revision)
         {

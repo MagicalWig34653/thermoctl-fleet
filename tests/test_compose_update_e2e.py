@@ -160,6 +160,16 @@ def test_update_to_a_new_tag_shows_what_is_new(setup: Setup) -> None:
     assert again.returncode == 0, again.stderr
     assert "Was ist neu" not in again.stdout
 
+    # Back to v1: the output names a rollback, not news.
+    setup.dotenv("v1")
+    back = setup.update()
+    assert back.returncode == 0, back.stderr
+    assert "Was ist neu" not in back.stdout
+    assert "Zurück auf eine ältere Version" in back.stdout
+    assert "- Export als CSV im Projektmenü" in back.stdout
+    setup.dotenv("v2")
+    assert setup.update().returncode == 0
+
     # Only a leftover `compose run` container (old image), no service container:
     # that is a fresh install, not "v1 is running".
     setup.compose("rm", "-sf", "fleet")

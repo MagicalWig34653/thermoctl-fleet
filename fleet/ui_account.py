@@ -212,6 +212,21 @@ def _reserve(database: Storage, key: str, now: datetime, threshold: int) -> bool
     )
 
 
+def _confirmation_key(user_id: int) -> str:
+    return f"confirm:{user_id}"
+
+
+def reserve_confirmation(database: Storage, user_id: int, now: datetime) -> bool:
+    """One budget per account for every confirmation with a second factor;
+    `False` means too many attempts. Give it back on success."""
+
+    return _reserve(database, _confirmation_key(user_id), now, ip_throttle_threshold())
+
+
+def release_confirmation(database: Storage, user_id: int, now: datetime) -> None:
+    database.release_ip_login_attempt(_confirmation_key(user_id), now)
+
+
 class Factor(NamedTuple):
     code: str
     assertion: str
@@ -228,8 +243,7 @@ def _check_identity(
     require_password: bool,
 ) -> tuple[str, int]:
     user = account.user
-    key = f"confirm:{user.id}"
-    if not _reserve(database, key, now, ip_throttle_threshold()):
+    if not reserve_confirmation(database, user.id, now):
         return "Zu viele Versuche. Warten Sie kurz und versuchen Sie es erneut.", 429
     if (require_password or not factor.assertion) and not _verify_password(
         user.password_hash, password
@@ -274,7 +288,7 @@ def _check_identity(
                 "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein.",
                 400,
             )
-    database.release_ip_login_attempt(key, now)
+    release_confirmation(database, user.id, now)
     return "", 200
 
 

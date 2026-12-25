@@ -1,12 +1,5 @@
 # Status
 
-## 2026-12-25: „Rolle löschen“ fragt nach und meldet Erfolg (Karte 93C781DB)
-
-„Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
-gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
-`tests/test_ui_role_delete_browser.py` (Desktop und 390 px, hell und dunkel). Offen (nicht Teil der Karte): „Konto
-löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
-
 ## 2026-12-25: HIG-Prüfung aller Fleet-Seiten (Karte 39DB8261, f-353f28d5)
 
 Nur geprüft: `docs/pflege/hig-39db8261.md` mit sechs Bildern. 18 Befunde (4 hoch, 8 mittel, 6 Nit), vor allem
@@ -24,10 +17,26 @@ Die überholte Aussage „noch nie an echter Hardware“ ist ersetzt: ein Abschn
 dem Stand vom echten CM5 (v0.5.0). Mit v0.12.0 ist dort noch nichts geprüft. Abbild und Befehle unverändert.
 Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
 
+## 2026-12-25: „Rolle löschen“ fragt nach und meldet Erfolg (Karte 93C781DB)
+
+„Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
+gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
+`tests/test_ui_role_delete_browser.py` (Desktop und 390 px, hell und dunkel). Offen (nicht Teil der Karte): „Konto
+löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
+
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
 
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
 Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noch nicht auf dem Board.
+
+## 2026-12-24: Pflege von Agent, Server und Wartungszugang (Karte E94D908D)
+
+Eine Wartungsfreigabe braucht jetzt einen frischen Code aus der Authenticator-App. Ein Dienst ohne Healthcheck gilt in
+beiden Agenten erst nach 60 s Laufzeit als gesund. Aufbewahrungsfristen gelten von 1 bis 3650 Tagen.
+`update.sh` nennt eine Rückkehr zu einer älteren Version beim Namen und zeigt, was dadurch entfällt.
+Vier Tests hängen nicht mehr von der Geschwindigkeit des Rechners ab. CI: `cargo audit` und Lizenzliste
+(`rust/LICENCES.md`). Rust-Server und Rust-Agent sind
+nachgezogen, der Rust-Restore-Mover noch nicht. Kein Deploy.
 
 ## 2026-12-24: Nach dem Anlegen steht eine Erfolgszeile (Karte 71A88215)
 

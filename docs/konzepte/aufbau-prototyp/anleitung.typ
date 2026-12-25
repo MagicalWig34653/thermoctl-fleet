@@ -329,6 +329,8 @@ ssh -L 8000:127.0.0.1:8000 -i ~/.ssh/thermoctl-techniker \
 
 3. Im Browser am Mac `http://127.0.0.1:8000` öffnen. Benutzer, Passwort und Zeitzone (`Europe/Berlin`) wählen, den Code eintragen, abschließen.
 
+#text(weight: "bold")[Warum http und nicht https?] Das ist hier richtig. thermoctl ist auf dem Gateway nur für das Gerät selbst geöffnet, nicht für WLAN oder Netzwerkbuchse. Deine Anmeldung läuft verschlüsselt durch die SSH-Verbindung über das USB-C-Kabel. Darum sind die „sicheren Cookies“ (`THERMOCTL_SECURE_COOKIES`) ausgeschaltet. Bitte nicht einschalten: Safari ließe die Anmeldung dann nicht zu. Die Warnung dazu im vollständigen Protokoll ist auf dem Gateway normal.
+
 #erfolg[Du bist in thermoctl angemeldet. Spätestens nach etwa 12 Minuten verschwindet in Fleet „Heizungssteuerung nicht erreichbar“ von selbst.]
 
 == Schritt 11: Grundprüfung
