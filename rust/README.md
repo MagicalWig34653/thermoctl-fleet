@@ -7,7 +7,7 @@ One owner per folder:
 | Folder | Status | Content |
 | --- | --- | --- |
 | `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
-| `crates/server` | device side | Fleet server: database layer, device API, background jobs. Login, web interface, external API, MCP and remote access are not ported. |
+| `crates/server` | device side | Fleet server: database layer, device API, background jobs, maintenance access and its signer. Login, web interface, external API and the MCP endpoint are not ported or mounted. |
 | `crates/agent` | ported, not shipped | Gateway agent. Remote access (maintenance shell) is reviewed on its own. |
 | `crates/watchdog` | ported | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
 | `crates/leds` | ported | Status LEDs. No dependency. |
@@ -63,11 +63,6 @@ are verified strictly; a `registration_pending` whose id is not a string is igno
 
 ## Fleet server (`crates/server`)
 
-**Not ported: the maintenance requests.** An agent connected to the Rust server loses
-`/v1/maintenance/requests`, `/v1/maintenance/results` and `event: maintenance` on the command
-stream. They must be ported, as their own series with their own security review, before any
-switch-over.
-
 It runs on the schema the Alembic migrations create, creates and migrates nothing, and refuses
 to start on a revision it does not know (`SCHEMA_REVISION` in `src/db/mod.rs`). The environment
 variables are the Python service's. A new migration needs, in this crate:
@@ -80,6 +75,24 @@ Comparison with the Python server, from the repository root:
 
     FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
         python -m pytest --no-cov rust/crates/server/tests/parity
+
+### Maintenance access
+
+`src/maintenance/` and `src/store/maintenance.rs`; security note in `crates/server/MAINTENANCE.md`.
+`fleet-server` serves the device routes and stream events. Grant issuing, tokens and the MCP tools
+are functions that login and the MCP part mount later. The signer is its own binary:
+
+    fleet-maintenance-signer keygen --out FILE
+    fleet-maintenance-signer serve --key FILE --audit-log FILE [--host ADDRESS] [--port PORT]
+
+The parity tests also need the signer and the test driver
+(`cargo build -p fleet-server --bins --examples`); `tools/maintenance_tools.py --write` records the
+MCP tool schemas. For the Rust agent's run, copy `tests/parity/rust_agent_harness.rs` into
+`crates/agent/examples/`, build it and set `FLEET_RUST_AGENT_HARNESS`.
+
+Stricter than Python: a `float()` of non-ASCII digits is refused; a second answer or a second
+revocation cannot slip in concurrently; the MCP body must be UTF-8 JSON without `NaN`; the signer
+reads only unencrypted PKCS#8 keys without the public part and only an array of classes in its log.
 
 Existing Python HTTP tests, answered by the Rust server (also a CI job):
 

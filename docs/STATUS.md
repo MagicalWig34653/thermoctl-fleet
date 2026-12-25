@@ -1,5 +1,21 @@
 # Status
 
+## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
+
+`main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue
+Freigaben brauchen einen frischen Code, unter einer widerrufenen Freigabe geht nichts mehr ans Gateway, ein dort nicht
+gespeicherter Widerruf wird erneut geschickt, Widerruf und Protokollzeile entstehen in einem Schritt. Neu:
+`end_access_of_user` für die spätere Kontoverwaltung. Weiterhin nicht eingebaut: Seiten und MCP-Route. Kein Deploy.
+
+## 2026-12-24: Rust-Portierung, Wartungszugang auf der Serverseite (Stufe 4)
+
+`rust/crates/server`: Speicherung, Regeln für Freigaben und Zugangsschlüssel, die beiden Geräte-Routen und das
+Ereignis `maintenance`, der Signierdienst als eigenes Programm mit Client und die MCP-Werkzeuge als Funktionen.
+Verglichen mit dem Python-Server auf Kopien derselben Datenbank; der Python- und der Rust-Agent liefen mit einem
+nachgestellten Shell-Socket. Nicht eingebaut: die Seiten unter `/ui/maintenance` und die Route
+`POST /mcp/maintenance` (beide brauchen die Anmeldung), die MCP-Werkzeuge zur Einrichtung. Lokal nur SQLite
+gelaufen. Sicherheitsnotiz: `rust/crates/server/MAINTENANCE.md`. Python bleibt produktiv. Kein Deploy.
+
 ## 2026-12-25: HIG-Prüfung aller Fleet-Seiten (Karte 39DB8261, f-353f28d5)
 
 Nur geprüft: `docs/pflege/hig-39db8261.md` mit zwölf Bildern. 21 Befunde (4 hoch, 10 mittel, 7 Nit), vor allem
