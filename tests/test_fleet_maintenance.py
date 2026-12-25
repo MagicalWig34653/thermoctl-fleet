@@ -1612,31 +1612,21 @@ def test_a_new_account_never_inherits_maintenance_access(
     now = datetime.now(UTC)
     gone = _new_account(storage, "gone")
     raw, _grant_id = _access_of(storage, signer_key, gone)
+    # Every database hands the account after the probe the id that follows it; only some
+    # give the id of a deleted account out again, so the rows are moved to that one.
+    probe = _new_account(storage, "probe")
     with storage.session() as session:
         session.execute(text("DELETE FROM ui_users WHERE id = :id"), {"id": gone})
-        session.execute(
-            text(
-                "INSERT INTO ui_users (id, username, password_hash, totp_secret, failed_attempts,"
-                " created_at, role_id) SELECT id + 100, 'filler', 'x', '', 0, created_at, role_id"
-                " FROM ui_users LIMIT 1"
+        for table in ("maintenance_mcp_tokens", "maintenance_grants"):
+            session.execute(
+                text(f"UPDATE {table} SET user_id = :id WHERE user_id = :gone"),  # noqa: S608
+                {"id": probe + 1, "gone": gone},
             )
-        )
-        session.execute(
-            text("UPDATE maintenance_mcp_tokens SET user_id = :id WHERE user_id = :gone"),
-            {"id": _next_id(session), "gone": gone},
-        )
-        session.execute(
-            text("UPDATE maintenance_grants SET user_id = :id WHERE user_id = :gone"),
-            {"id": _next_id(session), "gone": gone},
-        )
     new = _new_account(storage, "new")
+    assert new == probe + 1
     store = MaintenanceStore(storage)
     assert store.user_for_token(raw, now) is None
     assert store.list_active_grants(now, new) == []
-
-
-def _next_id(session: Any) -> int:
-    return int(session.execute(text("SELECT max(id) + 1 FROM ui_users")).scalar_one())
 
 
 def test_a_call_queued_before_the_revocation_is_not_handed_out(
