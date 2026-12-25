@@ -15,6 +15,13 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   `http://127.0.0.1` nicht an; TLS auf Loopback brächte eine Browserwarnung ohne Schutzgewinn. Die Warnung von
   thermoctl bleibt: thermoctl kann die Freigabe nur an Loopback nicht erkennen, und der Agent kennt ihren Wortlaut.
 
+## 2026-12-25: Weitergeleitete Tests warten auf die Start-Jobs des Rust-Servers (Karte 61BD161D)
+- Entscheidung: Der Rust-Server schreibt „Startup jobs finished.“, sobald jeder Hintergrundjob einmal gelaufen ist;
+  `parity/forward.py` wartet darauf. Der Server führt die Jobs weiter sofort beim Start aus, wie Python.
+- Grund: Unter Last lief der Alarm-Job erst nach dem Heartbeat des Tests, legte den Alarm ohne dessen Mailversand an,
+  und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
+  in Produktion an und wurde deshalb nicht gebaut.
+
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
 - Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
