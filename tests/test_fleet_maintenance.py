@@ -1802,3 +1802,56 @@ def test_an_answer_of_another_kind_is_a_failed_tool(storage: Storage, ready: str
         None,
     )
     assert take_shell_output(call.request_id) is None
+
+
+# -- card 0934D374: "Wohnung 01" exists in every building ------------------------
+
+
+def test_maintenance_page_tells_equal_apartment_labels_apart(
+    client: TestClient, storage: Storage, user_id: int, password: str, totp_secret: str
+) -> None:
+    apartments = {"gartenweg8-w01": "Gartenweg 8", "lindenweg2-w01": "Lindenweg 2"}
+    for apartment_id, property_name in apartments.items():
+        property_ = storage.create_property(property_name, "Sample Street 7")
+        storage.create_apartment(
+            apartment_id,
+            property_id=property_.id,
+            label="Wohnung 01",
+            floor=None,
+            orientation=None,
+            state="occupied",
+            heating_circuits=1,
+            pilot_mode=False,
+        )
+    _login(client, password, totp_secret)
+
+    for apartment_id in apartments:
+        response = _grant(client, apartment_id)
+        assert response.status_code == 303
+    created = client.get(response.headers["location"]).text
+    page = client.get("/ui/maintenance").text
+
+    def section(html: str, heading: str) -> str:
+        match = re.search(rf'<section[^>]*aria-labelledby="{heading}".*?</section>', html, re.S)
+        assert match is not None
+        return match.group(0)
+
+    notice = re.search(r'class="notice success".*?</div></div>', created, re.S)
+    assert notice is not None
+    assert "Lindenweg 2 · Wohnung 01" in notice.group(0)
+    assert "Kennung lindenweg2-w01" in notice.group(0)
+    options = re.findall(r"<option[^>]*>(.*?)</option>", section(page, "grant-heading"), re.S)
+    assert options == [
+        "Gartenweg 8 · Wohnung 01 (gartenweg8-w01)",
+        "Lindenweg 2 · Wohnung 01 (lindenweg2-w01)",
+    ]
+    for heading in ("grants-heading", "audit-heading"):
+        cells = re.findall(
+            r'<td data-label="Basisstation">(.*?)</td>', section(page, heading), re.S
+        )
+        assert len(cells) == 2
+        for apartment_id, property_name in apartments.items():
+            assert any(
+                f"<strong>{property_name} · Wohnung 01</strong>" in cell and apartment_id in cell
+                for cell in cells
+            ), (heading, cells)

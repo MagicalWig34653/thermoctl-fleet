@@ -766,7 +766,7 @@ def test_after_confirming_the_page_says_that_it_worked_and_what_comes_next(
             "reason": "Erstinstallation",
         },
     )
-    assert "Gerät sn-1 ist jetzt der Wohnung A (House 7) zugeordnet." in response.text
+    assert "Basisstation sn-1 ist jetzt der Wohnung A (House 7) zugeordnet." in response.text
     assert "sobald sich die Basisstation zum ersten Mal meldet" in response.text
     assert 'href="/ui/apartments/house7-a03"' in response.text
     assert "1 Wohnung<" in response.text

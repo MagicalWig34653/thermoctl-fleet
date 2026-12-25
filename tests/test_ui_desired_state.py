@@ -827,3 +827,37 @@ def test_saving_the_desired_state_is_confirmed_on_the_following_page(
     )
 
     assert _success_title(client, response) == "Sollzustand gespeichert."
+
+
+# -- card 0934D374: the rollout hint in plain words -------------------------------
+
+
+def test_rollout_hint_names_the_software_and_keeps_the_id_in_the_link(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    rollout = storage.create_rollout(
+        service="thermoctl",
+        version="0.9.6",
+        digest=_VALID_DIGEST_B,
+        apartment_ids=[APARTMENT],
+        stagger_hours=48.0,
+        timeout_hours=2.0,
+        ui_username="landlord",
+        reason="rollout",
+        now=datetime.now(UTC),
+    )
+    _login(client, password, totp_secret)
+
+    edit = client.get(f"/ui/apartments/{APARTMENT}/desired-state/edit").text
+    csrf_token = _extract_hidden_field(edit, "csrf_token")
+    confirm = client.post(
+        f"/ui/apartments/{APARTMENT}/desired-state/edit",
+        data={**_valid_form(), "csrf_token": csrf_token},
+    ).text
+
+    for page in (edit, confirm):
+        assert page.count(rollout.id) == 1
+        assert f'href="/ui/rollouts/{rollout.id}">thermoctl 0.9.6 ansehen</a>' in page
+        assert "Wenn Sie hier speichern, hält das laufende Update kurz darauf an." in page
+        assert "Worker" not in page

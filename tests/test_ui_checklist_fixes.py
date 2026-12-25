@@ -74,7 +74,7 @@ def test_success_after_assigning_names_the_apartment(
     _prepare_and_report(storage)
     response = _confirm(client, _sign_in(client, password, totp_secret), "verif-abc")
 
-    assert f"Gerät sn-1 ist jetzt der Wohnung {LABEL} (Lindenhaus) zugeordnet." in response.text
+    assert f"Basisstation sn-1 ist jetzt der Wohnung {LABEL} (Lindenhaus) zugeordnet." in response.text
 
 
 def test_wrong_confirmation_code_is_shown_as_an_error(
@@ -182,7 +182,7 @@ def test_removing_a_device_says_that_it_worked(
     )
 
     assert response.status_code == 200
-    assert f"Gerät sn-1 ist aus der Wohnung {LABEL} (Lindenhaus) ausgebaut." in response.text
+    assert f"Basisstation sn-1 ist aus der Wohnung {LABEL} (Lindenhaus) ausgebaut." in response.text
     assert "Es steht jetzt auf „Im Lager“." in response.text
 
 
@@ -282,7 +282,7 @@ def test_the_apartment_choice_and_the_removal_page_name_the_apartment_first(
 
     assign_device(storage, "sn-2", APARTMENT)
     removal = client.get(f"/ui/inventory/apartments/{APARTMENT}/replace-device").text
-    assert f"Gerät ausbauen/tauschen: Wohnung {LABEL} (Lindenhaus)</h2>" in removal
+    assert f"Basisstation ausbauen/austauschen: Wohnung {LABEL} (Lindenhaus)</h2>" in removal
     assert "Verifizierungscode" not in removal
 
     edit = client.get(f"/ui/inventory/apartments/{APARTMENT}/edit").text

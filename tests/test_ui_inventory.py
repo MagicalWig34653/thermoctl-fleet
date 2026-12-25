@@ -2038,7 +2038,7 @@ def test_inventory_view_shows_replace_device_link_for_assigned_apartment(
 
     response = client.get("/ui/inventory")
 
-    assert "Gerät ausbauen/tauschen" in response.text
+    assert "Basisstation ausbauen/austauschen" in response.text
     assert "/ui/inventory/apartments/house7-a03/replace-device" in response.text
 
 
