@@ -134,7 +134,7 @@ def call_tool(
     # `bool` is an `int` in Python; huge numbers overflow the database.
     if on_property and (type(key) is not int or not 0 < key < 2**31):
         return _refuse("property: Nummer aus list_inventory.")
-    if not on_property and (not isinstance(key, str) or not 0 < len(key) <= 128):
+    if not on_property and (not _is_text(key) or not 0 < len(key) <= 128):
         return _refuse("apartment: Wohnungs-ID aus list_inventory.")
 
     if name.startswith("remove_"):
@@ -154,12 +154,11 @@ def call_tool(
     if record is None:
         return _refuse("Diesen Eintrag gibt es nicht.")
     fields = ("name", "address", "notes") if on_property else ("label", "floor", "orientation")
-    values: dict[str, str] = {}
-    for field in fields:
-        value = arguments.get(field, getattr(record, field) or "")
-        if not isinstance(value, str):
-            return _refuse(f"{field}: Text erwartet.")
-        values[field] = value.strip()
+    values, refusal = _read_texts(
+        arguments, {field: getattr(record, field) or "" for field in fields}
+    )
+    if refusal is not None:
+        return refusal
 
     if on_property:
         error = property_error(values["name"], values["address"])
@@ -175,11 +174,14 @@ def call_tool(
         return _result({"updated": True})
 
     circuits = arguments.get("heating_circuits", record.heating_circuits)
-    reason = arguments.get("reason")
-    if type(circuits) is not int or not isinstance(reason, str):
+    if type(circuits) is not int or not isinstance(arguments.get("reason"), str):
         return _refuse("heating_circuits: ganze Zahl; reason: Text.")
+    sent, refusal = _read_texts(arguments, {"reason": ""})
+    if refusal is not None:
+        return refusal
+    reason = sent["reason"]
     error = apartment_error(
-        values["label"], values["floor"], values["orientation"], str(circuits), reason.strip()
+        values["label"], values["floor"], values["orientation"], str(circuits), reason
     )
     if error is not None:
         return _refuse(error)
@@ -193,13 +195,33 @@ def call_tool(
         state=record.state,
         pilot_mode=record.pilot_mode,
         ui_username=user.username,
-        reason=reason.strip(),
+        reason=reason,
     )
     return _result({"updated": True})
 
 
-def _has_surrogate(value: str) -> bool:
-    return any("\ud800" <= char <= "\udfff" for char in value)
+def _is_text(value: object) -> bool:
+    """Lone surrogates and NUL are valid JSON but not storable text."""
+    return isinstance(value, str) and not any(
+        char == "\0" or "\ud800" <= char <= "\udfff" for char in value
+    )
+
+
+def _read_texts(
+    arguments: dict[str, Any], defaults: dict[str, str]
+) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """The text fields named in `defaults`, stripped, or the refusal to answer with.
+    Only what the caller sent is checked; a field left out keeps its default."""
+    values: dict[str, str] = {}
+    for field, default in defaults.items():
+        value = default
+        if field in arguments:
+            value = arguments[field]
+            if not _is_text(value):
+                return {}, _refuse(f"{field}: Text erwartet.")
+        # The id is taken as typed, like on the form.
+        values[field] = value if field == "apartment" else value.strip()
+    return values, None
 
 
 def _create(storage: Storage, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -209,14 +231,9 @@ def _create(storage: Storage, name: str, arguments: dict[str, Any]) -> dict[str,
         if on_property
         else ("apartment", "label", "floor", "orientation")
     )
-    values: dict[str, str] = {}
-    for field in fields:
-        value = arguments.get(field, "")
-        # Lone surrogates and NUL are valid JSON but not storable text.
-        if not isinstance(value, str) or "\0" in value or _has_surrogate(value):
-            return _refuse(f"{field}: Text erwartet.")
-        # The id is taken as typed, like on the form.
-        values[field] = value if field == "apartment" else value.strip()
+    values, refusal = _read_texts(arguments, dict.fromkeys(fields, ""))
+    if refusal is not None:
+        return refusal
 
     if on_property:
         error = property_error(values["name"], values["address"])

@@ -31,6 +31,7 @@ import httpx
 from tools.sim.clock import SIM_START, clock_path
 from tools.sim.env.config import PREFIX, ROOT, state_dir
 from tools.sim.env.events import TENANT_NUMBERS, tenant_container_name
+from tools.sim.env.host import run_checked, write_private_text
 from tools.sim.env.logins import role_of, storage_path, write_storage_state
 
 PROJECT = f"{PREFIX}-tenants"
@@ -95,16 +96,10 @@ def new_users() -> dict[str, dict[str, str]]:
     return users
 
 
-def _write_private(path: Path, content: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(content)
-
-
 def write_users(directory: Path, users: Mapping[str, Mapping[str, str]]) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / USERS_FILE
-    _write_private(path, json.dumps(users, indent=2) + "\n")
+    write_private_text(path, json.dumps(users, indent=2) + "\n")
     return path
 
 
@@ -123,7 +118,7 @@ def secret_key(directory: Path) -> str:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / SECRET_FILE
     if not path.exists():
-        _write_private(path, secrets.token_urlsafe(48) + "\n")
+        write_private_text(path, secrets.token_urlsafe(48) + "\n")
     return path.read_text(encoding="ascii").strip()
 
 
@@ -354,10 +349,6 @@ def refresh_logins(directory: Path) -> dict[str, bool]:  # pragma: no cover - ne
     return results
 
 
-def _run(cmd: list[str], env: Mapping[str, str]) -> object:  # pragma: no cover - needs Docker
-    return subprocess.run(cmd, check=True, env=dict(env), cwd=ROOT)  # noqa: S603
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tools.sim.env.tenant", description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
@@ -368,11 +359,11 @@ def main(argv: list[str] | None = None) -> int:
     directory = state_dir()
     try:
         if args.down:
-            down(directory, _run)
+            down(directory, run_checked)
         elif args.logins:
             return 0 if all(refresh_logins(directory).values()) else 1
         else:
-            up(directory, _run)
+            up(directory, run_checked)
             results = refresh_logins(directory)
             urls = ", ".join(tenant_urls().values())
             print(f"tenant UIs up at {urls}; credentials in {directory / USERS_FILE}")

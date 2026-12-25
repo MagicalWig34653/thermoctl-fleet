@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-25: MCP weist ungültige Zeichen auch beim Ändern ab, Kopien zusammengelegt (Karte 919330BE)
+
+`update_property` und `update_apartment` (auch `reason`) antworten bei NUL oder einzelnem Surrogat mit „<Feld>: Text
+erwartet.“ und speichern nichts; eine so unbrauchbare Wohnungs-ID wird ebenfalls abgewiesen. Token-Hash und drei
+Sim-Helfer stehen je an einer Stelle, Verhalten unverändert. Der Rust-Server kennt diese Werkzeuge nicht. Kein Deploy.
+
 ## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
 
 Zwei Alarm-Tests wurden unter Last rot, weil der Alarm-Job beim Serverstart mit dem Test um den Alarm lief. Der
