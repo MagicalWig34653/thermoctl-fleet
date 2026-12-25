@@ -689,7 +689,9 @@ html:not(.js) .js-only{display:none}
 .role-actions details{flex:1 1 0;min-width:110px}
 .role-actions summary{width:max-content}
 .role-actions details[open] p{margin:8px 0}
-.role-actions details[open] summary{border-color:var(--border);color:var(--foreground)}
+/* open, the summary reads "Abbrechen": neutral like "Bearbeiten", also under the pointer or a tap */
+.role-actions details[open] summary.button.button--danger{border-color:var(--border);color:var(--foreground)}
+.role-actions details[open] summary.button.button--danger:hover{background:var(--muted)}
 .role-actions details:not([open]) .when-open,.role-actions details[open] .when-closed{display:none}
 .role-actions>span{align-self:center}
 .row-actions-tight{display:flex;gap:15px;align-items:center}
