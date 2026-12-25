@@ -29,7 +29,7 @@ stop_fleet() {
     [[ -z "$(local_task)" ]] || fail 'Fleet läuft noch. Daten bleiben unverändert.'
     return
   fi
-  docker service scale --detach=true "$service=0"
+  swarm_write docker service scale --detach=true "$service=0"
   local active state states
   for (( attempt=0; attempt<45; attempt++ )); do
     states=$(docker service ps --format '{{.CurrentState}}' "$service")

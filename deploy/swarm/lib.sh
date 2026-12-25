@@ -13,6 +13,7 @@
 #   - wait_for_rollout also waits for the running container to carry this rollout's revision: with one replica and
 #     stop-first the old healthy task must not count as success.
 #   - no pinned service / placement: Fleet's data volume ties it to one manager (FLEET_NODE_ID).
+#   - swarm_write repeats a write Swarm refused as "update out of sequence".
 
 swarm_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SCRIPT_DIR=${SCRIPT_DIR:-$swarm_dir}
@@ -21,17 +22,20 @@ declare -F say >/dev/null || say() { printf '%s\n' "$*"; }
 declare -F die >/dev/null || die() { echo "$*" >&2; exit 1; }
 fail() { die "$*"; }
 
-# docker ARGS, repeated when Swarm refuses the change because the service changed in between
-# ("update out of sequence"): nothing was applied then, a moment later the same call succeeds.
-swarm_change() {
-  local errors status attempt
-  for attempt in 1 2 3 4 5; do
+# For `docker service scale|update` and `docker stack deploy`: Swarm refuses a write when its orchestrator changed
+# the object in between ("update out of sequence"). Nothing was applied then, so the same command is sent again.
+# Any other failure is passed on at once.
+swarm_write() {
+  local err status attempt
+  err=$(mktemp "${TMPDIR:-/tmp}/swarm-write.XXXXXX")
+  for (( attempt=1; ; attempt++ )); do
     status=0
-    { errors=$(docker "$@" 2>&1 >&3) || status=$?; } 3>&1
-    [[ "$status" != 0 && "$errors" == *'update out of sequence'* && "$attempt" != 5 ]] || break
-    sleep "${SWARM_RETRY_WAIT:-2}"
+    "$@" 2>"$err" || status=$?
+    cat "$err" >&2
+    if (( status == 0 || attempt == 5 )) || ! grep -q 'update out of sequence' "$err"; then break; fi
+    sleep 2
   done
-  [[ -z "$errors" ]] || printf '%s\n' "$errors" >&2
+  rm -f "$err"
   return "$status"
 }
 # shellcheck source-path=SCRIPTDIR source=secrets.sh

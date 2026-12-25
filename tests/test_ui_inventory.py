@@ -491,8 +491,10 @@ def test_create_property_success_redirects_and_persists(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte"
     properties = storage.list_properties()
+    assert response.headers["location"] == (
+        f"/ui/inventory?bereich=objekte&created_property={properties[0].id}"
+    )
     assert len(properties) == 1
     assert properties[0].name == "House 7"
 
@@ -834,7 +836,7 @@ def test_create_apartment_success_defaults_state_occupied_and_pilot_mode_false(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=objekte"
+    assert response.headers["location"] == "/ui/inventory?bereich=objekte&created=house7-a03#top"
     apartment = storage.get_apartment("house7-a03")
     assert apartment is not None
     assert apartment.state == "occupied"
@@ -881,7 +883,8 @@ def test_register_device_ends_registered_regardless_of_no_state_field(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=basisstationen"
+    location = "/ui/inventory?bereich=basisstationen&registered=sn-12345"
+    assert response.headers["location"] == location
     device = storage.get_device("sn-12345")
     assert device is not None
     assert device.state == "registered"
@@ -1951,7 +1954,7 @@ def test_device_state_submit_success_redirects_and_persists(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/ui/inventory?bereich=basisstationen"
+    assert response.headers["location"] == "/ui/inventory?bereich=basisstationen&state_changed=sn-1"
     device = storage.get_device("sn-1")
     assert device is not None
     assert device.state == "in_storage"
@@ -2148,7 +2151,7 @@ def test_prepare_page_shows_the_state_in_german(
     ("apartment_id", "hint"),
     [
         ("Wohnung 3", "Kleinbuchstaben"),
-        ("house7-a03", "Diese Wohnungs-ID gibt es schon."),
+        ("house7-a03", "Diese Wohnungs-ID ist schon vergeben."),
     ],
 )
 def test_create_apartment_error_page_keeps_the_entered_values(

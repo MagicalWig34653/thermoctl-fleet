@@ -44,6 +44,7 @@ from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.desired_state_sources import DISPLAY_SOURCES
 from fleet.device_lifecycle import STALE_ASSIGNMENT_MESSAGE
+from fleet.hardening import UiRefusal
 from fleet.permissions import Permission
 from fleet.rollout import DEFAULT_STAGGER_HOURS, DEFAULT_TIMEOUT_HOURS
 from fleet.server_settings import (
@@ -55,7 +56,6 @@ from fleet.server_settings import (
 )
 from fleet.storage import (
     COMMAND_EXPIRY,
-    ApartmentIdUsed,
     DeviceExistsError,
     RolloutRefused,
     Storage,
@@ -107,16 +107,10 @@ from fleet.ui_auth import (
 from fleet.ui_format import display_timezone, format_local_datetime, format_temperature
 from fleet.ui_house import status_tone
 from fleet.ui_inventory import (
-    APARTMENT_ID_PATTERN,
     APARTMENT_STATE_LABELS,
-    DEFAULT_APARTMENT_STATE,
     DEVICE_LIFECYCLE_LABELS,
-    MAX_APARTMENT_ID_LENGTH,
     MAX_DEVICE_ID_LENGTH,
     MAX_DEVICE_MODEL_LENGTH,
-    MAX_FLOOR_LENGTH,
-    MAX_LABEL_LENGTH,
-    MAX_ORIENTATION_LENGTH,
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
     UNKNOWN_VERSION,
@@ -128,6 +122,8 @@ from fleet.ui_inventory import (
     build_inventory_view,
     build_replace_device_view,
     build_success_line,
+    create_apartment,
+    length_error,
     property_error,
     removal_blocker_texts,
 )
@@ -889,7 +885,7 @@ def webauthn_register_complete(
         now,
     )
     if not outcome.ok or outcome.credential_id is None:
-        raise HTTPException(status_code=400, detail="Could not register this passkey.")
+        raise UiRefusal("Der Passkey wurde nicht gespeichert. Versuchen Sie es noch einmal.")
 
     storage.write_webauthn_credential_audit_log(
         authenticated.user.username, "created", outcome.credential_id, stripped_label
@@ -1040,7 +1036,9 @@ def apartments_list(
     without JavaScript, a plain `<form method="get">` round-trips exactly
     these three parameters."""
 
-    overview = build_overview(storage, datetime.now(UTC))
+    now = datetime.now(UTC)
+    overview = build_overview(storage, now)
+    remember_overview(request, overview, now)
     view = build_apartments_list_view(
         overview.tiles, overview.inbox, query=q, property_filter=property, state_filter=state
     )
@@ -1067,25 +1065,6 @@ def apartments_list(
 # pure-creation forms (`Storage.create_property`/`create_apartment`/
 # `register_device` are not audit-logged, see their own docstrings).
 # -----------------------------------------------------------------------------
-
-
-def _first_length_error(*fields: tuple[str, str, int]) -> str | None:
-    """`fields` is `(german_field_name, value, max_length)` triples, checked
-    in order -- returns the first "too long" message, or `None` if every
-    field fits. Cross-review, 2026-09-26: every free-text field is bounded
-    to its column's length here, before `Storage` ever sees it -- "on
-    PostgreSQL an over-length VARCHAR raises instead of truncating"
-    (unlike SQLite, which the test suite runs against), so a value that
-    fits in this repository's own tests could still 500 in a PostgreSQL
-    or MariaDB (strict mode, `fleet/db_dialect.py`) deployment without
-    this check. Mirrors the other validation errors in
-    this file: a message, re-rendered with a 400, never a raised
-    `DataError`/`IntegrityError` from the database layer."""
-
-    for name, value, max_length in fields:
-        if len(value) > max_length:
-            return f"{name} darf höchstens {max_length} Zeichen lang sein."
-    return None
 
 
 def _inventory_response(
@@ -1168,8 +1147,10 @@ def create_property_submit(
             request, storage, authenticated, device_filter=None, error=error, status_code=400
         )
 
-    storage.create_property(name.strip(), address.strip(), notes.strip() or None)
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    created = storage.create_property(name.strip(), address.strip(), notes.strip() or None)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&created_property={created.id}", status_code=303
+    )
 
 
 @router.post("/inventory/apartments")
@@ -1185,7 +1166,7 @@ def create_apartment_submit(
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """Creates an apartment (section 20.1/20.2 step 1). **The id is
-    permanent and validated here** (`APARTMENT_ID_PATTERN`) -- non-empty,
+    permanent and validated here** (`ui_inventory.new_apartment_error`) -- non-empty,
     restricted charset, and (via `Storage.create_apartment`'s own primary
     key) unique; there is no field on this form, or any other, that could
     ever change it afterward. `state` always starts at
@@ -1213,70 +1194,23 @@ def create_apartment_submit(
             },
         )
 
-    error: str | None = None
-    parsed_property_id: int | None = None
-    parsed_heating_circuits: int | None = None
-
-    if not APARTMENT_ID_PATTERN.match(id):
-        error = (
-            "Die Wohnungs-ID darf nur Kleinbuchstaben, Ziffern und '-' "
-            "(nicht am Anfang oder Ende) enthalten und darf nicht leer sein."
-        )
-    elif len(id) > MAX_APARTMENT_ID_LENGTH:
-        error = f"Die Wohnungs-ID darf höchstens {MAX_APARTMENT_ID_LENGTH} Zeichen lang sein."
-    elif not label.strip():
-        error = "Bezeichnung darf nicht leer sein."
-    else:
-        error = _first_length_error(
-            ("Bezeichnung", label.strip(), MAX_LABEL_LENGTH),
-            ("Etage", floor.strip(), MAX_FLOOR_LENGTH),
-            ("Ausrichtung", orientation.strip(), MAX_ORIENTATION_LENGTH),
-        )
-    if error is None:
-        try:
-            parsed_property_id = int(property_id)
-        except ValueError:
-            error = "Ungültige Liegenschaft."
-        if error is None:
-            try:
-                parsed_heating_circuits = int(heating_circuits)
-                if parsed_heating_circuits < 0:
-                    raise ValueError
-            except ValueError:
-                error = "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
-
-    if error is None and parsed_property_id is not None and storage.get_property(
-        parsed_property_id
-    ) is None:
-        error = "Ungültige Liegenschaft."
-
+    error = create_apartment(
+        storage,
+        id,
+        property_id,
+        label.strip(),
+        floor.strip(),
+        orientation.strip(),
+        heating_circuits,
+    )
     if error is not None:
         return _rejected(error)
 
-    assert parsed_property_id is not None
-    assert parsed_heating_circuits is not None
-
-    try:
-        storage.create_apartment(
-            id,
-            property_id=parsed_property_id,
-            label=label.strip(),
-            floor=floor.strip() or None,
-            orientation=orientation.strip() or None,
-            state=DEFAULT_APARTMENT_STATE,
-            heating_circuits=parsed_heating_circuits,
-            pilot_mode=False,
-        )
-    except ValueError as exc:
-        error = (
-            "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
-            "wählen Sie eine andere."
-            if isinstance(exc, ApartmentIdUsed)
-            else "Diese Wohnungs-ID gibt es schon. Wählen Sie eine andere."
-        )
-        return _rejected(error)
-
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    # "#top": the form posts to "#apartment-create" (for the rejected case); without
+    # an own fragment the browser keeps it and scrolls past the success line.
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&created={quote(id, safe='')}#top", status_code=303
+    )
 
 
 @router.post("/inventory/devices")
@@ -1309,15 +1243,15 @@ def register_device_submit(
             status_code=400,
         )
 
-    length_error = _first_length_error(
+    too_long = length_error(
         ("Seriennummer / Hardware-ID", id.strip(), MAX_DEVICE_ID_LENGTH),
         ("Modell", model.strip(), MAX_DEVICE_MODEL_LENGTH),
         ("Image-Version", image_version.strip(), MAX_VERSION_LENGTH),
         ("Watchdog-Version", watchdog_version.strip(), MAX_VERSION_LENGTH),
     )
-    if length_error is not None:
+    if too_long is not None:
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=length_error,
+            request, storage, authenticated, device_filter=None, error=too_long,
             status_code=400,
         )
 
@@ -1353,7 +1287,10 @@ def register_device_submit(
             request, storage, authenticated, device_filter=None, error=str(exc), status_code=400
         )
 
-    return RedirectResponse(url="/ui/inventory?bereich=basisstationen", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=basisstationen&registered={quote(id.strip(), safe='')}",
+        status_code=303,
+    )
 
 
 @router.get("/inventory/apartments/{apartment_id}/edit", response_class=HTMLResponse)
@@ -1400,7 +1337,7 @@ def apartment_edit_submit(
     heating_circuits: str = Form(...),
     state: str = Form(...),
     pilot_mode: str = Form(""),
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -1839,7 +1776,7 @@ def device_confirm_submit(
     device_id: str,
     apartment_id: str = Form(...),
     verification_code: str = Form(...),
-    reason: str = Form(...),
+    reason: str = Form(""),
     replace_previous: str = Form(""),
     previous_device_target_state: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
@@ -1875,9 +1812,9 @@ def device_confirm_submit(
         return _rejected("Bestätigungscode darf nicht leer sein.")
     if not reason.strip():
         return _rejected("Ein Grund ist erforderlich.")
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        return _rejected(length_error)
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
+        return _rejected(too_long)
 
     try:
         storage.confirm_device(
@@ -1955,7 +1892,7 @@ def replace_device_submit(
     apartment_id: str,
     expected_assignment_id: str | None = Form(None),
     target_state: str = Form(...),
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -2018,9 +1955,9 @@ def replace_device_submit(
 
     if not reason.strip():
         return _error("Ein Grund ist erforderlich.")
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        return _error(length_error)
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
+        return _error(too_long)
 
     assignment = storage.get_current_assignment(apartment_id)
     try:
@@ -2049,7 +1986,7 @@ def device_state_submit(
     request: Request,
     device_id: str,
     target_state: str = Form(...),
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_INVENTORY_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
@@ -2083,10 +2020,10 @@ def device_state_submit(
             error="Ein Grund ist erforderlich.",
             status_code=400,
         )
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
         return _inventory_response(
-            request, storage, authenticated, device_filter=None, error=length_error,
+            request, storage, authenticated, device_filter=None, error=too_long,
             status_code=400,
         )
 
@@ -2101,7 +2038,10 @@ def device_state_submit(
             status_code=400,
         )
 
-    return RedirectResponse(url="/ui/inventory?bereich=basisstationen", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=basisstationen&state_changed={quote(device_id, safe='')}",
+        status_code=303,
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -2222,7 +2162,7 @@ def command_confirm_submit(
     request: Request,
     apartment_id: str,
     command: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     lines: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_COMMANDS_SEND,
     lines_submitted: bool = Depends(_command_lines_submitted),  # noqa: B008
@@ -2259,9 +2199,9 @@ def command_confirm_submit(
 
     if not reason.strip():
         return _error("Ein Grund ist erforderlich.")
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        return _error(length_error)
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
+        return _error(too_long)
 
     parsed_lines: int | None = None
     if command_type == CommandType.FETCH_LOGS:
@@ -2558,15 +2498,15 @@ def desired_state_edit_submit(
         return _error("Diese Wohnung ist außer Betrieb, ein Sollzustand kann nicht gesetzt werden.")
 
     for name in DESIRED_STATE_SERVICE_ORDER:
-        length_error = _first_length_error(
+        too_long = length_error(
             (
                 DESIRED_STATE_SERVICE_LABELS[name] + " Version",
                 service_versions[name].strip(),
                 MAX_VERSION_LENGTH,
             )
         )
-        if length_error is not None:
-            return _error(length_error)
+        if too_long is not None:
+            return _error(too_long)
 
     try:
         desired = _build_desired_state_from_form(
@@ -2623,7 +2563,7 @@ def desired_state_edit_submit(
 @router.post("/apartments/{apartment_id}/desired-state/confirm")
 def desired_state_confirm_submit(
     apartment_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     version_thermoctl: str = Form(""),
     digest_thermoctl: str = Form(""),
     version_zigbee2mqtt: str = Form(""),
@@ -2648,16 +2588,15 @@ def desired_state_confirm_submit(
     if apartment is None:
         raise HTTPException(status_code=404, detail="Unbekannte Wohnung.")
     if apartment.state == "retired":
-        raise HTTPException(
-            status_code=400,
-            detail="Diese Wohnung ist außer Betrieb, ein Sollzustand kann nicht gesetzt werden.",
+        raise UiRefusal(
+            "Diese Wohnung ist außer Betrieb, ein Sollzustand kann nicht gesetzt werden."
         )
 
     if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        raise HTTPException(status_code=400, detail=length_error)
+        raise UiRefusal("Ein Grund ist erforderlich.")
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
+        raise UiRefusal(too_long)
 
     service_versions = {
         "thermoctl": version_thermoctl,
@@ -2855,9 +2794,9 @@ def rollout_new_submit(
 
     if service not in ROLLOUT_SERVICE_LABELS:
         return _error("Unbekannter Dienst.")
-    length_error = _first_length_error(("Version", version.strip(), MAX_VERSION_LENGTH))
-    if length_error is not None:
-        return _error(length_error)
+    too_long = length_error(("Version", version.strip(), MAX_VERSION_LENGTH))
+    if too_long is not None:
+        return _error(too_long)
     if not version.strip():
         return _error("Eine Version ist erforderlich.")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest.strip()):
@@ -2943,7 +2882,7 @@ def _rollout_confirm_response(
 @router.post("/rollouts/confirm")
 def rollout_confirm_submit(
     request: Request,
-    reason: str = Form(...),
+    reason: str = Form(""),
     service: str = Form(""),
     version: str = Form(""),
     digest: str = Form(""),
@@ -2970,9 +2909,7 @@ def rollout_confirm_submit(
         stagger_hours_value = float(stagger_hours)
         timeout_hours_value = float(timeout_hours)
     except ValueError as error:
-        raise HTTPException(
-            status_code=400, detail="Wartezeit und Zeitüberschreitung müssen Zahlen sein."
-        ) from error
+        raise UiRefusal("Wartezeit und Zeitüberschreitung müssen Zahlen sein.") from error
 
     def _refused(refusal: RolloutRefusal) -> HTMLResponse:
         return _rollout_confirm_response(
@@ -2990,9 +2927,9 @@ def rollout_confirm_submit(
             refusal=refusal,
         )
 
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        return _refused(RolloutRefusal(length_error))
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
+        return _refused(RolloutRefusal(too_long))
 
     try:
         rollout = storage.create_rollout(
@@ -3040,14 +2977,14 @@ def rollout_detail_view(
 @router.post("/rollouts/{rollout_id}/resume")
 def rollout_resume_submit(
     rollout_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_ROLLOUTS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """P5.4c scope item 2: "resumed ... only by explicit UI action"."""
 
     if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
+        raise UiRefusal("Ein Grund ist erforderlich.")
 
     try:
         storage.resume_rollout(
@@ -3057,7 +2994,9 @@ def rollout_resume_submit(
             now=datetime.now(UTC),
         )
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        raise UiRefusal(
+            "Dieser Rollout lässt sich nicht fortsetzen. Er ist nicht mehr angehalten."
+        ) from error
 
     return RedirectResponse(
         url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303
@@ -3067,14 +3006,14 @@ def rollout_resume_submit(
 @router.post("/rollouts/{rollout_id}/cancel")
 def rollout_cancel_submit(
     rollout_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_ROLLOUTS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> Response:
     """P5.4c scope item 2: "cancelled ... only by explicit UI action"."""
 
     if not reason.strip():
-        raise HTTPException(status_code=400, detail="Ein Grund ist erforderlich.")
+        raise UiRefusal("Ein Grund ist erforderlich.")
 
     try:
         storage.cancel_rollout(
@@ -3084,7 +3023,9 @@ def rollout_cancel_submit(
             now=datetime.now(UTC),
         )
     except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+        raise UiRefusal(
+            "Dieser Rollout lässt sich nicht mehr abbrechen. Er ist schon beendet."
+        ) from error
 
     return RedirectResponse(
         url=f"/ui/rollouts/{quote(rollout_id, safe='')}", status_code=303
@@ -3144,7 +3085,7 @@ def apartment_restore_create(
     try:
         key_block = base64.b64decode(key_block_b64, validate=True)
     except (binascii.Error, ValueError) as error:
-        raise HTTPException(status_code=400, detail="Ungültiger Schlüssel-Block.") from error
+        raise UiRefusal("Ungültiger Schlüssel-Block.") from error
 
     try:
         validate_single_x25519_stanza(key_block)
@@ -3327,7 +3268,7 @@ def tenant_change_confirm_form(
 def tenant_change_confirm_submit(
     request: Request,
     apartment_id: str,
-    reason: str = Form(...),
+    reason: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_TENANT_CHANGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     bundle_storage: DiagnosticBundleBlobStorage = Depends(get_bundle_storage),  # noqa: B008
@@ -3375,9 +3316,9 @@ def tenant_change_confirm_submit(
 
     if not reason.strip():
         return _error("Ein Grund ist erforderlich.")
-    length_error = _first_length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
-    if length_error is not None:
-        return _error(length_error)
+    too_long = length_error(("Grund", reason.strip(), MAX_REASON_LENGTH))
+    if too_long is not None:
+        return _error(too_long)
 
     outcome = storage.rotate_apartment_token_for_tenant_change(
         apartment_id, reason.strip(), authenticated.user.username, datetime.now(UTC)
@@ -3440,18 +3381,18 @@ def fault_acknowledge_submit(
     try:
         parsed_kind = FaultKind(fault_kind)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Unbekannte Störungsart.") from exc
+        raise UiRefusal("Unbekannte Störungsart.") from exc
 
     try:
         parsed_since = datetime.fromisoformat(since)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="Ungültiger Zeitpunkt.") from exc
+        raise UiRefusal("Ungültiger Zeitpunkt.") from exc
 
     stripped_note = note.strip() or None
     if stripped_note is not None:
-        length_error = _first_length_error(("Hinweis", stripped_note, MAX_FAULT_ACK_NOTE_LENGTH))
-        if length_error is not None:
-            raise HTTPException(status_code=400, detail=length_error)
+        too_long = length_error(("Hinweis", stripped_note, MAX_FAULT_ACK_NOTE_LENGTH))
+        if too_long is not None:
+            raise UiRefusal(too_long)
 
     latest = storage.get_latest_heartbeat(apartment_id)
     currently_open = latest is not None and any(
@@ -3461,10 +3402,7 @@ def fault_acknowledge_submit(
         for fault in latest.heartbeat.open_faults
     )
     if not currently_open:
-        raise HTTPException(
-            status_code=400,
-            detail="Diese Störung ist derzeit nicht offen.",
-        )
+        raise UiRefusal("Diese Störung ist derzeit nicht offen.")
 
     storage.acknowledge_fault(
         apartment_id,
@@ -3597,11 +3535,10 @@ def apartment_detail(
         floor = record.floor if record is not None else None
         tone = status_tone(detail.status)
         # The badge is the list's: same function, same open tasks (card 995FADF5).
-        apartment_tasks = [
-            item
-            for item in build_overview(storage, datetime.now(UTC)).inbox
-            if item.apartment_id == apartment_id
-        ]
+        now = datetime.now(UTC)
+        overview = build_overview(storage, now)
+        remember_overview(request, overview, now)
+        apartment_tasks = [item for item in overview.inbox if item.apartment_id == apartment_id]
         sign = apartment_sign(detail.status, detail.status_label, apartment_tasks)
     response = templates.TemplateResponse(
         request,

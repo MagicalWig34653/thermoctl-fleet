@@ -73,7 +73,13 @@ from fleet.device_lifecycle import (
     REMOVE_DEVICE_TARGET_STATES,
     allowed_manual_target_states,
 )
-from fleet.storage import ApartmentRecord, DeviceRecord, PropertyRecord, Storage
+from fleet.storage import (
+    ApartmentIdUsed,
+    ApartmentRecord,
+    DeviceRecord,
+    PropertyRecord,
+    Storage,
+)
 from fleet.ui_format import format_local_date, format_local_datetime
 from protocol.inventory import ApartmentState, DeviceLifecycle
 
@@ -520,10 +526,98 @@ def apartment_phrase(label: str) -> str:
     return label if label.startswith("Wohnung ") else f"Wohnung {label}"
 
 
-def _length_error(*fields: tuple[str, str, int]) -> str | None:
+def length_error(*fields: tuple[str, str, int]) -> str | None:
+    """`fields` is `(german_field_name, value, max_length)` triples, checked in order;
+    returns the first "too long" message, or `None`. Every free-text field is bounded to
+    its column's length before `Storage` sees it: PostgreSQL and MariaDB (strict mode)
+    raise on an over-length VARCHAR, SQLite (the test database) does not."""
+
     for name, value, max_length in fields:
         if len(value) > max_length:
             return f"{name} darf höchstens {max_length} Zeichen lang sein."
+    return None
+
+
+def new_apartment_error(
+    storage: Storage,
+    apartment_id: str,
+    property_id: str,
+    label: str,
+    floor: str,
+    orientation: str,
+    heating_circuits: str,
+) -> str | None:
+    """Checks the fields of a new apartment (text fields already stripped), for UI and
+    MCP. Without an error, `property_id` and `heating_circuits` both parse as `int`."""
+
+    if not APARTMENT_ID_PATTERN.fullmatch(apartment_id):
+        return (
+            "Die Wohnungs-ID darf nur Kleinbuchstaben, Ziffern und '-' "
+            "(nicht am Anfang oder Ende) enthalten und darf nicht leer sein."
+        )
+    error = length_error(("Die Wohnungs-ID", apartment_id, MAX_APARTMENT_ID_LENGTH))
+    if error is not None:
+        return error
+    if not label:
+        return "Bezeichnung darf nicht leer sein."
+    error = length_error(
+        ("Bezeichnung", label, MAX_LABEL_LENGTH),
+        ("Etage", floor, MAX_FLOOR_LENGTH),
+        ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
+    )
+    if error is not None:
+        return error
+    try:
+        parsed_property_id = int(property_id)
+    except ValueError:
+        return "Ungültige Liegenschaft."
+    try:
+        if not 0 <= int(heating_circuits) <= 9999:
+            raise ValueError
+    except ValueError:
+        return "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
+    # Numbers outside the column overflow the database.
+    if not 0 < parsed_property_id < 2**31 or storage.get_property(parsed_property_id) is None:
+        return "Ungültige Liegenschaft."
+    return None
+
+
+def create_apartment(
+    storage: Storage,
+    apartment_id: str,
+    property_id: str,
+    label: str,
+    floor: str,
+    orientation: str,
+    heating_circuits: str,
+) -> str | None:
+    """Checks and creates a new apartment (text fields already stripped), for UI and MCP.
+    Returns the message for the operator, or `None` once it exists. A new apartment is
+    always `occupied` and never in pilot mode (section 21.4)."""
+
+    error = new_apartment_error(
+        storage, apartment_id, property_id, label, floor, orientation, heating_circuits
+    )
+    if error is not None:
+        return error
+    try:
+        storage.create_apartment(
+            apartment_id,
+            property_id=int(property_id),
+            label=label,
+            floor=floor or None,
+            orientation=orientation or None,
+            state=DEFAULT_APARTMENT_STATE,
+            heating_circuits=int(heating_circuits),
+            pilot_mode=False,
+        )
+    except ApartmentIdUsed:
+        return (
+            "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
+            "wählen Sie eine andere."
+        )
+    except ValueError:
+        return "Diese Wohnungs-ID ist schon vergeben. Wählen Sie eine andere."
     return None
 
 
@@ -532,7 +626,7 @@ def property_error(name: str, address: str) -> str | None:
 
     if not name or not address:
         return "Name und Adresse dürfen nicht leer sein."
-    return _length_error(
+    return length_error(
         ("Name", name, MAX_PROPERTY_NAME_LENGTH),
         ("Adresse", address, MAX_PROPERTY_ADDRESS_LENGTH),
     )
@@ -547,7 +641,7 @@ def apartment_error(
         return "Bezeichnung darf nicht leer sein."
     if not reason:
         return "Ein Grund ist erforderlich."
-    error = _length_error(
+    error = length_error(
         ("Bezeichnung", label, MAX_LABEL_LENGTH),
         ("Etage", floor, MAX_FLOOR_LENGTH),
         ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
@@ -637,6 +731,27 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
             f"{apartment_phrase(apartment_display_name(storage, apartment))} ausgebaut.",
             f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
             apartment_href(apartment.id),
+        )
+    if (value := params.get("created_property")) and value.isdecimal() and len(value) < 10:
+        created = storage.get_property(int(value))
+        return SuccessLine(f"Liegenschaft „{created.name}“ angelegt.") if created else None
+    if apartment_id := params.get("created"):
+        apartment = storage.get_apartment(apartment_id)
+        if apartment is None:
+            return None
+        return SuccessLine(
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} angelegt.",
+            apartment_href=apartment_href(apartment.id),
+        )
+    if device_id := params.get("registered"):
+        device = storage.get_device(device_id)
+        return SuccessLine(f"Gerät {device.id} registriert.") if device else None
+    if device_id := params.get("state_changed"):
+        device = storage.get_device(device_id)
+        if device is None:
+            return None
+        return SuccessLine(
+            f"Gerät {device.id} steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“."
         )
     if deleted := params.get("deleted"):
         title = {
@@ -745,6 +860,7 @@ __all__ = [
     "device_state_href",
     "inventory_edit_href",
     "apartment_error",
+    "create_apartment",
     "property_error",
     "removal_blocker_texts",
     "replace_device_href",

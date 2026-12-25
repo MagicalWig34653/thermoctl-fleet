@@ -39,15 +39,17 @@ URL_PASSWORD = "alt p@ss:/%#$(x)"
 #   STUB_DB_FAIL=1      the mariadb `select 1` fails
 #   STUB_URL_FAIL=1     the old database URL cannot be split
 #   STUB_FRESH=1        secrets exist only once the scripts created them
-#   STUB_BUSY=pattern   the first two calls matching it are refused as out of sequence
-#   STUB_BUSY_ERROR=t   the text of that refusal
+#   STUB_CONFLICT=cmd:n the first n calls of "docker <cmd>" are refused as Swarm does when the
+#                       object changed meanwhile (STUB_CONFLICT_ERROR: another message instead)
 DOCKER_STUB = r"""#!/usr/bin/env bash
 echo "docker $*" >> "$STUB/calls.log"
 args="$*"
-if [[ -n "${STUB_BUSY:-}" && "$args" == *$STUB_BUSY* ]]; then
-  echo >> "$STUB/busy"
-  if (( $(wc -l < "$STUB/busy") <= 2 )); then
-    echo "${STUB_BUSY_ERROR:-Error response from daemon: rpc error: update out of sequence}" >&2
+if [[ -n "${STUB_CONFLICT:-}" && "$args" == "${STUB_CONFLICT%:*}"* ]]; then
+  seen=$(cat "$STUB/conflicts" 2>/dev/null || echo 0)
+  if (( seen < ${STUB_CONFLICT##*:} )); then
+    echo $((seen + 1)) > "$STUB/conflicts"
+    default='rpc error: code = Unknown desc = update out of sequence'
+    echo "Error response from daemon: ${STUB_CONFLICT_ERROR:-$default}" >&2
     exit 1
   fi
 fi
@@ -449,31 +451,6 @@ def test_update_names_a_rollback_and_what_goes_away(stub: dict[str, str], tmp_pa
     assert f"Zurück auf eine ältere Version ({older[:7]})" in out
     assert "- Export als CSV im Projektmenü" in out
     assert "Running image change" not in out
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        "stack deploy",
-        "service scale",
-        "service update --detach --image",
-        "service update --config-rm",
-    ],
-)
-def test_a_deploy_repeats_a_change_that_came_out_of_sequence(
-    stub: dict[str, str], call: str
-) -> None:
-    stub.update(STUB_BUSY=call, SWARM_RETRY_WAIT="0", STUB_ENTRY_CONFIG="t_entrypoint_old")
-    _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
-    assert len((Path(stub["STUB"]) / "busy").read_text()) >= 3
-
-
-def test_a_deploy_does_not_repeat_other_refusals(stub: dict[str, str]) -> None:
-    stub.update(STUB_BUSY="stack deploy", STUB_BUSY_ERROR="no such network", SWARM_RETRY_WAIT="0")
-    result = _run("update.sh", stub, "--tag", "sha-2222222", "--yes")
-    assert result.returncode != 0
-    assert "no such network" in result.stderr
-    assert len((Path(stub["STUB"]) / "busy").read_text()) == 1
 
 
 # --- takeover of installations from before ------------------------------------
@@ -1825,3 +1802,43 @@ def test_an_update_without_a_rule_on_this_node_sets_none(stub: dict[str, str]) -
     _ok(_run("settings.sh", stub, "--set", "PUBLISHED_PORT=29000"))
     _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
     assert not [c for c in _calls(stub) if c.startswith("iptables")]
+
+
+# -- Swarm refuses a write while the object is still changing (run 51486351487) ----
+
+SWARM_WRITES = ["service scale", "service update", "stack deploy"]
+
+
+@pytest.mark.parametrize("command", SWARM_WRITES)
+def test_a_deploy_repeats_a_write_refused_as_out_of_sequence(
+    stub: dict[str, str], command: str
+) -> None:
+    stub["STUB_CONFLICT"] = f"{command}:2"
+    result = _run("scripts/swarm-deploy.sh", stub)
+    assert result.returncode == 0, result.stderr
+    assert "Migration fertig, Rollout gestartet" in result.stdout
+    assert result.stderr.count("update out of sequence") == 2
+
+
+def test_a_deploy_gives_up_when_the_object_keeps_changing(stub: dict[str, str]) -> None:
+    stub["STUB_CONFLICT"] = "service scale:99"
+    result = _run("scripts/swarm-deploy.sh", stub)
+    assert result.returncode != 0
+    assert (Path(stub["STUB"]) / "conflicts").read_text().strip() == "5"
+    assert "Migration fertig" not in result.stdout
+
+
+def test_a_deploy_does_not_repeat_any_other_failure(stub: dict[str, str]) -> None:
+    stub["STUB_CONFLICT"] = "service scale:99"
+    stub["STUB_CONFLICT_ERROR"] = "No such service: t_migrate"
+    result = _run("scripts/swarm-deploy.sh", stub)
+    assert result.returncode != 0
+    assert (Path(stub["STUB"]) / "conflicts").read_text().strip() == "1"
+
+
+def test_stopping_fleet_repeats_a_scale_refused_as_out_of_sequence(stub: dict[str, str]) -> None:
+    stub["STUB_CONFLICT"] = "service scale:1"
+    stub["STUB_TASK"] = "none"
+    result = _run("admin.sh", stub, "stop")
+    assert result.returncode == 0, result.stderr
+    assert (Path(stub["STUB"]) / "replicas").read_text().strip() == "0"

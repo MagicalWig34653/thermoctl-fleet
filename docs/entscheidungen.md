@@ -6,6 +6,26 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
+
+- Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
+  Namen und Zustand kommen aus der Datenbank (`build_success_line`). Wortlaut wie bei den Nachbarzeilen, ohne
+  Anführungszeichen um die Wohnung („Wohnung 06 (Haus) angelegt.“), damit „Wohnung“ nicht doppelt steht.
+  „Wohnung anlegen“ leitet auf `#top` weiter.
+- Grund: Der Browser behält sonst `#apartment-create` aus dem Formular und springt unter die Meldung.
+
+## 2026-12-24: Karten am Handy tragen überall Beschriftungen (Karten 34C6CC09, 694BFB0E)
+- Entscheidung: Listen nutzen am Handy `labeled-cards`; `short-values` lässt die Tabelle am Rechner ohne Umbruch. Im
+  Rollout ist auch der erste Wert („Position“) beschriftet.
+- Grund: Eine Zahl ohne Namen versteht niemand; das Muster soll am Rechner nichts ändern.
+
+## 2026-12-24: Anlege-Regeln und Längenprüfung stehen in `ui_inventory`, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
+
+- Entscheidung: `new_apartment_error` und `length_error` in `fleet/ui_inventory.py` sind in der Einrichtung die einzige Stelle;
+  ihre Routen prüfen nicht selbst („Externe Instanzen“ prüft die Namenslänge in `ui_external.py` weiter selbst). Eine Seite, die `build_overview` braucht, gibt das Ergebnis mit `remember_overview` an die
+  Seitenleiste weiter. Wächter: `tests/test_ui_overview_once.py`.
+- Grund: „Anlegen per MCP“ braucht dieselben Regeln; Wohnungsliste und Wohnungsseite rechneten den Überblick doppelt.
+
 ## 2026-12-24: Ein Weg zu thermoctl im Python-Agenten (Karte 3816910E)
 
 - Entscheidung: `agent.thermoctl_reader.thermoctl_client` liest die Token-Datei und baut den Client; Heartbeat und
@@ -20,6 +40,17 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Aus einem Webmail kommt das Sitzungs-Cookie (`SameSite=Strict`, bleibt so) nicht mit; der Link endete
   sonst auf der Übersicht. Ein Cookie statt `?next=`, weil beide Anmeldeformulare und Fehlversuche es ohne
   Änderung mittragen.
+
+## 2026-12-24: Deutsche Fehlerseite statt JSON, Zeiträume „seit“ und „vor … bis vor“ (Karte B30C0C18)
+
+- Entscheidung: Formularfelder „Grund“ haben einen leeren Vorgabewert, damit die deutsche Prüfung der Route
+  antwortet. Ein 400 einer Oberflächen-Adresse wird für Browser zur Seite „Das hat nicht geklappt.“ mit der Meldung;
+  Programme bekommen weiter JSON.
+  Nachtrag (Abnahme): Die Seite zeigt nur Sätze aus `UiRefusal`, sonst einen festen deutschen Satz; „Zurück“ führt
+  zur Seite des Formulars (ohne Skript). Ein laufender Zeitraum heißt „seit X“, ein beendeter „vor X bis vor Y“, bei gleichem
+  Text nur „vor X“. Das Gerät in der Wohnung heißt in der Oberfläche immer „Basisstation“, auch bei der externen
+  Zigbee2MQTT-Instanz.
+- Grund: `Form(...)` wertet ein leeres Feld als fehlend und antwortete mit rohem JSON.
 
 ## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
 
@@ -1038,6 +1069,15 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
   als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
 
+## 2026-12-24: CI wird nur bei echten Fehlern rot (Karte 61BD161D)
+- Entscheidung: Die Netzkarte am Protokolllimit wird nicht mehr in Sekunden geprüft, sondern an der Zahl der
+  Python-Funktionsaufrufe (Grenze 9 Mio.; jetzt 4,6 Mio., vor der damaligen Beschleunigung 17,8 Mio.).
+- Grund: Dieselbe Berechnung dauerte auf CI-Läufern 3 bis 12 s; jede Zeitgrenze fiel ohne Codeänderung. Die Zahl ist
+  auf jeder Maschine gleich.
+- Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
+  nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
+- Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
+
 ## 2026-12-23: Eine Schreibfolge für Kommandozeile und Assistent (Karte 678D7B95)
 - Entscheidung: nur `core.execute_flash` schreibt; `--allow-large-disk` und `--boot-mount-point` sind dort Parameter. Der Hinweis auf
   `--allow-large-disk` bleibt in der Kommandozeile, damit er vor der Bestätigung erscheint.
@@ -1058,11 +1098,26 @@ als Aufgabe zählt, was nicht in der Liste steht.
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
 
+## 2026-12-24: Anlegen auch per MCP, derselbe Weg wie im Formular (Karte 310AB986)
+
+- Entscheidung: `create_property` und `create_apartment` liegen am bestehenden `/mcp/maintenance`, mit dem Recht
+  `inventory.manage`. Formular und MCP legen über dieselbe Funktion an (`ui_inventory.create_apartment`). Neue
+  Wohnungen sind immer „bewohnt“ und nie im Pilotbetrieb; beides lässt sich beim Anlegen nicht setzen.
+- Grund: Jede Funktion gibt es auch per MCP (Lino, 18.12.), ohne zweite Regeln.
+- Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch anlegen. Die gemeinsame
+  Prüfung lehnt jetzt auch im Formular mehr als 9999 Heizkreise und eine ID mit Zeilenumbruch ab.
+
+## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
+- Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.
+  Der Vermerk über den Wechsel wird vor dem ersten Eingriff geschrieben und erst nach Erfolg oder geglücktem
+  Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
+- Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
+  hätte eine manipulierbare Vorlage für neue Container geschaffen.
+
 ## 2026-12-24: Wartungsfreigabe mit frischem zweitem Faktor (Karte E94D908D)
 - Entscheidung (Lino): Wer eine Wartungsfreigabe erteilt, gibt dabei einen frischen Code aus der Authenticator-App ein.
   Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust.
-- Entscheidung: Ein Containerwechsel legt den neuen Container unter `<name>-next` an und benennt den alten in
-  `<name>-previous` um; gelöscht wird erst nach dem Start des neuen. Ohne Healthcheck gilt ein Dienst nach 60 s als stabil.
+- Entscheidung: Ohne Healthcheck gilt ein Dienst nach 60 s Laufzeit als stabil.
 - Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
 - Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
   noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.
