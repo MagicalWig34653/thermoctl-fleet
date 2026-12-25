@@ -2,8 +2,9 @@
 
 ## 2026-12-25: HIG-Prüfung aller Fleet-Seiten (Karte 39DB8261, f-353f28d5)
 
-Nur geprüft: `docs/pflege/hig-39db8261.md` mit sechs Bildern. 18 Befunde (4 hoch, 8 mittel, 6 Nit), vor allem
-Überlauf bei langen Namen. Offen: Beheben; Einzelseite eines Rollouts, Tastatur/VoiceOver nicht geprüft. Kein Deploy.
+Nur geprüft: `docs/pflege/hig-39db8261.md` mit zwölf Bildern. 21 Befunde (4 hoch, 10 mittel, 7 Nit), vor allem
+Überlauf bei langen Namen. Nach der Abnahme nachgeprüft: Einzelseite eines Rollouts, „Sollzustand bestätigen“,
+Zigbee-Netz mit Messwerten, Fehler am Feld, Überdeckung in Wohnung → Technik. Offen: Beheben; Tastatur/VoiceOver nicht geprüft. Kein Deploy.
 
 ## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
 
