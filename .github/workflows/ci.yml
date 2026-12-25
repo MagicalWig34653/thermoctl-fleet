@@ -102,6 +102,7 @@ jobs:
         if: always()
         with:
           name: gateway-sign-in
+          retention-days: 1
           path: gateway-shots
 
   # The restricted maintenance shell (card 068303EB) on a real systemd host: installs
