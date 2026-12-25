@@ -356,7 +356,9 @@ def _resolve_client_ip(
 
     resolved = direct_peer
     if networks and _ip_in_networks(direct_peer, networks):
-        forwarded_for = request.headers.get("x-forwarded-for")
+        # Every header line counts: a proxy may add its own line instead of
+        # extending the one the client sent.
+        forwarded_for = ",".join(request.headers.getlist("x-forwarded-for"))
         if forwarded_for:
             chain = [
                 _strip_port(entry) for entry in forwarded_for.split(",") if entry.strip()

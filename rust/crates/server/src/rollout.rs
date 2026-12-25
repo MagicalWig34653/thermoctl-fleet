@@ -208,7 +208,8 @@ async fn start_next(store: &Store, id: &str, now: Micros) -> Result<()> {
         .start_rollout_apartment(id, apartment, state, &reason, now)
         .await
     {
-        Ok(()) => Ok(()),
+        // `NotQueued`: a second server on the same database was faster.
+        Ok(()) | Err(StartRefused::NotQueued) => Ok(()),
         // For example retired since the rollout was created.
         Err(StartRefused::Refused(why)) => fail(store, id, apartment, &why).await,
         Err(StartRefused::Db(error)) => Err(error),

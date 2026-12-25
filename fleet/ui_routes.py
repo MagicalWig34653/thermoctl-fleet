@@ -825,12 +825,19 @@ def webauthn_register_begin(
     if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
-    from fleet.ui_account import recently_confirmed
+    from fleet.ui_account import (
+        recently_confirmed,
+        release_confirmation,
+        reserve_confirmation,
+    )
 
     now = datetime.now(UTC)
     user = authenticated.user
     if not recently_confirmed(authenticated, now):
-        # Keep the original account's fresh TOTP re-check for direct callers.
+        # Keep the original account's fresh TOTP re-check for direct callers, on the
+        # same budget as every other confirmation of this account.
+        if not reserve_confirmation(storage, user.id, now):
+            raise HTTPException(status_code=429, detail="Too many attempts.")
         try:
             totp_secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
         except (TotpKeyError, TotpDecryptionError):
@@ -840,6 +847,7 @@ def webauthn_register_begin(
             user.id, matched_step, expected_secret=user.totp_secret,
         ):
             raise HTTPException(status_code=403, detail="Re-authentication failed.")
+        release_confirmation(storage, user.id, now)
 
     options_json = webauthn_auth.begin_registration(
         storage, user, authenticated.session.token_hash, now

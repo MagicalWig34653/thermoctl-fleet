@@ -38,6 +38,7 @@ from sse_starlette.sse import EventSourceResponse
 from fleet.age_key_block import AgeRecipientError, validate_age_recipient
 from fleet.alarms import check_absence_alarms
 from fleet.auth import (
+    extract_bearer_token,
     require_apartment_reauth_old_token,
     require_apartment_token,
     require_apartment_token_by_hash,
@@ -799,6 +800,7 @@ async def _stream_command_events(
     retry_ms: int,
     is_disconnected: Callable[[], Awaitable[bool]],
     epoch: str,
+    token_hash: str | None = None,
 ) -> AsyncIterator[dict[str, object]]:
     """The actual SSE event generator for `commands_stream`'s open-connection
     case -- pulled out as a plain, directly testable module-level function
@@ -813,6 +815,9 @@ async def _stream_command_events(
     SSE event dict (`event`, `id`, `data`, `retry`) per pending command,
     then `asyncio.sleep(poll_interval_s)` before the next poll -- see
     `commands_stream`'s own docstring for the full reasoning.
+
+    The stream ends as soon as `token_hash` is no longer this apartment's
+    token (rotated, base station removed); the agent then reconnects and is told why.
 
     **P5.1c:** `id` is `<epoch>.<sequence>`, not a bare sequence -- `epoch`
     is read once by the caller (`Storage.get_epoch`) and threaded through
@@ -853,6 +858,10 @@ async def _stream_command_events(
     while True:
         if await is_disconnected():
             return
+        if token_hash is not None:
+            owner = await asyncio.to_thread(storage.get_apartment_id_by_token_hash, token_hash)
+            if owner != apartment:
+                return
 
         # **Desired state is checked and yielded before this iteration's
         # pending commands** (deliberately, not the other order) -- an
@@ -1001,6 +1010,7 @@ async def commands_stream(
         retry_ms,
         request.is_disconnected,
         epoch,
+        hash_token(extract_bearer_token(request.headers.get("authorization"))),
     )
     return EventSourceResponse(events, ping=ping_interval_s)
 

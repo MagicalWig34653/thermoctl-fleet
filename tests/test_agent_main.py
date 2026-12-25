@@ -20,6 +20,8 @@ registration's own logic (both already covered for real elsewhere).
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 from pathlib import Path
 
 import httpx
@@ -762,3 +764,78 @@ def test_run_cli_invalid_config_does_not_echo_secrets(
         == 1
     )
     assert secret not in capsys.readouterr().err
+
+
+def test_the_apartment_is_fixed_when_the_device_is_registered(tmp_path: Path) -> None:
+    from agent.registration import pin_apartment_id, pinned_apartment_id
+
+    here = f"agent_house7-a03_{'x' * 43}"
+    elsewhere = f"agent_house9-b01_{'x' * 43}"
+    # Registered before the file existed: the current token decides, once.
+    assert pinned_apartment_id(tmp_path, here) == "house7-a03"
+    assert pinned_apartment_id(tmp_path, elsewhere) is None
+    assert pinned_apartment_id(tmp_path, "no-such-shape") is None
+    assert pinned_apartment_id(tmp_path, here) == "house7-a03"
+    # A new registration on the device changes it.
+    pin_apartment_id(tmp_path, elsewhere)
+    assert pinned_apartment_id(tmp_path, elsewhere) == "house9-b01"
+
+
+@pytest.mark.parametrize("change", ["other-token", "unsafe-file"])
+def test_maintenance_access_is_off_unless_the_token_names_this_apartment(
+    tmp_path: Path, change: str
+) -> None:
+    from agent.registration import pinned_apartment_id
+    from protocol.registration import AgentRegistrationFile
+
+    args = argparse.Namespace(
+        apartment_id=None,
+        maintenance_public_key=str(tmp_path / "none"),
+        zigbee_snapshot_file=str(tmp_path / "none"),
+        thermoctl_url="http://127.0.0.1:1",
+        thermoctl_token_file=None,
+    )
+    config = AgentRegistrationFile(
+        fleet_address="https://fleet.invalid", registration_code="x" * 43
+    )
+    token = f"agent_house7-a03_{'x' * 43}"
+    assert agent_main._maintenance_executor(args, config, tmp_path, token) is not None
+    if change == "other-token":
+        token = f"agent_house9-b01_{'x' * 43}"
+    else:
+        (tmp_path / "apartment_id").rename(tmp_path / "moved")
+        (tmp_path / "apartment_id").symlink_to(tmp_path / "moved")
+        with pytest.raises(OSError):
+            pinned_apartment_id(tmp_path, token)
+    assert agent_main._maintenance_executor(args, config, tmp_path, token) is None
+
+
+def test_a_lost_connection_during_reauthentication_waits_before_the_next_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from agent import reauth_backoff
+    from agent.commands_channel import CommandStreamReauthRequired
+    from agent.registration import _store_token
+
+    _store_token(tmp_path, f"agent_house7-a03_{'x' * 43}")
+    config = tmp_path / "registration.json"
+    config.write_text(
+        json.dumps({"fleet_address": "https://fleet.invalid", "registration_code": "x" * 43})
+    )
+    failures: list[Path] = []
+
+    def runner(client: httpx.Client, **kwargs: object) -> None:
+        raise CommandStreamReauthRequired("reauth required")
+
+    def no_connection(*_args: object) -> object:
+        raise httpx.ConnectError("connection lost")
+
+    monkeypatch.setattr(agent_main, "build_client", lambda a: httpx.Client(base_url=a))
+    monkeypatch.setattr(loop, "run", runner)
+    monkeypatch.setattr(agent_main, "reauthenticate", no_connection)
+    monkeypatch.setattr(reauth_backoff, "record_failure", lambda path, _now: failures.append(path))
+    with contextlib.suppress(httpx.ConnectError):
+        agent_main.main(["run", "--data-dir", str(tmp_path), "--registration-file", str(config)])
+    assert len(failures) == 1

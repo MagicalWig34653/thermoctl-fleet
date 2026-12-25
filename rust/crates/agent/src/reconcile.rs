@@ -13,6 +13,7 @@ use fleet_protocol::{
 use jiff::Zoned;
 
 use crate::backup::{self, BackupConfig};
+use crate::docker::STEADY_WITHOUT_HEALTHCHECK_S;
 use crate::docker::{Docker, DockerError};
 use crate::execute::Context;
 use crate::http::{Client, Request};
@@ -266,12 +267,16 @@ impl Pass<'_> {
     }
 
     /// `false` once the deadline has passed without the container being healthy.
-    fn wait_healthy(&self, container: &str, deadline_s: f64) -> bool {
+    /// Until `settle_until_s` a container that has only just started still gets its
+    /// steady period, also past the deadline.
+    fn wait_healthy(&self, container: &str, deadline_s: f64, settle_until_s: f64) -> bool {
         loop {
             if self.docker.healthy(container) == Some(true) {
                 return true;
             }
-            if self.now_s() >= deadline_s {
+            if self.now_s() >= deadline_s
+                && (self.now_s() >= settle_until_s || !self.docker.still_settling(container))
+            {
                 return false;
             }
             (self.inputs.sleep)(self.inputs.poll_interval_s);
@@ -360,7 +365,15 @@ impl Pass<'_> {
         if let Err(error) = self.docker.start(container) {
             warning!("Starting {container} failed ({error}); judged by its health.");
         }
-        if self.wait_healthy(container, since + self.inputs.health_deadline_s) {
+        // A resumed swap may be past its deadline while its container has only just
+        // started (reboot): it gets one steady period from now, once.
+        let settle_until =
+            self.now_s() + STEADY_WITHOUT_HEALTHCHECK_S as f64 + self.inputs.poll_interval_s;
+        if self.wait_healthy(
+            container,
+            since + self.inputs.health_deadline_s,
+            settle_until,
+        ) {
             self.confirm_swap(container)?;
             self.context
                 .log(&format!("{service}: {new_digest} confirmed healthy."));
@@ -456,7 +469,7 @@ impl Pass<'_> {
              health.",
             self.inputs.health_deadline_s
         ));
-        if self.wait_healthy(SERVICE, deadline) {
+        if self.wait_healthy(SERVICE, deadline, deadline) {
             self.confirm_swap(SERVICE)?;
             self.context.log(&format!(
                 "{SERVICE}: gateway configuration confirmed healthy."

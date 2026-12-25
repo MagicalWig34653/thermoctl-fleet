@@ -22,12 +22,13 @@ use std::time::{Duration, Instant};
 use ed25519_dalek::{Signature, VerifyingKey};
 use fleet_protocol::maintenance::{
     CheckError, CheckItem, CheckKind, CheckName, CheckOutput, ContainerStatus, ControlProbeOutput,
-    GRANT_CLOCK_SKEW, HealthStatus, InterfaceKind, LogSource, LogsOutput, MAX_GRANT_DURATION,
-    MAX_LOG_LINE_LENGTH, MAX_LOG_LINES, MAX_SHELL_OUTPUT_BYTES, MaintenanceGrant,
-    MaintenanceOutput, MaintenanceRequest, MaintenanceResult, MaintenanceTool, NetworkInterface,
-    NetworkOutput, RejectionReason, SERVICE_NAMES, SHELL_COMMAND_TIMEOUT_S, ServiceState,
-    ServicesOutput, ShellOutput, SystemStatusOutput, ToolClass, ZigbeeNode, ZigbeeOutput,
-    ZigbeeRole, decode_signature, grant_signing_message,
+    GRANT_CLOCK_SKEW, HealthStatus, InterfaceKind, LogSource, LogsOutput,
+    MAINTENANCE_REQUEST_EXPIRY, MAX_GRANT_DURATION, MAX_LOG_LINE_LENGTH, MAX_LOG_LINES,
+    MAX_SHELL_OUTPUT_BYTES, MaintenanceGrant, MaintenanceOutput, MaintenanceRequest,
+    MaintenanceResult, MaintenanceTool, NetworkInterface, NetworkOutput, RejectionReason,
+    SERVICE_NAMES, SHELL_COMMAND_TIMEOUT_S, ServiceState, ServicesOutput, ShellOutput,
+    SystemStatusOutput, ToolClass, ZigbeeNode, ZigbeeOutput, ZigbeeRole, decode_signature,
+    grant_signing_message,
 };
 use fleet_protocol::zigbee_topology::WEAK_BELOW;
 use fleet_protocol::{DateTime, Validate};
@@ -54,6 +55,8 @@ const MAX_ENTRIES: usize = 1000;
 const STATE_MAX_BYTES: usize = 256 * 1024;
 const RECENT_RESULTS: usize = 50;
 const DEFAULT_LOG_LINES: u16 = 100;
+/// Stands for every grant in the revocation list: used when it is full.
+const EVERY_GRANT: &str = "*";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 /// 9999-01-01T00:00:00Z.
 const FOREVER: i64 = 253_370_764_800;
@@ -168,6 +171,18 @@ fn remember(entries: &mut Entries, id: &str, until: i128) {
     }
 }
 
+/// Never forgets one: with the list full, every grant counts as revoked for as
+/// long as this one would have been kept.
+fn remember_revocation(revoked: &mut Entries, grant_id: &str, until: i128) {
+    let full = !contains(revoked, grant_id) && revoked.len() >= MAX_ENTRIES;
+    let id = if full { EVERY_GRANT } else { grant_id };
+    let kept = revoked
+        .iter()
+        .find(|(known, _)| known == id)
+        .map_or(until, |(_, known)| until.max(*known));
+    remember(revoked, id, kept);
+}
+
 fn contains(entries: &Entries, id: &str) -> bool {
     entries.iter().any(|(known, _)| known == id)
 }
@@ -200,6 +215,9 @@ pub struct Executor {
     /// Answers of the last requests: one delivered again because the upload
     /// failed gets its answer again instead of `duplicate`.
     recent: Vec<(String, MaintenanceResult)>,
+    /// Revocations that could not be written yet: they count all the same and
+    /// are written with the next change of the file.
+    unsaved: Entries,
 }
 
 impl Executor {
@@ -218,6 +236,7 @@ impl Executor {
             sources,
             now: Box::new(Timestamp::now),
             recent: Vec::new(),
+            unsaved: Vec::new(),
         }
     }
 
@@ -277,6 +296,11 @@ impl Executor {
 
     fn log(&self, message: &str) -> bool {
         info!("{message}");
+        // One entry stays one line, whatever a name contains.
+        let message: String = message
+            .chars()
+            .map(|c| if c.is_control() { '?' } else { c })
+            .collect();
         let line = format!(
             "{} wartung: {message}\n",
             pytext::isoformat(Timestamp::now())
@@ -311,6 +335,9 @@ impl Executor {
 
     pub fn handle(&mut self, request: &MaintenanceRequest) -> MaintenanceResult {
         let result = self.decide(request);
+        if request.revoke_grant_id.is_some() && !result.ok {
+            return result; // the fleet sends it again
+        }
         match self
             .recent
             .iter_mut()
@@ -335,25 +362,40 @@ impl Executor {
 
     fn decide(&mut self, request: &MaintenanceRequest) -> MaintenanceResult {
         let now = i128::from((self.now)().as_microsecond());
-        let (Some(key), Some(mut state)) = (self.public_key, self.load_state(now)) else {
-            return self.reject(request, RejectionReason::NotConfigured, None);
+        let plausible = now >= micros(EARLIEST_PLAUSIBLE_TIME);
+        // With an implausible clock no expiry can be computed: keep it for good.
+        let kept_until = if plausible {
+            let kept = MAX_GRANT_DURATION + GRANT_CLOCK_SKEW;
+            now + i128::from(kept.as_secs()) * 1_000_000
+        } else {
+            micros(FOREVER)
         };
-
         if let Some(grant_id) = &request.revoke_grant_id {
             if let Some(answer) = self.answered(&request.request_id) {
                 return answer;
             }
-            // With an implausible clock no expiry can be computed: keep it.
-            let until = if now >= micros(EARLIEST_PLAUSIBLE_TIME) {
-                let kept = MAX_GRANT_DURATION + GRANT_CLOCK_SKEW;
-                now + i128::from(kept.as_secs()) * 1_000_000
-            } else {
-                micros(FOREVER)
-            };
-            remember(&mut state.revoked, grant_id, until);
+            remember_revocation(&mut self.unsaved, grant_id, kept_until);
+        }
+        let (Some(key), Some(mut state)) = (self.public_key, self.load_state(now)) else {
+            return self.reject(request, RejectionReason::NotConfigured, None);
+        };
+        for (grant_id, until) in &self.unsaved {
+            remember_revocation(&mut state.revoked, grant_id, *until);
+        }
+        if plausible {
+            // Kept for good because of the clock: it can be bounded now.
+            for (_, until) in &mut state.revoked {
+                if *until == micros(FOREVER) {
+                    *until = kept_until;
+                }
+            }
+        }
+
+        if let Some(grant_id) = &request.revoke_grant_id {
             if !self.save_state(&state) {
                 return self.reject(request, RejectionReason::NotConfigured, None);
             }
+            self.unsaved.clear();
             self.log(&format!(
                 "widerrufen freigabe={grant_id} id={}",
                 request.request_id
@@ -375,16 +417,20 @@ impl Executor {
         let Some(expires_at) = instant(&request.expires_at) else {
             return self.reject(request, RejectionReason::RequestExpired, None);
         };
-        if expires_at <= now {
+        // A request lives two minutes; one that claims far more would only fill the list.
+        let longest = MAINTENANCE_REQUEST_EXPIRY + GRANT_CLOCK_SKEW;
+        let latest = now + i128::from(longest.as_secs()) * 1_000_000;
+        if expires_at <= now || (plausible && expires_at > latest) {
             return self.reject(request, RejectionReason::RequestExpired, None);
         }
-        if state.seen.len() >= MAX_ENTRIES || state.revoked.len() >= MAX_ENTRIES {
+        if state.seen.len() >= MAX_ENTRIES || contains(&state.revoked, EVERY_GRANT) {
             return self.reject(request, RejectionReason::NotConfigured, None);
         }
         remember(&mut state.seen, &request.request_id, expires_at);
         if !self.save_state(&state) {
             return self.reject(request, RejectionReason::NotConfigured, None);
         }
+        self.unsaved.clear();
 
         // The model guarantees both for a call.
         let (Some(signed), Some(tool)) = (&request.grant, request.tool) else {
@@ -723,7 +769,10 @@ impl Executor {
                 .skip(1)
                 .any(|line| line.split_whitespace().nth(1) == Some("00000000"))
         });
-        let dns_servers = read_text(&sources.resolv_conf)?.map(|resolv| {
+        // Often a link (systemd-resolved): read the file it points to.
+        let resolv_conf = std::fs::canonicalize(&sources.resolv_conf)
+            .unwrap_or_else(|_| sources.resolv_conf.clone());
+        let dns_servers = read_text(&resolv_conf)?.map(|resolv| {
             let found = pytext::splitlines(&resolv)
                 .into_iter()
                 .filter(|line| line.starts_with("nameserver"))

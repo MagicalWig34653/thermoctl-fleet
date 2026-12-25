@@ -278,6 +278,25 @@ fn a_rotation_is_tried_once_and_its_failure_is_remembered() {
 }
 
 #[test]
+fn a_new_token_for_another_apartment_is_not_stored() {
+    let directory = TempDir::new();
+    let (_server, settings) = fleet(&directory, |seen| {
+        if seen.target.ends_with("/token-rotation/challenge") {
+            return Reply::json(200, r#"{"nonce":"n","expires_at":"2099-01-01T00:00:00Z"}"#);
+        }
+        if seen.target.ends_with("/token-rotation/token") {
+            let token = TOKEN.replace("flat-1", "flat-2");
+            return Reply::json(200, &json!({ "token": token }).to_string());
+        }
+        Reply::new(401).header("WWW-Authenticate", "Bearer error=\"reauth_required\"")
+    });
+    store_token(&settings);
+    assert!(run::run(&settings).is_err());
+    let stored = std::fs::read_to_string(settings.data_dir.join("agent_token")).unwrap();
+    assert_eq!(stored, TOKEN);
+}
+
+#[test]
 fn an_unregistered_or_tampered_data_directory_does_not_run() {
     let directory = TempDir::new();
     let (server, settings) = fleet(&directory, |_| Reply::new(204));
@@ -299,7 +318,7 @@ fn an_unregistered_or_tampered_data_directory_does_not_run() {
 }
 
 #[test]
-fn only_a_refusal_of_the_rotation_starts_a_backoff() {
+fn an_unusable_rotation_answer_also_starts_a_backoff() {
     let directory = TempDir::new();
     let (_server, settings) = fleet(&directory, |seen| {
         if seen.target.ends_with("/token-rotation/challenge") {
@@ -310,7 +329,7 @@ fn only_a_refusal_of_the_rotation_starts_a_backoff() {
     store_token(&settings);
     let error = run::run(&settings).unwrap_err();
     assert!(matches!(error, RunError::Failed(_)), "{error:?}");
-    assert!(!settings.data_dir.join("reauth_backoff").exists());
+    assert!(settings.data_dir.join("reauth_backoff").exists());
 }
 
 #[test]
@@ -349,14 +368,14 @@ fn maintenance_tools_use_the_settings_of_this_run() {
             .strftime("%Y-%m-%dT%H:%M:%SZ")
             .to_string()
     };
-    let (from, until) = (at(-1), at(10));
+    let (from, until, soon) = (at(-1), at(10), at(1));
     let events: String = [
         ("control_probe", "fix", json!({"output": 7})),
         ("connectivity_check", "check", json!({})),
     ]
     .into_iter()
     .map(|(tool, class, extra)| {
-        let request = signed_request(&key, tool, class, [&from, &until], &until, extra);
+        let request = signed_request(&key, tool, class, [&from, &until], &soon, extra);
         format!(
             "event: maintenance\ndata: {}\n\n",
             serde_json::to_string(&request).unwrap()

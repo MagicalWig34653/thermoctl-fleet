@@ -807,6 +807,18 @@ def current_repo_digest(
     return None
 
 
+def _is_still_settling(container: str, *, socket_path: Path) -> bool:
+    """Running without a `HEALTHCHECK`, but not up long enough to be judged."""
+
+    try:
+        state = inspect_container_full(container, socket_path=socket_path).get("State")
+    except httpx.HTTPError:
+        return False
+    if not isinstance(state, dict) or isinstance(state.get("Health"), dict):
+        return False
+    return bool(state.get("Running")) and not state.get("Restarting")
+
+
 def container_is_healthy(
     container: str, *, socket_path: Path = DEFAULT_DOCKER_SOCKET
 ) -> bool | None:
@@ -823,7 +835,11 @@ def container_is_healthy(
     now" (container not found, socket error) -- treated by the caller's
     poll loop exactly like "not yet healthy", never like a hard failure,
     since a container can legitimately be briefly uninspectable right
-    after a recreate."""
+    after a recreate.
+
+    Without a `HEALTHCHECK` a single look says little: a container that dies
+    and restarts is "running" most of the time. It counts only once it has been
+    up for `STEADY_WITHOUT_HEALTHCHECK_S` without a restart."""
 
     try:
         state = inspect_container_full(container, socket_path=socket_path)
@@ -835,7 +851,15 @@ def container_is_healthy(
     health = container_state.get("Health")
     if isinstance(health, dict):
         return health.get("Status") == "healthy"
-    return bool(container_state.get("Running"))
+    if not container_state.get("Running") or container_state.get("Restarting"):
+        return False
+    try:
+        started = datetime.fromisoformat(str(container_state.get("StartedAt")))
+    except ValueError:
+        return False
+    if started.tzinfo is None:
+        return False
+    return (datetime.now(UTC) - started).total_seconds() >= STEADY_WITHOUT_HEALTHCHECK_S
 
 
 # The container a swap replaces is renamed, not removed, until the new one has
@@ -1099,6 +1123,7 @@ class BackupConfig:
     zigbee2mqtt_dir: Path
     client: httpx.Client
     recipients_file: Path = DEFAULT_RECIPIENTS_FILE
+    watchdog_state_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -3218,6 +3243,9 @@ PENDING_SWAP_SERVICES: tuple[str, ...] = ("thermoctl", "zigbee2mqtt", "mosquitto
 RECONCILE_HEALTH_DEADLINE_S = 900.0
 RECONCILE_HEALTH_POLL_INTERVAL_S = 5.0
 
+# A container whose image defines no HEALTHCHECK must have been up this long.
+STEADY_WITHOUT_HEALTHCHECK_S = 60.0
+
 # Section 13 step 1: "is there free space (> 20%)?"
 RECONCILE_MIN_FREE_DISK_PERCENT = 20.0
 
@@ -3741,6 +3769,9 @@ def _await_or_rollback_pending_swap(
         logger.warning("Starting %s failed (%s); judged by its health.", container, error)
 
     deadline = swap.since + health_deadline_s
+    # A resumed swap may be past its deadline while its container has only just
+    # started (reboot): it gets one steady period from now, once.
+    settle_until = now().timestamp() + STEADY_WITHOUT_HEALTHCHECK_S + poll_interval_s
     while True:
         healthy = container_is_healthy(container, socket_path=socket_path)
         if healthy:
@@ -3752,7 +3783,10 @@ def _await_or_rollback_pending_swap(
             return ReconcileOutcome(
                 successful=True, reason="swap confirmed healthy.", service=swap.service
             )
-        if now().timestamp() >= deadline:
+        if now().timestamp() >= deadline and (
+            now().timestamp() >= settle_until
+            or not _is_still_settling(container, socket_path=socket_path)
+        ):
             break
         sleep(poll_interval_s)
 
@@ -4667,6 +4701,7 @@ def create_and_upload_backup(
         thermoctl_db_path=config.thermoctl_db_path,
         zigbee2mqtt_dir=config.zigbee2mqtt_dir,
         recipients_file=config.recipients_file,
+        watchdog_state_path=config.watchdog_state_path,
     )
     try:
         return upload_backup(client, artifact)
@@ -4910,10 +4945,12 @@ def create_diagnostic_bundle(
         services_manifest: dict[str, dict[str, object]] = {}
         with tarfile.open(tar_path, mode="w") as tar:
             for container in containers:
+                # The file names carry the service, Docker knows the container name.
+                container_name = SERVICE_CONTAINER_NAMES.get(container, container)
                 log_path = bundle_dir / f"{container}.log"
                 try:
                     lines, truncated = log_window_reader(
-                        container,
+                        container_name,
                         since,
                         DIAGNOSTIC_BUNDLE_MAX_LINES_PER_SERVICE,
                         DIAGNOSTIC_BUNDLE_MAX_BYTES_PER_SERVICE,
@@ -4934,7 +4971,7 @@ def create_diagnostic_bundle(
                         "truncated": truncated,
                     }
                 try:
-                    services_manifest[container]["state"] = state_reader(container)
+                    services_manifest[container]["state"] = state_reader(container_name)
                 except Exception as error:  # noqa: BLE001 -- same "note, do not abort" reasoning
                     services_manifest[container]["state_error"] = str(error)
                 tar.add(log_path, arcname=f"services/{container}.log")

@@ -246,7 +246,7 @@ def test_create_diagnostic_bundle_notes_a_state_reader_failure_per_service(
     identity_one, _identity_two = _write_recipients_file(recipients_file)
 
     def _flaky_state_reader(container: str) -> dict[str, object]:
-        if container == "agent":
+        if container == "thermoctl-agent":
             raise OSError("no such container")
         return _stub_state_reader(container)
 
@@ -810,3 +810,31 @@ def test_upload_diagnostic_bundle_raises_on_non_201(tmp_path: Path, fleet_base_u
             upload_diagnostic_bundle(client, "does-not-exist", artifact)
     finally:
         artifact.path.unlink(missing_ok=True)
+
+
+def test_create_diagnostic_bundle_asks_docker_for_the_real_container_names(
+    tmp_path: Path,
+) -> None:
+    recipients_file = tmp_path / "recipients.txt"
+    _write_recipients_file(recipients_file)
+    asked: list[tuple[str, str]] = []
+
+    def read_log(container: str, *_args: object) -> tuple[list[str], bool]:
+        asked.append(("log", container))
+        return [], False
+
+    def read_state(container: str) -> dict[str, object]:
+        asked.append(("state", container))
+        return {}
+
+    create_diagnostic_bundle(
+        apartment_id="apt-7",
+        agent_version="0.1.0-dev",
+        staging_dir=tmp_path / "staging",
+        now=NOW,
+        recipients_file=recipients_file,
+        log_window_reader=read_log,
+        state_reader=read_state,
+    )
+    assert ("log", "thermoctl-agent") in asked and ("state", "thermoctl-agent") in asked
+    assert not any(name == "agent" for _kind, name in asked)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 // P5.5d -- resumable finalize.
@@ -188,6 +189,20 @@ func canResumeFinalize(journalPath string, manifest *Manifest, manifestSHA256 st
 	return true
 }
 
+// everythingInPlace reports whether every file of journal is at its final path
+// with the recorded content: only the cleanup was cut off, nothing is left to move.
+func everythingInPlace(journal *Journal) bool {
+	if len(journal.Files) == 0 {
+		return false
+	}
+	for _, f := range journal.Files {
+		if actual, err := sha256OfExistingFile(f.FinalPath); err != nil || actual != f.SHA256 {
+			return false
+		}
+	}
+	return true
+}
+
 // knownLiveOperationalPaths lists every live destination path this
 // program could ever have written to -- the same closed set
 // destinationFor (validate.go) maps the manifest's own allowlisted
@@ -201,8 +216,8 @@ func canResumeFinalize(journalPath string, manifest *Manifest, manifestSHA256 st
 func knownLiveOperationalPaths(targets Targets) []string {
 	return []string{
 		targets.ThermoctlDBPath,
-		targets.Zigbee2mqttDir + "/database.db",
-		targets.Zigbee2mqttDir + "/coordinator_backup.json",
+		filepath.Join(targets.Zigbee2mqttDir, "database.db"),
+		filepath.Join(targets.Zigbee2mqttDir, "coordinator_backup.json"),
 	}
 }
 
