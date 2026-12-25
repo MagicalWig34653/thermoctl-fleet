@@ -8,7 +8,8 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 
 ## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
 
-- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); die Meldung
+- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); offen heißt
+  der Knopf „Abbrechen“; die Meldung
   heißt „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
 - Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
   Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.

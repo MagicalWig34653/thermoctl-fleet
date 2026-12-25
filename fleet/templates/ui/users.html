@@ -114,7 +114,7 @@
                 <div class="role-actions">
                     <a class="button small" href="/ui/users/roles/{{ role.id }}/edit">Bearbeiten</a>
                     {% if role.members == 0 %}
-                    <details><summary class="button button--danger small">Löschen</summary>
+                    <details><summary class="button button--danger small"><span class="when-closed">Löschen</span><span class="when-open">Abbrechen</span></summary>
                         <form method="post" action="/ui/users/roles/{{ role.id }}/delete">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <p class="tiny muted">Die Rolle „{{ role.name }}“ wird endgültig gelöscht.</p>

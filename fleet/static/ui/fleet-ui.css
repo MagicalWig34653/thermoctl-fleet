@@ -686,7 +686,12 @@ html:not(.js) .js-only{display:none}
 .role-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
 .role-actions summary{list-style:none;cursor:pointer}
 .role-actions summary::-webkit-details-marker{display:none}
+.role-actions details{flex:1 1 0;min-width:110px}
+.role-actions summary{width:max-content}
 .role-actions details[open] p{margin:8px 0}
+.role-actions details[open] summary{border-color:var(--border);color:var(--foreground)}
+.role-actions details:not([open]) .when-open,.role-actions details[open] .when-closed{display:none}
+.role-actions>span{align-self:center}
 .row-actions-tight{display:flex;gap:15px;align-items:center}
 .max-760{max-width:760px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
