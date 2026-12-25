@@ -59,6 +59,11 @@ def test_deleting_a_role_asks_first_and_confirms(
             has_text="Aushilfe"
         )
         _shot(page, f"roles-{width}-{scheme}")
+        # hovering may scroll the page, so it comes before any position is measured
+        card.get_by_role("link", name="Bearbeiten").hover()
+        neutral_hover = card.get_by_role("link", name="Bearbeiten").evaluate(
+            "node => getComputedStyle(node).backgroundColor"
+        )
         edit = card.get_by_role("link", name="Bearbeiten").bounding_box()
         delete = card.locator("summary, button").filter(has_text="Löschen").first.bounding_box()
         assert edit is not None and delete is not None
@@ -67,10 +72,6 @@ def test_deleting_a_role_asks_first_and_confirms(
         assert max(below, beside) >= 12
         assert delete["height"] >= 28
 
-        card.get_by_role("link", name="Bearbeiten").hover()
-        neutral_hover = card.get_by_role("link", name="Bearbeiten").evaluate(
-            "node => getComputedStyle(node).backgroundColor"
-        )
         summary = card.locator("summary")
         closed = summary.bounding_box()
         summary.click()
