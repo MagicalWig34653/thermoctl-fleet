@@ -39,7 +39,7 @@
                 <a href="{{ apartment.href }}"><strong>{{ apartment.label or apartment.id }}</strong></a>
                 <small>{% if apartment.state_label != 'Bewohnt' %}{{ apartment.state_label }} · {% endif %}{% if apartment.floor %}{{ apartment.floor }} · {% endif %}{% if apartment.orientation %}{{ apartment.orientation }} · {% endif %}{{ apartment.heating_circuits }} Heizkreis{% if apartment.heating_circuits != 1 %}e{% endif %} · Basisstation: {{ apartment.current_device_id or 'keine' }}</small>
                 <code>{{ apartment.id }}</code>{% if apartment.pilot_mode %} <span class="apartment-tile__tag">Pilotbetrieb</span>{% endif %}
-            </span><span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Gerät ausbauen/tauschen</a>{% endif %}</span></li>
+            </span><span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Basisstation ausbauen/austauschen</a>{% endif %}</span></li>
             {% endfor %}
         </ul>
         {% else %}
@@ -56,7 +56,7 @@
         <summary class="list-row"><strong>Ohne Liegenschaft</strong><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
         <ul class="inventory-apartments">
             {% for apartment in view.unassigned_apartments %}
-            <li class="inventory-apartment-row"><span class="inventory-apartment-info"><a href="{{ apartment.href }}"><strong>{{ apartment.label or apartment.id }}</strong></a><small>{% if apartment.state_label != 'Bewohnt' %}{{ apartment.state_label }} · {% endif %}{{ apartment.heating_circuits }} Heizkreis{% if apartment.heating_circuits != 1 %}e{% endif %} · Basisstation: {{ apartment.current_device_id or 'keine' }}</small><code>{{ apartment.id }}</code></span><span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Gerät ausbauen/tauschen</a>{% endif %}</span></li>
+            <li class="inventory-apartment-row"><span class="inventory-apartment-info"><a href="{{ apartment.href }}"><strong>{{ apartment.label or apartment.id }}</strong></a><small>{% if apartment.state_label != 'Bewohnt' %}{{ apartment.state_label }} · {% endif %}{{ apartment.heating_circuits }} Heizkreis{% if apartment.heating_circuits != 1 %}e{% endif %} · Basisstation: {{ apartment.current_device_id or 'keine' }}</small><code>{{ apartment.id }}</code></span><span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Basisstation ausbauen/austauschen</a>{% endif %}</span></li>
             {% endfor %}
         </ul>
     </details>

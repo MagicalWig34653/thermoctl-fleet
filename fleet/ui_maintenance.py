@@ -33,7 +33,7 @@ from fleet.maintenance import (
 )
 from fleet.maintenance_signer import GrantSigner, SignerRefused, SignerUnavailable
 from fleet.permissions import Permission
-from fleet.storage import Storage, UiUserRecord, get_storage
+from fleet.storage import Storage, UiUserRecord, get_storage, place_text
 from fleet.ui_auth import (
     AuthenticatedUiSession,
     require_permission,
@@ -190,15 +190,21 @@ def _render(
 ) -> HTMLResponse:
     now = datetime.now(UTC)
     store = MaintenanceStore(storage)
-    labels = {a.id: a.label for a in storage.list_apartments()}
+    apartments = storage.list_apartments()
+    properties: dict[int | None, str] = {p.id: p.name for p in storage.list_properties()}
+    # "Wohnung 01" exists in every building: always name the property with it.
+    names = {
+        a.id: place_text(properties.get(a.property_id), a.label, a.id) for a in apartments
+    }
     gateways = sorted(
-        (a for a in storage.list_apartments() if a.state != "retired"), key=lambda a: a.id
+        (a for a in apartments if a.state != "retired"),
+        key=lambda a: (names[a.id].casefold(), a.id),
     )
     grants = [
         {
             "grant_id": g.grant_id,
             "apartment_id": g.apartment_id,
-            "label": labels.get(g.apartment_id, ""),
+            "name": names.get(g.apartment_id, g.apartment_id),
             "username": g.username,
             "reason": g.reason,
             "expires": format_local_datetime(g.expires_at),
@@ -225,6 +231,7 @@ def _render(
             "at": format_local_datetime(e.at),
             "person": e.person,
             "apartment_id": e.apartment_id,
+            "name": names.get(e.apartment_id, e.apartment_id),
             "tool": _TOOL_LABELS.get(e.tool, e.tool),
             "status": _status_label(e.tool, e.status),
             "command": e.command,
@@ -238,7 +245,7 @@ def _render(
         {
             "ui_session": authenticated,
             "csrf_token": authenticated.session.csrf_token,
-            "gateways": [{"id": a.id, "label": a.label} for a in gateways],
+            "gateways": [{"id": a.id, "name": names[a.id]} for a in gateways],
             "grants": grants,
             "created": _created_notice(grants, created, authenticated.user.username),
             "signer_setup": _SIGNER_SETUP,

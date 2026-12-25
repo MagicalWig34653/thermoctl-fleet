@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 
-{% block title %}Gerät ausbauen/tauschen – thermoctl-fleet{% endblock %}
+{% block title %}Basisstation ausbauen/austauschen – thermoctl-fleet{% endblock %}
 
 {% block crumb %}Einrichtung{% endblock %}
 
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>Basisstation austauschen.</h1><p class="subtitle">Ausbau bestätigen und ein Ersatzgerät vorbereiten.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Verwaltung</div><h1>Basisstation austauschen.</h1><p class="subtitle">Ausbau bestätigen und eine Ersatz-Basisstation vorbereiten.</p></div></div>
 {# "Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps 1-2) --
    closes the apartment's open assignment, sets the removed device's state,
    and revokes the apartment's agent token, all in one transaction
@@ -14,10 +14,10 @@
    *linked* here to P4.2's "Vorbereiten" flow, never assigned directly --
    "no release without a confirmed verification code" (section 20.3). #}
 <p class="back"><a class="text-button" href="/ui/inventory">&larr; Zurück zur Einrichtung</a></p>
-<h2 class="subpage-title">Gerät ausbauen/tauschen: {{ view.apartment_name | apartment_phrase }}</h2>
+<h2 class="subpage-title">Basisstation ausbauen/austauschen: {{ view.apartment_name | apartment_phrase }}</h2>
 <p class="subtitle">Kennung <code class="id-text">{{ view.apartment_id }}</code></p>
 
-<p>Aktuelles Gerät: {{ view.current_device_id }} ({{ view.current_device_model }})</p>
+<p>Aktuelle Basisstation: {{ view.current_device_id }} ({{ view.current_device_model }})</p>
 
 {% if error %}
 <p class="error" role="alert">{{ error }}</p>
@@ -26,7 +26,7 @@
 <form class="ui-form panel" method="post" action="/ui/inventory/apartments/{{ view.apartment_id }}/replace-device">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="expected_assignment_id" value="{{ view.current_assignment_id }}">
-    <label for="target_state"><span class="field-label-text">Zielzustand des ausgebauten Geräts<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
+    <label for="target_state"><span class="field-label-text">Zielzustand der ausgebauten Basisstation<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
         <select id="target_state" name="target_state" required>
             {% for state, state_label in view.target_states %}
             <option value="{{ state }}">{{ state_label }}</option>
@@ -36,11 +36,11 @@
     <label for="reason"><span class="field-label-text">Grund<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
         <input type="text" id="reason" name="reason" required>
     </label>
-    <button class="button button--danger" type="submit">Bestätigen: Gerät ausbauen</button>
+    <button class="button button--danger" type="submit">Bestätigen: Basisstation ausbauen</button>
 </form>
 
 <section class="panel inventory-replacement">
-    <h2>Ersatzgerät vom Lager (optional)</h2>
+    <h2>Ersatz-Basisstation aus dem Lager (optional)</h2>
     <p>Nur ein Verweis auf die Vorbereitung – die Zuweisung selbst erfolgt
         erst nach bestätigtem Bestätigungscode.</p>
     {% if view.shelf_devices %}
@@ -51,7 +51,7 @@
         {% endfor %}
     </ul>
     {% else %}
-    <p>Keine Ersatzgeräte im Lager.</p>
+    <p>Keine Ersatz-Basisstation im Lager.</p>
     {% endif %}
 </section>
 {% endblock %}

@@ -1,5 +1,14 @@
 # Status
 
+## 2026-12-25: Liegenschaft im Wartungszugang, klarer Rollout-Hinweis, „Basisstation“ (Karte 0934D374)
+
+Wartungszugang: Auswahl, Freigabeliste, Erfolgsmeldung und Protokoll nennen „Liegenschaft · Wohnung“, die Kennung nur
+als Zusatz. Der Hinweis „Laufender Rollout“ verlinkt „thermoctl <Version> ansehen“ ohne Kennung im Text. Ausbauen und
+Austauschen sagen „Basisstation“, „ist 1 Sicherung gespeichert“, der Verweis ist ein Link. Test
+`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel). Offen: „Gerät registrieren/vorbereiten/
+bestätigen“ und „Gerätezustand“ sagen weiter „Gerät“; der Browser-Tab einer Rollout-Seite zeigt noch die Kennung. Kein
+Deploy.
+
 ## 2026-12-29: Lange Namen und „Nur ansehen“, die vier hohen HIG-Punkte (Karte 513F9CD2)
 
 Befunde 1 bis 4 aus `docs/pflege/hig-39db8261.md` behoben. Die Tabellen (Wohnungen, Übersicht „Liste“, Rollout,

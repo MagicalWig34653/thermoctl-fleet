@@ -28,7 +28,7 @@
 <section class="panel" aria-labelledby="grants-heading">
     <h2 id="grants-heading">Aktive Freigaben</h2>
     {% if created %}{% set g = created.grant %}
-    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {{ g.kind }} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für diese Basisstation schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für diese Basisstation schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
+    <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.name }}{% if g.name != g.apartment_id %} <span class="id-text">(Kennung {{ g.apartment_id }})</span>{% endif %} · {{ g.kind }} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für diese Basisstation schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für diese Basisstation schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
     {% endif %}
     {% if grants %}
     <div class="table-wrap labeled-cards stacking"><table>
@@ -36,7 +36,7 @@
         <tbody>
         {% for grant in grants %}
         <tr id="grant-{{ grant.grant_id }}"{% if created and created.grant.grant_id == grant.grant_id %} class="is-new"{% endif %}>
-            <td data-label="Basisstation"><strong>{{ grant.apartment_id }}</strong>{% if grant.label %}<div class="tiny muted">{{ grant.label }}</div>{% endif %}</td>
+            <td data-label="Basisstation"><strong>{{ grant.name }}</strong>{% if grant.name != grant.apartment_id %}<div class="tiny muted id-text">{{ grant.apartment_id }}</div>{% endif %}</td>
             <td data-label="Art">{{ grant.kind }}</td>
             <td data-label="Grund">{{ grant.reason }}</td>
             <td data-label="Erteilt von">{{ grant.username }}</td>
@@ -76,7 +76,7 @@
                 <option value="" selected disabled>Bitte eine Basisstation wählen</option>
                 {% endif %}
                 {% for gateway in gateways %}
-                <option value="{{ gateway.id }}"{% if gateway.id == f.apartment_id %} selected{% endif %}>{{ gateway.id }}{% if gateway.label %} – {{ gateway.label }}{% endif %}</option>
+                <option value="{{ gateway.id }}"{% if gateway.id == f.apartment_id %} selected{% endif %}>{{ gateway.name }}{% if gateway.name != gateway.id %} ({{ gateway.id }}){% endif %}</option>
                 {% endfor %}
             </select>
         </label>
@@ -141,7 +141,7 @@
         <thead><tr><th>Zeit</th><th>Person</th><th>Basisstation</th><th>Werkzeug</th><th>Befehl</th><th>Ergebnis</th><th>Rückgabe</th></tr></thead>
         <tbody>
         {% for entry in audit %}
-        <tr><td data-label="Zeit">{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Basisstation">{{ entry.apartment_id }}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td data-label="Rückgabe">{{ entry.exit }}</td></tr>
+        <tr><td data-label="Zeit">{{ entry.at }}</td><td data-label="Person">{{ entry.person }}</td><td data-label="Basisstation"><strong>{{ entry.name }}</strong>{% if entry.name != entry.apartment_id %}<div class="tiny muted id-text">{{ entry.apartment_id }}</div>{% endif %}</td><td data-label="Werkzeug">{{ entry.tool }}</td><td data-label="Befehl">{% if entry.command %}<code class="shell-command">{{ entry.command }}</code>{% endif %}</td><td data-label="Ergebnis">{{ entry.status }}</td><td data-label="Rückgabe">{{ entry.exit }}</td></tr>
         {% endfor %}
         </tbody>
     </table></div>

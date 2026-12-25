@@ -74,7 +74,8 @@ def test_success_after_assigning_names_the_apartment(
     _prepare_and_report(storage)
     response = _confirm(client, _sign_in(client, password, totp_secret), "verif-abc")
 
-    assert f"Basisstation sn-1 ist jetzt der Wohnung {LABEL} (Lindenhaus) zugeordnet." in response.text
+    line = f"Basisstation sn-1 ist jetzt der Wohnung {LABEL} (Lindenhaus) zugeordnet."
+    assert line in response.text
 
 
 def test_wrong_confirmation_code_is_shown_as_an_error(
