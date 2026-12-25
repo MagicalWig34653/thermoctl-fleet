@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from fleet.ui_users import create_invitation
+from tests.conftest import create_ui_user_with_totp
 from tests.test_ui_account_browser import Instance, _login, instance  # noqa: F401
 from tools import docs_screenshots as demo
 
@@ -46,11 +47,39 @@ def _phone(playwright: Playwright, scheme: str, instance: Instance) -> Page:  # 
     return page
 
 
+# Every control of a card that reaches outside it or covers another control.
+_MISPLACED = """() => [...document.querySelectorAll('.table-wrap tbody tr')].flatMap(row => {
+  const card = row.getBoundingClientRect();
+  const boxes = [...row.querySelectorAll('select, button, summary, .badge')]
+    .filter(node => node.checkVisibility())
+    .map(node => [node.textContent.trim().slice(0, 30), node.getBoundingClientRect()]);
+  return boxes.flatMap(([name, box], index) => [
+    ...(box.left < card.left || box.right > card.right ? [name + ' leaves the card'] : []),
+    ...boxes.slice(index + 1)
+      .filter(([, other]) => box.left < other.right - 1 && other.left < box.right - 1
+        && box.top < other.bottom - 1 && other.top < box.bottom - 1)
+      .map(([otherName]) => name + ' covers ' + otherName),
+  ]);
+})"""
+
+
 def _invite(instance: Instance) -> None:  # noqa: F811
     storage = instance.storage
     role = next(role for role in storage.list_ui_roles() if role.name == "Lesen")
     for name in ("jonas", "petra"):
         create_invitation(storage, name, role.id, None, datetime.now(UTC))
+
+
+def _add_accounts(instance: Instance) -> None:  # noqa: F811
+    """Other people's accounts carry controls the own account does not: one
+    active, one locked, one with a long name."""
+    storage = instance.storage
+    role = next(role for role in storage.list_ui_roles() if role.name == "Lesen")
+    now = datetime.now(UTC)
+    for name in ("anna", "bernd", "hausverwaltung.lindenstrasse-vertretung"):
+        account = create_ui_user_with_totp(storage, name, "unused", "unused", now, role.id)
+        if name == "bernd":
+            storage.lock_ui_user(account.id, now)
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -59,6 +88,7 @@ def test_every_card_of_a_list_has_the_same_layout_on_a_phone(
     scheme: str,
 ) -> None:
     _invite(instance)
+    _add_accounts(instance)
     rollout_id = instance.storage.list_rollouts()[0].id
     pages = {
         "users": "/ui/users",
@@ -90,10 +120,18 @@ def test_users_and_roles_name_their_values_on_a_phone(
     scheme: str,
 ) -> None:
     _invite(instance)
+    _add_accounts(instance)
     with sync_playwright() as playwright:
         page = _phone(playwright, scheme, instance)
         page.goto(instance.url + "/ui/users")
         accounts, invitations, roles = page.evaluate(_CARDS)
+        assert len(accounts) == 4
+        assert page.evaluate(_MISPLACED) == []
+        cards = page.locator("section[aria-labelledby=users-heading] tbody tr")
+        cards.filter(has_text="anna").locator("summary").click()
+        assert page.evaluate(_MISPLACED) == []
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        _shot(page, f"accounts-{scheme}")
         for cards, names in (
             (accounts, ["Benutzername", "Rolle", "Status", "Aktionen"]),
             (invitations, ["Benutzername", "Rolle", "Gültig bis", "Aktionen"]),

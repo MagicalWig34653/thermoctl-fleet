@@ -732,6 +732,27 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
             f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
             apartment_href(apartment.id),
         )
+    if (value := params.get("created_property")) and value.isdecimal() and len(value) < 10:
+        created = storage.get_property(int(value))
+        return SuccessLine(f"Liegenschaft „{created.name}“ angelegt.") if created else None
+    if apartment_id := params.get("created"):
+        apartment = storage.get_apartment(apartment_id)
+        if apartment is None:
+            return None
+        return SuccessLine(
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} angelegt.",
+            apartment_href=apartment_href(apartment.id),
+        )
+    if device_id := params.get("registered"):
+        device = storage.get_device(device_id)
+        return SuccessLine(f"Gerät {device.id} registriert.") if device else None
+    if device_id := params.get("state_changed"):
+        device = storage.get_device(device_id)
+        if device is None:
+            return None
+        return SuccessLine(
+            f"Gerät {device.id} steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“."
+        )
     if deleted := params.get("deleted"):
         title = {
             "apartment": "Die Wohnung wurde entfernt.",

@@ -3,7 +3,7 @@
 // tests/test_aufbau_anleitung.py führt die Befehle aus den ```sh-Blöcken gegen den Code aus.
 #set document(title: "thermoctl-Prototyp: zusammenbauen und erstmals starten")
 #set page(paper: "a4", margin: (x: 1.7cm, y: 1.5cm),
-  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte E66885D2 · Abbild v0.12.0 · Stand 23.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
+  footer: context [#set text(8pt, fill: gray); thermoctl-fleet · Karte E66885D2 · Abbild v0.12.0 · Stand 25.12.2026 #h(1fr) #counter(page).display("1 / 1", both: true)])
 #set text(lang: "de", size: 10pt, font: "Helvetica Neue", fallback: false)
 #set par(justify: false, leading: 0.55em)
 #show table: it => block(breakable: false, it)
@@ -400,6 +400,24 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
   [Alles neu aufsetzen], [In Fleet neuen Code holen (Zeile „Gateway neu beschrieben“), dann Schritt 4 bis 6 wiederholen. Du kannst nichts kaputtmachen, was ein neues Schreiben nicht behebt.],
 )
 
+== Was nur das echte Gerät zeigt
+
+Die virtuellen Maschinen können diese Punkte nicht belegen. Am echten CM5 lief bisher nur das alte Abbild *v0.5.0*; mit *v0.12.0* ist dort noch nichts geprüft. Hake ab, was klappt, und notiere Abweichungen.
+
+#table(columns: (1.5fr, 1.4fr, auto, auto),
+  kopf[Was du prüfst][Stand mit v0.5.0][Schritt][ok?],
+  [Modul sitzt richtig, Kühler läuft, Temperatur, STAT-LED], [Gerät startete, 45 °C], [2, 7, 11], k,
+  [Strom nur über USB-C reicht], [Start gelang über einen Hub], [7], k,
+  [Antenne: Wirkung der Einstellung (WLAN ist noch abgeschaltet)], [nicht geprüft], [6], [später],
+  [`rpiboot` mit BOOT-Schalter und Kabel, 64 GB Speicher], [ging], [4], k,
+  [Abbild am Mac schreiben (Rechte, Festplattenvollzugriff, `debugfs`)], [ging], [5, 6], k,
+  [Mac erkennt das USB-C-Netzwerk, SSH und Menü], [erst nach Korrektur von Hand; im Abbild behoben], [7, 8], k,
+  [Serielle Konsole am Mac mit Notschlüssel], [nicht geprüft], [8], k,
+  [Netzwerkbuchse bekommt eine Adresse, Firewall im echten Netz], [nicht geprüft], [9, 11], k,
+  [Uhr stimmt beim Start ohne Netz (Batterie)], [ohne Netz nicht geprüft], [11], k,
+  [M1: serielle Konsole an den Klemmen; M2: 12 V und USB-C zugleich], [offen], [Messen], k,
+)
+
 == Woher die Angaben stammen
 #[
 #set text(8.5pt)
@@ -411,7 +429,7 @@ Bei Hitze, Geruch oder Fehlermeldung des Mac sofort beide Stecker ziehen. Ergebn
 - Lage der Teile, BOOT-Schalter, TYPE-C, Strom-Warnungen: `docs.waveshare.com/CM5-IO-WIRELESS-BASE`. Klemmen und UART: Aufdruck und Schaltplan im Waveshare-Repository.
 - Flashen, Notschlüssel, Zugang, Menü: Projekt thermoctl-fleet, `tools/flash_image.py`, `image/common/technician/`, `image/common/console/`.
 - In virtuellen Maschinen mit dem Abbild aus dem Release v0.12.0 durchgespielt: Schreiben, erster Start, Anmeldung bei Fleet, Bestätigen, Lebenszeichen, Wartungsbefehle, Ausfallalarm, Neustart ohne Netz, neu beschreiben (`tools/cm5_e2e/`).
-- Noch nie an echter Hardware ausprobiert: der Zusammenbau, `rpiboot` und der Start auf dem CM5. Notiere, wo es von der Wirklichkeit abweicht.
+- Am echten CM5 gesehen (13.12. und 23.12., Abbild v0.5.0): siehe „Was nur das echte Gerät zeigt“.
 ]
 
 #pagebreak()
