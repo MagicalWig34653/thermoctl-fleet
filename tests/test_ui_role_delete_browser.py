@@ -1,5 +1,5 @@
-"""Card 93C781DB in Chromium (desktop, tablet, phone): "Löschen" of an unused role asks first, confirms
-the deletion, and keeps its distance from "Bearbeiten". Set
+"""Card 93C781DB in Chromium (desktop, tablet, phone): deleting an unused role asks
+first, confirms the deletion, and keeps its distance from "Bearbeiten". Set
 `FLEET_ROLE_SCREENSHOTS` to a directory to keep the pictures."""
 
 from __future__ import annotations
