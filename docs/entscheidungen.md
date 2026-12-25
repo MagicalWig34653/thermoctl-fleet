@@ -6,6 +6,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: Gateway ohne sichere Cookies (thermoctl-Karte 2E6BF633)
+
+- Entscheidung: `THERMOCTL_SECURE_COOKIES` bleibt im Gateway-Abbild aus; Begründung in `image/common/agent-compose.yml`,
+  im README daneben, in `EINRICHTUNG.md` und Schritt 10 der Aufbau-Anleitung. `tests/test_gateway_cookies.py` hält fest,
+  dass der Port nur an `127.0.0.1` hängt.
+- Grund: Die Seite ist nur über den SSH-Tunnel erreichbar. Mit `Secure` nähme WebKit das Cookie über
+  `http://127.0.0.1` nicht an; TLS auf Loopback brächte eine Browserwarnung ohne Schutzgewinn. Die Warnung von
+  thermoctl bleibt: thermoctl kann die Freigabe nur an Loopback nicht erkennen, und der Agent kennt ihren Wortlaut.
+
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
 - Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),

@@ -68,6 +68,12 @@ yet.
   `http://thermoctl:8000` (`THERMOCTL_URL`). No host network for the agent,
   thermoctl's port only on loopback (`127.0.0.1:8000`, setup page over the
   USB-C tunnel). The watchdog still names only `agent`.
+- **Sign-in cookies** are not marked `Secure`: the page is plain http on
+  `127.0.0.1`, reached only through the SSH tunnel, and WebKit browsers would
+  drop a `Secure` cookie there. thermoctl binds `0.0.0.0` inside its container
+  and therefore warns "THERMOCTL_SECURE_COOKIES ist aus" at every start; on
+  the gateway this is expected. Publishing the port beyond loopback needs TLS
+  and `THERMOCTL_SECURE_COOKIES=true`.
 - **Data** in `/var/lib/thermoctl` (thermoctl's `/data`, SQLite
   `thermoctl.db`), the directory the agent's backup reads read-only.
 - **Token order:** image flashed, thermoctl starts empty, the technician
