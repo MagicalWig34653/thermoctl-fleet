@@ -60,7 +60,7 @@ def test_deleting_a_role_asks_first_and_confirms(
         )
         _shot(page, f"roles-{width}-{scheme}")
         edit = card.get_by_role("link", name="Bearbeiten").bounding_box()
-        delete = card.get_by_text("Löschen", exact=True).bounding_box()
+        delete = card.locator("summary, button").filter(has_text="Löschen").first.bounding_box()
         assert edit is not None and delete is not None
         below = delete["y"] - (edit["y"] + edit["height"])
         beside = delete["x"] - (edit["x"] + edit["width"])
