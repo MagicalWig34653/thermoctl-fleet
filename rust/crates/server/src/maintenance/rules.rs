@@ -16,7 +16,7 @@ use super::client::{SignError, SignerClient};
 use super::py;
 use crate::crypto;
 use crate::db::DbError;
-use crate::store::{GrantRow, NewAudit, NewGrant, Store, TokenRow};
+use crate::store::{GrantRow, NewAudit, NewGrant, Revocation, Store, TokenRow};
 use crate::time::Micros;
 
 pub const DEFAULT_TOKEN_DAYS: i64 = 30;
@@ -238,6 +238,10 @@ pub async fn create_grant(
     grant
         .validate()
         .map_err(|error| RuleError::Internal(error.to_string()))?;
+    // Last, so that the other refusals do not depend on the code.
+    if !actor.second_factor_confirmed {
+        return Err(RuleError::SecondFactorRequired);
+    }
     let signed = signer.sign(&grant).await.map_err(RuleError::Signer)?;
     let returned = signed
         .grant()
@@ -365,7 +369,11 @@ pub async fn issue_from_form(
     create_grant(store, signer, actor, wish, now)
         .await
         .map_err(|error| match error {
-            RuleError::MissingPermission | RuleError::SecondFactorRequired => forbidden(),
+            RuleError::MissingPermission => forbidden(),
+            RuleError::SecondFactorRequired => FormRefusal {
+                field: Some("totp_code"),
+                ..FormRefusal::new(400, "Der Code aus der Authenticator-App stimmt nicht.")
+            },
             RuleError::Refused { message, field } => FormRefusal {
                 field,
                 ..FormRefusal::new(400, message)
@@ -391,21 +399,6 @@ pub async fn issue_from_form(
                 FormRefusal::new(500, "Internal Server Error")
             }
         })
-}
-
-async fn enqueue(
-    store: &Store,
-    request: &MaintenanceRequest,
-    apartment: &str,
-    now: Micros,
-    expires: Micros,
-) -> Result<(), RuleError> {
-    let body =
-        serde_json::to_string(request).map_err(|error| RuleError::Internal(error.to_string()))?;
-    store
-        .insert_maintenance_request(&request.request_id, apartment, &body, now, expires)
-        .await?;
-    Ok(())
 }
 
 /// What one tool call asks of the gateway.
@@ -434,7 +427,17 @@ pub(super) async fn enqueue_call(
         command: call.command.map(str::to_owned),
         output: call.output,
     };
-    enqueue(store, &request, &grant.apartment_id, now, expires).await?;
+    let body =
+        serde_json::to_string(&request).map_err(|error| RuleError::Internal(error.to_string()))?;
+    store
+        .insert_maintenance_request(
+            &request.request_id,
+            &grant.apartment_id,
+            &body,
+            now,
+            expires,
+        )
+        .await?;
     Ok(request.request_id)
 }
 
@@ -447,12 +450,17 @@ pub async fn revoke_grant(
     now: Micros,
 ) -> Result<bool, RuleError> {
     require_permission(actor)?;
-    let Some(apartment) = store
-        .revoke_maintenance_grant(grant_id, &actor.username, now)
-        .await?
-    else {
-        return Ok(false);
-    };
+    revoke(store, grant_id, &actor.username, now).await
+}
+
+/// The revocation, the request that tells the gateway and the audit row, all or
+/// nothing.
+async fn revoke(
+    store: &Store,
+    grant_id: &str,
+    revoked_by: &str,
+    now: Micros,
+) -> Result<bool, RuleError> {
     // Deliverable for as long as the grant could have been used.
     let expires = now.plus(MAX_GRANT_DURATION);
     let request = MaintenanceRequest {
@@ -465,22 +473,27 @@ pub async fn revoke_grant(
         command: None,
         output: None,
     };
-    enqueue(store, &request, &apartment, now, expires).await?;
-    audit(
-        store,
-        NewAudit {
-            person: &actor.username,
-            apartment_id: &apartment,
-            grant_id: Some(grant_id),
-            tool: "grant",
-            status: "revoked",
-            at: now,
-            command: None,
-            exit_code: None,
-        },
-    )
-    .await?;
-    Ok(true)
+    let body =
+        serde_json::to_string(&request).map_err(|error| RuleError::Internal(error.to_string()))?;
+    let revocation = Revocation {
+        grant_id,
+        revoked_by,
+        at: now,
+        request_id: &request.request_id,
+        body: &body,
+        expires_at: expires,
+    };
+    Ok(store.revoke_maintenance_grant(revocation).await?)
+}
+
+/// Removes the account's MCP tokens and revokes its running grants: what account
+/// management calls when an account is removed, reset or loses the permission.
+pub async fn end_access_of_user(store: &Store, user_id: i64, now: Micros) -> Result<(), RuleError> {
+    store.delete_maintenance_tokens(user_id).await?;
+    for grant in store.active_maintenance_grants(now, Some(user_id)).await? {
+        revoke(store, &grant.grant_id, &grant.username, now).await?;
+    }
+    Ok(())
 }
 
 /// A personal MCP token; the first value is shown once and only its hash is

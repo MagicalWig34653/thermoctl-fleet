@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
+
+`main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue
+Freigaben brauchen einen frischen Code, unter einer widerrufenen Freigabe geht nichts mehr ans Gateway, ein dort nicht
+gespeicherter Widerruf wird erneut geschickt, Widerruf und Protokollzeile entstehen in einem Schritt. Neu:
+`end_access_of_user` für die spätere Kontoverwaltung. Weiterhin nicht eingebaut: Seiten und MCP-Route. Kein Deploy.
+
 ## 2026-12-24: Rust-Portierung, Wartungszugang auf der Serverseite (Stufe 4)
 
 `rust/crates/server`: Speicherung, Regeln für Freigaben und Zugangsschlüssel, die beiden Geräte-Routen und das

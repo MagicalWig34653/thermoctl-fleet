@@ -241,10 +241,22 @@ class PythonSide:
             self.sessions[user] = (client, token.group(1) if token else "")
         return self.sessions[user]
 
-    def grant(self, user: str, **form: str) -> dict[str, Any]:
+    def _forget_used_code(self, user: str) -> None:
+        with self.storage.engine.begin() as connection:
+            connection.execute(
+                text("UPDATE ui_users SET last_totp_step = NULL WHERE id = :id"),
+                {"id": self.seed.users[user]},
+            )
+
+    def grant(self, user: str, confirmed: bool = True, **form: str) -> dict[str, Any]:
         client, csrf = self.session(user)
+        # Each grant takes a code of its own; the tests are faster than 30 s.
+        self._forget_used_code(user)
+        code = pyotp.TOTP(self.seed.totp[user]).at(datetime.now(UTC)) if confirmed else "x"
         response = client.post(
-            "/ui/maintenance/grants", data={**form, "csrf_token": csrf}, follow_redirects=False
+            "/ui/maintenance/grants",
+            data={**form, "totp_code": code, "csrf_token": csrf},
+            follow_redirects=False,
         )
         if response.status_code == 303:
             grant_id = re.search(r"erteilt=([0-9a-f]{32})", response.headers["location"])
@@ -255,7 +267,7 @@ class PythonSide:
         field = None
         for name, element in (
             ("apartment_id", "grant-apartment"), ("reason", "grant-reason"),
-            ("hours", "grant-hours"),
+            ("hours", "grant-hours"), ("totp_code", "grant-totp"),
         ):
             if re.search(rf'id="{element}"[^>]*aria-invalid="true"', page):
                 field = name
@@ -336,9 +348,9 @@ class RustSide:
         response.raise_for_status()
         return response.json()
 
-    def grant(self, user: str, **form: str) -> dict[str, Any]:
+    def grant(self, user: str, confirmed: bool = True, **form: str) -> dict[str, Any]:
         values = {"apartment_id": "", "reason": "", "hours": "", "kind": "maintenance", **form}
-        return self._do("grant", user, **values)
+        return self._do("grant", user, second_factor=confirmed, **values)
 
     def revoke(self, user: str, grant_id: str) -> int:
         return self._do("revoke", user, grant_id=grant_id)["status"]
@@ -529,6 +541,10 @@ def test_grant_form(make_sides: MakeSides) -> None:
     for form in forms():
         expected = outcome(python.grant("techniker", **form))
         assert outcome(rust.grant("techniker", **form)) == expected, form
+    stale = {"apartment_id": A, "reason": "r", "hours": "1", "kind": "maintenance"}
+    expected = outcome(python.grant("techniker", confirmed=False, **stale))
+    assert (expected["status"], expected["field"]) == (400, "totp_code")
+    assert outcome(rust.grant("techniker", confirmed=False, **stale)) == expected
     assert rust.grant("leser", apartment_id=A, reason="r", hours="1")["status"] == 403
     client, _ = python.session("leser")
     assert client.get("/ui/maintenance").status_code == 403
@@ -595,8 +611,8 @@ def test_revocation_and_tokens(make_sides: MakeSides) -> None:
 
 
 INVENTORY = {
-    "list_inventory", "update_property", "update_apartment", "remove_property",
-    "remove_apartment",
+    "list_inventory", "create_property", "create_apartment", "update_property",
+    "update_apartment", "remove_property", "remove_apartment",
 }
 
 
@@ -980,7 +996,7 @@ def test_stream_events(
         data = b""
         deadline = time.monotonic() + 3.5
         with httpx.stream(
-            "GET", f"{server.base}/v1/commands", headers=headers, timeout=2
+            "GET", f"{server.base}/v1/commands", headers=headers, timeout=5
         ) as response:
             try:
                 for chunk in response.iter_raw():

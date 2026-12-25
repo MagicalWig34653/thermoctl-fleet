@@ -23,7 +23,14 @@ pub async fn pending(
     now: Micros,
 ) -> Result<Vec<MaintenanceRequest>> {
     store
-        .pending_maintenance_requests(apartment, now, |body| serde_json::from_str(body).ok())
+        .pending_maintenance_requests(apartment, now, |body| {
+            let request: MaintenanceRequest = serde_json::from_str(body).ok()?;
+            let grant_id = match &request.grant {
+                Some(signed) => Some(signed.grant().ok()?.grant_id),
+                None => None,
+            };
+            Some((grant_id, request))
+        })
         .await
 }
 
@@ -42,9 +49,10 @@ pub async fn store_result(
     };
     let json = serde_json::to_string(&result)
         .map_err(|_| DbError::other("maintenance result does not serialize"))?;
+    let ok = result.ok;
     let request_id = result.request_id;
     store
-        .store_maintenance_result(apartment, &request_id, &json, now, || {
+        .store_maintenance_result(apartment, &request_id, &json, ok, now, || {
             if let Some(text) = shell_output {
                 outputs::keep(&request_id, text, now);
             }

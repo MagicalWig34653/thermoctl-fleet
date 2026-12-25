@@ -283,7 +283,9 @@ def test_grant_tools_shell_and_revocation(setup: Setup) -> None:
     assert setup.call("shell", command="id")["structuredContent"]["error"] == "no_grant"
     told = setup.run(2)
     assert [r["ok"] for r in told] == [True, True]
-    # A server that keeps using a revoked grant is refused on the gateway.
+    # A server that keeps using a revoked grant is refused on the gateway. The queue
+    # holds such a call back, so the taken-over server forgets the revocation too.
+    setup.sql("UPDATE maintenance_grants SET revoked_at = NULL")
     again = setup.inject(shell_grant, "shell", command="id")
     old = setup.inject(grant, "system_status")
     assert rejections(setup.run(2)) == sorted([(again, "revoked"), (old, "revoked")])

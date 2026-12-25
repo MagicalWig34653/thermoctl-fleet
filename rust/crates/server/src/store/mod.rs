@@ -17,7 +17,7 @@ pub use apartments::{Apartment, Assignment};
 pub use commands::{CommandResultOutcome, PendingCommand};
 pub use desired_state::{DesiredStateRow, OutcomeRow, RevisionRefused};
 pub use heartbeats::LatestHeartbeat;
-pub use maintenance::{AuditRow, GrantRow, NewAudit, NewGrant, TokenRow};
+pub use maintenance::{AuditRow, GrantRow, NewAudit, NewGrant, Revocation, TokenRow};
 pub use registration::{Registration, RegistrationStatus, ThrottleLimits};
 pub use rollouts::{Rollout, RolloutApartment, StartRefused};
 pub use uploads::{BackupSummary, BundleOutcome, ExcerptOutcome, PendingRestoreRow, RestoreFetch};
