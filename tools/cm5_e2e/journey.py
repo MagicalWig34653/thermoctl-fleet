@@ -55,6 +55,23 @@ REQUIRED = (
 )  # fmt: skip
 
 
+# Units that fail on this machine because it lacks the hardware, with the reason printed in
+# the report.
+VM_FAILURES = {
+    "rpi-eeprom-update.service": "no Pi EEPROM in the VM",
+    "thermoctl-usb-gadget.service": "no USB device controller in the VM",
+    "thermoctl-usb-dhcp.service": "needs the USB gadget",
+    "ssh.service": "requires the USB gadget",
+    "watchdog.service": "no hardware watchdog in the VM",
+}
+
+
+def describe_failed_units(failed: list[str]) -> tuple[bool, str]:
+    """Whether only expected units failed, and each failed one with its reason."""
+    named = ", ".join(f"{unit} ({VM_FAILURES.get(unit, 'not expected')})" for unit in failed)
+    return set(failed) <= VM_FAILURES.keys(), f"failed: {named or 'none'}"
+
+
 # Runs in the agent's container: the product's own reconcile, with the two readings a real
 # gateway does not have yet.
 SWAP = """
@@ -502,10 +519,7 @@ class Journey:
         preset = "sed -n s/^desired=//p /var/lib/thermoctl-watchdog/state.env"
         self.report.add("agent_digest", "sha256:" in sh(preset), sh(preset))
         failed = sh("systemctl --failed --plain --no-legend | awk '{print $1}'").split()
-        # No USB device controller, no hardware watchdog and no Pi EEPROM on this machine.
-        expected = {"thermoctl-usb-gadget.service", "thermoctl-usb-dhcp.service", "ssh.service",
-                    "watchdog.service", "rpi-eeprom-update.service"}  # fmt: skip
-        self.report.add("units", set(failed) <= expected, f"failed: {' '.join(failed) or 'none'}")
+        self.report.add("units", *describe_failed_units(failed))
         keys = sh("ls /etc/ssh/ssh_host_*_key; ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
         first = sh("systemctl show regenerate_ssh_host_keys -p ActiveState,ConditionResult")
         self.report.add("host_keys", keys.count("ssh_host_") >= 2 and "SHA256:" in keys,
