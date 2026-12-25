@@ -16,6 +16,7 @@ import re
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,8 @@ ROLES = {
     "Verwaltung": set(Permission),
 }
 PAGES = ("/ui/", "/ui/apartments", "/ui/inventory", "/ui/users", "/ui/settings", "/ui/rollouts")
+APARTMENT = "/ui/apartments/parkallee3-w02"
+COMMANDS = APARTMENT + "?ansicht=wartung"
 FORMS = ("/ui/login", "/ui/logout", "/ui/account", "/ui/users", "/ui/invite")
 
 
@@ -110,6 +113,8 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             url = harness.database_url(root / "fleet.db")
             database = ui.Database(url)
             roles = {name: database.role(name, granted) for name, granted in ROLES.items()}
+            # The last account that manages users cannot be removed.
+            database.account("standing", roles["Verwaltung"])
             env = {
                 "FLEET_WEBAUTHN_RP_ID": "localhost",
                 "FLEET_WEBAUTHN_ORIGIN": front.base,
@@ -163,13 +168,14 @@ def rights(page: Page, base: str, account: ui.Account) -> dict[str, Any]:
     links and buttons."""
 
     seen: dict[str, Any] = {}
-    for path in (*PAGES, "/ui/apartments/parkallee3-w02"):
+    for path in (*PAGES, APARTMENT, COMMANDS):
         response = page.goto(base + path)
         assert response is not None
         controls = page.locator("a:visible, button:visible").all_inner_texts()
         names = [" ".join(text.split()).replace(account.username, "<name>") for text in controls]
         # "vor 2 Minuten" may move on between two visits.
         seen[path] = (response.status, [re.sub(r"\d+", "0", name) for name in names])
+    seen["commands"] = page.locator("a[href*='/commands/'][href$='/confirm']").count()
     return seen
 
 
@@ -193,11 +199,11 @@ def test_every_way_to_log_in_gives_the_rights_of_the_role(world: World, role: st
         page.goto(base + "/ui/login")
         page.get_by_role("button", name="Mit Passkey anmelden").click()
         expect(page).to_have_url(re.compile(r"/ui/$"))
-        if pictures:
+        seen[kind, "passkey"] = rights(page, base, account)
+        if pictures:  # the last page: the apartment with its commands
             Path(pictures).mkdir(parents=True, exist_ok=True)
             page.evaluate("document.fonts.ready")
-            page.screenshot(path=Path(pictures) / f"{kind}-{role}.png")
-        seen[kind, "passkey"] = rights(page, base, account)
+            page.screenshot(path=Path(pictures) / f"{kind}-{role}.png", full_page=True)
 
         # The server under test, and no other, answered the forms.
         assert ("/ui/login", 303) in world.front.answered
@@ -210,10 +216,14 @@ def test_every_way_to_log_in_gives_the_rights_of_the_role(world: World, role: st
         menu.get_by_role("button", name="Abmelden").click()
         expect(page).to_have_url(re.compile(r"/ui/login$"))
         context.close()
+        # The next one finds the same list of users.
+        removed = world.database.storage.remove_ui_user(account.id, datetime.now(UTC))
+        assert removed.name == "OK"
 
     expected = seen["python", "password"]
     for way, found in seen.items():
         assert found == expected, way
+    assert bool(expected.pop("commands")) == (Permission.COMMANDS_SEND in ROLES[role])
     allowed = {path for path, (status, _) in expected.items() if status == 200}
     assert ("/ui/users" in allowed) == (Permission.USERS_MANAGE in ROLES[role])
     assert ("/ui/settings" in allowed) == (Permission.SETTINGS_MANAGE in ROLES[role])

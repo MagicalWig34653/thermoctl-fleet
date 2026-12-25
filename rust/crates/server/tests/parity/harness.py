@@ -87,11 +87,17 @@ def clone(source: Path, target: Path) -> str:
         handle.dispose()
     if server_database.backend() == "postgresql":
         # A template copy keeps the sequences; it needs both databases idle.
-        for handle in server_database._engines.get(name or "", []):
-            handle.dispose()
+        # Not every engine is known here, so the server ends the connections.
         copy = make_url(target_url).database
         admin = server_database._admin()
         with admin.connect() as connection:
+            connection.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "
+                    "WHERE datname = :name"
+                ),
+                {"name": name},
+            )
             connection.execute(text(f'DROP DATABASE "{copy}" WITH (FORCE)'))
             connection.execute(text(f'CREATE DATABASE "{copy}" TEMPLATE "{name}"'))
     return target_url
