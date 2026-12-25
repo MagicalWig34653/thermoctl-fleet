@@ -16,8 +16,15 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 
 
-def _shot(page: Page, name: str) -> None:
+def _output() -> str | None:
     output = os.environ.get("FLEET_ROLE_SCREENSHOTS")
+    if output:
+        Path(output).mkdir(parents=True, exist_ok=True)
+    return output
+
+
+def _shot(page: Page, name: str) -> None:
+    output = _output()
     if output:
         page.locator("section[aria-labelledby=roles-heading]").screenshot(
             path=str(Path(output) / f"{name}.png")
@@ -25,7 +32,7 @@ def _shot(page: Page, name: str) -> None:
 
 
 def _page_shot(page: Page, name: str) -> None:
-    output = os.environ.get("FLEET_ROLE_SCREENSHOTS")
+    output = _output()
     if output:
         page.screenshot(path=str(Path(output) / f"{name}.png"))
 
