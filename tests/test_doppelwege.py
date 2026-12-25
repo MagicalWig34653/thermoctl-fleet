@@ -81,3 +81,33 @@ def test_alarm_snooze_is_gone_and_only_the_column_remains() -> None:
     assert not hasattr(Storage, "set_alarm_snoozed_until")
     assert not hasattr(fleet.alarms, "_is_snoozed")
     assert "snoozed_until" in AlarmRecord.__table__.columns
+
+
+def _definitions(folder: str, pattern: str) -> list[str]:
+    found = []
+    for path in sorted((ROOT / folder).rglob("*.py")):
+        names = re.findall(rf"^\s*def ({pattern})\(", path.read_text(), flags=re.MULTILINE)
+        found += [f"{path.relative_to(ROOT)}:{name}" for name in names]
+    return found
+
+
+def test_fleet_hashes_a_token_in_exactly_one_place() -> None:
+    """Card 919330BE: the maintenance token is login code like the agent token."""
+
+    assert _definitions("fleet", r"hash_token|_hash") == ["fleet/storage.py:hash_token"]
+    source = (ROOT / "fleet" / "maintenance.py").read_text()
+    assert "hashlib" not in source
+    assert source.count("hash_token(raw)") == 2
+
+
+def test_sim_helpers_exist_once() -> None:
+    """Card 919330BE: private state file, compose runner and UTC conversion."""
+
+    assert _definitions("tools/sim", r"_?as_utc|_utc") == ["tools/sim/clock.py:as_utc"]
+    assert _definitions("tools/sim", r"_?write_private_text") == [
+        "tools/sim/env/host.py:write_private_text"
+    ]
+    assert _definitions("tools/sim", r"_?run_checked") == ["tools/sim/env/host.py:run_checked"]
+    for module in ("tenant", "up_fleet"):
+        source = (ROOT / "tools" / "sim" / "env" / f"{module}.py").read_text()
+        assert not re.search(r"^def (_write_private|_run)\(", source, flags=re.MULTILINE), module
