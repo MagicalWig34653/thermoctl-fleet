@@ -13,6 +13,14 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
   in Produktion an und wurde deshalb nicht gebaut.
 
+## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
+
+- Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
+  Namen und Zustand kommen aus der Datenbank (`build_success_line`). Wortlaut wie bei den Nachbarzeilen, ohne
+  Anführungszeichen um die Wohnung („Wohnung 06 (Haus) angelegt.“), damit „Wohnung“ nicht doppelt steht.
+  „Wohnung anlegen“ leitet auf `#top` weiter.
+- Grund: Der Browser behält sonst `#apartment-create` aus dem Formular und springt unter die Meldung.
+
 ## 2026-12-24: Karten am Handy tragen überall Beschriftungen (Karten 34C6CC09, 694BFB0E)
 - Entscheidung: Listen nutzen am Handy `labeled-cards`; `short-values` lässt die Tabelle am Rechner ohne Umbruch. Im
   Rollout ist auch der erste Wert („Position“) beschriftet.

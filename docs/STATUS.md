@@ -11,6 +11,12 @@ Testadapter wartet jetzt auf das Ende der Start-Jobs. Mit künstlicher Verzöger
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
 Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noch nicht auf dem Board.
 
+## 2026-12-24: Nach dem Anlegen steht eine Erfolgszeile (Karte 71A88215)
+
+Liegenschaft, Wohnung und Gerät anlegen sowie „Gerätezustand ändern“ melden auf der Folgeseite Erfolg, wie das Ändern.
+Tests `tests/test_ui_create_success.py`, `tests/test_ui_apartment_create_browser.py` (Desktop und 390 px). Offen:
+„Gerät vorbereiten“ und die Wege außerhalb der Einrichtung wurden nicht geprüft. Kein Deploy.
+
 ## 2026-12-24: Am Handy jede Liste mit gleichen, beschrifteten Karten (Karten 34C6CC09, 694BFB0E)
 
 „Benutzer und Rollen“ nutzt das Muster `labeled-cards`; die letzte Karte bei „Externe Instanzen“, deren Backups und im

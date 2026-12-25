@@ -194,5 +194,6 @@ def test_create_apartment_explains_wrong_input_and_keeps_the_form(
         page.locator("details.inventory-property", has_text="Lindenhof").locator(
             "summary"
         ).click()
-        expect(page.get_by_text("Dachgeschoss links")).to_be_visible()
+        expect(page.locator(".notice.success")).to_contain_text("angelegt.")
+        expect(page.get_by_role("link", name="Dachgeschoss links")).to_be_visible()
         browser.close()
