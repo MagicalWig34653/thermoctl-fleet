@@ -45,6 +45,7 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Entscheidung: `fleet.upload_streaming.receive_upload` prüft Hash-Form, Größe, „leer“, Prüfsumme und Inhalt für alle
   drei Upload-Wege. Ohne Angabe gilt die age-Prüfung; JSON nur mit `expects_json` (Gerätekonfiguration). Die Meldungen
   bleiben je Weg wie bisher und kommen als Parameter. Die Folgeschritte (Eintrag speichern, 404/409) bleiben beim Weg.
+  `CONTENT_HASH_PATTERN` steht jetzt dort statt in `external_api` (ersetzt den Ort aus Karte 6C38545E).
 - Grund: Drei Kopien der Prüfung aus Sicherheitsgrundsatz 4 konnten auseinanderlaufen. Die strenge Prüfung ist die
   Vorgabe, damit ein neuer Weg sie nicht vergessen kann.
 
