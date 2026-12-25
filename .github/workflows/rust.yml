@@ -83,9 +83,10 @@ jobs:
       - run: pip install -e ".[dev,fleet,agent]"
       # The SQLite schema the Rust tests use is what the migrations make today.
       - run: python rust/crates/server/tools/schema.py --check
+      - run: python rust/crates/server/tools/maintenance_tools.py --check
       - run: rustup toolchain install
         working-directory: rust
-      - run: cargo build --locked -p fleet-server
+      - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
       - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
@@ -137,7 +138,7 @@ jobs:
         working-directory: rust
       - run: cargo test --locked -p fleet-server
         working-directory: rust
-      - run: cargo build --locked -p fleet-server
+      - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
       - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
@@ -169,7 +170,7 @@ jobs:
         working-directory: rust
       - run: cargo test --locked -p fleet-server
         working-directory: rust
-      - run: cargo build --locked -p fleet-server
+      - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
       - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
