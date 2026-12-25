@@ -6,6 +6,17 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: Rust-Fleet-Server: Ed25519-Passkeys im eigenen Modul (Karte 60C922E6)
+
+- Entscheidung: `rust/crates/server/src/auth/passkey_ed25519.rs` prüft Passkeys mit Ed25519-Schlüssel; alle anderen
+  Schlüsselarten prüft weiter `webauthn-rs-core`. Das Modul rechnet nichts selbst: Die Signatur prüft
+  `ed25519-dalek`, die Daten des Geräts liest `webauthn-rs-core`. Zertifikate zum Schlüssel nimmt es nicht an.
+- Grund: Der Python-Server bietet Ed25519 an und hat solche Passkeys gespeichert, `webauthn-rs-core` 0.6.3 kennt die
+  Schlüsselart nicht. Ohne das Modul müssten Betroffene ihren Passkey neu anlegen.
+- Strenger als Python: Eine Passkey-Antwort aus einem fremden Rahmen (`crossOrigin`) zählt nicht; RSA-Schlüssel nur
+  mit 2048 Bit (Vorgabe der Bibliothek).
+- Kann `webauthn-rs-core` später Ed25519, entfällt das Modul.
+
 ## 2026-12-23: Rust-Portierung: Verzeichnisschnitt und gemeinsame Typen (Karte D17F92A0)
 
 - Entscheidung: Die Rust-Portierung liegt unter `rust/` als ein Cargo-Workspace mit je einem Besitzer pro Ordner.

@@ -206,7 +206,8 @@ def test_every_way_to_log_in_gives_the_rights_of_the_role(world: World, role: st
 
         page.goto(base + "/ui/account")
         page.get_by_role("button", name="Kontomenü öffnen").click()
-        page.get_by_role("button", name="Abmelden").click()
+        menu = page.get_by_role("navigation", name="Kontomenü")
+        menu.get_by_role("button", name="Abmelden").click()
         expect(page).to_have_url(re.compile(r"/ui/login$"))
         context.close()
 

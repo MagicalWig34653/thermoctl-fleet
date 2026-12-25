@@ -87,8 +87,8 @@ def clone(source: Path, target: Path) -> str:
         handle.dispose()
     if server_database.backend() == "postgresql":
         # A template copy keeps the sequences; it needs both databases idle.
-        source_engine = engine(database_url(source))
-        source_engine.dispose()
+        for handle in server_database._engines.get(name or "", []):
+            handle.dispose()
         copy = make_url(target_url).database
         admin = server_database._admin()
         with admin.connect() as connection:

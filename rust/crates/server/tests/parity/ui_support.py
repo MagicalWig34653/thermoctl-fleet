@@ -184,6 +184,22 @@ class Database:
         finally:
             engine.dispose()
 
+    def remove_despite_references(self, sql: str, **values: Any) -> None:
+        """A row other rows still name; SQLite allows it here anyway."""
+
+        off = {
+            "mysql": "SET FOREIGN_KEY_CHECKS = 0",
+            "postgresql": "SET session_replication_role = replica",
+        }.get(harness.server_database.backend())
+        engine = harness.engine(self.url)
+        try:
+            with engine.begin() as connection:
+                if off is not None:
+                    connection.execute(text(off))
+                connection.execute(text(sql), values)
+        finally:
+            engine.dispose()
+
     def scalar(self, sql: str, **values: Any) -> Any:
         engine = harness.engine(self.url)
         try:

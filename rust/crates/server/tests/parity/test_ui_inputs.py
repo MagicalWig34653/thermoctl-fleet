@@ -107,11 +107,28 @@ def test_both_call_the_same_characters_printable(world) -> None:
     assert not found, f"{len(found)} differ, first: {found[:10]!r}"
 
 
+def name_chunks(characters: list[str]) -> list[str]:
+    """User names that together hold all characters. MariaDB and PostgreSQL
+    keep 255 characters of the folded name, SQLite any number."""
+
+    longest = 1500 if harness.server_database.backend() == "sqlite" else 250
+    chunks, chunk, length = [], "u", 1
+    for char in characters:
+        folded = len(unicodedata.normalize("NFKC", char).casefold())
+        if length + folded > longest:
+            chunks.append(chunk)
+            chunk, length = "u", 1
+        chunk += char
+        length += folded
+    return [*chunks, chunk]
+
+
 def test_both_fold_user_names_alike(world) -> None:
     characters = assigned()
-    chunks = [
-        "u" + "".join(characters[i:i + 1500]) for i in range(0, len(characters), 1500)
-    ]
+    if harness.server_database.backend() != "sqlite":
+        # The private-use characters fold to themselves; SQLite covers them.
+        characters = [c for c in characters if unicodedata.category(c) != "Co"]
+    chunks = name_chunks(characters)
     stored: dict[str, list[tuple[int, str | None]]] = {}
     for kind, (_, database, browser, _, role) in world.items():
         stored[kind] = []

@@ -180,7 +180,7 @@ def test_a_role_that_is_gone_grants_nothing(refused) -> None:
         browser = side.browser(side.account(name, role))
         # Keeps the number taken, so that no later role inherits the rows.
         side.db.role(f"{name}-keeper", set())
-        side.db.execute("DELETE FROM ui_roles WHERE id = :i", i=role)
+        side.db.remove_despite_references("DELETE FROM ui_roles WHERE id = :i", i=role)
         return browser.act("/ui/users/1/lock")
 
     refused(scenario, 403)
