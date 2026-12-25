@@ -53,6 +53,21 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
 
+  # Known advisories and the list of licences.
+  # Ignored: `age`, `rusqlite` and `sqlx` have no release with the newer versions; remove
+  # both before the Rust programs are shipped.
+  dependencies:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: python3 rust/licences.py --check
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit --file rust/Cargo.lock --ignore RUSTSEC-2026-0620 --ignore RUSTSEC-2026-0459
+
   # The fleet server against the Python server on the same database: HTTP
   # requests, background jobs, and the Python agent moving between the two.
   server-parity:

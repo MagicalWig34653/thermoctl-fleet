@@ -631,3 +631,43 @@ def test_advance_all_rollouts_one_failure_does_not_stop_others(
 
     apartments_b = storage.rollout_apartments(rollout_b.id)
     assert apartments_b[0].status == "in_progress"
+
+
+def _twice_at_once(storage: Storage, monkeypatch: pytest.MonkeyPatch, method: str) -> None:
+    """Lets a second Fleet server do the same step just before this one's write."""
+
+    real = getattr(storage, method)
+
+    def raced(*args: object, **kwargs: object) -> object:
+        monkeypatch.setattr(storage, method, real)
+        advance_rollout(storage, str(args[0]), T0)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(storage, method, raced)
+
+
+def test_two_servers_starting_the_same_step_do_not_stop_the_rollout(
+    storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _make_apartment(storage, "solo", pilot_mode=False)
+    rollout = _create_rollout(storage, ["solo"])
+    before = _current_revision(storage, "solo")
+    _twice_at_once(storage, monkeypatch, "start_rollout_apartment_with_new_desired_state")
+    advance_rollout(storage, rollout.id, T0)
+    current = storage.get_rollout(rollout.id)
+    assert current is not None and current.state == "running"
+    assert [a.status for a in storage.rollout_apartments(rollout.id)] == ["in_progress"]
+    assert _current_revision(storage, "solo") == before + 1
+
+
+def test_a_late_failure_does_not_undo_a_finished_apartment(storage: Storage) -> None:
+    for apartment in ("first", "second"):
+        _make_apartment(storage, apartment, pilot_mode=False)
+    rollout = _create_rollout(storage, ["first", "second"])
+    advance_rollout(storage, rollout.id, T0)
+    (first,) = [a for a in storage.rollout_apartments(rollout.id) if a.status == "in_progress"]
+    storage.mark_rollout_apartment_converged(rollout.id, first.apartment_id, now=T0)
+    storage.mark_rollout_apartment_timed_out(rollout.id, first.apartment_id, now=T0)
+    storage.mark_rollout_apartment_failed(rollout.id, first.apartment_id, reason="x", now=T0)
+    current = storage.get_rollout(rollout.id)
+    assert current is not None and current.state == "running"

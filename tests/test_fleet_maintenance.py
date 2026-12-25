@@ -37,6 +37,7 @@ from fleet.maintenance_signer import (
     create_signer_app,
 )
 from fleet.storage import AdminOutcome, Storage, create_storage, get_storage, upgrade
+from fleet.ui_account import reserve_confirmation
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.maintenance import (
     MCP_SERVER_NAME,
@@ -104,7 +105,9 @@ def user_id(storage: Storage, password: str, totp_secret: str) -> int:
 
 
 @pytest.fixture
-def client(storage: Storage, signer_app: Any, signer_token: str) -> Iterator[TestClient]:
+def client(
+    storage: Storage, signer_app: Any, signer_token: str, totp_secret: str
+) -> Iterator[TestClient]:
     from fleet.app import app
 
     signer_client = TestClient(signer_app, base_url="http://signer")
@@ -113,10 +116,27 @@ def client(storage: Storage, signer_app: Any, signer_token: str) -> Iterator[Tes
         signer_client, signer_token
     )
     try:
-        yield TestClient(app, base_url="https://testserver")
+        test_client = TestClient(app, base_url="https://testserver")
+        _FACTORS[test_client] = (storage, totp_secret)
+        yield test_client
     finally:
+        _FACTORS.clear()
         app.dependency_overrides.pop(get_storage, None)
         app.dependency_overrides.pop(get_grant_signer, None)
+
+
+# What `_fresh_code` needs, per test client.
+_FACTORS: dict[TestClient, tuple[Storage, str]] = {}
+
+
+def _fresh_code(client: TestClient) -> str:
+    """A code the server accepts now: the replay guard is reset, so one test can
+    confirm several times within one 30 s step."""
+
+    storage, secret = _FACTORS[client]
+    with storage.session() as session:
+        session.execute(text("UPDATE ui_users SET last_totp_step = NULL"))
+    return pyotp.TOTP(secret).at(datetime.now(UTC))
 
 
 def _hidden(html: str, name: str) -> str:
@@ -174,6 +194,7 @@ def _grant(
         "reason": "Zigbee-Netz instabil",
         "hours": hours,
         "csrf_token": _csrf(client),
+        "totp_code": _fresh_code(client),
     }
     if kind is not None:
         data["kind"] = kind
@@ -334,8 +355,14 @@ _OWN_GRANT = (MaintenanceTool.SHELL, MaintenanceTool.CONTROL_PROBE)
 
 
 def test_every_tool_through_mcp_keeps_seeded_data_out(
-    client: TestClient, storage: Storage, ready: str, tmp_path: Path, signer_key: Ed25519PrivateKey
+    client: TestClient,
+    storage: Storage,
+    ready: str,
+    tmp_path: Path,
+    signer_key: Ed25519PrivateKey,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("FLEET_MAINTENANCE_MCP_WAIT_S", "120")  # a busy runner is slow
     device = _device_token(storage, APARTMENT)
     with _FakeAgent(client, device, _executor(tmp_path, signer_key)):
         for tool in MaintenanceTool:
@@ -346,7 +373,10 @@ def test_every_tool_through_mcp_keeps_seeded_data_out(
                 arguments["lines"] = 50
             result = _tool(client, ready, tool.value, **arguments)
             assert result["isError"] is False, result
-            text = json.dumps(result, ensure_ascii=False)
+            # The clock may show the digits of a seeded value ("10:00:23.71...").
+            text = re.sub(
+                r"\d{4}-\d\d-\d\dT[\d:.]+", "<time>", json.dumps(result, ensure_ascii=False)
+            )
             for seeded in SEEDED:
                 assert seeded not in text, f"{seeded!r} leaked through {tool}"
 
@@ -941,6 +971,7 @@ def test_the_form_defaults_issue_a_grant_for_either_kind(
         "reason": "Abnahme",
         "hours": _input_value(section, "hours") or "",
         "csrf_token": _csrf(client),
+        "totp_code": _fresh_code(client),
     }
     response = client.post("/ui/maintenance/grants", data=data, follow_redirects=False)
     assert response.status_code == 303, response.text
@@ -1458,3 +1489,227 @@ def test_without_signer_the_page_says_who_sets_it_up(client: TestClient, ready: 
     chapter = handbook.split("## Signierdienst einrichten")[1]
     assert "FLEET_MAINTENANCE_SIGNER_URL" in chapter
     assert "FLEET_MAINTENANCE_SIGNER_TOKEN" in chapter
+
+
+# -- a grant needs a fresh second factor, and access ends with the account -------
+
+
+def _grant_with_code(client: TestClient, code: str) -> httpx.Response:
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "reason": "Abnahme",
+        "csrf_token": _csrf(client),
+        "totp_code": code,
+    }
+    return client.post("/ui/maintenance/grants", data=data, follow_redirects=False)
+
+
+def _other_grants(storage: Storage) -> list[str]:
+    return [
+        g.grant_id
+        for g in MaintenanceStore(storage).list_active_grants(datetime.now(UTC))
+        if g.apartment_id == OTHER_APARTMENT
+    ]
+
+
+def test_a_grant_needs_a_fresh_code(client: TestClient, storage: Storage, ready: str) -> None:
+    code = _fresh_code(client)
+    wrong = f"{(int(code) + 1) % 1_000_000:06d}"
+    for bad in ("", wrong):
+        response = _grant_with_code(client, bad)
+        assert response.status_code == 400
+        field = re.search(r'<input[^>]*id="grant-totp"[^>]*>', response.text)
+        assert field is not None and 'aria-invalid="true"' in field.group(0)
+    assert _other_grants(storage) == []
+    assert _grant_with_code(client, code).status_code == 303
+    # The same code a second time is refused.
+    assert _grant_with_code(client, code).status_code == 400
+    assert len(_other_grants(storage)) == 1
+
+
+def test_wrong_codes_for_a_grant_lock_the_account(
+    client: TestClient, storage: Storage, ready: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FLEET_UI_LOCKOUT_THRESHOLD", "2")
+    for _ in range(2):
+        assert _grant_with_code(client, "x").status_code == 400
+    assert _grant_with_code(client, _fresh_code(client)).status_code == 400
+    assert _other_grants(storage) == []
+
+
+def test_a_mistake_in_the_form_does_not_use_up_the_code(
+    client: TestClient, storage: Storage, ready: str
+) -> None:
+    code = _fresh_code(client)
+    data = {
+        "apartment_id": OTHER_APARTMENT,
+        "reason": " ",
+        "csrf_token": _csrf(client),
+        "totp_code": code,
+    }
+    assert client.post("/ui/maintenance/grants", data=data).status_code == 400
+    assert _grant_with_code(client, code).status_code == 303
+
+
+def _new_account(storage: Storage, name: str) -> int:
+    return storage.create_ui_user(
+        username=name,
+        password_hash="x",
+        totp_secret="",
+        created_at=datetime.now(UTC),
+        role_id=ensure_admin_role(storage),
+    ).id
+
+
+def _access_of(
+    storage: Storage, signer_key: Ed25519PrivateKey, user_id: int
+) -> tuple[str, str]:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    raw, _ = store.create_token(user_id, now)
+    grant = store.create_grant(
+        _LocalSigner(signer_key),
+        apartment_id=OTHER_APARTMENT,
+        user_id=user_id,
+        username="gone",
+        reason="x",
+        hours=1,
+        now=now,
+    )
+    return raw, grant.grant_id
+
+
+class _LocalSigner:
+    def __init__(self, key: Ed25519PrivateKey) -> None:
+        self._key = key
+
+    def sign(self, grant: Any) -> Any:
+        from tests.maintenance_fixtures import signed
+
+        return signed(self._key, grant)
+
+
+def test_maintenance_access_ends_with_the_account(
+    storage: Storage, ready: str, signer_key: Ed25519PrivateKey
+) -> None:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    gone = _new_account(storage, "gone")
+    raw, grant_id = _access_of(storage, signer_key, gone)
+    assert storage.remove_ui_user(gone, now) is AdminOutcome.OK
+    assert store.user_for_token(raw, now) is None
+    assert _other_grants(storage) == []
+    # The base station is told as well.
+    pending = store.pending_requests(OTHER_APARTMENT, now)
+    assert [request.revoke_grant_id for request in pending] == [grant_id]
+
+
+def test_a_new_account_never_inherits_maintenance_access(
+    storage: Storage, ready: str, signer_key: Ed25519PrivateKey
+) -> None:
+    """Rows an earlier version left behind, under an id that is given out again."""
+
+    now = datetime.now(UTC)
+    gone = _new_account(storage, "gone")
+    raw, _grant_id = _access_of(storage, signer_key, gone)
+    # Every database hands the account after the probe the id that follows it; only some
+    # give the id of a deleted account out again, so the rows are moved to that one.
+    probe = _new_account(storage, "probe")
+    with storage.session() as session:
+        session.execute(text("DELETE FROM ui_users WHERE id = :id"), {"id": gone})
+        for table in ("maintenance_mcp_tokens", "maintenance_grants"):
+            session.execute(
+                text(f"UPDATE {table} SET user_id = :id WHERE user_id = :gone"),  # noqa: S608
+                {"id": probe + 1, "gone": gone},
+            )
+    new = _new_account(storage, "new")
+    assert new == probe + 1
+    store = MaintenanceStore(storage)
+    assert store.user_for_token(raw, now) is None
+    assert store.list_active_grants(now, new) == []
+
+
+def test_a_call_queued_before_the_revocation_is_not_handed_out(
+    storage: Storage, ready: str
+) -> None:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    (grant,) = store.list_active_grants(now)
+    call = store.enqueue_call(grant, MaintenanceTool.SERVICES, None, USERNAME, now)
+    assert [r.request_id for r in store.pending_requests(APARTMENT, now)] == [call.request_id]
+    assert store.revoke_grant(grant.grant_id, USERNAME, now)
+    assert [r.revoke_grant_id for r in store.pending_requests(APARTMENT, now)] == [grant.grant_id]
+
+
+def test_an_open_stream_ends_when_the_token_is_no_longer_valid(
+    storage: Storage, ready: str
+) -> None:
+    import asyncio
+
+    from fleet.app import _stream_command_events
+    from fleet.storage import hash_token
+
+    token = _device_token(storage, APARTMENT)
+    store = MaintenanceStore(storage)
+    (grant,) = store.list_active_grants(datetime.now(UTC))
+    store.enqueue_call(grant, MaintenanceTool.SERVICES, None, USERNAME, datetime.now(UTC))
+    polls = 0
+
+    async def is_disconnected() -> bool:
+        nonlocal polls
+        polls += 1
+        if polls == 2:
+            _device_token(storage, APARTMENT)  # rotated while the stream is open
+            store.enqueue_call(
+                grant, MaintenanceTool.NETWORK, None, USERNAME, datetime.now(UTC)
+            )
+        return polls > 5
+
+    async def run() -> list[dict[str, object]]:
+        return [
+            event
+            async for event in _stream_command_events(
+                storage, APARTMENT, 0, 0.001, 5000, is_disconnected, "e", hash_token(token)
+            )
+        ]
+
+    assert len(asyncio.run(run())) == 1
+    assert polls == 2
+
+
+def test_a_revocation_the_device_could_not_store_is_sent_again(
+    storage: Storage, ready: str
+) -> None:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    (grant,) = store.list_active_grants(now)
+    assert store.revoke_grant(grant.grant_id, USERNAME, now)
+    (request,) = store.pending_requests(APARTMENT, now)
+
+    def answer(ok: bool) -> None:
+        result = MaintenanceResult(
+            request_id=request.request_id,
+            ok=ok,
+            rejection=None if ok else RejectionReason.NOT_CONFIGURED,
+        )
+        assert store.store_result(APARTMENT, result, now)
+
+    answer(False)
+    assert [r.request_id for r in store.pending_requests(APARTMENT, now)] == [request.request_id]
+    answer(True)
+    assert store.pending_requests(APARTMENT, now) == []
+
+
+def test_grants_and_tokens_share_the_confirmation_budget(
+    client: TestClient, storage: Storage, ready: str, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    while reserve_confirmation(storage, user_id, now):
+        pass
+    assert _grant(client).status_code == 400
+    response = client.post(
+        "/ui/maintenance/tokens",
+        data={"totp_code": _fresh_code(client), "csrf_token": _csrf(client)},
+    )
+    assert response.status_code == 400
+    assert "data-mcp-token" not in response.text

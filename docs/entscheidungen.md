@@ -6,6 +6,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: Gateway ohne sichere Cookies (thermoctl-Karte 2E6BF633)
+
+- Entscheidung: `THERMOCTL_SECURE_COOKIES` bleibt im Gateway-Abbild aus; Begründung in `image/common/agent-compose.yml`,
+  im README daneben, in `EINRICHTUNG.md` und Schritt 10 der Aufbau-Anleitung. `tests/test_gateway_cookies.py` hält fest,
+  dass der Port nur an `127.0.0.1` hängt.
+- Grund: Die Seite ist nur über den SSH-Tunnel erreichbar. Mit `Secure` nähme WebKit das Cookie über
+  `http://127.0.0.1` nicht an; TLS auf Loopback brächte eine Browserwarnung ohne Schutzgewinn. Die Warnung von
+  thermoctl bleibt: thermoctl kann die Freigabe nur an Loopback nicht erkennen, und der Agent kennt ihren Wortlaut.
+
 ## 2026-12-25: HIG-Prüfung als Bericht, ohne Änderung am Programm (Karte 39DB8261)
 
 Bericht `docs/pflege/hig-39db8261.md`. Aufnahmen in GitHub Actions auf einem Wegwerf-Zweig, weil der Mac ausgelastet
@@ -1134,3 +1143,11 @@ als Aufgabe zählt, was nicht in der Liste steht.
   Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
 - Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
   hätte eine manipulierbare Vorlage für neue Container geschaffen.
+
+## 2026-12-24: Wartungsfreigabe mit frischem zweitem Faktor (Karte E94D908D)
+- Entscheidung (Lino): Wer eine Wartungsfreigabe erteilt, gibt dabei einen frischen Code aus der Authenticator-App ein.
+  Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust.
+- Entscheidung: Ohne Healthcheck gilt ein Dienst nach 60 s Laufzeit als stabil.
+- Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
+- Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
+  noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.

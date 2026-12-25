@@ -221,7 +221,11 @@ pub fn run(settings: &Settings) -> Result<(), RunError> {
                 reauth_backoff::record_failure(&backoff_path, Timestamp::now())?;
                 return Err(RunError::Rotation(error));
             }
-            Err(RotationError::Failed(error)) => return Err(failed(error)),
+            // Every failure waits before the next try, a lost connection too.
+            Err(RotationError::Failed(error)) => {
+                reauth_backoff::record_failure(&backoff_path, Timestamp::now())?;
+                return Err(failed(error));
+            }
         }
         reauth_backoff::record_success(&backoff_path)?;
         client.set_bearer(Some(&token));
@@ -280,7 +284,15 @@ fn maintenance_executor(
     config: &AgentRegistrationFile,
     token: &str,
 ) -> Result<Option<Executor>, RunError> {
-    let Some(apartment) = apartment_id(settings, token) else {
+    let named = settings.apartment_id.clone().filter(|id| !id.is_empty());
+    let apartment = named.or_else(|| {
+        registration::pinned_apartment_id(&settings.data_dir, token).unwrap_or_else(|error| {
+            warning!("Apartment id not readable: {error}");
+            None
+        })
+    });
+    let Some(apartment) = apartment else {
+        warning!("Maintenance access is off: the token does not name this device's apartment.");
         return Ok(None);
     };
     let address = http::parse_fleet_address(&config.fleet_address).map_err(failed)?;
@@ -372,6 +384,7 @@ fn session(
         thermoctl_db_path: settings.thermoctl_db_path.clone(),
         zigbee2mqtt_dir: settings.zigbee2mqtt_dir.clone(),
         recipients_file: settings.backup_recipients_file.clone(),
+        watchdog_state_path: Some(settings.watchdog_state_path.clone()),
     });
     let context = Context {
         watchdog_state_path: settings.watchdog_state_path.clone(),

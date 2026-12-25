@@ -66,7 +66,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from agent.age_identity import load_or_create_identity, recipient_for
 from agent.endpoints import FleetConnection
-from agent.safe_io import fsync_directory, write_bytes_safe
+from agent.safe_io import fsync_directory, read_bytes_safe, write_bytes_safe
 from agent.transport import build_client
 from protocol.registration import (
     AgentRegistrationFile,
@@ -99,6 +99,7 @@ DEFAULT_DATA_DIR = Path("/var/lib/thermoctl-agent")
 
 _PRIVATE_KEY_FILENAME = "device_private_key.pem"  # noqa: S105 -- a filename, not a secret
 _TOKEN_FILENAME = "agent_token"  # noqa: S105 -- a filename, not a secret
+_APARTMENT_ID_FILENAME = "apartment_id"
 _STATUS_FILENAME = "registration_status"
 _PENDING_FILENAME = "registration_pending"
 
@@ -337,6 +338,28 @@ def apartment_id_from_token(token: str) -> str | None:
     return apartment or None
 
 
+def pin_apartment_id(data_dir: Path, token: str) -> None:
+    """Keeps the apartment this device was registered for in its own file."""
+
+    apartment = apartment_id_from_token(token)
+    if apartment is not None:
+        write_bytes_safe(data_dir / _APARTMENT_ID_FILENAME, apartment.encode("utf-8"))
+
+
+def pinned_apartment_id(data_dir: Path, token: str) -> str | None:
+    """The apartment this device was registered for, or `None` if `token` names a
+    different one: only a new registration on the device changes the apartment. A
+    device registered before this file existed keeps what its token names now.
+    Raises `OSError` if the file is unsafe or cannot be read or written."""
+
+    named = apartment_id_from_token(token)
+    raw = read_bytes_safe(data_dir / _APARTMENT_ID_FILENAME, 1024)
+    if raw is None:
+        pin_apartment_id(data_dir, token)
+        return named
+    return named if named is not None and raw == named.encode("utf-8") else None
+
+
 def _store_token(data_dir: Path, token: str) -> None:
     _write_private_file(token_path(data_dir), token.encode("utf-8"))
 
@@ -469,6 +492,7 @@ def register(
         token_request = TokenRequest(nonce=challenge.nonce, signature=signature)
         issued = _submit_token_request(client, registration_id, token_request)
 
+    pin_apartment_id(data_dir, issued.token)
     _store_token(data_dir, issued.token)
     pending_path.unlink(missing_ok=True)
     _write_status(data_dir, "assigned")

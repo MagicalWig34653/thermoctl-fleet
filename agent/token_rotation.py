@@ -59,6 +59,7 @@ import httpx
 
 from agent.registration import (
     RegistrationError,
+    apartment_id_from_token,
     load_or_create_private_key,
     token_path,
 )
@@ -165,6 +166,8 @@ def reauthenticate(
             f"{token_response.status_code} {token_response.text}"
         )
     issued = TokenIssued.model_validate(token_response.json())
+    if apartment_id_from_token(issued.token) not in (None, apartment_id):
+        raise TokenRotationError("The new token names a different apartment.")
 
     _overwrite_token_file(token_path(data_dir), issued.token)
     return TokenRotationOutcome(token=issued.token)

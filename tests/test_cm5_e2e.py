@@ -6,7 +6,7 @@ import struct
 
 import pytest
 
-from tools.cm5_e2e import firmware
+from tools.cm5_e2e import firmware, journey
 
 
 def test_partition_offsets_reads_primary_entries() -> None:
@@ -47,3 +47,22 @@ def test_report_fails_when_a_required_check_is_missing() -> None:
     lines, ok = firmware.report(rows, required=("gadget", "ssh"))
     assert not ok
     assert any(line.startswith("MISSING ssh") for line in lines)
+
+
+def test_every_accepted_failed_unit_is_named_with_its_reason() -> None:
+    ok, detail = journey.describe_failed_units(
+        ["rpi-eeprom-update.service", "thermoctl-usb-gadget.service"]
+    )
+    assert ok
+    assert detail == (
+        "failed: rpi-eeprom-update.service (no Pi EEPROM in the VM), "
+        "thermoctl-usb-gadget.service (no USB device controller in the VM)"
+    )
+
+
+def test_an_unknown_failed_unit_fails_the_check() -> None:
+    assert journey.describe_failed_units(["docker.service"]) == (
+        False,
+        "failed: docker.service (not expected)",
+    )
+    assert journey.describe_failed_units([]) == (True, "failed: none")

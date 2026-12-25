@@ -355,6 +355,26 @@ def test_create_and_upload_backup_removes_the_staged_artifact_afterward(tmp_path
     assert b"apt-7" in cast(bytes, captured["body"])
 
 
+def test_an_uploaded_device_config_names_the_watchdog_digests(tmp_path: Path) -> None:
+    captured: dict[str, object] = {}
+    client = httpx.Client(base_url="https://fleet.example", transport=_mock_transport(captured))
+    watchdog_state = tmp_path / "state.env"
+    watchdog_state.write_text("desired=sha256:aa\nproven=sha256:aa\nsince=1\n", encoding="utf-8")
+    config = BackupConfig(
+        apartment_id="apt-7",
+        agent_version="0.1.0-dev",
+        staging_dir=tmp_path / "staging",
+        thermoctl_db_path=tmp_path / "unused.db",
+        zigbee2mqtt_dir=tmp_path / "unused-z2m",
+        client=client,
+        watchdog_state_path=watchdog_state,
+    )
+
+    create_and_upload_backup(client, config, False, NOW)
+
+    assert b"sha256:aa" in cast(bytes, captured["body"])
+
+
 # --- _handle_backup_now: both kinds, honest failure and honest success -------
 
 

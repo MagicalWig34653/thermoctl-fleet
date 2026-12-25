@@ -66,13 +66,7 @@ func finalizeAll(prepared []preparedFile, warn func(format string, args ...any))
 }
 
 func fsyncDir(dir string, warn func(format string, args ...any)) {
-	handle, err := os.Open(dir)
-	if err != nil {
-		warn("thermoctl-restore-mover: opening %s to fsync it failed: %v", dir, err)
-		return
-	}
-	defer handle.Close()
-	if err := handle.Sync(); err != nil {
+	if err := syncDir(dir); err != nil {
 		warn("thermoctl-restore-mover: fsyncing %s failed: %v", dir, err)
 	}
 }

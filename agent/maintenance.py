@@ -68,6 +68,7 @@ from agent.safe_io import append_bytes_safe, read_bytes_safe, write_bytes_safe
 from agent.zigbee_report import read_snapshot
 from protocol.maintenance import (
     GRANT_CLOCK_SKEW,
+    MAINTENANCE_REQUEST_EXPIRY,
     MAX_GRANT_DURATION,
     MAX_LOG_LINE_LENGTH,
     MAX_LOG_LINES,
@@ -115,6 +116,8 @@ DEFAULT_MAINTENANCE_STATE_FILE = Path("maintenance_state.json")
 # refuses (fail closed) until entries expire.
 _MAX_ENTRIES = 1000
 _REVOCATION_KEPT = MAX_GRANT_DURATION + GRANT_CLOCK_SKEW
+# Stands for every grant in the revocation list: used when it is full.
+_EVERY_GRANT = "*"
 _STATE_MAX_BYTES = 256 * 1024
 # Answers of the last requests, in memory: a request delivered again because the
 # result upload failed gets its answer again instead of `duplicate`.
@@ -276,6 +279,15 @@ class _State:
     revoked: dict[str, datetime]  # grant id -> kept until
 
 
+def _remember_revocation(revoked: dict[str, datetime], grant_id: str, until: datetime) -> None:
+    """Never forgets one: with the list full, every grant counts as revoked for as
+    long as this one would have been kept."""
+
+    if grant_id not in revoked and len(revoked) >= _MAX_ENTRIES:
+        grant_id = _EVERY_GRANT
+    revoked[grant_id] = max(until, revoked.get(grant_id, until))
+
+
 class MaintenanceExecutor:
     def __init__(
         self,
@@ -294,6 +306,9 @@ class MaintenanceExecutor:
         self._sources = sources
         self._now = now
         self._recent: dict[str, MaintenanceResult] = {}
+        # Revocations that could not be written yet: they count all the same and
+        # are written with the next change of the file.
+        self._unsaved: dict[str, datetime] = {}
 
     # -- bookkeeping -------------------------------------------------------------
 
@@ -335,10 +350,13 @@ class MaintenanceExecutor:
         except OSError as error:
             logger.warning("Maintenance state not writable: %r", error)
             return False
+        self._unsaved.clear()  # `state` always contains them, see `_handle`
         return True
 
     def _log(self, message: str) -> bool:
         logger.info("%s", message)
+        # One entry stays one line, whatever a name contains.
+        message = "".join(c if c.isprintable() else "?" for c in message)
         line = f"{datetime.now(UTC).isoformat()} wartung: {message}\n"
         try:
             self._local_log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -361,6 +379,8 @@ class MaintenanceExecutor:
 
     def handle(self, request: MaintenanceRequest) -> MaintenanceResult:
         result = self._handle(request)
+        if request.revoke_grant_id is not None and not result.ok:
+            return result  # the fleet sends it again
         self._recent[request.request_id] = result
         while len(self._recent) > _RECENT_RESULTS:
             del self._recent[next(iter(self._recent))]
@@ -368,18 +388,26 @@ class MaintenanceExecutor:
 
     def _handle(self, request: MaintenanceRequest) -> MaintenanceResult:
         now = self._now()
-        state = self._load_state(now)
-        if self._public_key is None or state is None:
-            return self._reject(request, RejectionReason.NOT_CONFIGURED)
-
+        plausible = now >= EARLIEST_PLAUSIBLE_TIME
+        # With an implausible clock the expiry cannot be computed: keep it for good;
+        # calls are refused anyway until the clock is fixed.
+        kept_until = now + _REVOCATION_KEPT if plausible else _FOREVER
         if request.revoke_grant_id is not None:
             if request.request_id in self._recent:
                 return self._recent[request.request_id]
-            # With an implausible clock the expiry cannot be computed: keep it for good
-            # (bounded by `_MAX_ENTRIES`); calls are refused anyway until the clock is fixed.
-            state.revoked[request.revoke_grant_id] = (
-                now + _REVOCATION_KEPT if now >= EARLIEST_PLAUSIBLE_TIME else _FOREVER
-            )
+            _remember_revocation(self._unsaved, request.revoke_grant_id, kept_until)
+        state = self._load_state(now)
+        if self._public_key is None or state is None:
+            return self._reject(request, RejectionReason.NOT_CONFIGURED)
+        for grant_id, until in self._unsaved.items():
+            _remember_revocation(state.revoked, grant_id, until)
+        if plausible:
+            # Kept for good because of the clock: it can be bounded now.
+            state.revoked = {
+                k: kept_until if v == _FOREVER else v for k, v in state.revoked.items()
+            }
+
+        if request.revoke_grant_id is not None:
             if not self._save_state(state):
                 return self._reject(request, RejectionReason.NOT_CONFIGURED)
             self._log(f"widerrufen freigabe={request.revoke_grant_id} id={request.request_id}")
@@ -390,9 +418,13 @@ class MaintenanceExecutor:
             if request.request_id in self._recent:
                 return self._recent[request.request_id]
             return self._reject(request, RejectionReason.DUPLICATE)
+        # A request lives two minutes; one that claims far more would only fill the list.
+        latest = now + MAINTENANCE_REQUEST_EXPIRY + GRANT_CLOCK_SKEW
+        if plausible and not now < request.expires_at <= latest:
+            return self._reject(request, RejectionReason.REQUEST_EXPIRED)
         if request.expires_at <= now:
             return self._reject(request, RejectionReason.REQUEST_EXPIRED)
-        if len(state.seen) >= _MAX_ENTRIES or len(state.revoked) >= _MAX_ENTRIES:
+        if len(state.seen) >= _MAX_ENTRIES or _EVERY_GRANT in state.revoked:
             return self._reject(request, RejectionReason.NOT_CONFIGURED)
         state.seen[request.request_id] = request.expires_at
         if not self._save_state(state):
@@ -610,7 +642,8 @@ class MaintenanceExecutor:
             if route is not None
             else None
         )
-        resolv = self._read_text(s.resolv_conf)
+        # Often a link (systemd-resolved): read the file it points to.
+        resolv = self._read_text(s.resolv_conf.resolve())
         dns = (
             min(sum(1 for line in resolv.splitlines() if line.startswith("nameserver")), 16)
             if resolv is not None

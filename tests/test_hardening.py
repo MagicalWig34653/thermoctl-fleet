@@ -120,6 +120,38 @@ def test_oversized_streamed_body_is_413_without_content_length(
     assert response.status_code == 413
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/commands/c1/result",
+        "/v1/commands/c1/logs",
+        "/v1/desired-state/result",
+        "/v1/device/age-recipient",
+        "/v1/events/apt",
+        "/v1/external/pair",
+        "/v1/external/status",
+        "/v1/maintenance/results",
+        "/v1/registration",
+        "/v1/registration/r1/token",
+        "/v1/restore/result",
+    ],
+)
+def test_an_oversized_json_body_is_refused_before_it_is_read(client: TestClient, path: str) -> None:
+    def chunks() -> Iterator[bytes]:
+        for _ in range(12):
+            yield b" " * 100_000
+
+    assert client.post(path, content=chunks(), headers=JSON_HEADER).status_code == 413
+    declared = client.post(path, content=b" " * 1_100_000, headers=JSON_HEADER)
+    assert declared.status_code == 413
+
+
+@pytest.mark.parametrize("path", ["/v1/backups", "/v1/external/backups", "/v1/commands/c1/bundle"])
+def test_uploads_keep_their_own_cap(client: TestClient, path: str) -> None:
+    response = client.post(path, content=b" " * 1_100_000)
+    assert response.status_code != 413
+
+
 def test_body_cap_is_configurable(
     client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

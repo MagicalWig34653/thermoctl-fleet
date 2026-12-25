@@ -257,6 +257,7 @@ fn a_backup_command_reports_each_kind() {
         thermoctl_db_path: root.join("db"),
         zigbee2mqtt_dir: root.join("z2m"),
         recipients_file: root.join("recipients"),
+        watchdog_state_path: None,
     });
     let (server, client) = fleet(|_| 201);
     setup.context.client = Some(client);
