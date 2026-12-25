@@ -1139,8 +1139,10 @@ def create_property_submit(
             request, storage, authenticated, device_filter=None, error=error, status_code=400
         )
 
-    storage.create_property(name.strip(), address.strip(), notes.strip() or None)
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    created = storage.create_property(name.strip(), address.strip(), notes.strip() or None)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&created_property={created.id}", status_code=303
+    )
 
 
 @router.post("/inventory/apartments")
@@ -1196,7 +1198,11 @@ def create_apartment_submit(
     if error is not None:
         return _rejected(error)
 
-    return RedirectResponse(url="/ui/inventory?bereich=objekte", status_code=303)
+    # "#top": the form posts to "#apartment-create" (for the rejected case); without
+    # an own fragment the browser keeps it and scrolls past the success line.
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=objekte&created={quote(id, safe='')}#top", status_code=303
+    )
 
 
 @router.post("/inventory/devices")
@@ -1273,7 +1279,10 @@ def register_device_submit(
             request, storage, authenticated, device_filter=None, error=str(exc), status_code=400
         )
 
-    return RedirectResponse(url="/ui/inventory?bereich=basisstationen", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=basisstationen&registered={quote(id.strip(), safe='')}",
+        status_code=303,
+    )
 
 
 @router.get("/inventory/apartments/{apartment_id}/edit", response_class=HTMLResponse)
@@ -2021,7 +2030,10 @@ def device_state_submit(
             status_code=400,
         )
 
-    return RedirectResponse(url="/ui/inventory?bereich=basisstationen", status_code=303)
+    return RedirectResponse(
+        url=f"/ui/inventory?bereich=basisstationen&state_changed={quote(device_id, safe='')}",
+        status_code=303,
+    )
 
 
 # -----------------------------------------------------------------------------
