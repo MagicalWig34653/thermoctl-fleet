@@ -47,6 +47,7 @@ pub struct BackupConfig {
     pub thermoctl_db_path: PathBuf,
     pub zigbee2mqtt_dir: PathBuf,
     pub recipients_file: PathBuf,
+    pub watchdog_state_path: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -293,16 +294,16 @@ pub fn upload_backup(
     answer(&upload(client, &target, &artifact.path)?)
 }
 
-/// `create_backup` and `upload_backup`. No watchdog state file is passed on,
-/// as in the Python agent.
+/// `create_backup` and `upload_backup`.
 pub fn create_and_upload(
     client: &Client,
     config: &BackupConfig,
     operational_data: bool,
     now: Timestamp,
 ) -> Result<BackupUploadAccepted, CycleError> {
+    let watchdog = config.watchdog_state_path.as_deref();
     let artifact =
-        create_backup(operational_data, config, now, None).map_err(CycleError::Create)?;
+        create_backup(operational_data, config, now, watchdog).map_err(CycleError::Create)?;
     upload_backup(client, &artifact).map_err(CycleError::Upload)
 }
 

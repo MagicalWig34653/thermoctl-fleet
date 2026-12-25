@@ -48,6 +48,7 @@ fn setup() -> Setup {
         thermoctl_db_path: root.join("thermoctl.db"),
         zigbee2mqtt_dir: root.join("z2m"),
         recipients_file: root.join("recipients.txt"),
+        watchdog_state_path: Some(root.join("watchdog.env")),
     };
     Setup {
         directory,
@@ -178,7 +179,11 @@ fn an_upload_names_kind_and_hash_and_the_stage_is_emptied() {
         }
     });
     let client = Client::new(&server.url(), Trust::Only(authority.pem.clone())).unwrap();
+    let watchdog = setup.directory.path().join("watchdog.env");
+    std::fs::write(&watchdog, "desired=d1\nproven=p1\n").unwrap();
     let accepted = backup::create_and_upload(&client, &setup.config, false, now()).unwrap();
+    let sent = String::from_utf8_lossy(&server.seen()[0].body).into_owned();
+    assert!(sent.contains("\"agent_proven_digest\": \"p1\""), "{sent}");
     assert_eq!(accepted.content_hash.len(), 64);
     let failed = backup::create_and_upload(&client, &setup.config, true, now());
     assert!(matches!(

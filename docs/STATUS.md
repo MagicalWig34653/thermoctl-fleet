@@ -7,11 +7,12 @@ Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noc
 
 ## 2026-12-24: Pflege von Agent, Server und Wartungszugang (Karte E94D908D)
 
-Eine Wartungsfreigabe braucht jetzt einen frischen Code aus der Authenticator-App. Ein Dienst ohne Healthcheck gilt im
-Python-Agenten erst nach 60 s Laufzeit als gesund. Aufbewahrungsfristen gelten von 1 bis 3650 Tagen.
+Eine Wartungsfreigabe braucht jetzt einen frischen Code aus der Authenticator-App. Ein Dienst ohne Healthcheck gilt in
+beiden Agenten erst nach 60 s Laufzeit als gesund. Aufbewahrungsfristen gelten von 1 bis 3650 Tagen.
 `update.sh` nennt eine Rückkehr zu einer älteren Version beim Namen und zeigt, was dadurch entfällt.
 Vier Tests hängen nicht mehr von der Geschwindigkeit des Rechners ab. CI: `cargo audit` und Lizenzliste
-(`rust/LICENCES.md`). Der Rust-Server ist nachgezogen, der Rust-Agent bis auf das Diagnosepaket noch nicht. Kein Deploy.
+(`rust/LICENCES.md`). Rust-Server und Rust-Agent sind
+nachgezogen, der Rust-Restore-Mover noch nicht. Kein Deploy.
 
 ## 2026-12-24: Nach dem Anlegen steht eine Erfolgszeile (Karte 71A88215)
 
