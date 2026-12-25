@@ -5,7 +5,7 @@
 Wartungszugang: Auswahl, Freigabeliste, Erfolgsmeldung und Protokoll nennen „Liegenschaft · Wohnung“, die Kennung nur
 als Zusatz. Der Hinweis „Laufender Rollout“ verlinkt „thermoctl <Version> ansehen“ ohne Kennung im Text. Ausbauen und
 Austauschen sagen „Basisstation“, „ist 1 Sicherung gespeichert“, der Verweis ist ein Link. Test
-`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel). Offen: „Gerät registrieren/vorbereiten/
+`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel). Stand beim Commit: ruff und mypy grün, die Tests sind noch nicht grün gelaufen (VM-Sperre belegt). Offen: „Gerät registrieren/vorbereiten/
 bestätigen“ und „Gerätezustand“ sagen weiter „Gerät“; der Browser-Tab einer Rollout-Seite zeigt noch die Kennung. Kein
 Deploy.
 
