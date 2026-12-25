@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: Rust-Wartungszugang folgt dem Stand von `main` (Karte EA1A96F3)
+- Entscheidung: Beim Einarbeiten von `main` zieht der Rust-Server die Python-Regeln aus E94D908D nach (frischer Code
+  je Freigabe, nichts unter widerrufener Freigabe ausliefern, gescheiterter Widerruf bleibt offen, Widerruf in einer
+  Transaktion, `end_access_of_user`). Die Kontoverwaltung, die das aufruft, gibt es in Rust noch nicht.
+- Grund: „Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust“; ohne sie wäre Rust schwächer.
+
 ## 2026-12-25: Gateway ohne sichere Cookies (thermoctl-Karte 2E6BF633)
 
 - Entscheidung: `THERMOCTL_SECURE_COOKIES` bleibt im Gateway-Abbild aus; Begründung in `image/common/agent-compose.yml`,
