@@ -1,5 +1,17 @@
 # Status
 
+## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
+
+Zwei Alarm-Tests wurden unter Last rot, weil der Alarm-Job beim Serverstart mit dem Test um den Alarm lief. Der
+Testadapter wartet jetzt auf das Ende der Start-Jobs. Mit künstlicher Verzögerung rot nachgestellt, mit dem Fix grün,
+20-mal unter Last grün. Am Verhalten von Fleet ändert sich nichts außer einer Protokollzeile. Kein Deploy.
+
+## 2026-12-25: Aufbau-Anleitung nennt, was nur das echte Gerät zeigt (Karte 81B11645)
+
+Die überholte Aussage „noch nie an echter Hardware“ ist ersetzt: ein Abschnitt mit den Punkten zum Abhaken, je mit
+dem Stand vom echten CM5 (v0.5.0). Mit v0.12.0 ist dort noch nichts geprüft. Abbild und Befehle unverändert.
+Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
+
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
 
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
@@ -19,6 +31,14 @@ nachgezogen, der Rust-Restore-Mover noch nicht. Kein Deploy.
 Liegenschaft, Wohnung und Gerät anlegen sowie „Gerätezustand ändern“ melden auf der Folgeseite Erfolg, wie das Ändern.
 Tests `tests/test_ui_create_success.py`, `tests/test_ui_apartment_create_browser.py` (Desktop und 390 px). Offen:
 „Gerät vorbereiten“ und die Wege außerhalb der Einrichtung wurden nicht geprüft. Kein Deploy.
+
+## 2026-12-24: nginx-Vorlage lässt große Sicherungen durch (Karte 584FCAF4)
+
+`docs/PROXY.md`: `client_max_body_size 200m;` in der nginx-Vorlage, neue Zeile in „Was jeder Proxy tun muss“, Hinweise
+zu Zoraxy und Caddy. Mit nginx 1.26.3 vorher 413 ab über 1 MB, nachher bis 200 MB angenommen
+([Bild](belege/584FCAF4-proxy-vorher-nachher.png)). Caddy 2.6.2 nahm 200 MB ohne Änderung an. Offen: Zoraxy nur im
+Quelltext nachgesehen; wer die alte Vorlage schon nutzt, muss die Zeile selbst nachtragen. Fleets Grenzen je Adresse
+sind eine eigene Karte. Kein Deploy.
 
 ## 2026-12-24: Am Handy jede Liste mit gleichen, beschrifteten Karten (Karten 34C6CC09, 694BFB0E)
 

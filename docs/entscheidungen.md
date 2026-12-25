@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: Weitergeleitete Tests warten auf die Start-Jobs des Rust-Servers (Karte 61BD161D)
+- Entscheidung: Der Rust-Server schreibt „Startup jobs finished.“, sobald jeder Hintergrundjob einmal gelaufen ist;
+  `parity/forward.py` wartet darauf. Der Server führt die Jobs weiter sofort beim Start aus, wie Python.
+- Grund: Unter Last lief der Alarm-Job erst nach dem Heartbeat des Tests, legte den Alarm ohne dessen Mailversand an,
+  und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
+  in Produktion an und wurde deshalb nicht gebaut.
+
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
 - Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
@@ -13,6 +20,14 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   Anführungszeichen um die Wohnung („Wohnung 06 (Haus) angelegt.“), damit „Wohnung“ nicht doppelt steht.
   „Wohnung anlegen“ leitet auf `#top` weiter.
 - Grund: Der Browser behält sonst `#apartment-create` aus dem Formular und springt unter die Meldung.
+
+## 2026-12-24: nginx-Vorlage lässt 200 MB für den ganzen Server durch (Karte 584FCAF4)
+
+- Entscheidung: `client_max_body_size 200m;` steht im `server`-Block von `docs/PROXY.md`; die engeren Grenzen je
+  Adresse setzt Fleet selbst, nicht der Proxy. Wächter und E2E: `tests/test_proxy_guide.py` (E2E nur, wo nginx
+  installiert ist).
+- Grund: nginx weist ohne Angabe alles über 1 MB mit 413 ab. Eine zweite Liste von Grenzen im Proxy liefe
+  auseinander.
 
 ## 2026-12-24: Karten am Handy tragen überall Beschriftungen (Karten 34C6CC09, 694BFB0E)
 - Entscheidung: Listen nutzen am Handy `labeled-cards`; `short-values` lässt die Tabelle am Rechner ohne Umbruch. Im
