@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
+
+Zwei Alarm-Tests wurden unter Last rot, weil der Alarm-Job beim Serverstart mit dem Test um den Alarm lief. Der
+Testadapter wartet jetzt auf das Ende der Start-Jobs. Mit künstlicher Verzögerung rot nachgestellt, mit dem Fix grün,
+20-mal unter Last grün. Am Verhalten von Fleet ändert sich nichts außer einer Protokollzeile. Kein Deploy.
+
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
 
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche

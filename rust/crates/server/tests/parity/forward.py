@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,17 @@ _original = testclient._TestClientTransport.handle_request
 
 # Tests send from several threads; one server per database, not one per thread.
 _lock = threading.Lock()
+
+
+def _wait_for_startup_jobs(server: harness.Server) -> None:
+    """The server runs every job once when it starts. Left running next to a
+    test, the alarm job can raise the test's alarm first, without the test's
+    notifier."""
+    deadline = time.monotonic() + 30
+    while "Startup jobs finished." not in server.log.read_text():
+        if time.monotonic() > deadline:
+            raise RuntimeError(server.log.read_text())
+        time.sleep(0.01)
 
 
 def _server_for_app() -> harness.Server:
@@ -64,6 +76,7 @@ def _server_for_app() -> harness.Server:
         server.environment.update(env)
         epoch = storage.get_epoch()
         server.start()
+        _wait_for_startup_jobs(server)
         # A TestClient runs no lifespan, so the tests expect the epoch they read.
         with storage.engine.begin() as connection:
             connection.execute(text("UPDATE fleet_epoch SET epoch = :epoch"), {"epoch": epoch})
