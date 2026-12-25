@@ -97,7 +97,7 @@ jobs:
       - run: docker pull "$THERMOCTL_IMAGE" && docker tag "$THERMOCTL_IMAGE" thermoctl:current
       - run: docker build -f docker/Dockerfile.agent -t thermoctl-agent:current .
       - run: playwright install --with-deps chromium webkit && mkdir -p "$THERMOCTL_GATEWAY_SHOTS"
-      - run: sudo -E env "PATH=$PATH" THERMOCTL_GATEWAY_E2E=1 "$(which python)" -m pytest --no-cov -v -s -rs tests/test_gateway_thermoctl_e2e.py
+      - run: sudo -E env "PATH=$PATH" "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" "THERMOCTL_GATEWAY_SHOTS=$THERMOCTL_GATEWAY_SHOTS" THERMOCTL_GATEWAY_E2E=1 "$(which python)" -m pytest --no-cov -v -s -rs tests/test_gateway_thermoctl_e2e.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
