@@ -1,4 +1,4 @@
-"""Card 93C781DB in Chromium: "Löschen" of an unused role asks first, confirms
+"""Card 93C781DB in Chromium (desktop, tablet, phone): "Löschen" of an unused role asks first, confirms
 the deletion, and keeps its distance from "Bearbeiten". Set
 `FLEET_ROLE_SCREENSHOTS` to a directory to keep the pictures."""
 
@@ -38,7 +38,7 @@ def _page_shot(page: Page, name: str) -> None:
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "phone"])
+@pytest.mark.parametrize("width", [1280, 820, 390], ids=["desktop", "tablet", "phone"])
 def test_deleting_a_role_asks_first_and_confirms(
     instance: Instance,  # noqa: F811
     width: int,
@@ -67,6 +67,10 @@ def test_deleting_a_role_asks_first_and_confirms(
         assert max(below, beside) >= 12
         assert delete["height"] >= 28
 
+        card.get_by_role("link", name="Bearbeiten").hover()
+        neutral_hover = card.get_by_role("link", name="Bearbeiten").evaluate(
+            "node => getComputedStyle(node).backgroundColor"
+        )
         summary = card.locator("summary")
         closed = summary.bounding_box()
         summary.click()
@@ -79,6 +83,9 @@ def test_deleting_a_role_asks_first_and_confirms(
         assert edit_open is not None
         assert abs((opened["y"] - edit_open["y"]) - (closed["y"] - edit["y"])) < 2
         expect(summary).to_have_text("Abbrechen", use_inner_text=True)
+        # "Abbrechen" is the harmless choice: no danger colour, not even under the pointer
+        summary.hover()
+        expect(summary).to_have_css("background-color", neutral_hover)
         summary.click()
         expect(confirm).to_be_hidden()
         expect(summary).to_have_text("Löschen", use_inner_text=True)
@@ -86,6 +93,10 @@ def test_deleting_a_role_asks_first_and_confirms(
         expect(card).to_contain_text("Die Rolle „Aushilfe“ wird endgültig gelöscht.")
         assert storage.get_ui_role(spare) is not None
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.locator("section[aria-labelledby=roles-heading] .table-wrap").evaluate(
+            "node => node.scrollWidth <= node.clientWidth"
+        )
+        summary.hover()
         _shot(page, f"roles-asking-{width}-{scheme}")
 
         confirm.click()
