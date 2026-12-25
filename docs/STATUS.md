@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-25: HIG-Prüfung aller Fleet-Seiten (Karte 39DB8261, f-353f28d5)
+
+Nur geprüft: `docs/pflege/hig-39db8261.md` mit sechs Bildern. 18 Befunde (4 hoch, 8 mittel, 6 Nit), vor allem
+Überlauf bei langen Namen. Offen: Beheben; Einzelseite eines Rollouts, Tastatur/VoiceOver nicht geprüft. Kein Deploy.
+
 ## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
 
 Zwei Alarm-Tests wurden unter Last rot, weil der Alarm-Job beim Serverstart mit dem Test um den Alarm lief. Der
