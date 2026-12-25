@@ -167,3 +167,27 @@ def test_documented_debugfs_command_deposits_the_ca_key(tmp_path: Path) -> None:
     # sshd ignores a CA file that is not root's or that others may write.
     assert re.search(r"Mode:\s+0644", stat)
     assert re.search(r"User:\s+0\s+Group:\s+0", stat)
+
+
+def test_guide_lists_what_only_the_real_device_can_show() -> None:
+    """The CM5 did run on real hardware (v0.5.0); what the VMs cannot show
+    is listed one by one, not summed up as never tried."""
+    text = GUIDE.read_text("utf-8")
+    assert "Noch nie an echter Hardware" not in text
+    section = text.split("== Was nur das echte Gerät zeigt")[1].split("\n== ")[0]
+    for item in (
+        "STAT",
+        "nur über USB-C",
+        "Antenne",
+        "rpiboot",
+        "am Mac schreiben",
+        "USB-C-Netzwerk",
+        "Notschlüssel",
+        "Netzwerkbuchse",
+        "Firewall",
+        "Uhr",
+        "M1",
+        "M2",
+        "v0.5.0",
+    ):
+        assert item in section, item
