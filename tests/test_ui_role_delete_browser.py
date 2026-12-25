@@ -67,9 +67,22 @@ def test_deleting_a_role_asks_first_and_confirms(
         assert max(below, beside) >= 12
         assert delete["height"] >= 28
 
-        card.get_by_text("Löschen", exact=True).click()
+        summary = card.locator("summary")
+        closed = summary.bounding_box()
+        summary.click()
         confirm = card.get_by_role("button", name="Endgültig löschen")
         expect(confirm).to_be_visible()
+        opened = summary.bounding_box()
+        assert closed is not None and opened is not None
+        # the card may move on a narrow table, the button stays next to "Bearbeiten"
+        edit_open = card.get_by_role("link", name="Bearbeiten").bounding_box()
+        assert edit_open is not None
+        assert abs((opened["y"] - edit_open["y"]) - (closed["y"] - edit["y"])) < 2
+        expect(summary).to_have_text("Abbrechen", use_inner_text=True)
+        summary.click()
+        expect(confirm).to_be_hidden()
+        expect(summary).to_have_text("Löschen", use_inner_text=True)
+        summary.click()
         expect(card).to_contain_text("Die Rolle „Aushilfe“ wird endgültig gelöscht.")
         assert storage.get_ui_role(spare) is not None
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
