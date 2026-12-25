@@ -7,7 +7,7 @@ One owner per folder:
 | Folder | Status | Content |
 | --- | --- | --- |
 | `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
-| `crates/server` | device side | Fleet server: database layer, device API, background jobs. Login, web interface, external API, MCP and remote access are not ported. |
+| `crates/server` | device side, login | Fleet server: database layer, device API, background jobs, login and permissions. Web interface, external API, MCP and remote access are not ported. |
 | `crates/agent` | planned | Host agent. |
 | `crates/watchdog` | ported | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
 | `crates/leds` | ported | Status LEDs. No dependency. |
@@ -56,6 +56,10 @@ variables are the Python service's.
 `python crates/server/tools/schema.py --write` (from the repository root) and set
 `SCHEMA_REVISION` to the new revision. CI fails otherwise.
 
+Passkeys are checked by `webauthn-rs-core`, those with an Ed25519 key by `src/auth/passkey_ed25519.rs`.
+Stricter than Python: an answer given inside a foreign frame (`crossOrigin`) and RSA keys other
+than 2048 bits are refused. At most eight password checks run at once; more of them wait.
+
 Under `/ui` the login, the invitation link, the own account and the user administration are
 ported; their pages are placeholders until the templates are. `FLEET_TOTP_KEY` opens the stored
 authenticator secrets, as in Python.
@@ -67,6 +71,9 @@ Comparison with the Python server, from the repository root:
 
     FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
         python -m pytest --no-cov rust/crates/server/tests/parity
+
+`test_ui_browser.py` in there needs Playwright with Chromium (`pip install -e ".[docs]"`) and is
+skipped without.
 
 The existing Python HTTP tests can also be answered by the Rust server, run by hand (not in CI):
 

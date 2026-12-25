@@ -5,6 +5,7 @@
 
 pub mod email;
 pub mod names;
+mod passkey_ed25519;
 pub mod password;
 pub mod permission;
 pub mod seal;

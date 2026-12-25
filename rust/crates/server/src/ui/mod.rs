@@ -14,6 +14,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use percent_encoding::percent_decode_str;
+use tokio::sync::Semaphore;
 
 use crate::api::{self, ApiError, AppState, json_response, peer, read_limited};
 use crate::auth::permission::{Access, Permission, Permissions};
@@ -577,13 +578,22 @@ fn json(value: &serde_json::Value) -> Response {
     json_response(StatusCode::OK, value)
 }
 
-/// Lock notifications and Argon2 must not stall the other requests.
+/// Each password check holds 64 MiB; more of them at once than this wait.
+const PASSWORD_CHECKS: usize = 8;
+
+/// Argon2 off the request threads, so that it does not stall other requests.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(ApiError::internal)
+    static SLOTS: Semaphore = Semaphore::const_new(PASSWORD_CHECKS);
+    let slot = SLOTS.acquire().await.map_err(ApiError::internal)?;
+    tokio::task::spawn_blocking(move || {
+        // Held by the work itself: it goes on when the caller hangs up.
+        let _slot = slot;
+        work()
+    })
+    .await
+    .map_err(ApiError::internal)
 }
 
 #[cfg(test)]
@@ -635,6 +645,32 @@ mod tests {
                 "{expected:?} {presented:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn only_a_few_passwords_are_checked_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        let work = || {
+            MOST.fetch_max(RUNNING.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            RUNNING.fetch_sub(1, Ordering::SeqCst);
+        };
+        // Every other caller gives up at once, as a closed connection does.
+        for number in 0..60 {
+            let caller = tokio::spawn(blocking(work));
+            tokio::task::yield_now().await;
+            if number % 2 == 0 {
+                caller.abort();
+            }
+        }
+        blocking(|| ()).await.unwrap();
+        while RUNNING.load(Ordering::SeqCst) > 0 {
+            tokio::task::yield_now().await;
+        }
+        let most = MOST.load(Ordering::SeqCst);
+        assert!((1..=PASSWORD_CHECKS).contains(&most), "{most} at once");
     }
 
     #[test]

@@ -4,7 +4,9 @@ filled the same way): the same status, headers, cookies and sentence."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import itertools
+import json
 import re
 import secrets
 from collections.abc import Callable
@@ -314,8 +316,11 @@ def test_the_secret_of_another_account(refused) -> None:
 # --- Passkeys ---------------------------------------------------------------
 
 
-def with_passkey(side: Side, name: str) -> tuple[ui.Account, bytes]:
+def with_passkey(
+    side: Side, name: str, algorithm: str = "ES256"
+) -> tuple[ui.Account, bytes]:
     account = side.account(name)
+    account.authenticator = ui.KeyAuthenticator(algorithm=algorithm)
     response, credential = side.browser(account).register_passkey(account)
     assert response.status_code == 303, response.text
     return account, credential
@@ -327,9 +332,10 @@ def with_passkey(side: Side, name: str) -> tuple[ui.Account, bytes]:
     {"handle": b"999999"}, {"sign_count": 0},
 ], ids=["origin", "rp_id", "origin_with_slash", "no_user_verification", "no_handle",
         "another_handle", "counter_back"])
-def test_a_flawed_passkey_login(refused, flaw: dict) -> None:
+@pytest.mark.parametrize("algorithm", ["ES256", "EdDSA"])
+def test_a_flawed_passkey_login(refused, flaw: dict, algorithm: str) -> None:
     def scenario(side: Side, name: str) -> httpx.Response:
-        account, credential = with_passkey(side, name)
+        account, credential = with_passkey(side, name, algorithm)
         if "sign_count" in flaw:
             side.db.execute("UPDATE webauthn_credentials SET sign_count = 5 WHERE user_id = :i",
                             i=account.id)
@@ -340,10 +346,11 @@ def test_a_flawed_passkey_login(refused, flaw: dict) -> None:
     refused(scenario, 401, PASSKEY_FAILED)
 
 
-def test_a_passkey_with_a_false_signature(refused) -> None:
+@pytest.mark.parametrize("algorithm", ui.ALGORITHMS)
+def test_a_passkey_with_a_false_signature(refused, algorithm: str) -> None:
     def scenario(side: Side, name: str) -> httpx.Response:
-        account, credential = with_passkey(side, name)
-        second, other = with_passkey(side, f"{name}-other")
+        account, credential = with_passkey(side, name, algorithm)
+        second, other = with_passkey(side, f"{name}-other", algorithm)
         # Signed with the other account's key under this credential's name.
         account.authenticator._credentials[credential].private_key = (
             second.authenticator._credentials[other].private_key
@@ -351,6 +358,73 @@ def test_a_passkey_with_a_false_signature(refused) -> None:
         return side.browser().passkey_login(account, credential)
 
     refused(scenario, 401, PASSKEY_FAILED)
+
+
+def rewritten(field: str, change: Callable[[bytes], bytes], account: ui.Account,
+              credential: bytes, answer: str) -> str:
+    """The same assertion with one field changed and signed again."""
+
+    payload = json.loads(answer)
+    response = payload["response"]
+    response[field] = encoded(change(ui.b64(response[field])))
+    message = ui.b64(response["authenticatorData"]) + hashlib.sha256(
+        ui.b64(response["clientDataJSON"])
+    ).digest()
+    key = account.authenticator._credentials[credential].private_key
+    response["signature"] = encoded(key.sign(message, None))
+    return json.dumps(payload)
+
+
+def encoded(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
+
+
+def client_data(**changes: object) -> Callable[[bytes], bytes]:
+    return lambda raw: json.dumps({**json.loads(raw), **changes}).encode()
+
+
+def flags(value: int) -> Callable[[bytes], bytes]:
+    return lambda raw: raw[:32] + bytes([value]) + raw[33:]
+
+
+# Each is signed with the right key, so only the content is wrong.
+@pytest.mark.parametrize(("field", "change"), [
+    ("clientDataJSON", client_data(type="webauthn.create")),
+    ("clientDataJSON", client_data(challenge=encoded(b"c" * 64))),
+    ("clientDataJSON", client_data(origin="https://fleet.test:444")),
+    ("clientDataJSON", lambda raw: b"{"),
+    ("authenticatorData", flags(0x04)),
+    ("authenticatorData", flags(0x15)),
+    ("authenticatorData", lambda raw: raw[:20]),
+], ids=["other_ceremony", "other_challenge", "other_port", "no_json", "nobody_present",
+        "backed_up_but_not_eligible", "too_short"])
+@pytest.mark.parametrize("algorithm", ["ES256", "EdDSA"])
+def test_an_answer_with_wrong_content(refused, algorithm: str, field: str, change) -> None:
+    def scenario(side: Side, name: str) -> httpx.Response:
+        account, credential = with_passkey(side, name, algorithm)
+        browser = side.browser()
+        form, _ = browser.passkey_assertion(account, credential)
+        form["webauthn_assertion"] = rewritten(
+            field, change, account, credential, form["webauthn_assertion"]
+        )
+        return browser.post("/ui/login/passkey", form)
+
+    refused(scenario, 401, PASSKEY_FAILED)
+
+
+@pytest.mark.parametrize("algorithm", ["ES256", "EdDSA"])
+def test_an_answer_from_inside_a_foreign_frame(sides, algorithm: str) -> None:
+    """Stricter than Python, which does not look at `crossOrigin`."""
+
+    rust = sides[1]
+    account, credential = with_passkey(rust, f"framed-{algorithm.lower()}", algorithm)
+    browser = rust.browser()
+    form, _ = browser.passkey_assertion(account, credential)
+    form["webauthn_assertion"] = rewritten(
+        "clientDataJSON", client_data(crossOrigin=True), account, credential,
+        form["webauthn_assertion"],
+    )
+    assert browser.post("/ui/login/passkey", form).status_code == 401
 
 
 @pytest.mark.parametrize("flaw", ["unknown_credential", "expired", "other_browser", "other_purpose",
@@ -417,10 +491,16 @@ def test_too_many_challenges(refused, path: str) -> None:
 
 @pytest.mark.parametrize("flaw", [
     {"origin": "https://elsewhere.test"}, {"rp_id": "elsewhere.test"}, {"user_verified": False},
-], ids=["origin", "rp_id", "no_user_verification"])
-def test_a_flawed_registration_stores_nothing(refused, flaw: dict) -> None:
+    {"statement": "forged"}, {"statement": "filled"},
+], ids=["origin", "rp_id", "no_user_verification", "forged_statement", "filled_statement"])
+@pytest.mark.parametrize("algorithm", ["ES256", "EdDSA"])
+def test_a_flawed_registration_stores_nothing(refused, flaw: dict, algorithm: str) -> None:
+    flaw = dict(flaw)
+    statement = flaw.pop("statement", "none")
+
     def scenario(side: Side, name: str) -> httpx.Response:
         account = side.account(name)
+        account.authenticator = ui.KeyAuthenticator(algorithm=algorithm, statement=statement)
         response, _ = side.browser(account).register_passkey(account, **flaw)
         assert side.db.scalar("SELECT COUNT(*) FROM webauthn_credentials WHERE user_id = :i",
                               i=account.id) == 0

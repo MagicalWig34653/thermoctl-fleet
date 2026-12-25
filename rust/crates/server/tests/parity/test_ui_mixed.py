@@ -172,6 +172,25 @@ def test_a_passkey_of_one_server_logs_in_at_the_other_and_back(pair) -> None:
     assert ui.Browser(made).passkey_login(account, credential).status_code == 401
 
 
+@pytest.mark.parametrize("statement", ["none", "self"])
+@pytest.mark.parametrize("algorithm", ui.ALGORITHMS)
+def test_every_offered_kind_of_passkey_works_in_both(pair, algorithm: str, statement: str) -> None:
+    made, used, database, account, _ = pair
+    account.authenticator = ui.KeyAuthenticator(algorithm=algorithm, statement=statement)
+    browser = ui.Browser(made)
+    browser.use(database.session(account))
+    response, credential = browser.register_passkey(account)
+    assert response.status_code == 303, response.text
+    for server in (used, made):
+        assert ui.Browser(server).passkey_login(account, credential).status_code == 303
+    second = ui.Browser(used)
+    form, _ = second.passkey_assertion(account, credential, path="/ui/login/webauthn/begin")
+    response = second.post(
+        "/ui/login", {"username": account.username, "password": ui.PASSWORD, **form}
+    )
+    assert response.status_code == 303
+
+
 def test_a_challenge_of_one_server_is_answered_at_the_other(pair) -> None:
     made, used, database, account, _ = pair
     browser = ui.Browser(made)

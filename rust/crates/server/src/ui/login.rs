@@ -353,7 +353,7 @@ async fn passkey_submit(context: &Context) -> Result<Response, ApiError> {
     }
     let proof = verified(context, credential, &challenge, answer).await?;
     let (credential, count) = match proof {
-        Assertion::Unusable => return failure(),
+        Assertion::Unusable => return passkey_failure(),
         Assertion::Refused(credential) => (credential, None),
         Assertion::Proven(credential, count) => (credential, Some(count)),
     };
@@ -371,27 +371,17 @@ async fn passkey_submit(context: &Context) -> Result<Response, ApiError> {
     start_session(context, &user).await
 }
 
-/// A hash to verify against for names that do not exist, so that they cost as
-/// much as those that do.
-fn dummy_hash() -> Option<&'static str> {
-    static HASH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    HASH.get_or_init(|| password::hash("no account has this password"))
-        .as_deref()
-}
-
-async fn password_is_right(user: Option<&User>, typed: &str) -> Result<bool, ApiError> {
-    let stored = user.map(|u| u.password_hash.clone());
-    let typed = typed.to_owned();
-    blocking(move || match stored {
-        Some(stored) => password::verify(&stored, &typed),
-        None => {
-            if let Some(dummy) = dummy_hash() {
-                let _ = password::verify(dummy, &typed);
-            }
-            false
-        }
-    })
-    .await
+/// A name that does not exist costs as much as one that does.
+async fn password_is_right(
+    context: &Context,
+    user: Option<&User>,
+    typed: &str,
+) -> Result<bool, ApiError> {
+    let known = user.is_some();
+    let stored = user.map_or(&context.state.unknown_name_hash, |u| &u.password_hash);
+    let (stored, typed) = (stored.clone(), typed.to_owned());
+    let right = blocking(move || password::verify(&stored, &typed)).await?;
+    Ok(known && right)
 }
 
 async fn submit(context: &Context) -> Result<Response, ApiError> {
@@ -426,7 +416,7 @@ async fn submit(context: &Context) -> Result<Response, ApiError> {
         .ui_user_by_name(&names::normalize_username(username))
         .await?;
     let locked = user.as_ref().is_some_and(|u| is_locked(u, context.now()));
-    let right = password_is_right(user.as_ref(), form.text("password")).await?;
+    let right = password_is_right(context, user.as_ref(), form.text("password")).await?;
     let Some(user) = user else {
         return failure();
     };

@@ -40,6 +40,8 @@ pub struct Inner {
     pub env: Env,
     pub backups: BlobRoot,
     pub bundles: BlobRoot,
+    /// Compared with the password typed for a name nobody has.
+    pub unknown_name_hash: String,
     /// Turns `true` when the server stops, so that open streams end.
     pub shutdown: watch::Receiver<bool>,
 }

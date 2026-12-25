@@ -6,6 +6,7 @@ keeps its own jar instead of httpx's."""
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import json
 import re
@@ -16,14 +17,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import cbor2
 import httpx
 import pyotp
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from fleet.permissions import Permission
 from fleet.storage import hash_token
 from fleet.totp_crypto import encrypt_totp_secret, load_totp_key
 from fleet.ui_auth import hash_password
 from sqlalchemy import text
-from tests.webauthn_fixtures import SoftAuthenticator
+from tests.webauthn_fixtures import SoftAuthenticator, SoftAuthenticatorCredential
 
 import harness
 
@@ -45,6 +49,82 @@ _password_hash = hash_password(PASSWORD)
 def new_address() -> str:
     number = secrets.randbelow(2**24)
     return f"10.{number >> 16}.{(number >> 8) & 255}.{number & 255}"
+
+
+class _Signer:
+    """A private key under the interface `SoftAuthenticator` signs with."""
+
+    def __init__(self, algorithm: str) -> None:
+        self.algorithm = algorithm
+        self.key: Any = {
+            "ES256": lambda: ec.generate_private_key(ec.SECP256R1()),
+            "ES384": lambda: ec.generate_private_key(ec.SECP384R1()),
+            "EdDSA": ed25519.Ed25519PrivateKey.generate,
+            "RS256": lambda: rsa.generate_private_key(65537, 2048),
+        }[algorithm]()
+
+    def sign(self, data: bytes, _: object = None) -> bytes:
+        if self.algorithm == "EdDSA":
+            return self.key.sign(data)
+        if self.algorithm == "RS256":
+            return self.key.sign(data, padding.PKCS1v15(), hashes.SHA256())
+        digest = hashes.SHA256() if self.algorithm == "ES256" else hashes.SHA384()
+        return self.key.sign(data, ec.ECDSA(digest))
+
+    def cose(self) -> dict[int, Any]:
+        public = self.key.public_key()
+        if self.algorithm == "EdDSA":
+            return {1: 1, 3: -8, -1: 6, -2: public.public_bytes_raw()}
+        numbers = public.public_numbers()
+        if self.algorithm == "RS256":
+            return {1: 3, 3: -257, -1: numbers.n.to_bytes(256, "big"), -2: b"\x01\x00\x01"}
+        alg, curve, size = (-7, 1, 32) if self.algorithm == "ES256" else (-35, 2, 48)
+        return {1: 2, 3: alg, -1: curve,
+                -2: numbers.x.to_bytes(size, "big"), -3: numbers.y.to_bytes(size, "big")}
+
+
+ALGORITHMS = ("ES256", "ES384", "EdDSA", "RS256")
+
+
+@dataclass
+class KeyAuthenticator(SoftAuthenticator):
+    """A `SoftAuthenticator` whose keys use any algorithm the service offers.
+    `statement` is the attestation: `none`, `self` (signed by the new key),
+    `forged` (the same with a broken signature) or `filled` (`none`, but not
+    empty)."""
+
+    algorithm: str = "ES256"
+    statement: str = "none"
+
+    def create_credential(
+        self, rp_id: str, challenge: bytes, origin: str, credential_id: bytes,
+        *, user_verified: bool = True,
+    ) -> str:
+        payload = json.loads(super().create_credential(
+            rp_id, challenge, origin, credential_id, user_verified=user_verified
+        ))
+        signer = _Signer(self.algorithm)
+        self._credentials[credential_id] = SoftAuthenticatorCredential(
+            credential_id=credential_id, private_key=signer,  # type: ignore[arg-type]
+        )
+        attestation = cbor2.loads(b64(payload["response"]["attestationObject"]))
+        end = 32 + 1 + 4 + 16 + 2 + len(credential_id)
+        attestation["authData"] = attestation["authData"][:end] + cbor2.dumps(signer.cose())
+        if self.statement in ("self", "forged"):
+            client_data = b64(payload["response"]["clientDataJSON"])
+            signature = signer.sign(
+                attestation["authData"] + hashlib.sha256(client_data).digest()
+            )
+            if self.statement == "forged":
+                signature = signer.sign(b"something else")
+            attestation["fmt"] = "packed"
+            attestation["attStmt"] = {"alg": signer.cose()[3], "sig": signature}
+        elif self.statement == "filled":
+            attestation["attStmt"] = {"sig": b"x"}
+        payload["response"]["attestationObject"] = (
+            base64.urlsafe_b64encode(cbor2.dumps(attestation)).rstrip(b"=").decode()
+        )
+        return json.dumps(payload)
 
 
 @dataclass
