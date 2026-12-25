@@ -7,6 +7,12 @@ gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abst
 `tests/test_ui_role_delete_browser.py` (Desktop und 390 px, hell und dunkel). Offen (nicht Teil der Karte): „Konto
 löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
 
+## 2026-12-25: Aufbau-Anleitung nennt, was nur das echte Gerät zeigt (Karte 81B11645)
+
+Die überholte Aussage „noch nie an echter Hardware“ ist ersetzt: ein Abschnitt mit den Punkten zum Abhaken, je mit
+dem Stand vom echten CM5 (v0.5.0). Mit v0.12.0 ist dort noch nichts geprüft. Abbild und Befehle unverändert.
+Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
+
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
 
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
