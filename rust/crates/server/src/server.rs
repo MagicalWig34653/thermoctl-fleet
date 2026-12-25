@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::api::{self, AppState, Inner};
 use crate::blobs::BlobRoot;
@@ -135,16 +135,27 @@ pub async fn serve(
 
     let (stopping, stopped) = watch::channel(false);
     let mut loops = Vec::new();
+    // Closes once every job has had its first run (each drops its sender).
+    let (first_run, mut first_runs) = mpsc::channel::<()>(1);
     for job in Job::ALL {
+        let first_run = first_run.clone();
         let interval = job.interval(&context.env)?;
         let context = context.clone();
         loops.push(tokio::spawn(async move {
+            run_and_log(context.clone(), job).await;
+            drop(first_run);
             loop {
-                run_and_log(context.clone(), job).await;
                 tokio::time::sleep(interval).await;
+                run_and_log(context.clone(), job).await;
             }
         }));
     }
+    drop(first_run);
+    tokio::spawn(async move {
+        let _ = first_runs.recv().await;
+        // The forwarded Python tests wait for this line (parity/forward.py).
+        tracing::info!("Startup jobs finished.");
+    });
     let state = AppState::new(Inner {
         store: context.store,
         config,
