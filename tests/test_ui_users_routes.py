@@ -193,8 +193,10 @@ def test_role_in_use_cannot_be_deleted_unused_one_can(
     assert refused.status_code == 400  # type: ignore[attr-defined]
     assert "nicht gelöscht" in refused.text  # type: ignore[attr-defined]
     spare = storage.create_ui_role("Reserve", set()).id
-    assert post(client, f"/ui/users/roles/{spare}/delete").status_code == 303  # type: ignore[attr-defined]
+    deleted = post(client, f"/ui/users/roles/{spare}/delete")
+    assert deleted.status_code == 303  # type: ignore[attr-defined]
     assert storage.get_ui_role(spare) is None
+    assert "Rolle gelöscht." in client.get(deleted.headers["location"]).text  # type: ignore[attr-defined]
 
 
 # -- users ------------------------------------------------------------------------
