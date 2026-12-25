@@ -807,6 +807,18 @@ def current_repo_digest(
     return None
 
 
+def _is_still_settling(container: str, *, socket_path: Path) -> bool:
+    """Running without a `HEALTHCHECK`, but not up long enough to be judged."""
+
+    try:
+        state = inspect_container_full(container, socket_path=socket_path).get("State")
+    except httpx.HTTPError:
+        return False
+    if not isinstance(state, dict) or isinstance(state.get("Health"), dict):
+        return False
+    return bool(state.get("Running")) and not state.get("Restarting")
+
+
 def container_is_healthy(
     container: str, *, socket_path: Path = DEFAULT_DOCKER_SOCKET
 ) -> bool | None:
@@ -3757,6 +3769,9 @@ def _await_or_rollback_pending_swap(
         logger.warning("Starting %s failed (%s); judged by its health.", container, error)
 
     deadline = swap.since + health_deadline_s
+    # A resumed swap may be past its deadline while its container has only just
+    # started (reboot): it gets one steady period from now, once.
+    settle_until = now().timestamp() + STEADY_WITHOUT_HEALTHCHECK_S + poll_interval_s
     while True:
         healthy = container_is_healthy(container, socket_path=socket_path)
         if healthy:
@@ -3768,7 +3783,10 @@ def _await_or_rollback_pending_swap(
             return ReconcileOutcome(
                 successful=True, reason="swap confirmed healthy.", service=swap.service
             )
-        if now().timestamp() >= deadline:
+        if now().timestamp() >= deadline and (
+            now().timestamp() >= settle_until
+            or not _is_still_settling(container, socket_path=socket_path)
+        ):
             break
         sleep(poll_interval_s)
 

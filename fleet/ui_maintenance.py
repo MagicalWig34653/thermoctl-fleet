@@ -293,6 +293,9 @@ def _second_factor_error(
     """Checks and consumes a fresh code like a login does (`record_ui_login_success`),
     so a code seen once cannot be used again. `None` means confirmed."""
 
+    # Imported here: `fleet.ui_account` imports this module's neighbours.
+    from fleet.ui_account import release_confirmation, reserve_confirmation
+
     failure = "Der Code aus der Authenticator-App stimmt nicht."
     try:
         secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
@@ -301,6 +304,9 @@ def _second_factor_error(
         return failure
     if is_account_locked(user, now):
         return _LOCKED
+    # Reserved before the code is checked, so that attempts sent at once are counted too.
+    if not reserve_confirmation(storage, user.id, now):
+        return "Zu viele Versuche. Warten Sie kurz und versuchen Sie es erneut."
     step = verify_totp(secret, totp_code.strip(), now, user.last_totp_step)
     if step is None:
         # Counts against the same account lockout as the login: a stolen session
@@ -311,6 +317,7 @@ def _second_factor_error(
         return failure
     if not storage.record_ui_login_success(user.id, step):
         return failure
+    release_confirmation(storage, user.id, now)
     return None
 
 

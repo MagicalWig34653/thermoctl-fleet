@@ -1747,3 +1747,50 @@ def test_without_a_healthcheck_a_container_must_stay_up_for_a_while() -> None:
         state["StartedAt"] = started
         with run_fake_docker_api_with_app(inspect={"thermoctl": fresh}) as (socket_path, _app):
             assert container_is_healthy("thermoctl", socket_path=socket_path) is False
+
+
+def test_a_resumed_expired_swap_gives_a_just_started_container_time(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    fresh = _container(f"{REPO_THERMOCTL}@{NEW_THERMOCTL}")
+    state = fresh["State"]
+    assert isinstance(state, dict)
+    state["StartedAt"] = datetime.now(UTC).isoformat()
+    inspect = _baseline_inspect()
+    inspect["thermoctl"] = fresh
+    _save_pending_swap(
+        paths["pending"],
+        PendingSwap(
+            service="thermoctl",
+            previous_digest=OLD_THERMOCTL,
+            new_digest=NEW_THERMOCTL,
+            since=NOW.timestamp() - 1000.0,
+        ),
+    )
+    clock = [NOW]
+
+    with run_fake_docker_api_with_app(inspect=inspect, images=_baseline_images()) as (
+        socket_path,
+        _app,
+    ):
+
+        def sleep(seconds: float) -> None:
+            clock[0] += timedelta(seconds=seconds)
+            state["StartedAt"] = "2026-01-01T00:00:00Z"  # it stayed up
+
+        outcome = reconcile_desired_state(
+            _desired_state(thermoctl_digest=NEW_THERMOCTL),
+            pilot_mode=True,
+            backup_config=_backup_config(tmp_path),
+            watchdog_state_path=paths["watchdog"],
+            pending_swap_path=paths["pending"],
+            local_log_path=paths["log"],
+            now=lambda: clock[0],
+            sleep=sleep,
+            socket_path=socket_path,
+            health_deadline_s=900.0,
+            poll_interval_s=5.0,
+        )
+
+    assert outcome.successful is True
+    assert outcome.reason == "swap confirmed healthy."
+    assert not paths["pending"].exists()

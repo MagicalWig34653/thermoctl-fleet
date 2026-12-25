@@ -37,6 +37,7 @@ from fleet.maintenance_signer import (
     create_signer_app,
 )
 from fleet.storage import AdminOutcome, Storage, create_storage, get_storage, upgrade
+from fleet.ui_account import reserve_confirmation
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.maintenance import (
     MCP_SERVER_NAME,
@@ -1707,3 +1708,18 @@ def test_a_revocation_the_device_could_not_store_is_sent_again(
     assert [r.request_id for r in store.pending_requests(APARTMENT, now)] == [request.request_id]
     answer(True)
     assert store.pending_requests(APARTMENT, now) == []
+
+
+def test_grants_and_tokens_share_the_confirmation_budget(
+    client: TestClient, storage: Storage, ready: str, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    while reserve_confirmation(storage, user_id, now):
+        pass
+    assert _grant(client).status_code == 400
+    response = client.post(
+        "/ui/maintenance/tokens",
+        data={"totp_code": _fresh_code(client), "csrf_token": _csrf(client)},
+    )
+    assert response.status_code == 400
+    assert "data-mcp-token" not in response.text
