@@ -45,6 +45,9 @@ from fleet.ui_users import (
 
 _NEEDS_USERS_MANAGE = Depends(require_permission(Permission.USERS_MANAGE))
 
+# `?rolle=` after a redirect -> the success line on the users page.
+_ROLE_NOTICES = {"geaendert": "Rolle geändert.", "geloescht": "Rolle gelöscht."}
+
 
 # Ids are bounded so an absurd value answers 422 instead of overflowing the
 # database driver (500).
@@ -202,8 +205,7 @@ def users_page(
     rolle: str = "",
 ) -> HTMLResponse:
     return _users_response(
-        request, storage, authenticated,
-        notice="Rolle geändert." if rolle == "geaendert" else None,
+        request, storage, authenticated, notice=_ROLE_NOTICES.get(rolle)
     )
 
 
@@ -298,7 +300,7 @@ def role_delete_submit(
         return _users_response(
             request, storage, authenticated, error=error, status_code=_error_status(error)
         )
-    return RedirectResponse(url="/ui/users", status_code=303)
+    return RedirectResponse(url="/ui/users?rolle=geloescht", status_code=303)
 
 
 @router.post("/users/invite")

@@ -1,5 +1,12 @@
 # Status
 
+## 2026-12-25: „Rolle löschen“ fragt nach und meldet Erfolg (Karte 93C781DB)
+
+„Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
+gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
+`tests/test_ui_role_delete_browser.py` (Desktop und 390 px, hell und dunkel). Offen (nicht Teil der Karte): „Konto
+löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
+
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
 
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche

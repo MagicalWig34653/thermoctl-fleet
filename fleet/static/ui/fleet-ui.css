@@ -683,6 +683,10 @@ html:not(.js) .js-only{display:none}
 .panel-aside{align-self:start}
 .panel-wide{grid-column:1/-1}
 .row-actions{display:flex;gap:20px;align-items:center}
+.role-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.role-actions summary{list-style:none;cursor:pointer}
+.role-actions summary::-webkit-details-marker{display:none}
+.role-actions details[open] p{margin:8px 0}
 .row-actions-tight{display:flex;gap:15px;align-items:center}
 .max-760{max-width:760px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}

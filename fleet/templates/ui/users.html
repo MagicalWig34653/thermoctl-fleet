@@ -111,13 +111,18 @@
             <td data-label="Darf" class="permissions-cell">{{ role.permissions | join(", ") }}</td>
             <td data-label="Konten">{{ role.members }}</td>
             <td data-label="Aktionen">
-                <a class="button small" href="/ui/users/roles/{{ role.id }}/edit">Bearbeiten</a>
-                {% if role.members == 0 %}
-                <form method="post" action="/ui/users/roles/{{ role.id }}/delete">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button class="button button--danger small" type="submit">Löschen</button>
-                </form>
-                {% else %}<span class="tiny muted">In Benutzung</span>{% endif %}
+                <div class="role-actions">
+                    <a class="button small" href="/ui/users/roles/{{ role.id }}/edit">Bearbeiten</a>
+                    {% if role.members == 0 %}
+                    <details><summary class="button button--danger small">Löschen</summary>
+                        <form method="post" action="/ui/users/roles/{{ role.id }}/delete">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <p class="tiny muted">Die Rolle „{{ role.name }}“ wird endgültig gelöscht.</p>
+                            <button class="button button--danger small" type="submit">Endgültig löschen</button>
+                        </form>
+                    </details>
+                    {% else %}<span class="tiny muted">In Benutzung</span>{% endif %}
+                </div>
             </td>
         </tr>
         {% endfor %}

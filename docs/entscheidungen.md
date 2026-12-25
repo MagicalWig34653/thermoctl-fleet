@@ -6,6 +6,13 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
+
+- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); die Meldung
+  heißt „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
+- Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
+  Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.
+
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
 - Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
