@@ -247,7 +247,7 @@ jobs:
           python-version: "3.14"
       - run: pip install -e ".[dev,fleet,agent,docs]"
       - run: playwright install --with-deps chromium
-      - run: pytest -q --no-cov tests/test_ui_theme_browser.py tests/test_ui_account_browser.py tests/test_ui_passkey_browser.py tests/test_alarm_delivery_browser.py tests/test_alarm_mail_link_browser.py tests/test_fault_battery_browser.py tests/test_system_alarms_browser.py tests/test_open_alarms_browser.py tests/test_ui_calm_pages_browser.py tests/test_ui_checklist_fixes_browser.py tests/test_e2e_system_links.py tests/test_ui_inventory_browser.py tests/test_ui_apartment_create_browser.py tests/test_inventory_mcp_browser.py tests/test_ui_phone_lists_browser.py
+      - run: pytest -q --no-cov tests/test_ui_theme_browser.py tests/test_ui_account_browser.py tests/test_ui_passkey_browser.py tests/test_alarm_delivery_browser.py tests/test_alarm_mail_link_browser.py tests/test_fault_battery_browser.py tests/test_system_alarms_browser.py tests/test_open_alarms_browser.py tests/test_ui_calm_pages_browser.py tests/test_ui_checklist_fixes_browser.py tests/test_e2e_system_links.py tests/test_ui_inventory_browser.py tests/test_ui_apartment_create_browser.py tests/test_inventory_mcp_browser.py tests/test_ui_phone_lists_browser.py tests/test_ui_role_delete_browser.py
 
   docker-build:
     if: github.event.pull_request.draft != true

@@ -28,6 +28,14 @@ nicht als Mangel, weil er beim Aufräumen bewusst behalten wurde.
   und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
   in Produktion an und wurde deshalb nicht gebaut.
 
+## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
+
+- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); offen heißt
+  der Knopf „Abbrechen“; die Meldung heißt
+  „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
+- Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
+  Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.
+
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
 - Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
