@@ -1,5 +1,16 @@
 # Status
 
+## 2026-12-25: Rust-Fleet-Server, Anmeldung auf allen drei Datenbanken verglichen (Karte 60C922E6)
+
+Voller Vergleich mit dem Python-Server: je 244 Tests auf SQLite, MariaDB 11.8 und PostgreSQL 17, alle bestanden.
+Neu darin ist die Anmeldung im echten Browser (`test_ui_browser.py`): Drei Rollen melden sich mit Passwort und mit
+Passkey an und sehen danach dieselben Seiten, Links und Knöpfe wie beim Python-Server. Passkeys mit
+Ed25519-Schlüssel gehen jetzt auch in Rust (`docs/entscheidungen.md`). Vierzehn vorhandene Python-Testdateien gegen
+den Rust-Server, 360 Tests: 14 scheitern auf SQLite, 16 auf MariaDB und PostgreSQL, alle am Testaufbau (Gründe wie
+im Eintrag zur Geräteseite; die zwei zusätzlichen übergeben immer eine SQLite-Datei). Offen: Gegenlesen durch eine
+zweite Person oder Sitzung, main einarbeiten, CI samt arm64, die Vorlagen der Seiten. Python bleibt produktiv.
+Kein Deploy, kein Image.
+
 ## 2026-12-23: Rust-Fleet-Server, Anmeldung und Rechte (Karte D17F92A0)
 
 `rust/crates/server` kann jetzt Anmeldung (Passwort mit Code oder Passkey, nur Passkey), Einladungen, Sitzungen,
@@ -10,8 +21,7 @@ derselben Datenbank in beide Richtungen. Die Seiten sind bis zu den Vorlagen nur
 und alles Weitere unter `/ui` antworten hinter ihrer Rechteprüfung mit 501. Strenger als Python: E-Mail-Adressen in
 der Form `=?…?=` werden abgelehnt. In der Geräte-API war die Prüfung des age-Empfängers strenger als
 `pyrage` (ungenutzte Füllbits); jetzt wie Python. Offen: Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
-Noch offen für diese Scheibe: ein vollständiger Vergleichslauf auf dem letzten Stand und jeder Lauf der
-Anmeldung gegen MariaDB und PostgreSQL.
+Vergleich auf allen drei Datenbanken: siehe Eintrag vom 25.12.2026.
 Kein Deploy, kein Image.
 
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
