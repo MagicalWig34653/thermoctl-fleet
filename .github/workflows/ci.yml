@@ -82,7 +82,9 @@ jobs:
   # the first release with `health.read`).
   gateway-e2e:
     if: github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
+    # Pinned: `playwright install --with-deps` has no dependency list for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       THERMOCTL_IMAGE: ghcr.io/magicalwig34653/thermoctl@sha256:8d3d05b6ba5c156b9f1f30db81ef42980955b8613a7f0f632f6b98a4203036af
       THERMOCTL_GATEWAY_SHOTS: ${{ github.workspace }}/gateway-shots
