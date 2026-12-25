@@ -17,6 +17,14 @@ Liegenschaft, Wohnung und Gerät anlegen sowie „Gerätezustand ändern“ meld
 Tests `tests/test_ui_create_success.py`, `tests/test_ui_apartment_create_browser.py` (Desktop und 390 px). Offen:
 „Gerät vorbereiten“ und die Wege außerhalb der Einrichtung wurden nicht geprüft. Kein Deploy.
 
+## 2026-12-24: nginx-Vorlage lässt große Sicherungen durch (Karte 584FCAF4)
+
+`docs/PROXY.md`: `client_max_body_size 200m;` in der nginx-Vorlage, neue Zeile in „Was jeder Proxy tun muss“, Hinweise
+zu Zoraxy und Caddy. Mit nginx 1.26.3 vorher 413 ab über 1 MB, nachher bis 200 MB angenommen
+([Bild](belege/584FCAF4-proxy-vorher-nachher.png)). Caddy 2.6.2 nahm 200 MB ohne Änderung an. Offen: Zoraxy nur im
+Quelltext nachgesehen; wer die alte Vorlage schon nutzt, muss die Zeile selbst nachtragen. Fleets Grenzen je Adresse
+sind eine eigene Karte. Kein Deploy.
+
 ## 2026-12-24: Am Handy jede Liste mit gleichen, beschrifteten Karten (Karten 34C6CC09, 694BFB0E)
 
 „Benutzer und Rollen“ nutzt das Muster `labeled-cards`; die letzte Karte bei „Externe Instanzen“, deren Backups und im
