@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-25: HIG-Prüfung als Bericht, ohne Änderung am Programm (Karte 39DB8261)
+
+Bericht `docs/pflege/hig-39db8261.md`. Aufnahmen in GitHub Actions auf einem Wegwerf-Zweig, weil der Mac ausgelastet
+war; Zweig und Prüfskript sind nicht Teil des Repos. Der eigene Hell/Dunkel-Umschalter gilt als Abweichung von H10,
+nicht als Mangel, weil er beim Aufräumen bewusst behalten wurde.
+
 ## 2026-12-25: Weitergeleitete Tests warten auf die Start-Jobs des Rust-Servers (Karte 61BD161D)
 - Entscheidung: Der Rust-Server schreibt „Startup jobs finished.“, sobald jeder Hintergrundjob einmal gelaufen ist;
   `parity/forward.py` wartet darauf. Der Server führt die Jobs weiter sofort beim Start aus, wie Python.
