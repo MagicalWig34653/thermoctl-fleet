@@ -40,6 +40,14 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Dieselbe Zeile wie beim Anlegen. Der Hinweis stand nur im Reiter „Wartung“, der Mieterwechsel landet aber auf
   „Überblick“.
 
+## 2026-12-25: Ein Prüfweg für hochgeladene Dateien (Karte A242AA8F)
+
+- Entscheidung: `fleet.upload_streaming.receive_upload` prüft Hash-Form, Größe, „leer“, Prüfsumme und Inhalt für alle
+  drei Upload-Wege. Ohne Angabe gilt die age-Prüfung; JSON nur mit `expects_json` (Gerätekonfiguration). Die Meldungen
+  bleiben je Weg wie bisher und kommen als Parameter. Die Folgeschritte (Eintrag speichern, 404/409) bleiben beim Weg.
+- Grund: Drei Kopien der Prüfung aus Sicherheitsgrundsatz 4 konnten auseinanderlaufen. Die strenge Prüfung ist die
+  Vorgabe, damit ein neuer Weg sie nicht vergessen kann.
+
 ## 2026-12-25: Eingaben per MCP einmal prüfen, Kopien zusammenlegen (Karte 919330BE)
 - Entscheidung: `fleet/inventory_mcp.py` liest Textfelder beim Anlegen und Ändern über `_read_texts`; geprüft wird nur,
   was der Aufruf mitschickt. Die Wohnungs-ID zum Ändern und Entfernen läuft durch dieselbe Zeichenprüfung.

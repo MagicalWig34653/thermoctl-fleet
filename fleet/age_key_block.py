@@ -25,9 +25,10 @@ everything in this module works **without decrypting anything**:
 - `validate_single_x25519_stanza` -- does a byte string *look like* a real
   age file, with **exactly one** recipient stanza, of type `X25519`? Used
   by `fleet.ui_routes.apartment_restore_create` on the ciphertext the
-  landlord's browser submits, mirroring `fleet.app._looks_like_an_age_file`
-  (P5.5a)'s own "structural plausibility, not a decrypt attempt" reasoning
-  -- the fleet has no private key to decrypt with in the first place. Age's
+  landlord's browser submits, mirroring
+  `fleet.upload_streaming.looks_like_an_age_file` (P5.5a)'s own "structural
+  plausibility, not a decrypt attempt" reasoning -- the fleet has no private
+  key to decrypt with in the first place. Age's
   own binary header format (age-encryption.org/v1, the specification this
   project already follows for backups) is a sequence of `-> <type> ...`
   stanza lines followed by the payload, terminated by a `---` MAC line --
