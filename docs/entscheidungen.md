@@ -14,6 +14,14 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   „Wohnung anlegen“ leitet auf `#top` weiter.
 - Grund: Der Browser behält sonst `#apartment-create` aus dem Formular und springt unter die Meldung.
 
+## 2026-12-24: nginx-Vorlage lässt 200 MB für den ganzen Server durch (Karte 584FCAF4)
+
+- Entscheidung: `client_max_body_size 200m;` steht im `server`-Block von `docs/PROXY.md`; die engeren Grenzen je
+  Adresse setzt Fleet selbst, nicht der Proxy. Wächter und E2E: `tests/test_proxy_guide.py` (E2E nur, wo nginx
+  installiert ist).
+- Grund: nginx weist ohne Angabe alles über 1 MB mit 413 ab. Eine zweite Liste von Grenzen im Proxy liefe
+  auseinander.
+
 ## 2026-12-24: Karten am Handy tragen überall Beschriftungen (Karten 34C6CC09, 694BFB0E)
 - Entscheidung: Listen nutzen am Handy `labeled-cards`; `short-values` lässt die Tabelle am Rechner ohne Umbruch. Im
   Rollout ist auch der erste Wert („Position“) beschriftet.
