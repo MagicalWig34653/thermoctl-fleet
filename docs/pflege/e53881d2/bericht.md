@@ -21,7 +21,7 @@ Testserver mit erfundenen Daten, Chromium am Mac, kein Deploy.
 ## Nach der Abnahme
 - Mieterwechsel: grüne Zeile, darunter gelb „Wartet auf Meldung“ (Uhr), gleiche Marke in Kopf und Listen. Nach
   15 Minuten ohne Meldung wieder „Noch nie gemeldet“ (Test).
-- Der Browsertest läuft in der CI; Bilder im Artefakt `review-pictures`.
+- Der Browsertest läuft in der CI; Kein Bild-Artefakt: das Repository erlaubt Uploads nur bei Bildbauten (`tests/test_workflows.py`); die Bilder liegen hier.
 
 ## HIG-Prüfung (Selbstprüfung des Erbauers, nur die neue Zeile)
 - Erfüllt: H1, H2 (390 und 1280 px, kein Querscrollen), H9, H11, H14 (Haken und Text), H16 (kleinste Schrift 11 px,
