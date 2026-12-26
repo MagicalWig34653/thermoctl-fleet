@@ -774,6 +774,26 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
     return None
 
 
+def build_apartment_success_line(
+    storage: Storage, apartment_id: str, params: Mapping[str, str]
+) -> SuccessLine | None:
+    """The same line on "Eine Wohnung" (card E53881D2). The query string only
+    names which fixed sentence applies."""
+
+    if "tenant_changed" in params:
+        # Without an assigned device no base station is going to report.
+        assigned = storage.get_current_assignment(apartment_id) is not None
+        return SuccessLine(
+            "Mieterwechsel durchgeführt.",
+            "Die Basisstation meldet sich in wenigen Minuten neu." if assigned else "",
+        )
+    if "desired_state_saved" in params:
+        return SuccessLine("Sollzustand gespeichert.")
+    if "restore_started" in params:
+        return SuccessLine("Wiederherstellung angestoßen.")
+    return None
+
+
 def build_replace_device_view(storage: Storage, apartment_id: str) -> ReplaceDeviceView | None:
     """"Gerät ausbauen / tauschen" (P4.3, section 20.2 device-swap steps
     1-2) -- `None` for an unknown apartment or one with no open assignment
