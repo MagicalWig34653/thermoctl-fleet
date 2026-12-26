@@ -63,7 +63,6 @@ from fleet.storage import (
     get_storage,
     place_text,
 )
-from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_apartment import (
     COMMAND_TYPE_LABELS,
     DEFAULT_FETCH_LOGS_LINES,
@@ -100,7 +99,6 @@ from fleet.ui_auth import (
     session_absolute_lifetime_s,
     totp_key,
     totp_provisioning_uri,
-    verify_totp,
     webauthn_begin_throttle_key,
     webauthn_begin_throttle_threshold,
 )
@@ -804,9 +802,11 @@ def logout(
 @router.post("/account/webauthn/register/begin")
 def webauthn_register_begin(
     request: Request,
+    background_tasks: BackgroundTasks,
     totp_code: str = Form(default=""),
     authenticated: AuthenticatedUiSession = Depends(require_ui_user),  # noqa: B008
     storage: Storage = Depends(get_storage),  # noqa: B008
+    notifiers: list[Notifier] = Depends(get_ui_notifiers),  # noqa: B008
 ) -> Response:
     """Starts a passkey registration ceremony -- task requirement:
     "registration (logged-in user, CSRF, re-auth with current second
@@ -826,29 +826,27 @@ def webauthn_register_begin(
     if not webauthn_auth.is_configured(storage):
         raise HTTPException(status_code=404, detail="WebAuthn is not configured.")
 
-    from fleet.ui_account import (
-        recently_confirmed,
-        release_confirmation,
-        reserve_confirmation,
-    )
+    from fleet.ui_account import CodeProblem, check_account_code, recently_confirmed
 
     now = datetime.now(UTC)
     user = authenticated.user
     if not recently_confirmed(authenticated, now):
-        # Keep the original account's fresh TOTP re-check for direct callers, on the
-        # same budget as every other confirmation of this account.
-        if not reserve_confirmation(storage, user.id, now):
-            raise HTTPException(status_code=429, detail="Too many attempts.")
-        try:
-            totp_secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
-        except (TotpKeyError, TotpDecryptionError):
-            raise HTTPException(status_code=403, detail="Re-authentication failed.") from None
-        matched_step = verify_totp(totp_secret, totp_code, now, user.last_totp_step)
-        if matched_step is None or not storage.record_ui_login_success(
-            user.id, matched_step, expected_secret=user.totp_secret,
-        ):
-            raise HTTPException(status_code=403, detail="Re-authentication failed.")
-        release_confirmation(storage, user.id, now)
+        # Keep the original account's fresh TOTP re-check for direct callers.
+        problem = check_account_code(
+            storage,
+            user,
+            totp_code,
+            now,
+            notifiers=notifiers,
+            background_tasks=background_tasks,
+        )
+        if problem is not None:
+            # Returned, not raised: a raised error would drop the lock notification.
+            throttled = problem == CodeProblem.THROTTLED
+            return JSONResponse(
+                {"detail": "Too many attempts." if throttled else "Re-authentication failed."},
+                status_code=429 if throttled else 403,
+            )
 
     options_json = webauthn_auth.begin_registration(
         storage, user, authenticated.session.token_hash, now

@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-26: Bestätigungscode an einer Stelle geprüft (Karte 7B9611F1, f-7dc8a657)
+
+`check_account_code` ersetzt die drei Kopien; Sperre, Fehlversuchszähler und Sperrmeldung gelten jetzt auf allen fünf
+Wegen. Bilder: `docs/pflege/7b9611f1/`. Kein Deploy.
+
 ## 2026-12-26: Erfolgszeile nach Mieterwechsel, Speichern, Löschen (Karte E53881D2, f-04661382)
 
 Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zurückziehen und Konto löschen bestätigen

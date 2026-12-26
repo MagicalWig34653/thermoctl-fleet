@@ -1174,3 +1174,10 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
 - Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
   noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.
+
+## 2026-12-26: Eine Prüfung für den Bestätigungscode angemeldeter Konten (Karte 7B9611F1)
+- Entscheidung: Konto-Seite, Passwortwechsel, Passkey hinzufügen, Wartungsfreigabe und Zugangsschlüssel prüfen den Code
+  in `fleet.ui_account.check_account_code`. Überall gilt das Strengste: ein gesperrtes Konto wird abgelehnt, ein falscher
+  oder verbrauchter Code zählt zur Kontosperre, die Sperre meldet sich wie bei der Anmeldung. Meldungstexte je Seite.
+- Grund: Drei Kopien waren auseinandergelaufen; nur die Wartungsseite zählte Fehlversuche und beachtete die Sperre.
+- Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).
