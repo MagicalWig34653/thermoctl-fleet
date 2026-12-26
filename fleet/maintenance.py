@@ -26,16 +26,16 @@ import os
 import secrets
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import DateTime, Integer, String, Text, delete, select
+from sqlalchemy import ColumnElement, DateTime, Integer, String, Text, delete, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import Base, Storage, aware_utc, naive_utc
+from fleet.storage import ApartmentRecord, Base, Storage, aware_utc, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_FIX_GRANT_DURATION,
@@ -46,6 +46,7 @@ from protocol.maintenance import (
     MaintenanceRequest,
     MaintenanceResult,
     MaintenanceTool,
+    RejectionReason,
     ShellOutput,
     SignedGrant,
     ToolClass,
@@ -157,6 +158,11 @@ class GrantError(ValueError):
         self.field = field
 
 
+def _require_in_operation(apartment: ApartmentRecord | None) -> None:
+    if apartment is None or apartment.state == "retired":
+        raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -200,21 +206,36 @@ def _revoke(
     )
 
 
+def _running_grants(
+    session: Session, condition: ColumnElement[bool], now: datetime
+) -> Sequence[MaintenanceGrantRecord]:
+    return session.scalars(
+        select(MaintenanceGrantRecord).where(
+            condition,
+            MaintenanceGrantRecord.revoked_at.is_(None),
+            MaintenanceGrantRecord.expires_at > naive_utc(now),
+        )
+    ).all()
+
+
 def end_access_of_user(session: Session, user_id: int, now: datetime) -> None:
     """Removes the account's MCP tokens and revokes its running grants."""
 
     session.execute(
         delete(MaintenanceTokenRecord).where(MaintenanceTokenRecord.user_id == user_id)
     )
-    grants = session.scalars(
-        select(MaintenanceGrantRecord).where(
-            MaintenanceGrantRecord.user_id == user_id,
-            MaintenanceGrantRecord.revoked_at.is_(None),
-            MaintenanceGrantRecord.expires_at > naive_utc(now),
-        )
-    ).all()
-    for grant in grants:
+    for grant in _running_grants(session, MaintenanceGrantRecord.user_id == user_id, now):
         _revoke(session, grant, grant.username, now)
+
+
+def end_access_to_apartment(
+    session: Session, apartment_id: str, username: str, now: datetime
+) -> None:
+    """Revokes every running grant for an apartment that goes out of operation."""
+
+    of_apartment = MaintenanceGrantRecord.apartment_id == apartment_id
+    for grant in _running_grants(session, of_apartment, now):
+        _revoke(session, grant, username, now)
 
 
 class MaintenanceStore:
@@ -265,9 +286,7 @@ class MaintenanceStore:
         duration = timedelta(hours=hours)
         if duration <= timedelta(0) or duration > limit:
             raise GrantError(message, "hours")
-        apartment = self._storage.get_apartment(apartment_id)
-        if apartment is None or apartment.state == "retired":
-            raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
+        _require_in_operation(self._storage.get_apartment(apartment_id))
         start = now.astimezone(UTC).replace(microsecond=0)
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,
@@ -284,6 +303,8 @@ class MaintenanceStore:
         if signed.grant() != grant:
             raise SignerUnavailable("signer returned a different grant")
         with self._storage.session() as session:
+            # Again, under the lock: signing takes a while.
+            _require_in_operation(self._storage.lock_apartment(session, apartment_id))
             session.add(
                 MaintenanceGrantRecord(
                     grant_id=grant.grant_id,
@@ -409,9 +430,10 @@ class MaintenanceStore:
     def store_result(self, apartment_id: str, result: MaintenanceResult, now: datetime) -> bool:
         """A shell output goes to memory for the waiting MCP call; the database
         gets the result without it. An answer to a request the caller already
-        gave up on (`give_up`) is accepted and dropped."""
+        gave up on (`give_up`) is accepted and dropped. An output of another kind
+        than the request asked for counts as a failed tool: free text belongs to
+        the shell alone."""
 
-        output = result.output
         with self._storage.session() as session:
             record = session.get(MaintenanceRequestRecord, result.request_id)
             if record is None or record.apartment_id != apartment_id:
@@ -421,6 +443,14 @@ class MaintenanceStore:
                 # Not stored on the device: hand the revocation out again.
                 return True
             if record.result_at is None:
+                if result.output is not None and result.output.kind != request.tool:
+                    result = MaintenanceResult(
+                        request_id=result.request_id,
+                        ok=False,
+                        tool=request.tool,
+                        rejection=RejectionReason.TOOL_FAILED,
+                    )
+                output = result.output
                 if isinstance(output, ShellOutput):
                     _keep_shell_output(result.request_id, output.output, now)
                     result = result.model_copy(
