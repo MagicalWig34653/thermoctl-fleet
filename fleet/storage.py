@@ -1610,6 +1610,9 @@ class ApartmentOverview:
     # `None` while the apartment is in operation, else why it is not (see
     # `Storage.get_inactive_apartments`).
     inactive: str | None = None
+    # The last tenant change, which deletes every heartbeat (see
+    # `Storage.get_tenant_change_times`).
+    tenant_changed_at: datetime | None = None
 
 
 def naive_utc(value: datetime) -> datetime:
@@ -4745,12 +4748,14 @@ class Storage:
         open_alarms = self._get_open_not_reporting_alarms()
         other_alarms = self.get_open_other_alarms()
         inactive = self.get_inactive_apartments()
+        tenant_changes = self.get_tenant_change_times()
         return [
             ApartmentOverview(
                 apartment_id=apartment_id,
                 latest=self.get_latest_heartbeat(apartment_id),
                 open_alarm=self._silence_still_holds(open_alarms.get(apartment_id)),
                 inactive=inactive.get(apartment_id),
+                tenant_changed_at=tenant_changes.get(apartment_id),
                 other_alarms=other_alarms.get(apartment_id, ()),
                 label=label,
                 floor=floor,
@@ -4772,6 +4777,24 @@ class Storage:
                 *report,
             ) in rows
         ]
+
+    def get_tenant_change_times(self) -> dict[str, datetime]:
+        """`apartment_id -> time of its last tenant change` (naive UTC), from
+        the audit log."""
+
+        with self.session() as session:
+            rows = session.execute(
+                select(
+                    InventoryAuditLogRecord.entity_id,
+                    func.max(InventoryAuditLogRecord.timestamp),
+                )
+                .where(
+                    InventoryAuditLogRecord.entity_type == "apartment",
+                    InventoryAuditLogRecord.action == "tenant_change",
+                )
+                .group_by(InventoryAuditLogRecord.entity_id)
+            )
+            return {apartment_id: changed_at for apartment_id, changed_at in rows}
 
     # -- apartment detail (P3.2, section 9's second view) -------------------------
 

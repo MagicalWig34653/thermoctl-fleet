@@ -775,17 +775,17 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
 
 
 def build_apartment_success_line(
-    storage: Storage, apartment_id: str, params: Mapping[str, str]
+    params: Mapping[str, str], *, awaiting_report: bool
 ) -> SuccessLine | None:
     """The same line on "Eine Wohnung" (card E53881D2). The query string only
     names which fixed sentence applies."""
 
     if "tenant_changed" in params:
-        # Without an assigned device no base station is going to report.
-        assigned = storage.get_current_assignment(apartment_id) is not None
+        # The sentence must agree with the status below it: not without a
+        # device, and not once it has reported or stayed silent for too long.
         return SuccessLine(
             "Mieterwechsel durchgeführt.",
-            "Die Basisstation meldet sich in wenigen Minuten neu." if assigned else "",
+            "Die Basisstation meldet sich in wenigen Minuten neu." if awaiting_report else "",
         )
     if "desired_state_saved" in params:
         return SuccessLine("Sollzustand gespeichert.")

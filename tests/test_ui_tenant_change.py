@@ -9,14 +9,20 @@ from __future__ import annotations
 import re
 import secrets
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
 
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
-from fleet.storage import Storage, create_storage, get_storage, upgrade
+from fleet.storage import (
+    InventoryAuditLogRecord,
+    Storage,
+    create_storage,
+    get_storage,
+    upgrade,
+)
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.commands import CommandType
 from tests.conftest import (
@@ -429,3 +435,61 @@ def test_tenant_change_is_confirmed_on_the_following_page(
     assert _success_title(client, response) == "Mieterwechsel durchgeführt."
     page = client.get(response.headers["location"]).text
     assert ("Die Basisstation meldet sich in wenigen Minuten neu." in page) is assigned
+
+
+def _change_tenant(client: TestClient) -> str:
+    csrf_token = _extract_hidden_field(
+        client.get(f"/ui/apartments/{APARTMENT}/tenant-change/confirm").text, "csrf_token"
+    )
+    response = client.post(
+        f"/ui/apartments/{APARTMENT}/tenant-change/confirm",
+        data={"reason": "Mieter ausgezogen", "csrf_token": csrf_token},
+        follow_redirects=False,
+    )
+    return response.headers["location"]
+
+
+def test_after_a_tenant_change_the_page_waits_instead_of_warning(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    """Card E53881D2: the green line and the status below it must agree."""
+    _make_apartment(storage)
+    storage.register_device(
+        "sn-1", model="Pi 5", acquisition_date=datetime.now(UTC).date(),
+        image_version="2026.1", watchdog_version="0.1.0",
+    )
+    assign_device(storage, "sn-1", APARTMENT)
+    _login(client, password, totp_secret)
+
+    location = _change_tenant(client)
+
+    for path in (location, "/ui/apartments", "/ui/"):
+        # The list's status filter names every status.
+        page = re.sub(r"<option[^>]*>.*?</option>", "", client.get(path).text)
+        assert "Noch nie gemeldet" not in page, path
+        assert "Einrichtung der Basisstation prüfen" not in page, path
+    page = client.get(location).text
+    assert "Wartet auf Meldung" in page
+    assert "Sie müssen jetzt nichts tun." in page
+
+
+def test_a_base_station_that_stays_silent_after_a_tenant_change_is_warned_about(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    _make_apartment(storage)
+    storage.register_device(
+        "sn-1", model="Pi 5", acquisition_date=datetime.now(UTC).date(),
+        image_version="2026.1", watchdog_version="0.1.0",
+    )
+    assign_device(storage, "sn-1", APARTMENT)
+    _login(client, password, totp_secret)
+    location = _change_tenant(client)
+    with storage.session() as session:
+        entry = session.query(InventoryAuditLogRecord).filter_by(action="tenant_change").one()
+        entry.timestamp = entry.timestamp - timedelta(minutes=16)
+
+    page = client.get(location).text
+
+    assert "Noch nie gemeldet" in page
+    assert "Wartet auf Meldung" not in page
+    assert "meldet sich in wenigen Minuten neu" not in page

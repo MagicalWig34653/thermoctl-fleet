@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-26: Nachforderung zur Abnahme (Karte E53881D2, f-04661382)
+
+Nach dem Mieterwechsel steht 15 Minuten „Wartet auf Meldung“ statt der roten Warnung. Der Browsertest der fünf Wege
+läuft im CI-Job `browser`. Kein Deploy.
+
 ## 2026-12-26: Nacharbeit Wartung (Karte E94D908D, f-e041fa99)
 
 Der Stand aus PR #173 ist nachgeprüft: 24 Änderungen wurden in Kopien einzeln zurückgenommen, jedes Mal wurde ein Test rot.

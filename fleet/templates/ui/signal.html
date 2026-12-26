@@ -70,7 +70,7 @@
     <p class="subtitle signal-unknown-hint">Von diesen Basisstationen liegt keine Netzkarte mit Empfangswerten vor.</p>
     <ul class="list-plain">
         {% for row in view.unknown_rows %}
-        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung)</span>{% else %} · Netzkarte ohne Empfangswerte – bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
+        <li><a class="row-link" href="{{ row.href }}" title="{{ row.apartment_id }}">{{ row.label or row.apartment_id }}</a>{% if row.awaiting_report %} · wartet nach dem Mieterwechsel auf die nächste Meldung{% elif row.never_reported %} <span class="zigbee-never">· hat sich noch nie gemeldet – Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung)</span>{% else %} · Netzkarte ohne Empfangswerte – bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen{% endif %}{% if row.property_name %} <span class="muted">· {{ row.property_name }}</span>{% endif %}</li>
         {% endfor %}
     </ul>
 </section>

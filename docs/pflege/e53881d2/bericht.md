@@ -18,6 +18,11 @@ Testserver mit erfundenen Daten, Chromium am Mac, kein Deploy.
 | `apartment-phone.png`, `apartment-desktop.png` | grüne Zeile über den Reitern der Wohnung |
 | `users-phone.png`, `users-desktop.png` | grüne Zeile unter der Überschrift „Benutzer und Rollen“ |
 
+## Nach der Abnahme
+- Mieterwechsel: grüne Zeile, darunter gelb „Wartet auf Meldung“ (Uhr), gleiche Marke in Kopf und Listen. Nach
+  15 Minuten ohne Meldung wieder „Noch nie gemeldet“ (Test).
+- Der Browsertest läuft in der CI; Kein Bild-Artefakt: das Repository erlaubt Uploads nur bei Bildbauten (`tests/test_workflows.py`); die Bilder liegen hier.
+
 ## HIG-Prüfung (Selbstprüfung des Erbauers, nur die neue Zeile)
 - Erfüllt: H1, H2 (390 und 1280 px, kein Querscrollen), H9, H11, H14 (Haken und Text), H16 (kleinste Schrift 11 px,
   Stil der bestehenden Zeile), H17, H19, H50, H52, H53.
@@ -28,6 +33,4 @@ Testserver mit erfundenen Daten, Chromium am Mac, kein Deploy.
   H20–H24, H26–H49, H51, H54–H58.
 
 ## Offen
-- Nach dem Mieterwechsel steht unter der grünen Zeile weiter rot „Noch nie gemeldet – Einrichtung der Basisstation
-  prüfen“, bis die Basisstation sich meldet. Die Karte verlangt nur den Satz; der rote Kasten wurde nicht geändert.
 - Auf „Mein Konto“ und „Einstellungen“ hat die Erfolgsmeldung noch den anderen Stil (ohne Haken).

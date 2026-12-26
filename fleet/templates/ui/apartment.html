@@ -69,7 +69,7 @@
         <h1>{{ place }}</h1>
         <p class="subtitle">Kennung <code class="id-text">{{ apartment_id }}</code></p>
     </div>
-    {% if topology and detail.never_reported and tone != "gray" %}
+    {% if topology and detail.never_reported and tone != "gray" and detail.status != "awaiting_report" %}
     <span class="badge gray">Betriebsstatus unbekannt</span>
     {% else %}
     <span class="badge{% if sign.tone %} {{ sign.tone }}{% endif %}">{{ "!" if sign.tone == "error" else "◔" if sign.tone == "warn" else "–" if sign.tone == "gray" else "✓" }} {{ sign.label }}</span>
@@ -96,7 +96,7 @@
 </nav>
 
 {% if active_tab == "ueberblick" %}
-{% if topology and detail.never_reported and tone != "gray" %}
+{% if topology and detail.never_reported and tone != "gray" and detail.status != "awaiting_report" %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% else %}
 {# Every open task of the apartment is named, as in the task list (card 995FADF5):
@@ -116,7 +116,7 @@
 {% if sign.task %}{% for task in sign.tasks %}{{ task_box(task) }}{% endfor %}{% endif %}
 {% if status_box %}
 <div class="notice{% if tone == 'error' %} error{% elif tone == 'gray' %} gray{% endif %}">
-    {{ icons.icon({"unreachable": "unplug", "alarm": "offline"}.get(detail.status, "alert")) }}
+    {{ icons.icon({"unreachable": "unplug", "alarm": "offline", "awaiting_report": "clock"}.get(detail.status, "alert")) }}
     <div>
         <b>{{ detail.status_label }}</b>
         <p>{{ detail.next_step_text }}</p>
@@ -161,7 +161,7 @@
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist die Basisstation ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
+    <div class="empty-state">{{ icons.icon("clock") }}<p>{% if detail.status == "awaiting_report" %}Seit dem Mieterwechsel liegt noch keine Statusmeldung vor.{% else %}Keine Statusmeldung der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist die Basisstation ausgeschaltet, ohne Internet oder noch nicht eingerichtet.{% endif %}</p></div>
     {% endif %}
 </section>
 
