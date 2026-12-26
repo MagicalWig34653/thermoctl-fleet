@@ -21,31 +21,25 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import Depends, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from fleet.alarms import Notifier
 from fleet.maintenance import (
     GrantError,
     MaintenanceStore,
     TokenInfo,
     get_grant_signer,
 )
-from fleet.maintenance_mcp import is_account_locked
 from fleet.maintenance_signer import GrantSigner, SignerRefused, SignerUnavailable
 from fleet.permissions import Permission
 from fleet.storage import Storage, UiUserRecord, get_storage
-from fleet.totp_crypto import TotpDecryptionError, TotpKeyError, decrypt_totp_secret
 from fleet.ui_auth import (
     AuthenticatedUiSession,
-    lockout_duration_s,
-    lockout_threshold,
-    lockout_window_s,
     require_permission,
-    totp_key,
-    verify_totp,
 )
 from fleet.ui_format import format_local_datetime
-from fleet.ui_routes import router, templates
+from fleet.ui_routes import get_ui_notifiers, router, templates
 from protocol.maintenance import (
     DEFAULT_GRANT_DURATION,
     MAX_FIX_GRANT_DURATION,
@@ -288,42 +282,34 @@ def maintenance_page(
 
 
 def _second_factor_error(
-    storage: Storage, user: UiUserRecord, totp_code: str, now: datetime
+    storage: Storage,
+    user: UiUserRecord,
+    totp_code: str,
+    now: datetime,
+    notifiers: list[Notifier],
+    background_tasks: BackgroundTasks,
 ) -> str | None:
-    """Checks and consumes a fresh code like a login does (`record_ui_login_success`),
-    so a code seen once cannot be used again. `None` means confirmed."""
+    """The message for a refused code, `None` means confirmed."""
 
     # Imported here: `fleet.ui_account` imports this module's neighbours.
-    from fleet.ui_account import release_confirmation, reserve_confirmation
+    from fleet.ui_account import CodeProblem, check_account_code
 
-    failure = "Der Code aus der Authenticator-App stimmt nicht."
-    try:
-        secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
-    except (TotpKeyError, TotpDecryptionError):
-        logger.exception("Could not decrypt TOTP secret for user %r.", user.username)
-        return failure
-    if is_account_locked(user, now):
+    problem = check_account_code(
+        storage, user, totp_code, now, notifiers=notifiers, background_tasks=background_tasks
+    )
+    if problem is None:
+        return None
+    if problem == CodeProblem.LOCKED:
         return _LOCKED
-    # Reserved before the code is checked, so that attempts sent at once are counted too.
-    if not reserve_confirmation(storage, user.id, now):
+    if problem == CodeProblem.THROTTLED:
         return "Zu viele Versuche. Warten Sie kurz und versuchen Sie es erneut."
-    step = verify_totp(secret, totp_code.strip(), now, user.last_totp_step)
-    if step is None:
-        # Counts against the same account lockout as the login: a stolen session
-        # cannot try codes without limit.
-        storage.record_ui_login_failure(
-            user.id, now, lockout_threshold(), lockout_window_s(), lockout_duration_s()
-        )
-        return failure
-    if not storage.record_ui_login_success(user.id, step):
-        return failure
-    release_confirmation(storage, user.id, now)
-    return None
+    return "Der Code aus der Authenticator-App stimmt nicht."
 
 
 @router.post("/maintenance/grants")
 def maintenance_grant_create(
     request: Request,
+    background_tasks: BackgroundTasks,
     apartment_id: str = Form(...),
     reason: str = Form(""),
     hours: str = Form(""),
@@ -331,6 +317,7 @@ def maintenance_grant_create(
     totp_code: str = Form(""),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
+    notifiers: list[Notifier] = Depends(get_ui_notifiers),  # noqa: B008
     signer: GrantSigner | None = Depends(get_grant_signer),  # noqa: B008
 ) -> Response:
 
@@ -378,7 +365,9 @@ def maintenance_grant_create(
     now = datetime.now(UTC)
 
     def confirm() -> None:
-        problem = _second_factor_error(storage, authenticated.user, totp_code, now)
+        problem = _second_factor_error(
+            storage, authenticated.user, totp_code, now, notifiers, background_tasks
+        )
         if problem is not None:
             raise GrantError(problem, "totp_code")
 
@@ -430,15 +419,19 @@ def maintenance_grant_revoke(
 @router.post("/maintenance/tokens", response_class=HTMLResponse)
 def maintenance_token_create(
     request: Request,
+    background_tasks: BackgroundTasks,
     totp_code: str = Form(...),
     authenticated: AuthenticatedUiSession = _NEEDS_MAINTENANCE,
     storage: Storage = Depends(get_storage),  # noqa: B008
+    notifiers: list[Notifier] = Depends(get_ui_notifiers),  # noqa: B008
 ) -> HTMLResponse:
     """A fresh second factor for every token."""
 
     now = datetime.now(UTC)
     user = authenticated.user
-    problem = _second_factor_error(storage, user, totp_code, now)
+    problem = _second_factor_error(
+        storage, user, totp_code, now, notifiers, background_tasks
+    )
     if problem is not None:
         if problem != _LOCKED:
             problem += " Kein Zugangsschlüssel erstellt."
