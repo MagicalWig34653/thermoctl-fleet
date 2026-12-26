@@ -146,12 +146,18 @@ impl Store {
         .await?;
         let row = tx
             .fetch_optional(
-                &format!("SELECT failures FROM {table} WHERE {condition}"),
-                &values,
+                &format!(
+                    "SELECT failures, \
+                     CASE WHEN blocked_until > ? THEN 1 ELSE 0 END \
+                     FROM {table} WHERE {condition}"
+                ),
+                &[vec![now.into()], values.clone()].concat(),
             )
             .await?;
+        // The count alone is not enough: a success given back while the block
+        // runs lowers it below the threshold again.
         let within = match row {
-            Some(row) => row.int(0)? <= limits.threshold,
+            Some(row) => row.int(1)? == 0 && row.int(0)? <= limits.threshold,
             None => true,
         };
         tx.commit().await?;

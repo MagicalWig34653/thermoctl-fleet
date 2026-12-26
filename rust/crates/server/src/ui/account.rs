@@ -116,6 +116,14 @@ async fn register_begin(context: &Context, visitor: &Visitor) -> Result<Response
     let party = configured(context).await?;
     let now = context.now();
     if !recently_confirmed(visitor, now) {
+        // The same budget as every other confirmation of this account.
+        let key = confirmation_key(visitor);
+        if !reserve(context, &key, context.state.config.ui.address).await? {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many attempts.",
+            ));
+        }
         let proven = match open_secret(context, visitor, &visitor.user.totp_secret) {
             Some(secret) => {
                 use_code(context, visitor, &secret, context.form.text("totp_code")).await?
@@ -128,6 +136,7 @@ async fn register_begin(context: &Context, visitor: &Visitor) -> Result<Response
                 "Re-authentication failed.",
             ));
         }
+        context.state.store.release_login_attempt(&key).await?;
     }
     let challenge = crypto::random_bytes::<64>().map_err(ApiError::internal)?;
     let id = context
@@ -332,6 +341,10 @@ async fn passkey_confirms(
         .await?)
 }
 
+fn confirmation_key(visitor: &Visitor) -> String {
+    format!("confirm:{}", visitor.user.id)
+}
+
 /// `Some(refusal)` unless the account proved itself just now.
 async fn check_identity(
     context: &Context,
@@ -340,7 +353,7 @@ async fn check_identity(
     require_password: bool,
 ) -> Result<Option<Response>, ApiError> {
     let refuse = |status, sentence| Ok(Some(page(status, sentence)));
-    let key = format!("confirm:{}", visitor.user.id);
+    let key = confirmation_key(visitor);
     if !reserve(context, &key, context.state.config.ui.address).await? {
         return refuse(
             StatusCode::TOO_MANY_REQUESTS,

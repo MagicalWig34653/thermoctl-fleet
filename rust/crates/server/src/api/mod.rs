@@ -335,16 +335,18 @@ pub fn client_ip(trusted: &[(IpAddr, u8)], headers: &HeaderMap, peer: Option<IpA
     if !in_networks(trusted, peer) {
         return direct;
     }
-    let chain: Vec<&str> = headers
+    // Every header line counts: a proxy may add its own instead of extending
+    // the one it was given. Read as Latin-1, as the Python server does.
+    let lines: Vec<String> = headers
         .get_all("x-forwarded-for")
         .iter()
-        .next()
-        .and_then(|v| v.to_str().ok())
-        .into_iter()
-        .flat_map(|v| v.split(','))
-        .filter(|entry| !entry.trim().is_empty())
+        .map(|line| line.as_bytes().iter().map(|&b| char::from(b)).collect())
         .collect();
-    for entry in chain.into_iter().rev() {
+    let chain = lines
+        .iter()
+        .flat_map(|line| line.split(','))
+        .filter(|entry| !entry.trim().is_empty());
+    for entry in chain.rev() {
         let candidate = strip_port(entry);
         match candidate.parse::<IpAddr>() {
             Ok(address) if in_networks(trusted, address) => {}
