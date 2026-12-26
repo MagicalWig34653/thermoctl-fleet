@@ -488,3 +488,25 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn_with_state(state, body_limits))
         .layer(middleware::from_fn(security_headers))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A proxy may add its own line instead of extending the one it was given.
+    #[test]
+    fn every_forwarded_line_counts() {
+        let proxy: IpAddr = "10.0.0.2".parse().unwrap();
+        let resolve = |lines: &[&[u8]]| {
+            let mut headers = HeaderMap::new();
+            for line in lines {
+                headers.append("x-forwarded-for", HeaderValue::from_bytes(line).unwrap());
+            }
+            client_ip(&[(proxy, 32)], &headers, Some(proxy))
+        };
+        assert_eq!(resolve(&[b"198.51.100.1", b"203.0.113.5"]), "203.0.113.5");
+        assert_eq!(resolve(&[b"203.0.113.5", b"10.0.0.2"]), "203.0.113.5");
+        // A line that is no text is an unreadable entry, not an absent one.
+        assert_eq!(resolve(&[b"198.51.100.1", b"\xff"]), "10.0.0.2");
+    }
+}

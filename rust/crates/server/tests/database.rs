@@ -169,6 +169,38 @@ async fn only_one_of_concurrent_runs_opens_an_alarm() {
     db.close().await;
 }
 
+#[tokio::test]
+async fn a_given_back_attempt_does_not_lift_a_running_block() {
+    let db = TestDb::new().await;
+    let store = db.store().await;
+    let limits = ThrottleLimits {
+        threshold: 2,
+        window: Duration::from_secs(900),
+        duration: Duration::from_secs(900),
+    };
+    let now = at("2026-10-04 12:00:00");
+    for allowed in [true, true, false] {
+        let got = store
+            .reserve_login_attempt("203.0.113.9", now, limits)
+            .await;
+        assert_eq!(got.unwrap(), allowed);
+    }
+    // One of the first two turns out to be a success while the block runs.
+    store.release_login_attempt("203.0.113.9").await.unwrap();
+    let got = store
+        .reserve_login_attempt("203.0.113.9", now, limits)
+        .await;
+    assert!(!got.unwrap());
+    // The block ends on its own; then a new window starts.
+    let later = at("2026-10-04 12:15:01");
+    let got = store
+        .reserve_login_attempt("203.0.113.9", later, limits)
+        .await;
+    assert!(got.unwrap());
+    drop(store);
+    db.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_attempts_cannot_pass_the_throttle() {
     let db = TestDb::new().await;

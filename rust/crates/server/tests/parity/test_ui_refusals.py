@@ -524,6 +524,30 @@ def test_adding_a_passkey_without_a_fresh_code(refused, code: str) -> None:
     ), 403)
 
 
+def test_adding_a_passkey_is_limited_per_account(tmp_path: Path) -> None:
+    """Successes are given back, failures are not."""
+
+    url = harness.new_database(tmp_path / "rust.db")
+    database = ui.Database(url)
+    account = database.account("a", database.role("member", set()))
+    server = ui.new_server("rust", url, tmp_path / "rust", {"FLEET_UI_IP_THROTTLE_THRESHOLD": "3"})
+    try:
+        browser = ui.Browser(server)
+        browser.use(database.session(account))
+
+        def begin(code: str | None = None) -> int:
+            database.execute("UPDATE ui_users SET last_totp_step = NULL WHERE id = :i",
+                             i=account.id)
+            return browser.act("/ui/account/webauthn/register/begin",
+                               {"totp_code": account.code() if code is None else code}).status_code
+
+        assert [begin() for _ in range(4)] == [200] * 4
+        assert [begin("000000x") for _ in range(4)] == [403, 403, 403, 429]
+        assert begin() == 429
+    finally:
+        server.stop()
+
+
 @pytest.mark.parametrize("credential", ["zz", "a"])
 def test_removing_a_passkey_that_is_no_id(refused, credential: str) -> None:
     refused(lambda side, name: side.browser(side.account(name)).act(
