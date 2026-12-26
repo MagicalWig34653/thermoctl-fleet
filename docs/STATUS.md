@@ -2,7 +2,7 @@
 
 ## 2026-12-26: Nacharbeit Wartung (Karte E94D908D, f-e041fa99)
 
-Der Stand aus PR #173 ist nachgeprüft: Jede Änderung wurde in einer Kopie zurückgenommen, jedes Mal wurde ein Test rot.
+Der Stand aus PR #173 ist nachgeprüft: 24 Änderungen wurden in Kopien einzeln zurückgenommen, jedes Mal wurde ein Test rot.
 Dazu Pflege am Wartungszugang (Python und Rust); der Rust-Restore-Mover folgt wieder dem Go-Programm. Neu ist der
 CI-Job `go-parity`, der die Go-Programme mit ihren Rust-Fassungen vergleicht. Die Zeile „der Rust-Restore-Mover noch
 nicht“ weiter unten ist damit überholt. Kein Deploy.
