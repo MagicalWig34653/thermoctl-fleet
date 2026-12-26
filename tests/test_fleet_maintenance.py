@@ -29,7 +29,7 @@ from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
 from fleet import inventory_mcp
-from fleet.maintenance import MaintenanceStore, get_grant_signer, take_shell_output
+from fleet.maintenance import GrantError, MaintenanceStore, get_grant_signer, take_shell_output
 from fleet.maintenance_signer import (
     DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
     DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
@@ -1715,12 +1715,12 @@ def test_grants_and_tokens_share_the_confirmation_budget(
     assert "data-mcp-token" not in response.text
 
 
-def _retire(storage: Storage, apartment: str) -> None:
+def _retire(storage: Storage, apartment: str, label: str | None = None) -> None:
     record = storage.get_apartment(apartment)
     assert record is not None
     assert storage.update_apartment(
         apartment,
-        label=record.label or apartment,
+        label=label or record.label or apartment,
         floor=record.floor,
         orientation=record.orientation,
         heating_circuits=record.heating_circuits,
@@ -1749,8 +1749,37 @@ def test_maintenance_access_ends_when_the_apartment_is_retired(
     entry = store.list_audit(APARTMENT)[0]
     assert (entry.person, entry.tool, entry.status) == ("landlord", "grant", "revoked")
 
-    _retire(storage, APARTMENT)
+    _retire(storage, APARTMENT, label="renamed")
     assert len(store.pending_requests(APARTMENT, now)) == 1
+
+
+def test_a_grant_is_not_issued_for_an_apartment_retired_meanwhile(
+    storage: Storage, ready: str, signer_key: Ed25519PrivateKey, user_id: int
+) -> None:
+    class RetiringSigner(_LocalSigner):
+        def sign(self, grant: Any) -> Any:
+            _retire(storage, OTHER_APARTMENT)
+            return super().sign(grant)
+
+    with pytest.raises(GrantError):
+        MaintenanceStore(storage).create_grant(
+            RetiringSigner(signer_key),
+            apartment_id=OTHER_APARTMENT,
+            user_id=user_id,
+            username=USERNAME,
+            reason="x",
+            hours=1,
+            now=datetime.now(UTC),
+        )
+    assert _other_grants(storage) == []
+
+
+def test_maintenance_access_ends_when_the_apartment_is_removed(
+    storage: Storage, ready: str, signer_key: Ed25519PrivateKey, user_id: int
+) -> None:
+    _access_of(storage, signer_key, user_id)
+    assert storage.remove_apartment(OTHER_APARTMENT, ui_username="landlord") == []
+    assert _other_grants(storage) == []
 
 
 def test_an_answer_of_another_kind_is_a_failed_tool(storage: Storage, ready: str) -> None:

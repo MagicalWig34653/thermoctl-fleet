@@ -8,8 +8,7 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 
 ## 2026-12-26: Außer Betrieb beendet Wartungsfreigaben, Go und Rust im Vergleich (Karte E94D908D)
 
-- Entscheidung: Beim Wechsel einer Wohnung auf „Außer Betrieb“ werden ihre laufenden Wartungsfreigaben im selben Schritt
-  widerrufen. Das Zugangszeichen des Geräts bleibt, damit der Widerruf dort ankommt.
+- Entscheidung: Mit dem Wechsel auf „Außer Betrieb“ und dem Entfernen einer Wohnung enden ihre Wartungsfreigaben. Das Zugangszeichen des Geräts bleibt, damit der Widerruf dort ankommt.
 - Entscheidung: `rust/check_go_parity.sh` läuft als CI-Job `go-parity`, auch bei Änderungen unter `watchdog/`.
 - Grund: Go ist die Vorlage der Rust-Fassungen; ohne den Vergleich in der CI blieb eine davon unbemerkt zurück.
 

@@ -35,7 +35,7 @@ from sqlalchemy import ColumnElement, DateTime, Integer, String, Text, delete, s
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import Base, Storage, aware_utc, naive_utc
+from fleet.storage import ApartmentRecord, Base, Storage, aware_utc, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_FIX_GRANT_DURATION,
@@ -156,6 +156,11 @@ class GrantError(ValueError):
     def __init__(self, message: str, field: str | None = None) -> None:
         super().__init__(message)
         self.field = field
+
+
+def _require_in_operation(apartment: ApartmentRecord | None) -> None:
+    if apartment is None or apartment.state == "retired":
+        raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
 
 
 def _hash(token: str) -> str:
@@ -281,9 +286,7 @@ class MaintenanceStore:
         duration = timedelta(hours=hours)
         if duration <= timedelta(0) or duration > limit:
             raise GrantError(message, "hours")
-        apartment = self._storage.get_apartment(apartment_id)
-        if apartment is None or apartment.state == "retired":
-            raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
+        _require_in_operation(self._storage.get_apartment(apartment_id))
         start = now.astimezone(UTC).replace(microsecond=0)
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,
@@ -300,6 +303,8 @@ class MaintenanceStore:
         if signed.grant() != grant:
             raise SignerUnavailable("signer returned a different grant")
         with self._storage.session() as session:
+            # Again, under the lock: signing takes a while.
+            _require_in_operation(self._storage.lock_apartment(session, apartment_id))
             session.add(
                 MaintenanceGrantRecord(
                     grant_id=grant.grant_id,

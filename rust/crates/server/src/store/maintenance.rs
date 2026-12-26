@@ -114,27 +114,37 @@ async fn lock_request(
 }
 
 impl Store {
-    pub async fn insert_maintenance_grant(&self, grant: NewGrant<'_>) -> Result<()> {
-        self.database()
-            .execute(
-                "INSERT INTO maintenance_grants (grant_id, apartment_id, user_id, username, \
+    /// `false`, nothing stored, for an unknown or retired apartment.
+    pub async fn insert_maintenance_grant(&self, grant: NewGrant<'_>) -> Result<bool> {
+        let mut tx = self.database().begin().await?;
+        let sql = format!(
+            "SELECT state FROM apartments WHERE id = ?{}",
+            tx.for_update()
+        );
+        match tx.fetch_optional(&sql, &args![grant.apartment_id]).await? {
+            Some(row) if row.text(0)? != "retired" => {}
+            _ => return Ok(false),
+        }
+        tx.execute(
+            "INSERT INTO maintenance_grants (grant_id, apartment_id, user_id, username, \
                  reason, classes, created_at, expires_at, payload, signature) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                &args![
-                    grant.grant_id,
-                    grant.apartment_id,
-                    grant.user_id,
-                    grant.username,
-                    grant.reason,
-                    grant.classes,
-                    grant.created_at,
-                    grant.expires_at,
-                    grant.payload,
-                    grant.signature,
-                ],
-            )
-            .await?;
-        Ok(())
+            &args![
+                grant.grant_id,
+                grant.apartment_id,
+                grant.user_id,
+                grant.username,
+                grant.reason,
+                grant.classes,
+                grant.created_at,
+                grant.expires_at,
+                grant.payload,
+                grant.signature,
+            ],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Neither revoked nor expired, oldest first.

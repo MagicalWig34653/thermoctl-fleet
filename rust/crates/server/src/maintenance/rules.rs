@@ -217,12 +217,15 @@ pub async fn create_grant(
         ));
     }
     let (duration, classes) = duration(&wish)?;
-    let apartment = store.apartment(wish.apartment_id).await?;
-    if apartment.is_none_or(|a| a.state == "retired") {
-        return Err(refused(
+    let out_of_operation = || {
+        refused(
             "Unbekannte oder stillgelegte Basisstation.",
             Some("apartment_id"),
-        ));
+        )
+    };
+    let apartment = store.apartment(wish.apartment_id).await?;
+    if apartment.is_none_or(|a| a.state == "retired") {
+        return Err(out_of_operation());
     }
     let start = Micros(now.0 - now.0.rem_euclid(Micros::SECOND));
     let expires = start.plus(duration);
@@ -256,7 +259,8 @@ pub async fn create_grant(
         .map(|c| c.as_str())
         .collect::<Vec<_>>()
         .join(",");
-    store
+    // Checks the apartment again: signing takes a while.
+    let stored = store
         .insert_maintenance_grant(NewGrant {
             grant_id: &grant.grant_id,
             apartment_id: &grant.apartment_id,
@@ -270,6 +274,9 @@ pub async fn create_grant(
             signature: &signed.signature,
         })
         .await?;
+    if !stored {
+        return Err(out_of_operation());
+    }
     audit(
         store,
         NewAudit {

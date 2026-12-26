@@ -5340,11 +5340,14 @@ class Storage:
         and go with it."""
 
         with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
+            record = self.lock_apartment(session, apartment_id)
             if record is None:
                 return None
             blockers = self._apartment_blockers(session, apartment_id)
             if not blockers:
+                from fleet.maintenance import end_access_to_apartment
+
+                end_access_to_apartment(session, apartment_id, ui_username, datetime.now(UTC))
                 self._write_inventory_audit_log(
                     session,
                     ui_username=ui_username,
@@ -5396,6 +5399,16 @@ class Storage:
             session.expunge_all()
             return rows
 
+    def lock_apartment(self, session: Session, apartment_id: str) -> ApartmentRecord | None:
+        """Reads an apartment and keeps others from changing it until `session` ends.
+        Has to be the first statement of the session."""
+
+        if self.engine.dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+        return session.scalar(
+            select(ApartmentRecord).where(ApartmentRecord.id == apartment_id).with_for_update()
+        )
+
     def update_apartment(
         self,
         apartment_id: str,
@@ -5438,7 +5451,7 @@ class Storage:
             raise ValueError("A reason is required for every apartment change.")
 
         with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
+            record = self.lock_apartment(session, apartment_id)
             if record is None:
                 return False
 

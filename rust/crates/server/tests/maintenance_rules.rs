@@ -11,7 +11,7 @@ use fleet_server::maintenance::rules::{
     self, GrantForm, GrantWish, RuleError, active_grant, create_grant, issue_from_form,
     list_active_grants,
 };
-use fleet_server::store::Store;
+use fleet_server::store::{NewGrant, Store};
 use fleet_server::time::Micros;
 use maintenance_support::*;
 
@@ -486,5 +486,28 @@ async fn a_token_is_personal_expires_and_can_be_taken_back() {
     );
     assert_eq!(user(&raw, at).await, None);
     assert!(store.maintenance_tokens(1, at).await.unwrap().is_empty());
+    db.close().await;
+}
+
+#[tokio::test]
+async fn no_grant_is_stored_for_an_apartment_retired_meanwhile() {
+    let (db, store) = database().await;
+    run(&store, "UPDATE apartments SET state = 'retired'", &[]).await;
+    let _ = store
+        .insert_maintenance_grant(NewGrant {
+            grant_id: "g",
+            apartment_id: A,
+            user_id: 1,
+            username: "u",
+            reason: "r",
+            classes: "see",
+            created_at: now(),
+            expires_at: Micros(now().0 + 60_000_000),
+            payload: "p",
+            signature: "s",
+        })
+        .await;
+    let stored = "SELECT COUNT(*) FROM maintenance_grants";
+    assert_eq!(count(&store, stored).await, 0);
     db.close().await;
 }
