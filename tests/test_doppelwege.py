@@ -81,3 +81,12 @@ def test_alarm_snooze_is_gone_and_only_the_column_remains() -> None:
     assert not hasattr(Storage, "set_alarm_snoozed_until")
     assert not hasattr(fleet.alarms, "_is_snoozed")
     assert "snoozed_until" in AlarmRecord.__table__.columns
+
+
+def test_a_signed_in_accounts_code_is_checked_in_one_place() -> None:
+    """Card 7B9611F1: lock, attempt counting and code consumption in one function."""
+
+    pages = [p for p in (ROOT / "fleet").glob("*.py") if p.name != "ui_auth.py"]
+    source = "".join(p.read_text() for p in pages)
+    assert source.count("record_ui_login_success(") == 2  # storage definition + one caller
+    assert source.count("def check_account_code(") == 1
