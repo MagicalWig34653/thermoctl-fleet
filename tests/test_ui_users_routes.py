@@ -21,6 +21,7 @@ from fleet.storage import (
     upgrade,
 )
 from tests.conftest import login_with_role, set_apartment_token, set_role_permissions
+from tests.test_ui_create_success import _success_title
 
 NOW = datetime.now(UTC)
 
@@ -367,6 +368,34 @@ def test_revoked_invitation_no_longer_works(
     again = post(client, f"/ui/users/invitations/{invitation.id}/revoke")
     assert again.status_code == 400  # type: ignore[attr-defined]
 
+
+def test_deleting_an_account_is_confirmed_on_the_following_page(
+    client: TestClient, storage: Storage, me: UiUserRecord
+) -> None:
+    """Card E53881D2."""
+    target = other_user(storage, "ben", storage.create_ui_role("Leser", set()).id)
+    response = post(client, f"/ui/users/{target}/delete")
+    assert _success_title(client, response) == "Konto gelöscht."
+
+
+def test_revoking_an_invitation_is_confirmed_on_the_following_page(
+    client: TestClient, storage: Storage, me: UiUserRecord
+) -> None:
+    """Card E53881D2."""
+    reader = storage.create_ui_role("Leser", set()).id
+    created = post(client, "/ui/users/invite", username="Neu", role_id=reader)
+    match = re.search(r"/ui/invite/([^\"]+)\"", created.text)  # type: ignore[attr-defined]
+    assert match is not None
+    invitation = storage.get_ui_invitation_by_hash(hash_token(match.group(1)))
+    assert invitation is not None
+    response = post(client, f"/ui/users/invitations/{invitation.id}/revoke")
+    assert _success_title(client, response) == "Einladung zurückgezogen."
+
+
+def test_an_unknown_marker_in_the_address_shows_no_line(
+    client: TestClient, me: UiUserRecord
+) -> None:
+    assert 'class="notice success"' not in client.get("/ui/users?done=nonsense").text
 
 # -- buttons hidden without permission (convenience) -----------------------------------
 

@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-26: Erfolgszeile nach Mieterwechsel, Speichern, Löschen (Karte E53881D2, f-04661382)
+
+Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zurückziehen und Konto löschen bestätigen
+sich auf der Folgeseite. Test zuerst rot, Browsertest je Weg in Handy- und Rechnerbreite. Bilder und offene Punkte:
+`docs/pflege/e53881d2/bericht.md`. Kein Deploy.
+
 ## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
 
 `main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue
