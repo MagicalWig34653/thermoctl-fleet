@@ -1,5 +1,17 @@
 # Status
 
+## 2026-12-26: Rust-Fleet-Server, Versuchsgrenzen wie in Python (Karte 60C922E6)
+
+Drei Funde der Abnahme behoben, je erst rot, dann grün: Die Versuchsgrenzen je Konto und je Adresse im
+Rust-Server verhalten sich jetzt wie beim Python-Server aus main (0cc6e49). Beide Server geben in den gezielten
+Vergleichen dieselben Antworten (SQLite, MariaDB 11.8, PostgreSQL 17).
+
+Offen: main einarbeiten (Konflikte in `docs/STATUS.md`, `docs/entscheidungen.md`, `rust/README.md`,
+`rust/Cargo.lock`, `tests/parity/harness.py`), CI samt arm64. Drei Neuerungen aus main fehlen im Rust-Server noch:
+die Rückkehr zur Wohnung nach der Anmeldung über einen Mail-Link, das Beenden des Wartungszugangs beim Entfernen
+oder Neuanlegen eines Kontos und das Schließen des Befehlskanals, sobald das Token nicht mehr gilt.
+Kein Deploy, kein Image.
+
 ## 2026-12-25: Rust-Fleet-Server, Anmeldung auf allen drei Datenbanken verglichen (Karte 60C922E6)
 
 Voller Vergleich mit dem Python-Server: je 244 Tests auf SQLite, MariaDB 11.8 und PostgreSQL 17, alle bestanden.
