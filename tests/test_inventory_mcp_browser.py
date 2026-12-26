@@ -138,9 +138,12 @@ def test_agent_update_with_invalid_characters_is_refused(instance: Instance) -> 
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.set_default_timeout(20000)
         _login(page, instance.url, instance.username, instance.password, instance.totp)
-        page.goto(instance.url + "/ui/inventory?bereich=objekte")
-        expect(page.locator("main")).to_contain_text("Lindenhof 12")
-        expect(page.locator("main")).to_contain_text("Wohnung 1, EG links")
+        # One row shows both names the assistant tried to change.
+        page.goto(instance.url + "/ui/apartments?q=linden12-a01")
+        row = page.locator("main table tbody tr")
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text("Wohnung 1, EG links")
+        expect(row).to_contain_text("Lindenhof 12")
         # Test annotation on the picture only: what the assistant was told.
         page.locator("main").evaluate(
             """(main, text) => {
@@ -151,7 +154,8 @@ def test_agent_update_with_invalid_characters_is_refused(instance: Instance) -> 
                 main.prepend(note);
             }""",
             "Hier prüfen (Testhinweis): Der Assistent wollte beide Namen mit ungültigen Zeichen "
-            f"ändern. Antwort: „{answers[0]}“ und „{answers[1]}“ Die Namen unten sind unverändert.",
+            f"ändern. Antwort: „{answers[0]}“ und „{answers[1]}“ "
+            "Wohnung und Liegenschaft unten heißen wie vorher.",
         )
         _shot(page, "03-update-refused")
         browser.close()
