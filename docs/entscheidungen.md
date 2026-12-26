@@ -6,6 +6,14 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-26: „Wartet auf Meldung“ nach dem Mieterwechsel (Karte E53881D2, Abnahme)
+
+- Entscheidung: 15 Minuten nach einem Mieterwechsel heißt eine Wohnung mit Gerät ohne Meldung „Wartet auf Meldung“
+  (gelb, keine Aufgabe in der Liste) statt „Noch nie gemeldet“; danach gilt wieder die bisherige Warnung. Der Zeitpunkt
+  kommt aus dem Änderungsprotokoll, ohne neue Spalte.
+- Grund: Der Mieterwechsel löscht alle Meldungen. Die rote Warnung stand direkt unter „meldet sich in wenigen Minuten
+  neu“. Befristet, damit eine stumme Basisstation nicht dauerhaft harmlos aussieht.
+
 ## 2026-12-26: Erfolgszeile auch nach Mieterwechsel, Speichern, Löschen (Karte E53881D2)
 
 - Entscheidung: Eine Vorlage `_success.html` für Einrichtung, Wohnung und „Benutzer und Rollen“. Die Adresse nennt nur,

@@ -75,6 +75,7 @@ def _expect_line(page: Page, title: str, name: str) -> None:
     output = os.environ.get("FLEET_SUCCESS_SCREENSHOTS")
     if not output:
         return
+    Path(output).mkdir(parents=True, exist_ok=True)
     width = page.viewport_size["width"] if page.viewport_size else 0
     for scheme in ("light", "dark"):
         page.emulate_media(color_scheme=scheme)
@@ -120,6 +121,9 @@ def test_each_action_is_confirmed_on_the_following_page(
         expect(page.locator(".notice.success p")).to_have_text(
             "Die Basisstation meldet sich in wenigen Minuten neu."
         )
+        # Nothing below the line may contradict it.
+        expect(page.locator("main")).to_contain_text("Wartet auf Meldung")
+        expect(page.locator("main")).not_to_contain_text("Noch nie gemeldet")
 
         page.goto(instance.url + "/ui/users")
         page.locator("#invite-username").fill("jonas")

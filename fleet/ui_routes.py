@@ -3550,7 +3550,10 @@ def apartment_detail(
             "apartment_id": apartment_id,
             "detail": detail,
             "bundle_cleanup_failed": bundle_cleanup_failed,
-            "success": build_apartment_success_line(storage, apartment_id, request.query_params)
+            "success": build_apartment_success_line(
+                request.query_params,
+                awaiting_report=detail.status == "awaiting_report",
+            )
             if detail is not None
             else None,
             "command_sent_label": command_sent_label,

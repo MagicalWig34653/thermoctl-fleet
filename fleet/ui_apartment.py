@@ -124,6 +124,7 @@ from fleet.ui_house import (
     FAULT_KIND_LABELS,
     FAULT_NEXT_STEP_TEXT,
     STATUS_LABELS,
+    awaits_report,
     status_key,
     status_wording,
 )
@@ -1187,6 +1188,7 @@ def _detail_status(
     stalled: bool = False,
     inactive: str | None = None,
     open_alarm_kinds: Collection[str] = (),
+    awaiting_report: bool = False,
 ) -> tuple[str, str, str | None]:
     """Status key plus its already-rendered label/next-step text (all from
     `fleet.ui_house`, the single source of truth for ranking and wording),
@@ -1200,6 +1202,7 @@ def _detail_status(
         open_fault_count=open_fault_count,
         outdated=outdated,
         open_alarm_kinds=open_alarm_kinds,
+        awaiting_report=awaiting_report,
     )
     return status, *status_wording(status, open_alarm_kinds)
 
@@ -1364,6 +1367,9 @@ def build_apartment_detail(
         status, status_label, next_step_text = _detail_status(
             inactive=inactive,
             never_reported=True,
+            awaiting_report=awaits_report(
+                storage.get_tenant_change_times().get(apartment_id), now
+            ),
             has_open_alarm=has_open_alarm,
             open_alarm_kinds=other_alarm_kinds,
             open_fault_count=len(open_faults),
