@@ -194,3 +194,49 @@ async fn the_stream_carries_each_request_once_and_only_to_its_gateway() {
     assert!(!other.contains("event: maintenance"), "{other}");
     db.close().await;
 }
+
+/// Free text belongs to the shell alone: an answer of another kind than the request
+/// counts as a failed tool, and nothing of it is kept.
+#[tokio::test]
+async fn an_answer_of_another_kind_is_a_failed_tool() {
+    let (db, store) = database().await;
+    let signer = signer(&db, 4, 4).await;
+    let wish = GrantWish {
+        apartment_id: A,
+        reason: "r",
+        hours: 1.0,
+        shell: false,
+        probe: false,
+    };
+    let grant = create_grant(&store, &signer.client, &actor(1), wish, now())
+        .await
+        .unwrap();
+    let id = "a".repeat(32);
+    let expires = Micros(now().0 + 60_000_000);
+    let body = serde_json::json!({
+        "request_id": id,
+        "expires_at": expires.isoformat_utc(),
+        "tool": "services",
+        "grant": {"payload": grant.signed.payload, "signature": grant.signed.signature},
+    });
+    store
+        .insert_maintenance_request(&id, A, &body.to_string(), now(), expires)
+        .await
+        .unwrap();
+    let answer = format!(
+        r#"{{"request_id":"{id}","ok":true,"tool":"services","output":{{"kind":"shell","exit_code":0,"timed_out":false,"truncated":false,"duration_ms":1,"output":"free text"}}}}"#
+    );
+    let results = format!("{}/v1/maintenance/results", fleet(&db).await);
+    assert_eq!(
+        http("POST", results, Some(TOKEN_A), Some(answer)).await.0,
+        204
+    );
+    assert_eq!(
+        store.maintenance_result_json(&id).await.unwrap().unwrap(),
+        format!(
+            r#"{{"request_id":"{id}","ok":false,"tool":"services","rejection":"tool_failed","output":null}}"#
+        )
+    );
+    assert!(fleet_server::maintenance::outputs::take(&id).is_none());
+    db.close().await;
+}

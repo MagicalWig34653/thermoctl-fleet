@@ -35,7 +35,7 @@ the input, and `Debug` leaves out secrets, shell output and log lines
 `crates/{watchdog,leds,restore-mover}` port `watchdog/`. Their tests include the Go tests and
 the contracts in `fixtures/watchdog/` (see `SOURCE.md` there). `check_go_parity.sh` builds the
 Go programs and runs both on the same generated directories, including a SIGKILL before every
-file-changing system call of the restore mover (x86_64 Linux, needs Go; not part of CI).
+file-changing system call of the restore mover (x86_64 Linux, needs Go). CI runs it (`go-parity`).
 
 The restore mover reads the manifest more strictly than Go: a lone surrogate escape, nesting
 deeper than 128, an out-of-range number in an unknown field and `-0` as a size are malformed.

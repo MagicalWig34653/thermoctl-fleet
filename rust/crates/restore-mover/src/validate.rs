@@ -101,6 +101,7 @@ fn copy_verified(
     entry: &ManifestFile,
     dir: &Path,
 ) -> Result<String, Error> {
+    let not_written = |_| Error::Unsafe(detail::DESTINATION_WRITE);
     let mut source = source.take(MAX_STAGED_FILE_BYTES + 1);
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 32 * 1024];
@@ -113,7 +114,7 @@ fn copy_verified(
         if n == 0 {
             break;
         }
-        temp.write_all(&buffer[..n])?;
+        temp.write_all(&buffer[..n]).map_err(not_written)?;
         hash.update(&buffer[..n]);
         written += n as u64;
     }
@@ -124,7 +125,7 @@ fn copy_verified(
     if digest != entry.sha256 {
         return Err(Error::Unsafe(detail::HASH_MISMATCH));
     }
-    temp.sync_all()?;
+    temp.sync_all().map_err(not_written)?;
     apply_destination_ownership(&temp, dir)?;
     Ok(digest)
 }
@@ -156,7 +157,8 @@ fn prepare(
         }
         Err(e) => return Err(e.into()),
     }
-    let (file, temp) = create_temp_in_dir(&dir)?;
+    let (file, temp) =
+        create_temp_in_dir(&dir).map_err(|_| Error::Unsafe(detail::DESTINATION_WRITE))?;
     match copy_verified(source, file, entry, &dir) {
         Ok(sha256) => Ok(Prepared {
             temp,

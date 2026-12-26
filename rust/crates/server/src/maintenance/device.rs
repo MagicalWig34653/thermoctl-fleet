@@ -6,7 +6,9 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use fleet_protocol::maintenance::{MaintenanceOutput, MaintenanceRequest, MaintenanceResult};
+use fleet_protocol::maintenance::{
+    MaintenanceOutput, MaintenanceRequest, MaintenanceResult, MaintenanceTool, RejectionReason,
+};
 
 use super::outputs;
 use crate::api::{
@@ -36,26 +38,35 @@ pub async fn pending(
 
 /// `false` for a request that is not this gateway's. Shell output goes to
 /// memory for the waiting call; the database gets the result without it. An
-/// answer to a request that was answered or given up is accepted and dropped.
+/// answer to a request that was answered or given up is accepted and dropped. An
+/// output of another kind than the request asked for counts as a failed tool.
 pub async fn store_result(
     store: &Store,
     apartment: &str,
     mut result: MaintenanceResult,
     now: Micros,
 ) -> Result<bool> {
-    let shell_output = match &mut result.output {
-        Some(MaintenanceOutput::Shell(shell)) => Some(std::mem::take(&mut shell.output)),
-        _ => None,
-    };
-    let json = serde_json::to_string(&result)
-        .map_err(|_| DbError::other("maintenance result does not serialize"))?;
     let ok = result.ok;
-    let request_id = result.request_id;
+    let request_id = result.request_id.clone();
     store
-        .store_maintenance_result(apartment, &request_id, &json, ok, now, || {
-            if let Some(text) = shell_output {
-                outputs::keep(&request_id, text, now);
+        .store_maintenance_result(apartment, &request_id, ok, now, |tool| {
+            let unreadable = |_| DbError::other("maintenance result does not serialize");
+            if let Some(output) = &result.output {
+                let output = serde_json::to_value(output).map_err(unreadable)?;
+                if output["kind"].as_str() != tool.map(MaintenanceTool::as_str) {
+                    result = MaintenanceResult {
+                        request_id: result.request_id,
+                        ok: false,
+                        tool,
+                        rejection: Some(RejectionReason::ToolFailed),
+                        output: None,
+                    };
+                }
             }
+            if let Some(MaintenanceOutput::Shell(shell)) = &mut result.output {
+                outputs::keep(&request_id, std::mem::take(&mut shell.output), now);
+            }
+            serde_json::to_string(&result).map_err(unreadable)
         })
         .await
 }

@@ -303,7 +303,25 @@ def cases():
         lambda w: write(w.path("live/thermoctl/.thermoctl-restore-mover-0f.tmp"), b"half"),
     )
     yield with_partial("resume-staged-gone", lambda w: os.remove(w.path("staging/thermoctl.db")))
-    # The flag with a trailing slash: cleaned destinations, uncleaned journal lookup.
+    # A cleanup that was cut off: everything is in place, staged entries are already gone.
+    in_place = tuple(DATA)
+    for label, gone in [
+        ("files", ["staging/thermoctl.db"]),
+        ("directory", ["staging/thermoctl.db", "staging/zigbee2mqtt"]),
+        ("manifest", ["staging/thermoctl.db", "staging/zigbee2mqtt", "staging/manifest.json"]),
+    ]:
+
+        def drop(w, names=gone):
+            for name in names:
+                remove_any(w.path(name))
+
+        def drop_and_change(w, names=gone):
+            drop(w, names)
+            write(w.path(LIVE["thermoctl.db"]), b"written since")
+
+        yield with_partial(f"cleanup-cut-off-{label}", drop, in_place)
+        yield with_partial(f"cleanup-cut-off-{label}-changed", drop_and_change, in_place)
+    # The flag with a trailing slash.
     yield plain(
         "slash-success",
         then=lambda w: w.flags.update({"zigbee2mqtt-dir": w.path("live/zigbee2mqtt") + "/"}),
