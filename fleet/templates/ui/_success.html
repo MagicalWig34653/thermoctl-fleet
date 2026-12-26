@@ -1,0 +1,9 @@
+{# The one success line after a redirect (cards 71A88215, E53881D2). Callers
+   pass a `SuccessLine` or None. #}
+{% import "_icons.html" as icons %}
+
+{% macro success_line(line) -%}
+{% if line %}
+<div class="notice success" role="status">{{ icons.icon("check") }}<div><strong>{{ line.title }}</strong>{% if line.text or line.apartment_href %}<p>{{ line.text }}{% if line.apartment_href %} <a href="{{ line.apartment_href }}">Zur Wohnung</a>{% endif %}</p>{% endif %}</div></div>
+{% endif %}
+{%- endmacro %}

@@ -118,6 +118,7 @@ from fleet.ui_inventory import (
     apartment_error,
     apartment_href,
     apartment_phrase,
+    build_apartment_success_line,
     build_confirm_view,
     build_inventory_view,
     build_replace_device_view,
@@ -2638,7 +2639,7 @@ def desired_state_confirm_submit(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=apartment_href(apartment_id), status_code=303
+        url=f"{apartment_href(apartment_id)}?desired_state_saved=1", status_code=303
     )
 
 
@@ -3105,7 +3106,7 @@ def apartment_restore_create(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=apartment_href(apartment_id), status_code=303
+        url=f"{apartment_href(apartment_id)}?restore_started=1", status_code=303
     )
 
 
@@ -3336,9 +3337,9 @@ def tenant_change_confirm_submit(
             )
             bundle_cleanup_failed = True
 
-    redirect_url = apartment_href(apartment_id)
+    redirect_url = f"{apartment_href(apartment_id)}?tenant_changed=1"
     if bundle_cleanup_failed:
-        redirect_url += "?bundle_cleanup_failed=1"
+        redirect_url += "&bundle_cleanup_failed=1"
     return RedirectResponse(url=redirect_url, status_code=303)
 
 
@@ -3549,6 +3550,9 @@ def apartment_detail(
             "apartment_id": apartment_id,
             "detail": detail,
             "bundle_cleanup_failed": bundle_cleanup_failed,
+            "success": build_apartment_success_line(storage, apartment_id, request.query_params)
+            if detail is not None
+            else None,
             "command_sent_label": command_sent_label,
             "command_expiry_minutes": int(COMMAND_EXPIRY.total_seconds() // 60),
             "active_tab": active_tab,

@@ -19,7 +19,13 @@ from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.commands import CommandType
-from tests.conftest import ensure_admin_role, list_audit_log_for_entity, store_encrypted_totp_secret
+from tests.conftest import (
+    assign_device,
+    ensure_admin_role,
+    list_audit_log_for_entity,
+    store_encrypted_totp_secret,
+)
+from tests.test_ui_create_success import _success_title
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -222,7 +228,7 @@ def test_successful_submit_rotates_and_redirects_and_is_audited(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == f"/ui/apartments/{APARTMENT}"
+    assert response.headers["location"].startswith(f"/ui/apartments/{APARTMENT}?")
     assert storage.get_apartment_token_hash(APARTMENT) is None
     assert storage.apartment_reauth_pending(APARTMENT) is True
     entries = list_audit_log_for_entity(storage, "apartment", APARTMENT)
@@ -390,3 +396,36 @@ def test_unknown_apartment_post_is_404(
     )
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("assigned", [True, False])
+def test_tenant_change_is_confirmed_on_the_following_page(
+    client: TestClient,
+    storage: Storage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    assigned: bool,
+) -> None:
+    """Card E53881D2. The sentence about the base station only holds with one."""
+    _make_apartment(storage)
+    if assigned:
+        storage.register_device(
+            "sn-1", model="Pi 5", acquisition_date=datetime.now(UTC).date(),
+            image_version="2026.1", watchdog_version="0.1.0",
+        )
+        assign_device(storage, "sn-1", APARTMENT)
+    _login(client, password, totp_secret)
+    csrf_token = _extract_hidden_field(
+        client.get(f"/ui/apartments/{APARTMENT}/tenant-change/confirm").text, "csrf_token"
+    )
+
+    response = client.post(
+        f"/ui/apartments/{APARTMENT}/tenant-change/confirm",
+        data={"reason": "Mieter ausgezogen", "csrf_token": csrf_token},
+        follow_redirects=False,
+    )
+
+    assert _success_title(client, response) == "Mieterwechsel durchgeführt."
+    page = client.get(response.headers["location"]).text
+    assert ("Die Basisstation meldet sich in wenigen Minuten neu." in page) is assigned
