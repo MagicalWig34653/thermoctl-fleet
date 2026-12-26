@@ -1,7 +1,7 @@
 //! The tables of migrations 0025/0026, written as `fleet/maintenance.py` writes
 //! them: the same rows and the same transaction boundaries.
 
-use fleet_protocol::maintenance::MaintenanceRequest;
+use fleet_protocol::maintenance::{MaintenanceRequest, MaintenanceTool};
 
 use super::Store;
 use crate::db::{DbError, Result, Row, Tx, args};
@@ -95,7 +95,10 @@ fn token_row(row: &Row) -> Result<TokenRow> {
 }
 
 /// Owner, whether it is answered, and whether it is a revocation.
-async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<Option<(String, bool, bool)>> {
+async fn lock_request(
+    tx: &mut Tx,
+    request_id: &str,
+) -> Result<Option<(String, bool, MaintenanceRequest)>> {
     let sql = format!(
         "SELECT apartment_id, result_at, body FROM maintenance_requests WHERE request_id = ?{}",
         tx.for_update()
@@ -105,11 +108,7 @@ async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<Option<(String, b
         .map(|row| {
             let request: MaintenanceRequest = serde_json::from_str(&row.text(2)?)
                 .map_err(|_| DbError::other("stored maintenance request is invalid"))?;
-            Ok((
-                row.text(0)?,
-                row.opt_time(1)?.is_some(),
-                request.revoke_grant_id.is_some(),
-            ))
+            Ok((row.text(0)?, row.opt_time(1)?.is_some(), request))
         })
         .transpose()
 }
@@ -306,22 +305,21 @@ impl Store {
 
     /// `false` for a request that does not exist or belongs to another
     /// apartment. A revocation the gateway answers with `ok: false` stays open
-    /// and is handed out again. The first answer stays; `first` runs for it before it becomes
-    /// visible to readers.
+    /// and is handed out again. The first answer stays; `first` gets the tool that was asked
+    /// for and returns what is stored, before the answer becomes visible to readers.
     pub async fn store_maintenance_result(
         &self,
         apartment: &str,
         request_id: &str,
-        result_json: &str,
         ok: bool,
         now: Micros,
-        first: impl FnOnce(),
+        first: impl FnOnce(Option<MaintenanceTool>) -> Result<String>,
     ) -> Result<bool> {
         let mut tx = self.database().begin().await?;
         match lock_request(&mut tx, request_id).await? {
-            Some((owner, answered, revocation)) if owner == apartment => {
-                if !answered && (ok || !revocation) {
-                    first();
+            Some((owner, answered, request)) if owner == apartment => {
+                if !answered && (ok || request.revoke_grant_id.is_none()) {
+                    let result_json = first(request.tool)?;
                     tx.execute(
                         "UPDATE maintenance_requests SET result_json = ?, result_at = ? \
                          WHERE request_id = ?",

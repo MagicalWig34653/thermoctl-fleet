@@ -92,6 +92,13 @@ fn sha256_of_live_file(path: &Path) -> Option<String> {
     Some(hex(&hash.finalize()))
 }
 
+/// Whether every file of the journal is at its final path with the recorded content.
+pub fn everything_in_place(journal: &Journal) -> bool {
+    let in_place =
+        |f: &JournalFile| sha256_of_live_file(Path::new(&f.final_path)).as_ref() == Some(&f.sha256);
+    !journal.files.is_empty() && journal.files.iter().all(in_place)
+}
+
 /// Only if the journal names exactly this manifest and every existing live file is one it
 /// recorded, with the recorded content.
 pub fn can_resume_finalize(

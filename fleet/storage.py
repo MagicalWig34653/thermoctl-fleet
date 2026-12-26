@@ -5468,6 +5468,12 @@ class Storage:
             record.state = state
             record.pilot_mode = pilot_mode
 
+            if state == "retired" and before["state"] != "retired":
+                # Imported here: `fleet.maintenance` imports this module.
+                from fleet.maintenance import end_access_to_apartment
+
+                end_access_to_apartment(session, apartment_id, ui_username, datetime.now(UTC))
+
             self._write_inventory_audit_log(
                 session,
                 ui_username=ui_username,

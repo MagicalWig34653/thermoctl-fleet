@@ -29,7 +29,7 @@ from agent.commands_channel import MaintenanceReceived, receive_commands
 from agent.maintenance import MaintenanceExecutor, report_maintenance_result
 from agent.transport import build_client
 from fleet import inventory_mcp
-from fleet.maintenance import MaintenanceStore, get_grant_signer
+from fleet.maintenance import MaintenanceStore, get_grant_signer, take_shell_output
 from fleet.maintenance_signer import (
     DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
     DEFAULT_MAX_SHELL_GRANTS_PER_HOUR,
@@ -1713,3 +1713,63 @@ def test_grants_and_tokens_share_the_confirmation_budget(
     )
     assert response.status_code == 400
     assert "data-mcp-token" not in response.text
+
+
+def _retire(storage: Storage, apartment: str) -> None:
+    record = storage.get_apartment(apartment)
+    assert record is not None
+    assert storage.update_apartment(
+        apartment,
+        label=record.label or apartment,
+        floor=record.floor,
+        orientation=record.orientation,
+        heating_circuits=record.heating_circuits,
+        state="retired",
+        pilot_mode=record.pilot_mode,
+        ui_username="landlord",
+        reason="Verkauft",
+    )
+
+
+def test_maintenance_access_ends_when_the_apartment_is_retired(
+    storage: Storage, ready: str, signer_key: Ed25519PrivateKey, user_id: int
+) -> None:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    (grant,) = store.list_active_grants(now)
+    _access_of(storage, signer_key, user_id)  # another apartment's grant stays
+    store.enqueue_call(grant, MaintenanceTool.SERVICES, None, USERNAME, now)
+
+    _retire(storage, APARTMENT)
+
+    assert [g.apartment_id for g in store.list_active_grants(now)] == [OTHER_APARTMENT]
+    # The waiting call is not handed out any more; the base station learns of the end.
+    pending = store.pending_requests(APARTMENT, now)
+    assert [request.revoke_grant_id for request in pending] == [grant.grant_id]
+    entry = store.list_audit(APARTMENT)[0]
+    assert (entry.person, entry.tool, entry.status) == ("landlord", "grant", "revoked")
+
+    _retire(storage, APARTMENT)
+    assert len(store.pending_requests(APARTMENT, now)) == 1
+
+
+def test_an_answer_of_another_kind_is_a_failed_tool(storage: Storage, ready: str) -> None:
+    now = datetime.now(UTC)
+    store = MaintenanceStore(storage)
+    (grant,) = store.list_active_grants(now)
+    call = store.enqueue_call(grant, MaintenanceTool.SERVICES, None, USERNAME, now)
+    free_text = ShellOutput(
+        exit_code=0, timed_out=False, truncated=False, duration_ms=1, output="free text"
+    )
+    answer = MaintenanceResult(
+        request_id=call.request_id, ok=True, tool=MaintenanceTool.SERVICES, output=free_text
+    )
+    assert store.store_result(APARTMENT, answer, now)
+    result = store.get_result(call.request_id)
+    assert result is not None
+    assert (result.ok, result.rejection, result.output) == (
+        False,
+        RejectionReason.TOOL_FAILED,
+        None,
+    )
+    assert take_shell_output(call.request_id) is None

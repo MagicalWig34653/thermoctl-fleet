@@ -52,6 +52,7 @@ pub mod detail {
     pub const SIZE_MISMATCH: &str = "staged file size does not match the manifest";
     pub const HASH_MISMATCH: &str = "staged file sha256 does not match the manifest";
     pub const DESTINATION_MISSING: &str = "destination directory does not exist";
+    pub const DESTINATION_WRITE: &str = "destination could not be written (full or read-only)";
     pub const PARTIAL_MOVE: &str = "move failed partway; remaining files left staged";
     pub const JOURNAL_WRITE_FAILED: &str = "could not persist the pre-rename journal";
 }
@@ -148,14 +149,9 @@ fn stat(path: &Path) -> Result<Option<std::fs::Metadata>, Error> {
     }
 }
 
-/// Every live path this program can write. The plain concatenation is Go's: with a trailing
-/// slash in the flag these differ from the cleaned destinations.
+/// Every live path this program can write, spelled like the destinations in the journal.
 fn known_live_paths(targets: &Targets) -> [PathBuf; 3] {
-    let z2m = |name: &str| {
-        let mut path = targets.zigbee2mqtt_dir.clone().into_os_string();
-        path.push(format!("/{name}"));
-        PathBuf::from(path)
-    };
+    let z2m = |name: &str| gopath::join(&targets.zigbee2mqtt_dir, name);
     [
         targets.thermoctl_db.clone(),
         z2m("database.db"),
@@ -178,8 +174,12 @@ fn live_store_is_empty(targets: &Targets) -> Result<bool, Error> {
     Ok(true)
 }
 
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
 fn fsync_dir(dir: &Path, warn: &dyn Fn(&str)) {
-    if let Err(e) = File::open(dir).and_then(|handle| handle.sync_all()) {
+    if let Err(e) = sync_dir(dir) {
         let dir = dir.display();
         warn(&format!(
             "thermoctl-restore-mover: fsyncing {dir} failed: {e}"
@@ -252,6 +252,43 @@ fn write_outcome(
     }
 }
 
+/// Empties staging and reports success. The data is in place: a failed cleanup is logged,
+/// never reported as a failed restore.
+fn clean_up_and_finish(
+    cfg: &Config,
+    warn: &dyn Fn(&str),
+    now: &dyn Fn() -> i64,
+    sr: &mut StagingRoot,
+    manifest: &Manifest,
+) {
+    if let Err(e) = remove_staging_contents(sr, manifest) {
+        warn(&format!(
+            "thermoctl-restore-mover: {e} (data already moved; staging left behind for manual cleanup)"
+        ));
+    }
+    finish(cfg, warn, now, &manifest.backup_id);
+}
+
+/// Reports success first and removes the journal last: as long as the journal exists, a run
+/// that was cut off reports again.
+fn finish(cfg: &Config, warn: &dyn Fn(&str), now: &dyn Fn() -> i64, backup_id: &str) {
+    write_outcome(cfg, warn, now, backup_id, detail::APPLIED);
+    match std::fs::remove_file(&cfg.journal_file) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            let path = cfg.journal_file.display();
+            warn(&format!(
+                "thermoctl-restore-mover: removing journal {path}: {e} (data already moved; harmless leftover)"
+            ));
+        }
+        _ => {}
+    }
+}
+
+/// The journal, if everything it names is in place: only the cleanup was cut off.
+fn finished_journal(cfg: &Config) -> Option<Journal> {
+    journal::read_journal(&cfg.journal_file).filter(journal::everything_in_place)
+}
+
 /// Exit code 0: nothing to do, or applied. 1: every refusal and failure.
 fn run(cfg: &Config, warn: &dyn Fn(&str), now: &dyn Fn() -> i64) -> i32 {
     let outcome = |backup_id: &str, why: &str| {
@@ -271,8 +308,14 @@ fn run(cfg: &Config, warn: &dyn Fn(&str), now: &dyn Fn() -> i64) -> i32 {
     };
     let (manifest, bytes) = match manifest::parse_manifest(&mut sr) {
         Ok(Some(found)) => found,
-        // No manifest: nothing pending, and no status.
-        Ok(None) => return 0,
+        // No manifest: nothing pending, and no status, unless the last run was cut off right
+        // after removing the manifest: then the result was never reported.
+        Ok(None) => {
+            if let Some(journal) = finished_journal(cfg) {
+                finish(cfg, warn, now, &journal.backup_id);
+            }
+            return 0;
+        }
         Err(Error::Unsafe(detail::MANIFEST_TOO_LARGE)) => {
             return outcome("", detail::MANIFEST_TOO_LARGE);
         }
@@ -290,6 +333,11 @@ fn run(cfg: &Config, warn: &dyn Fn(&str), now: &dyn Fn() -> i64) -> i32 {
             let journal = &cfg.journal_file;
             if !journal::can_resume_finalize(journal, &manifest, &manifest_sha256, &targets) {
                 return outcome(id, detail::LIVE_STORE_NOT_EMPTY);
+            }
+            if finished_journal(cfg).is_some() {
+                // Cut off during the cleanup: staged files may already be gone.
+                clean_up_and_finish(cfg, warn, now, &mut sr, &manifest);
+                return 0;
             }
             warn(&format!(
                 "thermoctl-restore-mover: live store matches this program's own journal for backup {id}; resuming the interrupted finalize"
@@ -336,22 +384,8 @@ fn run(cfg: &Config, warn: &dyn Fn(&str), now: &dyn Fn() -> i64) -> i32 {
         ));
         return outcome(id, detail::PARTIAL_MOVE);
     }
-    // The data is in place: a failed cleanup must not turn into a reported failure.
-    if let Err(e) = remove_staging_contents(&mut sr, &manifest) {
-        warn(&format!(
-            "thermoctl-restore-mover: {e} (data already moved; staging left behind for manual cleanup)"
-        ));
-    }
-    match std::fs::remove_file(&cfg.journal_file) {
-        Err(e) if e.kind() != ErrorKind::NotFound => {
-            let path = cfg.journal_file.display();
-            warn(&format!(
-                "thermoctl-restore-mover: removing journal {path}: {e} (data already moved; harmless leftover)"
-            ));
-        }
-        _ => {}
-    }
-    outcome(id, detail::APPLIED)
+    clean_up_and_finish(cfg, warn, now, &mut sr, &manifest);
+    0
 }
 
 /// The syntax of Go's flag package. `Err` is the exit code.

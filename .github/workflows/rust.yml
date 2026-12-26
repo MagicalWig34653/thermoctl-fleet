@@ -9,6 +9,8 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
+      # The Go programs are the reference of their Rust ports.
+      - "watchdog/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/rust.yml"
@@ -21,6 +23,8 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
+      # The Go programs are the reference of their Rust ports.
+      - "watchdog/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/rust.yml"
@@ -175,6 +179,21 @@ jobs:
       - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  # The Go programs on the base station against their Rust ports.
+  go-parity:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: watchdog/go.mod
+          cache: false
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: rust/check_go_parity.sh
 
   # The Python fleet server against the Rust agent, then the Python agent on the
   # data directory it left behind, and back.
