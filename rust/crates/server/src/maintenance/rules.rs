@@ -379,7 +379,10 @@ pub async fn issue_from_form(
             RuleError::MissingPermission => forbidden(),
             RuleError::SecondFactorRequired => FormRefusal {
                 field: Some("totp_code"),
-                ..FormRefusal::new(400, "Der Code aus der Authenticator-App stimmt nicht.")
+                ..FormRefusal::new(
+                    400,
+                    "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein.",
+                )
             },
             RuleError::Refused { message, field } => FormRefusal {
                 field,
