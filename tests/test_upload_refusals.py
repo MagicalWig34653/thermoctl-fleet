@@ -144,5 +144,3 @@ def test_external_backup_refusals(
         "-- refusing to store unencrypted data.",
     )
     _no_files(blob_storage.root)
-
-
