@@ -23,6 +23,17 @@ Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zur
 sich auf der Folgeseite. Test zuerst rot, Browsertest je Weg in Handy- und Rechnerbreite. Bilder und offene Punkte:
 `docs/pflege/e53881d2/bericht.md`. Kein Deploy.
 
+## 2026-12-25: MCP weist ungültige Zeichen auch beim Ändern ab, Kopien zusammengelegt (Karte 919330BE)
+
+`update_property` und `update_apartment` (auch `reason`) antworten bei NUL oder einzelnem Surrogat mit „<Feld>: Text
+erwartet.“ und speichern nichts; eine so unbrauchbare Wohnungs-ID wird ebenfalls abgewiesen. Token-Hash und drei
+Sim-Helfer stehen je an einer Stelle, Verhalten unverändert. Der Rust-Server kennt diese Werkzeuge nicht. Kein Deploy.
+
+Abschluss 2026-12-27: `main` eingemergt (`c181f19`). ruff und mypy sauber; alle 5949 Tests in Teilen gelaufen, 5870
+bestanden, 79 übersprungen. Sechs waren im ersten Anlauf rot: dreimal fehlte `pip` in der Testumgebung, dreimal blieb
+ein Browsertest bei der Anmeldung hängen; alle sind in der Wiederholung grün. Offen: Die Anmeldung im Browsertest hängt
+unter VM132 sporadisch auf der Code-Seite (Ursache ungeklärt).
+
 ## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
 
 `main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue

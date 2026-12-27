@@ -15,8 +15,9 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
+from tools.sim.clock import as_utc
 from tools.sim.env.config import APARTMENT_IDS
 
 FRESH_WINDOW = timedelta(minutes=1)
@@ -26,21 +27,17 @@ POLL_S = 2.0
 Reader = Callable[[], Mapping[str, datetime | None]]
 
 
-def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
 def missing_apartments(
     seen: Mapping[str, datetime | None],
     now: datetime,
     silent: frozenset[str],
     apartments: tuple[str, ...] = APARTMENT_IDS,
 ) -> list[str]:
-    cutoff = _utc(now) - FRESH_WINDOW
+    cutoff = as_utc(now) - FRESH_WINDOW
     out = []
     for apartment in apartments:
         last = seen.get(apartment)
-        if apartment not in silent and (last is None or _utc(last) < cutoff):
+        if apartment not in silent and (last is None or as_utc(last) < cutoff):
             out.append(apartment)
     return out
 
@@ -53,8 +50,8 @@ def describe_missing(seen: Mapping[str, datetime | None], now: datetime, missing
         if last is None:
             lines.append(f"  {apartment}: never received a heartbeat")
             continue
-        last = _utc(last)
-        age = int((_utc(now) - last).total_seconds() // 60)
+        last = as_utc(last)
+        age = int((as_utc(now) - last).total_seconds() // 60)
         lines.append(f"  {apartment}: last received_at {last:%Y-%m-%d %H:%M:%S} ({age} min old)")
     return "\n".join(lines)
 
