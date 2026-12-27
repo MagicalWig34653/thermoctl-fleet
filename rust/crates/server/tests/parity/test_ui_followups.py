@@ -374,6 +374,50 @@ def test_a_failed_login_keeps_the_way_back(refused) -> None:
     refused(scenario, 401)
 
 
+# --- Refusals and confirmations a person reads ------------------------------------
+
+_HTML = {"Accept": "text/html,application/xhtml+xml"}
+_STALE = "Das passt nicht zum aktuellen Stand. Laden Sie die Seite neu."
+_NOT_SAVED = "Der Passkey wurde nicht gespeichert. Versuchen Sie es noch einmal."
+
+
+@pytest.mark.parametrize(("path", "form", "message"), [
+    ("/ui/account/webauthn/register/complete",
+     {"challenge_id": "x", "credential_json": "{}", "label": "x"}, _STALE),
+    ("/ui/account/webauthn/delete", {"credential_id": "not hex"}, _STALE),
+    ("/ui/account/webauthn/register/complete",
+     {"challenge_id": "999999", "credential_json": "{}", "label": "x"}, _NOT_SAVED),
+], ids=["no_number", "no_credential", "not_saved"])
+def test_a_browser_reads_why_a_form_was_refused(
+    refused, path: str, form: dict, message: str
+) -> None:
+    def scenario(side: Side, name: str) -> httpx.Response:
+        browser = side.browser(side.account(name))
+        return browser.post(path, {"csrf_token": browser.csrf(), **form}, headers=_HTML)
+
+    refused(scenario, 400, message)
+
+
+@pytest.mark.parametrize("change", ["role_deleted", "invitation_revoked", "account_deleted"])
+def test_a_change_names_its_confirmation(sides, change: str) -> None:
+    locations = []
+    for side in sides:
+        admin = administrator(side, f"confirms-{change}")
+        if change == "role_deleted":
+            number = side.db.role("unused-role", {Permission.VIEW})
+            path = f"/ui/users/roles/{number}/delete"
+        elif change == "invitation_revoked":
+            admin.act("/ui/users/invite", {"username": "revoked", "role_id": side.member_role})
+            number = side.db.scalar("SELECT id FROM ui_invitations WHERE username = 'revoked'")
+            path = f"/ui/users/invitations/{number}/revoke"
+        else:
+            path = f"/ui/users/{side.account('deleted').id}/delete"
+        answer = admin.act(path)
+        assert answer.status_code == 303, f"{side.server.kind}: {answer.text[:300]}"
+        locations.append(answer.headers["location"])
+    assert locations[0] == locations[1]
+
+
 # --- The command channel ---------------------------------------------------------
 
 
