@@ -4,3 +4,7 @@ extend = "../../../../../pyproject.toml"
 # Test harness: fixed local commands, SQL over table names read from the
 # database, throwaway tokens.
 extend-ignore = ["S105", "S106", "S603", "S608"]
+
+[lint.per-file-ignores]
+# The fixtures come from `test_ui_refusals`; a test names them as arguments.
+"test_ui_followups.py" = ["F811"]

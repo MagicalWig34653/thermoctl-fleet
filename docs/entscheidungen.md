@@ -6,6 +6,16 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-27: Rust-Fleet-Server beendet den Wartungszugang auch beim Rechteentzug (Karte 60C922E6)
+
+- Entscheidung: Verliert ein Konto das Recht `maintenance.mcp` (andere Rolle oder geänderte Rolle), enden im
+  Rust-Server in derselben Transaktion seine Zugangszeichen und laufenden Freigaben. Beim Entfernen und beim neu
+  angelegten Konto verhält er sich wie Python. Ein eigenes „Zurücksetzen“ eines Kontos gibt es in Rust nicht
+  (nur Entfernen und neu Einladen).
+- Abweichung von Python: Python prüft das Recht erst beim nächsten Gebrauch. Gibt jemand es zurück, lebt dort eine
+  noch nicht abgelaufene Freigabe wieder auf, in Rust nicht. Der Auftrag nennt den Rechteentzug ausdrücklich.
+- Gilt für Python weiter wie bisher; dort ist nichts geändert.
+
 ## 2026-12-25: Rust-Fleet-Server: Ed25519-Passkeys im eigenen Modul (Karte 60C922E6)
 
 - Entscheidung: `rust/crates/server/src/auth/passkey_ed25519.rs` prüft Passkeys mit Ed25519-Schlüssel; alle anderen
