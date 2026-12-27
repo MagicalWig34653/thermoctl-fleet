@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fleet import webauthn_auth
 from fleet.alarms import Notifier
 from fleet.maintenance_mcp import is_account_locked
-from fleet.storage import Storage, UiUserRecord, get_storage, naive_utc
+from fleet.storage import MANUAL_LOCK_UNTIL, Storage, UiUserRecord, get_storage, naive_utc
 from fleet.totp_crypto import (
     TotpDecryptionError,
     TotpKeyError,
@@ -248,6 +248,17 @@ class CodeProblem(StrEnum):
     WRONG = "wrong"
 
 
+def lock_notice(user: UiUserRecord) -> str:
+    """What a locked account is told: until when, or who lifts the lock."""
+
+    until = user.locked_until
+    if until is None or until >= MANUAL_LOCK_UNTIL:
+        return "Das Konto ist gesperrt. Wenden Sie sich an eine Person, die Benutzer verwaltet."
+    # Rounded up to the minute: at the named time the lock is over.
+    end = format_local_datetime(until + timedelta(seconds=59))
+    return f"Das Konto ist vorübergehend gesperrt. Versuchen Sie es nach {end} erneut."
+
+
 def check_account_code(
     database: Storage,
     user: UiUserRecord,
@@ -338,7 +349,7 @@ def _check_identity(
             reserve=False,
         )
         if problem == CodeProblem.LOCKED:
-            return "Das Konto ist gesperrt. Ihre Identität wurde nicht bestätigt.", 403
+            return f"{lock_notice(user)} Ihre Identität wurde nicht bestätigt.", 403
         if problem == CodeProblem.UNREADABLE:
             return "Die Authenticator-App konnte nicht geprüft werden.", 503
         if problem is not None:

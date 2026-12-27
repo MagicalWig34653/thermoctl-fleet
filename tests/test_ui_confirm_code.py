@@ -13,7 +13,9 @@ import pyotp
 import pytest
 from fastapi.testclient import TestClient
 
-from fleet.storage import Storage
+from fleet.storage import MANUAL_LOCK_UNTIL, Storage, UiUserRecord
+from fleet.ui_account import lock_notice
+from fleet.ui_format import format_local_datetime
 from fleet.ui_routes import get_ui_notifiers
 from tests.test_fleet_maintenance import (
     APARTMENT,
@@ -208,3 +210,47 @@ def test_the_code_that_locks_the_account_raises_the_alarm(
     finally:
         app.dependency_overrides.pop(get_ui_notifiers)
     assert len(recorder.sent) == 1
+
+
+# What each way says was not done; "passkey" answers its script, not the person.
+OUTCOMES = {
+    "reauth": "Ihre Identität wurde nicht bestätigt.",
+    "password": "Ihre Identität wurde nicht bestätigt.",
+    "grant": "Keine Freigabe erteilt.",
+    "token": "Kein Zugangsschlüssel erstellt.",
+}
+
+
+def test_the_lock_message_says_until_when_and_what_was_not_done(
+    way: tuple[str, Way, int],
+    client: TestClient,
+    password: str,
+    totp_secret: str,
+    storage: Storage,
+    user_id: int,
+) -> None:
+    name, send, _ = way
+    if name not in OUTCOMES:
+        return
+    storage.record_ui_login_failure(user_id, datetime.now(UTC), 1, 3600, 3600)
+    user = storage.get_ui_user_by_id(user_id)
+    assert user is not None and user.locked_until is not None
+    until = format_local_datetime(user.locked_until + timedelta(seconds=59))
+    text = send(client, _code(totp_secret, 1), password).text
+    assert f"vorübergehend gesperrt. Versuchen Sie es nach {until} erneut." in text
+    assert text.count(OUTCOMES[name]) == 1
+    assert [o for o in set(OUTCOMES.values()) if o in text] == [OUTCOMES[name]]
+
+
+def test_a_manual_lock_names_who_can_lift_it(
+    storage: Storage, user_id: int
+) -> None:
+    with storage.session() as session:
+        record = session.get(UiUserRecord, user_id)
+        assert record is not None
+        record.locked_until = MANUAL_LOCK_UNTIL
+    user = storage.get_ui_user_by_id(user_id)
+    assert user is not None
+    assert lock_notice(user) == (
+        "Das Konto ist gesperrt. Wenden Sie sich an eine Person, die Benutzer verwaltet."
+    )

@@ -55,7 +55,6 @@ logger = logging.getLogger(__name__)
 _NEEDS_MAINTENANCE = Depends(require_permission(Permission.MAINTENANCE_MCP))
 _PAGE = "/ui/maintenance"
 _AUDIT_ROWS = 30
-_LOCKED = "Das Konto ist vorübergehend gesperrt. Kein Zugangsschlüssel erstellt."
 
 # The audit stores the internal values (tool names, MCP status, the agent's
 # RejectionReason); people read these. Unknown values are shown as they are.
@@ -289,10 +288,10 @@ def _second_factor_error(
     notifiers: list[Notifier],
     background_tasks: BackgroundTasks,
 ) -> str | None:
-    """The message for a refused code, `None` means confirmed."""
+    """Why a code was refused, `None` means confirmed. Callers add what was not done."""
 
     # Imported here: `fleet.ui_account` imports this module's neighbours.
-    from fleet.ui_account import CodeProblem, check_account_code
+    from fleet.ui_account import CodeProblem, check_account_code, lock_notice
 
     problem = check_account_code(
         storage, user, totp_code, now, notifiers=notifiers, background_tasks=background_tasks
@@ -300,10 +299,10 @@ def _second_factor_error(
     if problem is None:
         return None
     if problem == CodeProblem.LOCKED:
-        return _LOCKED
+        return lock_notice(user)
     if problem == CodeProblem.THROTTLED:
         return "Zu viele Versuche. Warten Sie kurz und versuchen Sie es erneut."
-    return "Der Code aus der Authenticator-App stimmt nicht."
+    return "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein."
 
 
 @router.post("/maintenance/grants")
@@ -433,9 +432,8 @@ def maintenance_token_create(
         storage, user, totp_code, now, notifiers, background_tasks
     )
     if problem is not None:
-        if problem != _LOCKED:
-            problem += " Kein Zugangsschlüssel erstellt."
-        return _render(request, authenticated, storage, error=problem, status_code=400)
+        error = f"{problem} Kein Zugangsschlüssel erstellt."
+        return _render(request, authenticated, storage, error=error, status_code=400)
     raw, info = MaintenanceStore(storage).create_token(user.id, now)
     return _render(request, authenticated, storage, new_token=raw, new_token_info=info)
 

@@ -1195,3 +1195,5 @@ als Aufgabe zählt, was nicht in der Liste steht.
   oder verbrauchter Code zählt zur Kontosperre, die Sperre meldet sich wie bei der Anmeldung. Meldungstexte je Seite.
 - Grund: Drei Kopien waren auseinandergelaufen; nur die Wartungsseite zählte Fehlversuche und beachtete die Sperre.
 - Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).
+- Nachtrag 27.12. (Abnahme): Die Sperrmeldung nennt, bis wann die Sperre gilt, bei einer Sperre von Hand, wer sie
+  aufheben kann (`fleet.ui_account.lock_notice`), und was nicht getan wurde.
