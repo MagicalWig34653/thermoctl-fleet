@@ -1,5 +1,13 @@
 # Status
 
+## 2026-12-27: Rust-Fleet-Anmeldung auf dem Stand von main, Sicherheitspunkte geschlossen (Karte 60C922E6)
+
+main (e2b3a28) ist eingearbeitet. Der Rust-Server beendet den Wartungszugang eines Kontos beim Entfernen, beim neu
+angelegten Konto und beim Rechteentzug, prüft die Kontosperre beim App-Code, führt nach der Anmeldung zur Wohnung
+zurück und nennt abgewiesene Formulare verständlich. Vergleich mit dem Python-Server auf SQLite, MariaDB und
+PostgreSQL sowie Sicherheitsreview: `docs/pflege/60c922e6.md`. Offen: CI samt arm64, die Vorlagen der Seiten; die
+Alarm-Mails des Rust-Servers haben noch keinen Link zur Wohnung. Python bleibt produktiv. Kein Deploy, kein Image.
+
 ## 2026-12-26: Rust-Fleet-Server, Versuchsgrenzen wie in Python (Karte 60C922E6)
 
 Drei Funde der Abnahme behoben, je erst rot, dann grün: Die Versuchsgrenzen je Konto und je Adresse im
