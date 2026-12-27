@@ -27,7 +27,16 @@ work=$(mktemp -d)
 export FLEET_SWARM_ENV="$work/.env"
 export FLEET_SWARM_OVERRIDE="$work/override.yaml"
 export FLEET_SWARM_LOCAL_IMAGES=1
-swarm="$root/deploy/swarm"
+# Swarm watches every rollout for `monitor` (60 s as shipped), and this run has about twenty of them. A copy of the
+# operator files watches shorter; the updates that have to fail keep the shipped value.
+mkdir "$work/repo"
+cp -a "$root/deploy" "$root/scripts" "$root/.env.example" "$work/repo/"
+swarm="$work/repo/deploy/swarm"
+monitor() { # SECONDS
+  sed -i "s/monitor: [0-9]*s/monitor: ${1}s/" "$swarm/stack.yaml"
+  grep -q "monitor: ${1}s" "$swarm/stack.yaml"
+}
+monitor 15
 stack="fleet-e2e-$(basename "$work" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 network="${stack}-proxy"
 proxy="${stack}-tls"
@@ -482,6 +491,7 @@ if [[ "$mode" == update ]]; then
   [[ "$(running)" == "$repo:sha-0000002" ]]
   grep -qx 'FLEET_IMAGE_TAG=sha-0000002' "$FLEET_SWARM_ENV"
 
+  monitor 60
   # An image that does not start: Swarm rolls back, the env file keeps the old tag.
   echo '##### Rollback: ein Image, das nicht startet'
   if update --tag sha-0000003; then
@@ -519,6 +529,7 @@ if [[ "$mode" == update ]]; then
     verify_row
   fi
 
+  monitor 15
   # Update with a database migration, then back to the previous release (N-1: it runs on the newer database).
   has_table() {
     "$swarm/admin.sh" exec python -c '
