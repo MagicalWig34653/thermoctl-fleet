@@ -41,6 +41,7 @@ const QUOTED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'/');
 /// Forms of these pages are small; a passkey is a few kilobytes.
 const MAX_FORM: usize = 1024 * 1024;
+const STALE: &str = "Das passt nicht zum aktuellen Stand. Laden Sie die Seite neu.";
 const MAX_ID: i64 = i32::MAX as i64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -467,13 +468,16 @@ fn not_logged_in(method: &Method, path: &str) -> Response {
     response
 }
 
-/// A browser gets a page, everything else the JSON error.
-fn refusal(headers: &HeaderMap, status: StatusCode, detail: &str, sentence: &str) -> Response {
-    let browser = headers
+fn wants_page(headers: &HeaderMap) -> bool {
+    headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.contains("text/html"));
-    if browser {
+        .is_some_and(|v| v.contains("text/html"))
+}
+
+/// A browser gets a page, everything else the JSON error.
+fn refusal(headers: &HeaderMap, status: StatusCode, detail: &str, sentence: &str) -> Response {
+    if wants_page(headers) {
         page(status, sentence)
     } else {
         ApiError::new(status, detail).into_response()
@@ -608,7 +612,14 @@ pub async fn handle(State(state): State<AppState>, request: Request) -> Response
             _ => account::handle(route.handler, &context, &visitor).await,
         },
     };
-    answer.unwrap_or_else(IntoResponse::into_response)
+    // A form sent past the browser's own checks: a person reads a sentence.
+    answer.unwrap_or_else(|error| {
+        if error.status() == StatusCode::BAD_REQUEST && wants_page(&context.headers) {
+            page(StatusCode::BAD_REQUEST, STALE)
+        } else {
+            error.into_response()
+        }
+    })
 }
 
 /// The passkey options, the only JSON these pages answer with.

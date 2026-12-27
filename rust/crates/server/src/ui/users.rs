@@ -105,12 +105,12 @@ pub(super) async fn handle(
         }
         Handler::RoleDelete => {
             let outcome = store.delete_role(id(context.param(0))?).await?;
-            answer(outcome, "/ui/users")
+            answer(outcome, "/ui/users?rolle=geloescht")
         }
         Handler::Invite => invite(context, visitor).await?,
         Handler::InvitationRevoke => {
             if store.revoke_invitation(id(context.param(0))?).await? {
-                see_other("/ui/users")
+                see_other("/ui/users?done=invitation_revoked")
             } else {
                 rejected("Diese Einladung gibt es nicht mehr oder sie wurde bereits verwendet.")
             }
@@ -153,12 +153,13 @@ pub(super) async fn handle(
             if store.is_last_manager(target).await? {
                 return Ok(rejected(LAST_USER_MANAGER));
             }
-            let outcome = if lock {
-                store.lock_user(target).await?
+            let (outcome, onwards) = if lock {
+                (store.lock_user(target).await?, "/ui/users")
             } else {
-                store.remove_user(target).await?
+                let outcome = store.remove_user(target).await?;
+                (outcome, "/ui/users?done=account_deleted")
             };
-            answer(outcome, "/ui/users")
+            answer(outcome, onwards)
         }
         Handler::UserUnlock => {
             let target = id(context.param(0))?;

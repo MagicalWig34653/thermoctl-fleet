@@ -104,6 +104,10 @@ impl ApiError {
         }
     }
 
+    pub(crate) fn status(&self) -> StatusCode {
+        self.status
+    }
+
     pub fn into_response(self) -> Response {
         let mut response = match &self.body {
             Some(body) => json_response(self.status, body),

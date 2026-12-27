@@ -16,6 +16,7 @@ const MAX_ASSERTION: usize = 16384;
 const PASSKEY_FAILED: &str = "Der Passkey konnte nicht bestätigt werden. Versuchen Sie es erneut.";
 const CONFIRM_FIRST: &str =
     "Bestätigen Sie Ihre Identität, um die Sicherheitseinstellungen zu ändern.";
+const NOT_SAVED: &str = "Der Passkey wurde nicht gespeichert. Versuchen Sie es noch einmal.";
 const EXPIRED: &str = "Die Einrichtung ist abgelaufen. Starten Sie sie erneut.";
 
 pub(super) async fn handle(
@@ -241,9 +242,11 @@ async fn register_complete(context: &Context, visitor: &Visitor) -> Result<Respo
         .await?
         .and_then(|challenge| webauthn::verify_registration(&party, &challenge, answer));
     let Some(registered) = registered else {
-        return Err(ApiError::new(
+        return Ok(refusal(
+            &context.headers,
             StatusCode::BAD_REQUEST,
-            "Could not register this passkey.",
+            NOT_SAVED,
+            NOT_SAVED,
         ));
     };
     let credential = crate::store::Credential {
