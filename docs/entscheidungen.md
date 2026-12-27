@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-27: Swarm-Prüfung mit kürzerer Beobachtungszeit (Auftrag L-357d)
+
+- Entscheidung: `tools/swarm-e2e.sh` rollt eine Kopie von `deploy/` und `scripts/` aus und setzt darin `monitor` von 60 s auf 15 s.
+  Die Updates, die scheitern müssen, behalten 60 s. Ausgelieferte Dateien bleiben gleich.
+- Grund: Rund zwanzig Rollouts mit je 75 s machten den Großteil der 33 Minuten je Architektur aus.
+
 ## 2026-12-27: SQLite- und Browser-Tests laufen parallel (Auftrag L-357d)
 
 - Entscheidung: `check` und `browser` in `ci.yml` starten pytest mit `-n auto`, wie die Server-Datenbank-Jobs schon vorher.
