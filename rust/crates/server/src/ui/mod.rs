@@ -41,6 +41,7 @@ const QUOTED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'/');
 /// Forms of these pages are small; a passkey is a few kilobytes.
 const MAX_FORM: usize = 1024 * 1024;
+const NOT_FOUND: &str = "Seite nicht gefunden";
 const STALE: &str = "Das passt nicht zum aktuellen Stand. Laden Sie die Seite neu.";
 const MAX_ID: i64 = i32::MAX as i64;
 
@@ -572,7 +573,7 @@ pub async fn handle(State(state): State<AppState>, request: Request) -> Response
                 &parts.headers,
                 StatusCode::NOT_FOUND,
                 "Not Found",
-                "Seite nicht gefunden",
+                NOT_FOUND,
             )
         };
     };
@@ -612,10 +613,16 @@ pub async fn handle(State(state): State<AppState>, request: Request) -> Response
             _ => account::handle(route.handler, &context, &visitor).await,
         },
     };
-    // A form sent past the browser's own checks: a person reads a sentence.
+    // A person reads a sentence: a form sent past the browser's own checks, or
+    // something that is gone meanwhile.
     answer.unwrap_or_else(|error| {
-        if error.status() == StatusCode::BAD_REQUEST && wants_page(&context.headers) {
-            page(StatusCode::BAD_REQUEST, STALE)
+        let sentence = match error.status() {
+            StatusCode::BAD_REQUEST => STALE,
+            StatusCode::NOT_FOUND => NOT_FOUND,
+            _ => return error.into_response(),
+        };
+        if wants_page(&context.headers) {
+            page(error.status(), sentence)
         } else {
             error.into_response()
         }
