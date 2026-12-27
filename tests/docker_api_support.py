@@ -149,6 +149,8 @@ class FakeDockerAPI:
         # wants a post-swap container to never count as healthy sets this
         # to e.g. `"unhealthy"` before triggering the create.
         self.default_health_on_create: str | None = None
+        # Long ago, so a container without a HEALTHCHECK counts as steady at once.
+        self.started_at_on_create = "2026-01-01T00:00:00.123456789Z"
         # One entry per request handled, `"{method} {path}"` -- lets a test
         # assert that a rejected reconciliation pass never touched Docker at
         # all ("nothing was pulled and no backup was taken").
@@ -230,6 +232,12 @@ class FakeDockerAPI:
             query = dict(_parse_query_string(scope.get("query_string", b"")))
             name = query.get("name", "")
             body = await _read_body(receive)
+            if "create" in self.force_status:
+                await _send(send, self.force_status["create"], b'{"message": "forced"}')
+                return
+            if name in self.inspect:
+                await _send(send, 409, json.dumps({"message": "name in use"}).encode())
+                return
             request = json.loads(body) if body else {}
             host_config = request.pop("HostConfig", {})
             image_ref = request.get("Image")
@@ -242,7 +250,11 @@ class FakeDockerAPI:
                 "Config": request,
                 "HostConfig": host_config,
                 "Image": image_ref,
-                "State": {"Running": False, "Health": health},
+                "State": {
+                    "Running": False,
+                    "Health": health,
+                    "StartedAt": self.started_at_on_create,
+                },
                 "RestartCount": 0,
             }
             await _send(send, 201, json.dumps({"Id": name}).encode())
@@ -284,6 +296,27 @@ class FakeDockerAPI:
                 await _send(send, 304, b"")
                 return
             state["Running"] = True
+            await _send(send, 204, b"")
+            return
+
+        if (
+            method == "POST"
+            and len(parts) == 3
+            and parts[0] == "containers"
+            and parts[2] == "rename"
+        ):
+            name = parts[1]
+            new_name = dict(_parse_query_string(scope.get("query_string", b""))).get("name", "")
+            if "rename" in self.force_status:
+                await _send(send, self.force_status["rename"], b'{"message": "forced"}')
+                return
+            if name not in self.inspect:
+                await _send(send, 404, json.dumps({"message": "no such container"}).encode())
+                return
+            if new_name in self.inspect:
+                await _send(send, 409, json.dumps({"message": "name in use"}).encode())
+                return
+            self.inspect[new_name] = self.inspect.pop(name)
             await _send(send, 204, b"")
             return
 

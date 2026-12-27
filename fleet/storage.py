@@ -270,6 +270,10 @@ class DeviceExistsError(ValueError):
     a German sentence."""
 
 
+class RolloutApartmentNotQueued(ValueError):
+    """Another worker already started this rollout step."""
+
+
 class RolloutRefused(ValueError):
     """`Storage.create_rollout` refused. `code` names the rule, so the UI can
     word it for the landlord; the message itself is for logs."""
@@ -1606,6 +1610,9 @@ class ApartmentOverview:
     # `None` while the apartment is in operation, else why it is not (see
     # `Storage.get_inactive_apartments`).
     inactive: str | None = None
+    # The last tenant change, which deletes every heartbeat (see
+    # `Storage.get_tenant_change_times`).
+    tenant_changed_at: datetime | None = None
 
 
 def naive_utc(value: datetime) -> datetime:
@@ -3839,19 +3846,18 @@ class Storage:
         (`tests/test_storage_rollouts.py
         ::test_start_rollout_apartment_atomic_after_injected_failure`).
 
-        Refuses (`ValueError`) unless the apartment is currently
+        Refuses (`RolloutApartmentNotQueued`) unless the apartment is currently
         `"queued"` -- checked, under the same lock, **before** the
         desired-state row is ever inserted, so a double call (two racing
         worker ticks, or a caller retrying a call whose first attempt
         already committed) can create at most one revision, never two."""
 
         with self.session() as session:
-            if self.engine.dialect.name == "sqlite":
-                session.execute(text("BEGIN IMMEDIATE"))
+            self._begin_exclusive(session)
 
             rollout_apartment = self._get_rollout_apartment(session, rollout_id, apartment_id)
             if rollout_apartment.status != "queued":
-                raise ValueError(
+                raise RolloutApartmentNotQueued(
                     f"Apartment {apartment_id!r} in rollout {rollout_id!r} is "
                     f"{rollout_apartment.status!r}, not queued."
                 )
@@ -3954,15 +3960,20 @@ class Storage:
         """Section 13: "a stop at the first apartment that does not come
         back healthy" -- marks one apartment `"failed"` and stops the whole
         rollout (`state="stopped"`) in the same transaction, unless it was
-        already stopped (idempotent under a worker restart racing itself)."""
+        already stopped (idempotent under a worker restart racing itself).
+        An apartment another worker already finished stays as it is."""
 
         with self.session() as session:
+            self._begin_exclusive(session)
             apartment = self._get_rollout_apartment(session, rollout_id, apartment_id)
-            apartment.status = "failed"
-            apartment.last_outcome_reason = reason
             rollout = session.get(RolloutRecord, rollout_id)
             if rollout is None:  # pragma: no cover -- FK guarantees this cannot happen
                 raise ValueError(f"Unknown rollout {rollout_id!r}.")
+            if apartment.status == "converged":
+                session.expunge(rollout)
+                return rollout
+            apartment.status = "failed"
+            apartment.last_outcome_reason = reason
             self._stop_rollout(
                 session, rollout, reason=f"Wohnung {apartment_id!r}: {reason}", now=now
             )
@@ -3979,12 +3990,16 @@ class Storage:
         configured timeout."""
 
         with self.session() as session:
+            self._begin_exclusive(session)
             apartment = self._get_rollout_apartment(session, rollout_id, apartment_id)
-            apartment.status = "timed_out"
-            apartment.last_outcome_reason = "Zeitüberschreitung: keine bestätigte Rückmeldung."
             rollout = session.get(RolloutRecord, rollout_id)
             if rollout is None:  # pragma: no cover -- FK guarantees this cannot happen
                 raise ValueError(f"Unknown rollout {rollout_id!r}.")
+            if apartment.status == "converged":
+                session.expunge(rollout)
+                return rollout
+            apartment.status = "timed_out"
+            apartment.last_outcome_reason = "Zeitüberschreitung: keine bestätigte Rückmeldung."
             self._stop_rollout(
                 session,
                 rollout,
@@ -4733,12 +4748,14 @@ class Storage:
         open_alarms = self._get_open_not_reporting_alarms()
         other_alarms = self.get_open_other_alarms()
         inactive = self.get_inactive_apartments()
+        tenant_changes = self.get_tenant_change_times()
         return [
             ApartmentOverview(
                 apartment_id=apartment_id,
                 latest=self.get_latest_heartbeat(apartment_id),
                 open_alarm=self._silence_still_holds(open_alarms.get(apartment_id)),
                 inactive=inactive.get(apartment_id),
+                tenant_changed_at=tenant_changes.get(apartment_id),
                 other_alarms=other_alarms.get(apartment_id, ()),
                 label=label,
                 floor=floor,
@@ -4760,6 +4777,24 @@ class Storage:
                 *report,
             ) in rows
         ]
+
+    def get_tenant_change_times(self) -> dict[str, datetime]:
+        """`apartment_id -> time of its last tenant change` (naive UTC), from
+        the audit log."""
+
+        with self.session() as session:
+            rows = session.execute(
+                select(
+                    InventoryAuditLogRecord.entity_id,
+                    func.max(InventoryAuditLogRecord.timestamp),
+                )
+                .where(
+                    InventoryAuditLogRecord.entity_type == "apartment",
+                    InventoryAuditLogRecord.action == "tenant_change",
+                )
+                .group_by(InventoryAuditLogRecord.entity_id)
+            )
+            return {apartment_id: changed_at for apartment_id, changed_at in rows}
 
     # -- apartment detail (P3.2, section 9's second view) -------------------------
 
@@ -5328,11 +5363,14 @@ class Storage:
         and go with it."""
 
         with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
+            record = self.lock_apartment(session, apartment_id)
             if record is None:
                 return None
             blockers = self._apartment_blockers(session, apartment_id)
             if not blockers:
+                from fleet.maintenance import end_access_to_apartment
+
+                end_access_to_apartment(session, apartment_id, ui_username, datetime.now(UTC))
                 self._write_inventory_audit_log(
                     session,
                     ui_username=ui_username,
@@ -5384,6 +5422,16 @@ class Storage:
             session.expunge_all()
             return rows
 
+    def lock_apartment(self, session: Session, apartment_id: str) -> ApartmentRecord | None:
+        """Reads an apartment and keeps others from changing it until `session` ends.
+        Has to be the first statement of the session."""
+
+        if self.engine.dialect.name == "sqlite":
+            session.execute(text("BEGIN IMMEDIATE"))
+        return session.scalar(
+            select(ApartmentRecord).where(ApartmentRecord.id == apartment_id).with_for_update()
+        )
+
     def update_apartment(
         self,
         apartment_id: str,
@@ -5426,7 +5474,7 @@ class Storage:
             raise ValueError("A reason is required for every apartment change.")
 
         with self.session() as session:
-            record = session.get(ApartmentRecord, apartment_id)
+            record = self.lock_apartment(session, apartment_id)
             if record is None:
                 return False
 
@@ -5455,6 +5503,12 @@ class Storage:
             record.heating_circuits = heating_circuits
             record.state = state
             record.pilot_mode = pilot_mode
+
+            if state == "retired" and before["state"] != "retired":
+                # Imported here: `fleet.maintenance` imports this module.
+                from fleet.maintenance import end_access_to_apartment
+
+                end_access_to_apartment(session, apartment_id, ui_username, datetime.now(UTC))
 
             self._write_inventory_audit_log(
                 session,
@@ -7351,8 +7405,18 @@ class Storage:
             session.add(record)
             session.flush()
             self._drop_stale_passkeys(session, record.id)
+            self._end_maintenance_access(session, record.id, created_at)
             session.expunge(record)
             return record
+
+    @staticmethod
+    def _end_maintenance_access(session: Session, user_id: int, now: datetime) -> None:
+        """MCP tokens and grants belong to one account and end with it. Also called
+        for a new account, for rows an earlier version left behind under its id."""
+
+        from fleet.maintenance import end_access_of_user
+
+        end_access_of_user(session, user_id, now)
 
     @staticmethod
     def _drop_stale_passkeys(session: Session, user_id: int) -> None:
@@ -7506,7 +7570,8 @@ class Storage:
 
     @_busy_outcome
     def remove_ui_user(self, user_id: int, now: datetime) -> AdminOutcome:
-        """Deletes an account, its sessions and its passkeys, unless it is the
+        """Deletes an account, its sessions, its passkeys and its maintenance
+        access, unless it is the
         last usable `users.manage` holder. The passkeys must go with it: the
         credential table has no foreign key, and since the passkey login
         (card 9F48F785) finds the account *from* the passkey, a leftover
@@ -7522,6 +7587,7 @@ class Storage:
             session.execute(
                 delete(WebauthnCredentialRecord).where(WebauthnCredentialRecord.user_id == user_id)
             )
+            self._end_maintenance_access(session, user_id, now)
             session.execute(delete(UiUserRecord).where(UiUserRecord.id == user_id))
             session.flush()
             if before > 0 and self._usable_manager_count(session, moment) == 0:
@@ -7754,6 +7820,7 @@ class Storage:
                 record.totp_secret = encrypt_totp_secret(totp_secret, record.id, key)
                 session.flush()
                 self._drop_stale_passkeys(session, record.id)
+                self._end_maintenance_access(session, record.id, now)
                 session.expunge(record)
                 return record
         except IntegrityError:
@@ -8219,12 +8286,16 @@ class Storage:
                     window_started_at=new_window_started_at,
                     blocked_until=new_blocked_until_expr,
                 ),
-                [model.failures],
+                [model.failures, model.blocked_until],
             )
             if row is None:  # pragma: no cover -- the insert above guarantees a row
                 return True
-            resulting_failures = row[0]
-            return bool(resulting_failures <= throttle_threshold)
+            failures, blocked_until = row
+            # The count alone is not enough: a success given back while the block runs
+            # lowers it below the threshold again.
+            if blocked_until is not None and blocked_until > normalized_now:
+                return False
+            return bool(failures <= throttle_threshold)
 
     def _release_throttle(
         self,

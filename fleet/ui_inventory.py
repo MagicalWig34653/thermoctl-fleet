@@ -63,7 +63,6 @@ it produces (`device_prepare_href`) resolves to a real page now.
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -74,7 +73,13 @@ from fleet.device_lifecycle import (
     REMOVE_DEVICE_TARGET_STATES,
     allowed_manual_target_states,
 )
-from fleet.storage import ApartmentRecord, DeviceRecord, PropertyRecord, Storage
+from fleet.storage import (
+    ApartmentIdUsed,
+    ApartmentRecord,
+    DeviceRecord,
+    PropertyRecord,
+    Storage,
+)
 from fleet.ui_format import format_local_date, format_local_datetime
 from protocol.inventory import ApartmentState, DeviceLifecycle
 
@@ -265,13 +270,10 @@ class ReportedDeviceRow:
     """One `reported` device on the "Bestätigen" page (P4.2, section 20.2
     step 4) -- **never the verification code itself** (work order's
     explicit instruction: the code is compared, never displayed on this
-    listing), only a *display* fingerprint the landlord can eyeball
-    against what the device itself shows (see `_display_fingerprint`
-    below)."""
+    listing). No key fingerprint either: the device never shows one."""
 
     device_id: str
     model: str
-    fingerprint: str
     reported_at: str
     confirm_href: str
 
@@ -403,24 +405,10 @@ def _device_row(device: DeviceRecord) -> DeviceRow:
     )
 
 
-def _display_fingerprint(public_key: str) -> str:
-    """A short, human-comparable fingerprint derived from the public key a
-    device reported (P4.2b, not this package, eventually fills `Device
-    Record.public_key_fingerprint` itself, only once the signed challenge
-    is verified) -- computed the same way `fleet.storage.hash_token` hashes
-    every other secret-shaped value in this codebase, truncated for
-    display. **This is a display aid only, never the actual security
-    check** (`Storage.confirm_device`'s constant-time verification-code
-    comparison is) -- it lets a landlord eyeball this against whatever the
-    device itself shows, nothing more."""
-
-    return hashlib.sha256(public_key.encode("utf-8")).hexdigest()[:16]
-
-
 def build_confirm_view(storage: Storage) -> ConfirmView:
     """Everything the "Bestätigen" page (P4.2, section 20.2 step 4) needs:
     every device currently `reported`, with its active registration's
-    display fingerprint and report time -- **never its verification code**
+    report time -- **never its verification code**
     (work order's explicit instruction) -- plus every non-`retired`
     apartment to offer in the form's dropdown."""
 
@@ -439,7 +427,6 @@ def build_confirm_view(storage: Storage) -> ConfirmView:
             ReportedDeviceRow(
                 device_id=device.id,
                 model=device.model,
-                fingerprint=_display_fingerprint(registration.public_key),
                 reported_at=(
                     format_local_datetime(registration.reported_at)
                     if registration.reported_at
@@ -539,10 +526,98 @@ def apartment_phrase(label: str) -> str:
     return label if label.startswith("Wohnung ") else f"Wohnung {label}"
 
 
-def _length_error(*fields: tuple[str, str, int]) -> str | None:
+def length_error(*fields: tuple[str, str, int]) -> str | None:
+    """`fields` is `(german_field_name, value, max_length)` triples, checked in order;
+    returns the first "too long" message, or `None`. Every free-text field is bounded to
+    its column's length before `Storage` sees it: PostgreSQL and MariaDB (strict mode)
+    raise on an over-length VARCHAR, SQLite (the test database) does not."""
+
     for name, value, max_length in fields:
         if len(value) > max_length:
             return f"{name} darf höchstens {max_length} Zeichen lang sein."
+    return None
+
+
+def new_apartment_error(
+    storage: Storage,
+    apartment_id: str,
+    property_id: str,
+    label: str,
+    floor: str,
+    orientation: str,
+    heating_circuits: str,
+) -> str | None:
+    """Checks the fields of a new apartment (text fields already stripped), for UI and
+    MCP. Without an error, `property_id` and `heating_circuits` both parse as `int`."""
+
+    if not APARTMENT_ID_PATTERN.fullmatch(apartment_id):
+        return (
+            "Die Wohnungs-ID darf nur Kleinbuchstaben, Ziffern und '-' "
+            "(nicht am Anfang oder Ende) enthalten und darf nicht leer sein."
+        )
+    error = length_error(("Die Wohnungs-ID", apartment_id, MAX_APARTMENT_ID_LENGTH))
+    if error is not None:
+        return error
+    if not label:
+        return "Bezeichnung darf nicht leer sein."
+    error = length_error(
+        ("Bezeichnung", label, MAX_LABEL_LENGTH),
+        ("Etage", floor, MAX_FLOOR_LENGTH),
+        ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
+    )
+    if error is not None:
+        return error
+    try:
+        parsed_property_id = int(property_id)
+    except ValueError:
+        return "Ungültige Liegenschaft."
+    try:
+        if not 0 <= int(heating_circuits) <= 9999:
+            raise ValueError
+    except ValueError:
+        return "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
+    # Numbers outside the column overflow the database.
+    if not 0 < parsed_property_id < 2**31 or storage.get_property(parsed_property_id) is None:
+        return "Ungültige Liegenschaft."
+    return None
+
+
+def create_apartment(
+    storage: Storage,
+    apartment_id: str,
+    property_id: str,
+    label: str,
+    floor: str,
+    orientation: str,
+    heating_circuits: str,
+) -> str | None:
+    """Checks and creates a new apartment (text fields already stripped), for UI and MCP.
+    Returns the message for the operator, or `None` once it exists. A new apartment is
+    always `occupied` and never in pilot mode (section 21.4)."""
+
+    error = new_apartment_error(
+        storage, apartment_id, property_id, label, floor, orientation, heating_circuits
+    )
+    if error is not None:
+        return error
+    try:
+        storage.create_apartment(
+            apartment_id,
+            property_id=int(property_id),
+            label=label,
+            floor=floor or None,
+            orientation=orientation or None,
+            state=DEFAULT_APARTMENT_STATE,
+            heating_circuits=int(heating_circuits),
+            pilot_mode=False,
+        )
+    except ApartmentIdUsed:
+        return (
+            "Diese Wohnungs-ID war schon vergeben. Zu ihr gibt es noch einen Verlauf, "
+            "wählen Sie eine andere."
+        )
+    except ValueError:
+        return "Diese Wohnungs-ID ist schon vergeben. Wählen Sie eine andere."
     return None
 
 
@@ -551,7 +626,7 @@ def property_error(name: str, address: str) -> str | None:
 
     if not name or not address:
         return "Name und Adresse dürfen nicht leer sein."
-    return _length_error(
+    return length_error(
         ("Name", name, MAX_PROPERTY_NAME_LENGTH),
         ("Adresse", address, MAX_PROPERTY_ADDRESS_LENGTH),
     )
@@ -566,7 +641,7 @@ def apartment_error(
         return "Bezeichnung darf nicht leer sein."
     if not reason:
         return "Ein Grund ist erforderlich."
-    error = _length_error(
+    error = length_error(
         ("Bezeichnung", label, MAX_LABEL_LENGTH),
         ("Etage", floor, MAX_FLOOR_LENGTH),
         ("Ausrichtung", orientation, MAX_ORIENTATION_LENGTH),
@@ -575,7 +650,7 @@ def apartment_error(
     if error is not None:
         return error
     if not (heating_circuits.isdecimal() and len(heating_circuits) <= 4):
-        return "Anzahl Heizkreise muss eine nicht-negative Zahl sein."
+        return "Anzahl Heizkreise: Bitte nur Ziffern eingeben, z. B. 3."
     return None
 
 
@@ -657,6 +732,27 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
             f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
             apartment_href(apartment.id),
         )
+    if (value := params.get("created_property")) and value.isdecimal() and len(value) < 10:
+        created = storage.get_property(int(value))
+        return SuccessLine(f"Liegenschaft „{created.name}“ angelegt.") if created else None
+    if apartment_id := params.get("created"):
+        apartment = storage.get_apartment(apartment_id)
+        if apartment is None:
+            return None
+        return SuccessLine(
+            f"{apartment_phrase(apartment_display_name(storage, apartment))} angelegt.",
+            apartment_href=apartment_href(apartment.id),
+        )
+    if device_id := params.get("registered"):
+        device = storage.get_device(device_id)
+        return SuccessLine(f"Gerät {device.id} registriert.") if device else None
+    if device_id := params.get("state_changed"):
+        device = storage.get_device(device_id)
+        if device is None:
+            return None
+        return SuccessLine(
+            f"Gerät {device.id} steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“."
+        )
     if deleted := params.get("deleted"):
         title = {
             "apartment": "Die Wohnung wurde entfernt.",
@@ -675,6 +771,26 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
             f"{apartment_phrase(apartment_display_name(storage, apartment))} gespeichert.",
             apartment_href=apartment_href(apartment.id),
         )
+    return None
+
+
+def build_apartment_success_line(
+    params: Mapping[str, str], *, awaiting_report: bool
+) -> SuccessLine | None:
+    """The same line on "Eine Wohnung" (card E53881D2). The query string only
+    names which fixed sentence applies."""
+
+    if "tenant_changed" in params:
+        # The sentence must agree with the status below it: not without a
+        # device, and not once it has reported or stayed silent for too long.
+        return SuccessLine(
+            "Mieterwechsel durchgeführt.",
+            "Die Basisstation meldet sich in wenigen Minuten neu." if awaiting_report else "",
+        )
+    if "desired_state_saved" in params:
+        return SuccessLine("Sollzustand gespeichert.")
+    if "restore_started" in params:
+        return SuccessLine("Wiederherstellung angestoßen.")
     return None
 
 
@@ -764,6 +880,7 @@ __all__ = [
     "device_state_href",
     "inventory_edit_href",
     "apartment_error",
+    "create_apartment",
     "property_error",
     "removal_blocker_texts",
     "replace_device_href",

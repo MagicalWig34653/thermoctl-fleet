@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from fleet.ui_house import STATUS_LABELS, ApartmentTile
 from fleet.ui_inventory import apartment_href
 from fleet.ui_overview import InboxItem
-from fleet.ui_portfolio import apartment_sign
+from fleet.ui_portfolio import TONE_RANK, apartment_sign
 
 _STORAGE_FILTER = "storage"
 _STORAGE_FINDING_TONES = ("warn", "error")
@@ -166,6 +166,9 @@ def build_apartments_list_view(
     rows = [_row(tile, tasks_by_apartment.get(tile.apartment_id, [])) for tile in filtered]
     if state_filter == "ok":  # not a row that now names an open task
         rows = [row for row in rows if not row.tone]
+    # By the colour shown, which counts open tasks too (card 802FC529); the
+    # sort is stable, so the order by trouble stays within one colour.
+    rows.sort(key=lambda row: -TONE_RANK[row.tone])
 
     property_options = [
         PropertyOption(value="", label="Alle Liegenschaften", selected=property_filter == "")

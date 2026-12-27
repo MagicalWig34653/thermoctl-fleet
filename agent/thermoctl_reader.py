@@ -53,6 +53,29 @@ def _faults(raw: object) -> list[OpenFault]:
     return faults
 
 
+def thermoctl_client(
+    base_url: str,
+    token_file: Path,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> httpx.Client:
+    """The one way to thermoctl: reads the token file and builds the client that
+    sends the token. Raises `OSError`/`UnicodeError` for an unreadable file and
+    `ValueError` for a file that does not hold exactly one token."""
+
+    token = token_file.read_text(encoding="ascii").strip()
+    if not token or any(character.isspace() for character in token):
+        raise ValueError("token file does not hold one token")
+    return httpx.Client(
+        base_url=base_url,
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=_TIMEOUT_S,
+        trust_env=False,
+        follow_redirects=False,
+        transport=transport,
+    )
+
+
 def read_thermoctl(
     base_url: str,
     token_file: Path,
@@ -60,18 +83,16 @@ def read_thermoctl(
     transport: httpx.BaseTransport | None = None,
 ) -> ThermoctlSnapshot:
     try:
-        token = token_file.read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError) as error:
+        client = thermoctl_client(base_url, token_file, transport=transport)
+    except (OSError, UnicodeError) as error:  # UnicodeError is a ValueError: keep first
         return _unreachable(f"token file {token_file} unreadable ({type(error).__name__})")
-    if not token or any(character.isspace() for character in token):
+    except ValueError:
         return _unreachable(f"token file {token_file} does not hold one token")
+    except httpx.InvalidURL as error:
+        return _unreachable(type(error).__name__)
     try:
-        with httpx.Client(
-            base_url=base_url, timeout=_TIMEOUT_S, trust_env=False, transport=transport
-        ) as client:
-            response = client.get(
-                "/api/v1/health", headers={"Authorization": f"Bearer {token}"}
-            )
+        with client:
+            response = client.get("/api/v1/health")
     except (httpx.HTTPError, httpx.InvalidURL) as error:
         return _unreachable(type(error).__name__)
     if response.status_code != 200:

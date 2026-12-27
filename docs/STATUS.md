@@ -37,6 +37,163 @@ der Form `=?…?=` werden abgelehnt. In der Geräte-API war die Prüfung des age
 Vergleich auf allen drei Datenbanken: siehe Eintrag vom 25.12.2026.
 Kein Deploy, kein Image.
 
+## 2026-12-26: Nachforderung zur Abnahme (Karte E53881D2, f-04661382)
+
+Nach dem Mieterwechsel steht 15 Minuten „Wartet auf Meldung“ statt der roten Warnung. Der Browsertest der fünf Wege
+läuft im CI-Job `browser`. Kein Deploy.
+
+## 2026-12-26: Nacharbeit Wartung (Karte E94D908D, f-e041fa99)
+
+Der Stand aus PR #173 ist nachgeprüft: 24 Änderungen wurden in Kopien einzeln zurückgenommen, jedes Mal wurde ein Test rot.
+Dazu Pflege am Wartungszugang (Python und Rust); der Rust-Restore-Mover folgt wieder dem Go-Programm. Neu ist der
+CI-Job `go-parity`, der die Go-Programme mit ihren Rust-Fassungen vergleicht. Die Zeile „der Rust-Restore-Mover noch
+nicht“ weiter unten ist damit überholt. Kein Deploy.
+
+## 2026-12-26: Bestätigungscode an einer Stelle geprüft (Karte 7B9611F1, f-7dc8a657)
+
+`check_account_code` ersetzt die drei Kopien; Sperre, Fehlversuchszähler und Sperrmeldung gelten jetzt auf allen fünf
+Wegen. Bilder: `docs/pflege/7b9611f1/`. Kein Deploy.
+
+## 2026-12-26: Erfolgszeile nach Mieterwechsel, Speichern, Löschen (Karte E53881D2, f-04661382)
+
+Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zurückziehen und Konto löschen bestätigen
+sich auf der Folgeseite. Test zuerst rot, Browsertest je Weg in Handy- und Rechnerbreite. Bilder und offene Punkte:
+`docs/pflege/e53881d2/bericht.md`. Kein Deploy.
+
+## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
+
+`main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue
+Freigaben brauchen einen frischen Code, unter einer widerrufenen Freigabe geht nichts mehr ans Gateway, ein dort nicht
+gespeicherter Widerruf wird erneut geschickt, Widerruf und Protokollzeile entstehen in einem Schritt. Neu:
+`end_access_of_user` für die spätere Kontoverwaltung. Weiterhin nicht eingebaut: Seiten und MCP-Route. Kein Deploy.
+
+## 2026-12-24: Rust-Portierung, Wartungszugang auf der Serverseite (Stufe 4)
+
+`rust/crates/server`: Speicherung, Regeln für Freigaben und Zugangsschlüssel, die beiden Geräte-Routen und das
+Ereignis `maintenance`, der Signierdienst als eigenes Programm mit Client und die MCP-Werkzeuge als Funktionen.
+Verglichen mit dem Python-Server auf Kopien derselben Datenbank; der Python- und der Rust-Agent liefen mit einem
+nachgestellten Shell-Socket. Nicht eingebaut: die Seiten unter `/ui/maintenance` und die Route
+`POST /mcp/maintenance` (beide brauchen die Anmeldung), die MCP-Werkzeuge zur Einrichtung. Lokal nur SQLite
+gelaufen. Sicherheitsnotiz: `rust/crates/server/MAINTENANCE.md`. Python bleibt produktiv. Kein Deploy.
+
+## 2026-12-25: HIG-Prüfung aller Fleet-Seiten (Karte 39DB8261, f-353f28d5)
+
+Nur geprüft: `docs/pflege/hig-39db8261.md` mit sechzehn Bildern (markiert für die Karte: 1–8, 13–16). 21 Befunde (4 hoch, 10 mittel, 7 Nit), vor allem
+Überlauf bei langen Namen. Nach der Abnahme nachgeprüft: Einzelseite eines Rollouts, „Sollzustand bestätigen“,
+Zigbee-Netz mit Messwerten, Fehler am Feld, Überdeckung in Wohnung → Technik. Offen: Beheben; Tastatur/VoiceOver nicht geprüft. Kein Deploy.
+
+## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
+
+Zwei Alarm-Tests wurden unter Last rot, weil der Alarm-Job beim Serverstart mit dem Test um den Alarm lief. Der
+Testadapter wartet jetzt auf das Ende der Start-Jobs. Mit künstlicher Verzögerung rot nachgestellt, mit dem Fix grün,
+20-mal unter Last grün. Am Verhalten von Fleet ändert sich nichts außer einer Protokollzeile. Kein Deploy.
+
+## 2026-12-25: Aufbau-Anleitung nennt, was nur das echte Gerät zeigt (Karte 81B11645)
+
+Die überholte Aussage „noch nie an echter Hardware“ ist ersetzt: ein Abschnitt mit den Punkten zum Abhaken, je mit
+dem Stand vom echten CM5 (v0.5.0). Mit v0.12.0 ist dort noch nichts geprüft. Abbild und Befehle unverändert.
+Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
+
+## 2026-12-25: „Rolle löschen“ fragt nach und meldet Erfolg (Karte 93C781DB)
+
+„Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
+gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
+`tests/test_ui_role_delete_browser.py` (1280, 820 und 390 px, hell und dunkel). Nachbesserung nach Abnahme:
+„Abbrechen“ bleibt auch unter dem Zeiger neutral. Offen (nicht Teil der Karte): „Konto
+löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
+
+## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
+
+Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
+Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noch nicht auf dem Board.
+
+## 2026-12-24: Pflege von Agent, Server und Wartungszugang (Karte E94D908D)
+
+Eine Wartungsfreigabe braucht jetzt einen frischen Code aus der Authenticator-App. Ein Dienst ohne Healthcheck gilt in
+beiden Agenten erst nach 60 s Laufzeit als gesund. Aufbewahrungsfristen gelten von 1 bis 3650 Tagen.
+`update.sh` nennt eine Rückkehr zu einer älteren Version beim Namen und zeigt, was dadurch entfällt.
+Vier Tests hängen nicht mehr von der Geschwindigkeit des Rechners ab. CI: `cargo audit` und Lizenzliste
+(`rust/LICENCES.md`). Rust-Server und Rust-Agent sind
+nachgezogen, der Rust-Restore-Mover noch nicht. Kein Deploy.
+
+## 2026-12-24: Nach dem Anlegen steht eine Erfolgszeile (Karte 71A88215)
+
+Liegenschaft, Wohnung und Gerät anlegen sowie „Gerätezustand ändern“ melden auf der Folgeseite Erfolg, wie das Ändern.
+Tests `tests/test_ui_create_success.py`, `tests/test_ui_apartment_create_browser.py` (Desktop und 390 px). Offen:
+„Gerät vorbereiten“ und die Wege außerhalb der Einrichtung wurden nicht geprüft. Kein Deploy.
+
+## 2026-12-24: nginx-Vorlage lässt große Sicherungen durch (Karte 584FCAF4)
+
+`docs/PROXY.md`: `client_max_body_size 200m;` in der nginx-Vorlage, neue Zeile in „Was jeder Proxy tun muss“, Hinweise
+zu Zoraxy und Caddy. Mit nginx 1.26.3 vorher 413 ab über 1 MB, nachher bis 200 MB angenommen
+([Bild](belege/584FCAF4-proxy-vorher-nachher.png)). Caddy 2.6.2 nahm 200 MB ohne Änderung an. Offen: Zoraxy nur im
+Quelltext nachgesehen; wer die alte Vorlage schon nutzt, muss die Zeile selbst nachtragen. Fleets Grenzen je Adresse
+sind eine eigene Karte. Kein Deploy.
+
+## 2026-12-24: Am Handy jede Liste mit gleichen, beschrifteten Karten (Karten 34C6CC09, 694BFB0E)
+
+„Benutzer und Rollen“ nutzt das Muster `labeled-cards`; die letzte Karte bei „Externe Instanzen“, deren Backups und im
+Rollout ist wie die anderen aufgebaut; im Rollout ist die Position beschriftet. Am Rechner unverändert. Test
+`tests/test_ui_phone_lists_browser.py`. Kein Deploy.
+
+## 2026-12-24: Liegenschaft und Wohnung auch per MCP anlegen (Karte 310AB986)
+
+Neue Werkzeuge `create_property` und `create_apartment` am Wartungs-Endpunkt, Recht `inventory.manage`, dieselben
+Regeln wie das Formular. Offen (bestand schon vorher): Notizen haben keine Längengrenze; die Ändern-Werkzeuge prüfen
+ungültige Zeichen nicht. Der Rust-Server kennt die neuen Werkzeuge nicht. Kein Deploy.
+
+## 2026-12-24: Gescheiterter Wechsel legt thermoctl nicht mehr still (Karte 903DF6BF)
+
+Python- und Rust-Agent: Der alte Container wird beim Wechsel nur gestoppt und zu `<name>-previous` umbenannt, gelöscht
+erst, wenn der neue gesund ist. Der angefangene Wechsel steht vorher auf Platte (auch bei der Gateway-Konfiguration),
+ein gescheitertes Zurückschalten wird beim nächsten Durchlauf wiederholt. `thermoctl-start` setzt beim Booten einen
+unbestätigten Wechsel zurück. Offen: nicht gegen eine echte Docker-Engine und keinen echten Stromausfall geprüft;
+Basisstationen mit älterem Abbild haben das Startskript noch nicht. Kein Deploy.
+
+## 2026-12-24: Eine Längenprüfung, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
+
+Die Regeln zum Anlegen einer Wohnung stehen in `fleet/ui_inventory.py` (`new_apartment_error`), die Einrichtung prüft Längen nur
+noch dort (`length_error`); „Externe Instanzen“ prüft die Namenslänge weiter selbst. Wohnungsliste und Wohnungsseite berechnen den Überblick einmal statt zweimal. Verhalten und Aussehen
+unverändert. Kein Deploy.
+
+## 2026-12-24: Ein Weg zu thermoctl im Agenten (Karte 3816910E)
+
+Token-Datei lesen und Client bauen steht nur noch in `agent/thermoctl_reader.py` (`thermoctl_client`); die
+Stellprobe nutzt ihn mit. Verhalten unverändert. Der Rust-Agent ist nicht angefasst. Kein Deploy.
+
+## 2026-12-24: Rote CI ohne Fehler im Code (Karte 61BD161D)
+
+Behoben, je mit nachgestellter CI-Meldung: Token-Rotation und Registrierung (Test bestätigte vor Ende der Anmeldung),
+eMMC-Ablauf und Fußzeile im Flash-Werkzeug (Widgets noch nicht aufgebaut), Wartungstest (Messwert „19.46“ stand
+zufällig in einem Zeitstempel), Zigbee-Netzkarte (Zeitgrenze durch Zählen der Funktionsaufrufe ersetzt) und
+`swarm-deploy.sh`/`admin.sh` („update out of sequence“ wird bis zu fünfmal wiederholt). Kein Deploy.
+
+## 2026-12-24: Alarm-Mail verlinkt die Wohnung (Karte 2A6670BB)
+
+Mit gesetzter `FLEET_PUBLIC_URL` (Umgebung oder Einstellungen) tragen Alarm- und Entwarnungs-Mail „Zur Wohnung: …“;
+ohne Adresse bleibt die Mail wie bisher, der Webhook ist unverändert. Ohne Sitzung führt die Anmeldung zurück zur
+Wohnung. Offen: Der Rust-Server setzt den Link noch nicht (vor einer Umstellung nachziehen). Kein Deploy.
+
+## 2026-12-24: Drei schiefe Texte in der Oberfläche (Karte B30C0C18)
+
+Vergebene Wohnungs-ID („ist schon vergeben“), Zeiträume im Erreichbarkeits-Verlauf („seit …“, „vor … bis vor …“),
+„Basisstation“ statt „Gateway“ und eine deutsche Seite statt JSON bei leerem Grund. Offen: Die Meldungen aus
+`Storage.resume_rollout`/`cancel_rollout` sind noch englisch (nur bei veraltetem Seitenstand erreichbar). Kein Deploy.
+
+## 2026-12-24: Fleet-Seiten beim Koppeln klarer (Karte E66885D2, Abnahme)
+
+„Basisstation vorbereitet“ zeigt Adresse und Code zum Kopieren statt einer JSON-Datei. Ist die Heizungssteuerung bei einer
+neuen Basisstation nicht erreichbar, nennt Fleet zuerst den üblichen Grund: In thermoctl fehlt der erste Benutzer.
+Ohne angelegte Räume rät Fleet nicht mehr zum Aktualisieren. Der Schlüssel-Fingerabdruck auf der Bestätigungsseite ist weg:
+Das Gerät zeigt ihn nirgends, geprüft wird der Bestätigungscode.
+Die Änderung liegt nur im Fleet-Server, das Abbild v0.12.0 bleibt gültig. Kein Deploy.
+
+## 2026-12-24: Mehr Tests für die Rust-Teile (Karte D17F92A0)
+
+CI-Lauf `server-forwarded`: vorhandene Python-HTTP-Tests (14 Dateien) gegen den Rust-Server, SQLite. Sieben neue Tests
+für den Rust-Agenten: Prüfsumme des geladenen Abbilds, laufender Wechsel auf der Platte, Verknüpfung im Archiv und
+die Schleifen für Abgleich, Heartbeat, Statusbericht und tägliche Sicherung. Kein Produktivcode geändert.
+
 ## 2026-12-23: Rust-Portierung, Fleet-Server Geräteseite (Karte D17F92A0)
 
 `rust/crates/server`: Datenbankschicht auf dem Alembic-Schema (SQLite, MariaDB, PostgreSQL), Geräte-API,
@@ -46,6 +203,38 @@ bestanden, 14 scheitern am Testaufbau (gepatchte Python-Interna, Header, die htt
 Serverstart, Prüfung der Größengrenze schon beim Start). Lokal nur SQLite gelaufen; MariaDB und PostgreSQL laufen erst in
 GitHub. Offen: Anmeldung und Rechte, Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
 Kein Deploy, kein Image.
+
+## 2026-12-24: Rote Wohnungen stehen in der Liste oben (Karte 802FC529)
+
+Die Wohnungsliste und „Übersicht → Liste“ sind nach der Farbe des Schilds sortiert (rot, gelb, Rest), auch wenn die
+Farbe aus einer offenen Aufgabe stammt. Test: `tests/test_ui_apartments_order.py`. Ansicht „Gebäude“ unverändert.
+
+## 2026-12-23: Gateway-Agent in Rust auf dem Stand des Python-Agenten
+
+`rust/crates/agent` ist portiert und nachgezogen (Anmeldung fortsetzbar, Schlüssel und Token vor dem Löschen des Codes
+auf der Platte, Wohnungskennung aus dem Token, kein Pinning, `PROTOCOL_VERSION` 18). `e2e/parity.py` läuft jetzt in der
+CI (`agent-parity`): Python-Fleet gegen den Rust-Agenten, dann der Python-Agent auf demselben Datenverzeichnis und
+zurück. Offen: Python bleibt in Produktion, kein Abbild nutzt den Rust-Agenten; Wartungszugriff liegt auf
+`brain/rust-remote-access` und braucht sein eigenes Sicherheitsreview. Kein Deploy.
+Auf `brain/rust-remote-access` ist der Wartungszugriff nachgezogen; 26 absichtlich eingebaute Fehler werden alle von
+Tests erkannt (sechs davon erst durch neue Tests).
+
+## 2026-12-23: Aufbau-Anleitung für das Abbild v0.12.0 (Karte E66885D2)
+
+Neue Fassung von `docs/konzepte/aufbau-prototyp/anleitung.pdf`: Fleet bereitet das Gerät vor, das Gateway meldet sich
+selbst, danach nur noch Bestätigungscode und thermoctl einrichten. Schritt 6c und „Zertifikat sichern“ sind weg, zwei
+Sicherungsschlüssel sind dazugekommen. Geprüft wird das Abbild gegen `SHA256SUMS` aus dem Release; die Agent-Prüfsumme in
+Schritt 11 gehört zum Tag `v0.12.0` (f76e026).
+
+## 2026-12-23: Wohnung anlegen prüft im Browser und behält die Angaben (Karte 84C99E7D)
+
+Das Eingabemuster der Wohnungs-ID war in heutigen Browsern ungültig und fiel still aus; jetzt gilt es und deckt sich
+mit der Server-Prüfung. Nach einer Ablehnung bleibt das Formular offen, mit allen Angaben und dem Hinweis darin.
+Doppelte ID und falsche Heizkreis-Zahl melden sich in Alltagssprache. Tests:
+`test_create_apartment_error_page_keeps_the_entered_values`,
+`test_create_apartment_explains_wrong_input_and_keeps_the_form` (Browser). Offen: die Formulare „Liegenschaft
+anlegen“ und „Gerät registrieren“ verlieren die Angaben nach einem Fehler noch. Kein Deploy.
+Der Browser-Test ist am Stand ohne Fix rot (`53453ac`) und in der CI von PR 143 grün.
 
 ## 2026-12-23: Der ganze Weg in der VM, sieben Fehler behoben (Karte E66885D2)
 
@@ -1681,7 +1870,7 @@ Drift is re-applied by `_DesiredStateReconciler`. Step 4 (done): section in the
 desired-state form and confirmation page (light/dark checked), no password input.
 Step 5 (done): `docs/BETRIEB.md`, `image/common/README.md`.
 **Known limits:** the effect starts only with the container restart; an agent
-restart mid health-wait is not persisted (next check re-compares, idempotent);
+restart mid health-wait is picked up from the pending-swap record (card 903DF6BF);
 the thermoctl side (PR #12 of thermoctl) must be merged and its image used before
 the variables do anything. `CommandType` unchanged, watchdog untouched.
 

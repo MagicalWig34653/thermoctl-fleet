@@ -34,6 +34,18 @@ def test_upload_leser_liefert_die_datei_in_stuecken(tmp_path: Path) -> None:
     assert list(agent.loop._read_upload_chunks(path, chunk_size=3)) == [b"abc", b"def", b"gh"]
 
 
+def test_agent_has_exactly_one_way_to_thermoctl() -> None:
+    """Card 3816910E: the token file is read and the client built in one place."""
+
+    probe = (ROOT / "agent" / "control_probe.py").read_text()
+    assert "read_text" not in probe
+    assert "httpx.Client(" not in probe
+    reader = (ROOT / "agent" / "thermoctl_reader.py").read_text()
+    assert reader.count("token_file.read_text(") == 1
+    assert reader.count("httpx.Client(") == 1
+    assert "thermoctl_client(" in probe
+
+
 def test_build_row_liest_keine_umgebung() -> None:
     assert "os.environ" not in inspect.getsource(fleet.ui_external)
     defaults = inspect.signature(fleet.ui_external.build_row).parameters
@@ -69,3 +81,12 @@ def test_alarm_snooze_is_gone_and_only_the_column_remains() -> None:
     assert not hasattr(Storage, "set_alarm_snoozed_until")
     assert not hasattr(fleet.alarms, "_is_snoozed")
     assert "snoozed_until" in AlarmRecord.__table__.columns
+
+
+def test_a_signed_in_accounts_code_is_checked_in_one_place() -> None:
+    """Card 7B9611F1: lock, attempt counting and code consumption in one function."""
+
+    pages = [p for p in (ROOT / "fleet").glob("*.py") if p.name != "ui_auth.py"]
+    source = "".join(p.read_text() for p in pages)
+    assert source.count("record_ui_login_success(") == 2  # storage definition + one caller
+    assert source.count("def check_account_code(") == 1

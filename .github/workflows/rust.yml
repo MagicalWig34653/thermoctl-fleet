@@ -9,7 +9,10 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
-      - "tests/server_database.py"
+      # The Go programs are the reference of their Rust ports.
+      - "watchdog/**"
+      - "tests/**"
+      - "pyproject.toml"
       - ".github/workflows/rust.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,7 +23,10 @@ on:
       # The fleet server is compared against the Python one, on its schema.
       - "fleet/**"
       - "agent/**"
-      - "tests/server_database.py"
+      # The Go programs are the reference of their Rust ports.
+      - "watchdog/**"
+      - "tests/**"
+      - "pyproject.toml"
       - ".github/workflows/rust.yml"
 
 # One run per PR: a newer commit cancels the older run, as in ci.yml.
@@ -51,6 +57,21 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
 
+  # Known advisories and the list of licences.
+  # Ignored: `age`, `rusqlite` and `sqlx` have no release with the newer versions; remove
+  # both before the Rust programs are shipped.
+  dependencies:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: python3 rust/licences.py --check
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit --file rust/Cargo.lock --ignore RUSTSEC-2026-0620 --ignore RUSTSEC-2026-0459
+
   # The fleet server against the Python server on the same database: HTTP
   # requests, background jobs, and the Python agent moving between the two.
   server-parity:
@@ -66,11 +87,32 @@ jobs:
       - run: pip install -e ".[dev,fleet,agent]"
       # The SQLite schema the Rust tests use is what the migrations make today.
       - run: python rust/crates/server/tools/schema.py --check
+      - run: python rust/crates/server/tools/maintenance_tools.py --check
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-server --bins --examples
+        working-directory: rust
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+        env:
+          FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  # The existing Python HTTP tests, answered by the Rust server.
+  server-forwarded:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
       - run: rustup toolchain install
         working-directory: rust
       - run: cargo build --locked -p fleet-server
         working-directory: rust
-      - run: pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python rust/crates/server/tests/parity/forwarded.py -n auto
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
@@ -100,9 +142,9 @@ jobs:
         working-directory: rust
       - run: cargo test --locked -p fleet-server
         working-directory: rust
-      - run: cargo build --locked -p fleet-server
+      - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
-      - run: pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
@@ -132,8 +174,44 @@ jobs:
         working-directory: rust
       - run: cargo test --locked -p fleet-server
         working-directory: rust
-      - run: cargo build --locked -p fleet-server
+      - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
-      - run: pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
+
+  # The Go programs on the base station against their Rust ports.
+  go-parity:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: watchdog/go.mod
+          cache: false
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: rust/check_go_parity.sh
+
+  # The Python fleet server against the Rust agent, then the Python agent on the
+  # data directory it left behind, and back.
+  agent-parity:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -e ".[dev,fleet,agent]"
+      - run: rustup toolchain install
+        working-directory: rust
+      - run: cargo build --locked -p fleet-agent
+        working-directory: rust
+      - run: python rust/crates/agent/e2e/parity.py rust/target/debug/thermoctl-agent
+        env:
+          PYTHONPATH: .

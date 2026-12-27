@@ -80,7 +80,7 @@ import logging
 from datetime import datetime, timedelta
 
 from fleet.desired_state_sources import DISPLAY_SOURCES
-from fleet.storage import Storage, naive_utc
+from fleet.storage import RolloutApartmentNotQueued, Storage, naive_utc
 from protocol.desired_state import DesiredState, Services, ServiceState
 
 logger = logging.getLogger(__name__)
@@ -317,6 +317,9 @@ def _maybe_start_next(storage: Storage, rollout_id: str, now_naive: datetime) ->
             ),
             now=now_naive,
         )
+    except RolloutApartmentNotQueued:
+        # A second Fleet server on the same database was faster: nothing to do.
+        return
     except ValueError as error:
         # Reached e.g. when the apartment was retired (`update_apartment`)
         # after joining this rollout but before its own turn came up --

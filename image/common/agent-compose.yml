@@ -237,6 +237,13 @@ services:
     ports:
       # Loopback only: the technician reaches the setup page over the USB-C
       # SSH tunnel. The agent does not use this port.
+      # THERMOCTL_SECURE_COOKIES stays off on purpose: thermoctl serves plain
+      # http here, and WebKit browsers drop a Secure cookie on
+      # http://127.0.0.1, so the sign-in would fail. SSH encrypts the way to
+      # the laptop. thermoctl cannot see this publish rule and logs a warning
+      # about it at every start; on the gateway that warning is expected. Any
+      # change that publishes this port beyond loopback needs TLS and
+      # THERMOCTL_SECURE_COOKIES=true.
       - "127.0.0.1:8000:8000"
     volumes:
       # The agent's backup reads the same directory read-only

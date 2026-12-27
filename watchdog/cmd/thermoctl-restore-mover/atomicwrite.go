@@ -39,5 +39,18 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.Rename(tempPath, path); err != nil {
 		return fmt.Errorf("renaming file into place: %w", err)
 	}
+	// Without this a power cut can undo the rename.
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("fsyncing %s: %w", dir, err)
+	}
 	return nil
+}
+
+func syncDir(dir string) error {
+	handle, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	return handle.Sync()
 }

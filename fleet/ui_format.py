@@ -114,6 +114,11 @@ def relative_duration(now: datetime, moment: datetime) -> str:
     return duration_text((naive_utc(now) - naive_utc(moment)).total_seconds())
 
 
+def format_temperature(value: float) -> str:
+    """ "−40,0": real minus sign and decimal comma."""
+    return f"{value:.1f}".replace("-", "−").replace(".", ",")
+
+
 def format_local_date(value: date) -> str:
     """`value` -> German calendar date, e.g. `"01.05.2024"`. No timezone
     conversion -- a bare `date` carries no time-of-day to convert."""

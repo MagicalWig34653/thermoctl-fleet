@@ -274,7 +274,12 @@ def test_e2e_emmc_appears_and_runs_through_to_the_dry_run(
                 assert "/dev/disk5" in _text(app, "#summary")
                 app.screen.query_one("#confirmation", Input).value = "/dev/disk5"
                 await _press(pilot, "#start")
-                await _until(pilot, lambda: isinstance(app.screen, ResultScreen))
+                # The screen is active before its widgets exist: wait for the widget.
+                await _until(
+                    pilot,
+                    lambda: isinstance(app.screen, ResultScreen)
+                    and bool(app.screen.query("#result")),
+                )
                 assert "Probelauf abgeschlossen" in _text(app, "#result")
                 # Textual's Header raises if the app exits while its title
                 # callbacks for the just-pushed screen are still queued.
@@ -349,6 +354,12 @@ def test_r_has_one_name_and_the_footer_fits_a_narrow_window() -> None:
                 await pilot.pause()
                 for screen in (DiskScreen, EmmcScreen):
                     assert isinstance(app.screen, screen)
+                    # The footer builds its keys only after the screen's bindings are in.
+                    await _until(
+                        pilot,
+                        lambda: len(app.screen.query("FooterKey")) == 4
+                        and all(key.region.width for key in app.screen.query("FooterKey")),
+                    )
                     heading = str(app.screen.query_one(Label).content)
                     assert heading.endswith("r = aktualisieren") and len(heading) <= 46
                     keys = list(app.screen.query("FooterKey"))

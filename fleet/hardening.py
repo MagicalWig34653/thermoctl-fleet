@@ -8,9 +8,11 @@ Kept out of `fleet/app.py` so each piece is testable on its own.
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -28,6 +30,11 @@ MAX_HEARTBEAT_BATCH_BODY_ENV = "FLEET_MAX_HEARTBEAT_BATCH_BODY_BYTES"
 # 64 KiB); a catch-up batch holds at most 240 of them.
 DEFAULT_MAX_HEARTBEAT_BODY_BYTES = 64 * 1024
 DEFAULT_MAX_HEARTBEAT_BATCH_BODY_BYTES = 4 * 1024 * 1024
+# Every other JSON body under `/v1/`: the largest are a log excerpt (256 KiB of text)
+# and a maintenance result, both with room for JSON escapes.
+MAX_JSON_BODY_BYTES = 1024 * 1024
+# These routes stream their body and enforce their own cap.
+_UPLOAD_PATH = re.compile(r"/v1/(?:backups|external/backups|commands/[^/]+/bundle)")
 
 _TRUTHY = {"1", "true", "yes", "on"}
 
@@ -55,9 +62,9 @@ def _int_env(name: str, default: int) -> int:
 
 
 class HeartbeatBodyLimitMiddleware:
-    """Refuses `POST /v1/heartbeat` / `/v1/heartbeats` bodies above the cap
-    with `413` -- by `Content-Length` first, then by counting the streamed
-    bytes (a client may omit or lie about the header). Heartbeat bodies are
+    """Refuses `POST` bodies under `/v1/` above the cap of their route with
+    `413` -- by `Content-Length` first, then by counting the streamed
+    bytes (a client may omit or lie about the header). These bodies are
     small, so the body is buffered (at most the cap) and replayed."""
 
     def __init__(self, app: ASGIApp) -> None:
@@ -73,6 +80,8 @@ class HeartbeatBodyLimitMiddleware:
             return _int_env(MAX_HEARTBEAT_BATCH_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BATCH_BODY_BYTES)
         if path == "/v1/zigbee-topology":
             return MAX_REPORT_BYTES
+        if path.startswith("/v1/") and not _UPLOAD_PATH.fullmatch(path):
+            return MAX_JSON_BODY_BYTES
         return None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -127,6 +136,31 @@ def _recursion_error_handler(request: Request, exc: Exception) -> Response:
     return JSONResponse({"detail": "Request body is nested too deeply."}, status_code=422)
 
 
+class UiRefusal(HTTPException):
+    """A 400 whose `detail` is a German sentence for a person. The refusal page shows
+    only these; any other detail is written for programs."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(status_code=400, detail=detail)
+
+
+_REFUSED = "Das passt nicht zum aktuellen Stand. Laden Sie die Seite neu."
+
+
+def _page_of(path: str) -> str:
+    """The page holding the form that posts to `path`."""
+
+    parts = path.split("/")[2:]
+    if parts[:1] == ["rollouts"] and len(parts) > 2:
+        return f"/ui/rollouts/{quote(parts[1], safe='')}"
+    if parts[:1] == ["apartments"] and len(parts) > 2:
+        page = f"/ui/apartments/{quote(parts[1], safe='')}"
+        return f"{page}/desired-state/edit" if parts[2] == "desired-state" else page
+    if parts[:1] in (["account"], ["inventory"]):
+        return f"/ui/{parts[0]}"
+    return "/ui/"
+
+
 async def _not_found_handler(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, StarletteHTTPException)
     path = request.url.path
@@ -155,6 +189,18 @@ async def _not_found_handler(request: Request, exc: Exception) -> Response:
             {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
         )
         return templates.TemplateResponse(request, "not_found.html", context, status_code=404)
+    if exc.status_code == 400 and is_ui and wants_html:
+        # A form sent past the browser's own checks: a sentence, not JSON.
+        from fleet.ui_routes import templates
+
+        session = getattr(request.state, "ui_session", None)
+        context = {
+            "message": exc.detail if isinstance(exc, UiRefusal) else _REFUSED,
+            "back": _page_of(path),
+        } | (
+            {"ui_session": session, "csrf_token": session.session.csrf_token} if session else {}
+        )
+        return templates.TemplateResponse(request, "bad_request.html", context, status_code=400)
     return await http_exception_handler(request, exc)
 
 

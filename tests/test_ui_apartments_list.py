@@ -279,7 +279,8 @@ def test_state_filter_finds_every_storage_finding_whatever_the_status(storage: S
         tiles, [], query="", property_filter="", state_filter="storage"
     )
 
-    assert [row.apartment_id for row in view.rows] == ["a-red", "b-fault-yellow"]
+    # The fault sign is red, so it comes first; "a-red" has no task here (card 802FC529).
+    assert [row.apartment_id for row in view.rows] == ["b-fault-yellow", "a-red"]
     assert ("storage", "Datenträger prüfen") in [
         (option.value, option.label) for option in view.state_options
     ]

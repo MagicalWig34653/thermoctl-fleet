@@ -26,15 +26,16 @@ import os
 import secrets
 import threading
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import DateTime, Integer, String, Text, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import ColumnElement, DateTime, Integer, String, Text, delete, select
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import Base, Storage, aware_utc, naive_utc
+from fleet.storage import ApartmentRecord, Base, Storage, aware_utc, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_FIX_GRANT_DURATION,
@@ -45,6 +46,7 @@ from protocol.maintenance import (
     MaintenanceRequest,
     MaintenanceResult,
     MaintenanceTool,
+    RejectionReason,
     ShellOutput,
     SignedGrant,
     ToolClass,
@@ -156,8 +158,84 @@ class GrantError(ValueError):
         self.field = field
 
 
+def _require_in_operation(apartment: ApartmentRecord | None) -> None:
+    if apartment is None or apartment.state == "retired":
+        raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _request_record(
+    request: MaintenanceRequest, apartment_id: str, now: datetime
+) -> MaintenanceRequestRecord:
+    return MaintenanceRequestRecord(
+        request_id=request.request_id,
+        apartment_id=apartment_id,
+        body=request.model_dump_json(),
+        created_at=naive_utc(now),
+        expires_at=naive_utc(request.expires_at),
+    )
+
+
+def _revoke(
+    session: Session, record: MaintenanceGrantRecord, username: str, now: datetime
+) -> None:
+    """Ends one grant, tells the agent and writes the audit row, all in `session`."""
+
+    record.revoked_at = naive_utc(now)
+    record.revoked_by = username
+    request = MaintenanceRequest(
+        request_id=uuid.uuid4().hex,
+        # A revocation stays deliverable for as long as the grant could have been
+        # used -- the agent learns it on its next contact.
+        expires_at=now + MAX_GRANT_DURATION,
+        revoke_grant_id=record.grant_id,
+    )
+    session.add(_request_record(request, record.apartment_id, now))
+    session.add(
+        MaintenanceAuditRecord(
+            at=naive_utc(now),
+            person=username[:255],
+            apartment_id=record.apartment_id[:128],
+            grant_id=record.grant_id,
+            tool="grant",
+            status="revoked",
+        )
+    )
+
+
+def _running_grants(
+    session: Session, condition: ColumnElement[bool], now: datetime
+) -> Sequence[MaintenanceGrantRecord]:
+    return session.scalars(
+        select(MaintenanceGrantRecord).where(
+            condition,
+            MaintenanceGrantRecord.revoked_at.is_(None),
+            MaintenanceGrantRecord.expires_at > naive_utc(now),
+        )
+    ).all()
+
+
+def end_access_of_user(session: Session, user_id: int, now: datetime) -> None:
+    """Removes the account's MCP tokens and revokes its running grants."""
+
+    session.execute(
+        delete(MaintenanceTokenRecord).where(MaintenanceTokenRecord.user_id == user_id)
+    )
+    for grant in _running_grants(session, MaintenanceGrantRecord.user_id == user_id, now):
+        _revoke(session, grant, grant.username, now)
+
+
+def end_access_to_apartment(
+    session: Session, apartment_id: str, username: str, now: datetime
+) -> None:
+    """Revokes every running grant for an apartment that goes out of operation."""
+
+    of_apartment = MaintenanceGrantRecord.apartment_id == apartment_id
+    for grant in _running_grants(session, of_apartment, now):
+        _revoke(session, grant, username, now)
 
 
 class MaintenanceStore:
@@ -178,12 +256,14 @@ class MaintenanceStore:
         now: datetime,
         shell: bool = False,
         probe: bool = False,
+        confirm: Callable[[], None] | None = None,
     ) -> ActiveGrant:
         """`shell=True`: the restricted shell's own grant, at most one hour.
         `probe=True`: see, check and the control probe (class `fix`), at most one
         hour -- its own kind, because an agent older than the probe refuses any
         grant naming `fix`. The signer and the agent enforce the limits again on
-        their own."""
+        their own. `confirm` runs once everything else is in order, right before the
+        grant is signed; it raises `GrantError` if the person is not confirmed."""
 
         reason = reason.strip()
         if not reason:
@@ -206,9 +286,7 @@ class MaintenanceStore:
         duration = timedelta(hours=hours)
         if duration <= timedelta(0) or duration > limit:
             raise GrantError(message, "hours")
-        apartment = self._storage.get_apartment(apartment_id)
-        if apartment is None or apartment.state == "retired":
-            raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
+        _require_in_operation(self._storage.get_apartment(apartment_id))
         start = now.astimezone(UTC).replace(microsecond=0)
         grant = MaintenanceGrant(
             grant_id=uuid.uuid4().hex,
@@ -219,10 +297,14 @@ class MaintenanceStore:
             not_before=start,
             expires_at=start + duration,
         )
+        if confirm is not None:
+            confirm()
         signed = signer.sign(grant)
         if signed.grant() != grant:
             raise SignerUnavailable("signer returned a different grant")
         with self._storage.session() as session:
+            # Again, under the lock: signing takes a while.
+            _require_in_operation(self._storage.lock_apartment(session, apartment_id))
             session.add(
                 MaintenanceGrantRecord(
                     grant_id=grant.grant_id,
@@ -288,36 +370,14 @@ class MaintenanceStore:
             record = session.get(MaintenanceGrantRecord, grant_id)
             if record is None or record.revoked_at is not None:
                 return False
-            record.revoked_at = naive_utc(now)
-            record.revoked_by = username
-            apartment_id = record.apartment_id
-        self._enqueue(
-            MaintenanceRequest(
-                request_id=uuid.uuid4().hex,
-                # A revocation stays deliverable for as long as the grant could
-                # have been used -- the agent learns it on its next contact.
-                expires_at=now + MAX_GRANT_DURATION,
-                revoke_grant_id=grant_id,
-            ),
-            apartment_id,
-            now,
-        )
-        self.audit(username, apartment_id, grant_id, "grant", "revoked", now)
-        return True
+            _revoke(session, record, username, now)
+            return True
 
     # -- requests to the agent ------------------------------------------------------
 
     def _enqueue(self, request: MaintenanceRequest, apartment_id: str, now: datetime) -> None:
         with self._storage.session() as session:
-            session.add(
-                MaintenanceRequestRecord(
-                    request_id=request.request_id,
-                    apartment_id=apartment_id,
-                    body=request.model_dump_json(),
-                    created_at=naive_utc(now),
-                    expires_at=naive_utc(request.expires_at),
-                )
-            )
+            session.add(_request_record(request, apartment_id, now))
 
     def enqueue_call(
         self,
@@ -352,22 +412,45 @@ class MaintenanceStore:
                 )
                 .order_by(MaintenanceRequestRecord.created_at)
             ).all()
+            pending: list[MaintenanceRequest] = []
             for row in rows:
+                request = MaintenanceRequest.model_validate_json(row.body)
+                if request.grant is not None:
+                    # A call queued before its grant was revoked is not handed out.
+                    grant = session.get(
+                        MaintenanceGrantRecord, request.grant.grant().grant_id
+                    )
+                    if grant is None or grant.revoked_at is not None:
+                        continue
                 if row.delivered_at is None:
                     row.delivered_at = naive_utc(now)
-            return [MaintenanceRequest.model_validate_json(row.body) for row in rows]
+                pending.append(request)
+            return pending
 
     def store_result(self, apartment_id: str, result: MaintenanceResult, now: datetime) -> bool:
         """A shell output goes to memory for the waiting MCP call; the database
         gets the result without it. An answer to a request the caller already
-        gave up on (`give_up`) is accepted and dropped."""
+        gave up on (`give_up`) is accepted and dropped. An output of another kind
+        than the request asked for counts as a failed tool: free text belongs to
+        the shell alone."""
 
-        output = result.output
         with self._storage.session() as session:
             record = session.get(MaintenanceRequestRecord, result.request_id)
             if record is None or record.apartment_id != apartment_id:
                 return False
+            request = MaintenanceRequest.model_validate_json(record.body)
+            if request.revoke_grant_id is not None and not result.ok:
+                # Not stored on the device: hand the revocation out again.
+                return True
             if record.result_at is None:
+                if result.output is not None and result.output.kind != request.tool:
+                    result = MaintenanceResult(
+                        request_id=result.request_id,
+                        ok=False,
+                        tool=request.tool,
+                        rejection=RejectionReason.TOOL_FAILED,
+                    )
+                output = result.output
                 if isinstance(output, ShellOutput):
                     _keep_shell_output(result.request_id, output.output, now)
                     result = result.model_copy(

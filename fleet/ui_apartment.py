@@ -27,7 +27,7 @@ A 14-day window can mean up to ~10,000 stored heartbeats; rendering one
 `<li>` per heartbeat was found to not scale. `_build_timeline` now
 collapses each *contiguous* run of reachable heartbeats (no gap between
 any two consecutive ones) into a single `TimelineEntry`
-(`_close_run` -- "erreichbar von ... bis ..., N Herzschläge", plus how
+(`_close_run` -- "erreichbar seit ..." / "vor ... bis vor ...", N Herzschläge, plus how
 many were caught up), while a gap keeps its own row with its own start,
 end, and duration -- unchanged from the original derivation above.
 Section 5 forbids smoothing over gaps; it says nothing about summarising a
@@ -124,6 +124,7 @@ from fleet.ui_house import (
     FAULT_KIND_LABELS,
     FAULT_NEXT_STEP_TEXT,
     STATUS_LABELS,
+    awaits_report,
     status_key,
     status_wording,
 )
@@ -968,6 +969,13 @@ class ApartmentDetail:
     past_faults_paging: ListPaging | None = None
 
 
+def _past_span_text(now: datetime, start: datetime, end: datetime) -> str:
+    """"vor X bis vor Y", or only "vor X" where both ends read the same."""
+    since = relative_duration(now, start)
+    until = relative_duration(now, end)
+    return f"vor {since}" if since == until else f"vor {since} bis vor {until}"
+
+
 def _close_run(run_rows: list[HeartbeatHistoryEntry], now: datetime) -> tuple[TimelineEntry, float]:
     """Collapses one contiguous run of reachable heartbeats (`run_rows`,
     ascending by `sent_at`, never empty) into a single `TimelineEntry` --
@@ -987,11 +995,12 @@ def _close_run(run_rows: list[HeartbeatHistoryEntry], now: datetime) -> tuple[Ti
     caught_up_count = sum(
         1 for row in run_rows if (row.received_at - row.sent_at) > ABSENCE_THRESHOLD
     )
-    when_text = (
-        f"vor {relative_duration(now, start)}"
-        if len(run_rows) == 1
-        else f"von {relative_duration(now, start)} bis {relative_duration(now, end)}"
-    )
+    since = relative_duration(now, start)
+    lasts_until_now = naive_utc(now) - naive_utc(end) <= ABSENCE_THRESHOLD
+    if len(run_rows) > 1 and lasts_until_now and since != relative_duration(now, end):
+        when_text = f"seit {since}"
+    else:
+        when_text = _past_span_text(now, start, end)
     entry = TimelineEntry(
         is_gap=False,
         label="Erreichbar",
@@ -1051,10 +1060,7 @@ def _build_timeline(
                 TimelineEntry(
                     is_gap=True,
                     label="Lücke",
-                    when_text=(
-                        f"{relative_duration(now, previous_sent_at)} bis "
-                        f"{relative_duration(now, row.sent_at)}"
-                    ),
+                    when_text=_past_span_text(now, previous_sent_at, row.sent_at),
                     duration_text=relative_duration(row.sent_at, previous_sent_at),
                     heartbeat_count=None,
                     caught_up_count=None,
@@ -1073,10 +1079,7 @@ def _build_timeline(
         if leading > ABSENCE_THRESHOLD:
             entries.insert(
                 0,
-                _unknown_entry(
-                    f"vor {relative_duration(now, since)} bis "
-                    f"vor {relative_duration(now, rows[0].sent_at)}"
-                ),
+                _unknown_entry(_past_span_text(now, since, rows[0].sent_at)),
             )
             spans_s.insert(0, leading.total_seconds())
         else:
@@ -1185,6 +1188,7 @@ def _detail_status(
     stalled: bool = False,
     inactive: str | None = None,
     open_alarm_kinds: Collection[str] = (),
+    awaiting_report: bool = False,
 ) -> tuple[str, str, str | None]:
     """Status key plus its already-rendered label/next-step text (all from
     `fleet.ui_house`, the single source of truth for ranking and wording),
@@ -1198,6 +1202,7 @@ def _detail_status(
         open_fault_count=open_fault_count,
         outdated=outdated,
         open_alarm_kinds=open_alarm_kinds,
+        awaiting_report=awaiting_report,
     )
     return status, *status_wording(status, open_alarm_kinds)
 
@@ -1362,6 +1367,9 @@ def build_apartment_detail(
         status, status_label, next_step_text = _detail_status(
             inactive=inactive,
             never_reported=True,
+            awaiting_report=awaits_report(
+                storage.get_tenant_change_times().get(apartment_id), now
+            ),
             has_open_alarm=has_open_alarm,
             open_alarm_kinds=other_alarm_kinds,
             open_fault_count=len(open_faults),

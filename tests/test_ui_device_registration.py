@@ -317,10 +317,10 @@ def test_prepare_submit_without_fleet_env_vars_shows_a_hint(
 
     assert response.status_code == 200
     assert "Einstellungen → Adresse und Proxy" in response.text
-    assert "Registrierungsdatei für die Basisstation" in response.text
+    assert "Adresse von Fleet" in response.text
 
 
-def test_prepare_submit_with_fleet_env_vars_shows_the_registration_file_content(
+def test_prepare_submit_with_fleet_env_vars_shows_address_and_code_without_json(
     client: TestClient,
     storage: Storage,
     password: str,
@@ -342,8 +342,10 @@ def test_prepare_submit_with_fleet_env_vars_shows_the_registration_file_content(
     assert "fleet.example.invalid" in response.text
     assert "fingerprint" not in response.text and "Fingerabdruck" not in response.text
     assert "Einstellungen → Adresse und Proxy" not in response.text
-    assert "fleet_address" in response.text
-    assert "registration_code" in response.text
+    assert 'data-copy="https://fleet.example.invalid"' in response.text
+    assert 'aria-label="Registrierungscode kopieren"' in response.text
+    for raw in ("fleet_address", "registration_code", "null", "{\n"):
+        assert raw not in response.text.split("<main")[1].split("</main")[0], raw
 
 
 def test_inventory_view_shows_a_prepare_link_for_an_eligible_device(
@@ -374,6 +376,8 @@ def test_confirm_list_renders_a_reported_device_without_its_verification_code(
     assert response.status_code == 200
     assert "sn-1" in response.text
     assert "verif-secret-abc" not in response.text
+    # The device shows no key fingerprint, so there is nothing to compare it with.
+    assert "Fingerabdruck" not in response.text
     assert response.headers["Cache-Control"] == "no-store"
 
 

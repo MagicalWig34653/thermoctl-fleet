@@ -1,7 +1,7 @@
-"""Editing and removing properties and apartments over MCP (card BC234E56): the
-same checks, storage methods and permission as the "Einrichtung" page. Served by
-`POST /mcp/maintenance` (same personal token); no gateway grant is involved,
-nothing here reaches a device."""
+"""Creating, editing and removing properties and apartments over MCP (cards
+BC234E56, 310AB986): the same checks, storage methods and permission as the
+"Einrichtung" page. Served by `POST /mcp/maintenance` (same personal token); no
+gateway grant is involved, nothing here reaches a device."""
 
 from __future__ import annotations
 
@@ -10,7 +10,12 @@ from typing import Any
 
 from fleet.permissions import Permission
 from fleet.storage import Storage, UiUserRecord
-from fleet.ui_inventory import apartment_error, property_error, removal_blocker_texts
+from fleet.ui_inventory import (
+    apartment_error,
+    create_apartment,
+    property_error,
+    removal_blocker_texts,
+)
 
 _STRING = {"type": "string"}
 _PROPERTY = {"type": "integer", "description": "Liegenschaft aus list_inventory."}
@@ -34,6 +39,31 @@ def _schema(
 
 _TOOLS = [
     _schema("list_inventory", "Liegenschaften und Wohnungen mit Kennungen.", {}, []),
+    _schema(
+        "create_property",
+        "Neue Liegenschaft anlegen. Die Antwort nennt ihre Nummer. In notes keine Angaben "
+        "zu Mietern.",
+        {"name": _STRING, "address": _STRING, "notes": _STRING},
+        ["name", "address"],
+    ),
+    _schema(
+        "create_apartment",
+        "Neue Wohnung in einer Liegenschaft anlegen. Die Wohnungs-ID bleibt für immer und "
+        "enthält keine Mieternamen.",
+        {
+            "apartment": {
+                "type": "string",
+                "description": "Neue Wohnungs-ID: Kleinbuchstaben, Ziffern und '-', z. B. "
+                "haus7-a03.",
+            },
+            "property": _PROPERTY,
+            "label": _STRING,
+            "floor": _STRING,
+            "orientation": _STRING,
+            "heating_circuits": {"type": "integer", "minimum": 0},
+        },
+        ["apartment", "property", "label", "heating_circuits"],
+    ),
     _schema(
         "update_property",
         "Liegenschaft korrigieren. Nur die angegebenen Felder ändern sich.",
@@ -96,6 +126,8 @@ def call_tool(
         return _refuse("Dafür fehlt das Recht, die Einrichtung zu ändern.")
     if name == "list_inventory":
         return _result(_listing(storage))
+    if name.startswith("create_"):
+        return _create(storage, name, arguments)
 
     on_property = name.endswith("_property")
     key: Any = arguments.get("property" if on_property else "apartment")
@@ -164,6 +196,55 @@ def call_tool(
         reason=reason.strip(),
     )
     return _result({"updated": True})
+
+
+def _has_surrogate(value: str) -> bool:
+    return any("\ud800" <= char <= "\udfff" for char in value)
+
+
+def _create(storage: Storage, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    on_property = name == "create_property"
+    fields = (
+        ("name", "address", "notes")
+        if on_property
+        else ("apartment", "label", "floor", "orientation")
+    )
+    values: dict[str, str] = {}
+    for field in fields:
+        value = arguments.get(field, "")
+        # Lone surrogates and NUL are valid JSON but not storable text.
+        if not isinstance(value, str) or "\0" in value or _has_surrogate(value):
+            return _refuse(f"{field}: Text erwartet.")
+        # The id is taken as typed, like on the form.
+        values[field] = value if field == "apartment" else value.strip()
+
+    if on_property:
+        error = property_error(values["name"], values["address"])
+        if error is not None:
+            return _refuse(error)
+        record = storage.create_property(
+            values["name"], values["address"], values["notes"] or None
+        )
+        return _result({"created": True, "property": record.id})
+
+    property_id = arguments.get("property")
+    circuits = arguments.get("heating_circuits")
+    if type(property_id) is not int:
+        return _refuse("property: Nummer aus list_inventory.")
+    if type(circuits) is not int:
+        return _refuse("heating_circuits: ganze Zahl.")
+    error = create_apartment(
+        storage,
+        values["apartment"],
+        str(property_id),
+        values["label"],
+        values["floor"],
+        values["orientation"],
+        str(circuits),
+    )
+    if error is not None:
+        return _refuse(error)
+    return _result({"created": True, "apartment": values["apartment"]})
 
 
 def _listing(storage: Storage) -> dict[str, Any]:

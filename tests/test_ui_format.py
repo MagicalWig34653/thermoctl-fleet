@@ -18,6 +18,7 @@ from fleet.ui_format import (
     format_local_datetime,
     format_stand,
     format_technical_reason,
+    format_temperature,
     naive_utc,
     relative_duration,
 )
@@ -214,3 +215,8 @@ def test_aware_utc_marks_naive_values_and_keeps_aware_ones() -> None:
     aware = datetime(2026, 10, 5, 14, 30, tzinfo=plus_two)
     assert aware_utc(aware) is aware
     assert aware_utc(datetime(2026, 10, 5, 14, 30)) == datetime(2026, 10, 5, 14, 30, tzinfo=UTC)
+
+
+def test_temperature_has_a_minus_sign_and_a_decimal_comma() -> None:
+    assert format_temperature(-40.0) == "−40,0"
+    assert format_temperature(5) == "5,0"

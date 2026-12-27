@@ -14,6 +14,7 @@ Proxy-Adresse (das ingress-Subnetz von Docker) selbst ein und listet am Ende, wa
 | `X-Forwarded-Proto: https` und `X-Forwarded-For` mit der echten Client-Adresse setzen, vom Client mitgeschickte Werte ersetzen | Fleet erkennt daran bekannte Netze und sperrt falsche Anfragen aus |
 | Pufferung für `/v1/commands` ausschalten | Das ist der SSE-Strom zu den Basisstationen; gepuffert kommen Befehle nie an |
 | Lese-Timeout für `/v1/commands` länger als das Ping-Intervall (mindestens 120 s, besser 1 h) | Sonst bricht der Proxy die offene Verbindung ab |
+| Anfragen bis mindestens 200 MB durchlassen | Sicherungen sind bis 200 MB groß, Diagnosepakete bis 50 MB, nachgereichte Meldungen bis 4 MB; ein Proxy mit kleinerer Grenze weist sie mit `413` ab |
 | Gültiges Zertifikat einer öffentlichen Stelle (z. B. Let’s Encrypt) für genau diesen Namen, automatisch erneuert | Basisstationen prüfen Aussteller, Name und Laufzeit wie ein Browser; ein erneuertes Zertifikat nehmen sie ohne Handgriff an |
 
 ## Zoraxy
@@ -32,6 +33,9 @@ Stand: nach der Beschreibung der Oberfläche, nicht an Ihrer Version geprüft; M
 5. Prüfen: `curl -i https://fleet.example.org/healthz` liefert `200`. Danach die Adresse
    eintragen (`deploy/swarm/settings.sh`).
 
+Für die Größe von Anfragen ist nichts einzustellen: Der Quelltext von Zoraxy begrenzt durchgereichte Anfragen
+nicht (nachgesehen am 24.12.2026, nicht an einem laufenden Zoraxy geprüft).
+
 ## nginx
 
 ```nginx
@@ -40,6 +44,7 @@ server {
     server_name fleet.example.org;
     ssl_certificate     /etc/ssl/fleet.example.org.pem;
     ssl_certificate_key /etc/ssl/fleet.example.org.key;
+    client_max_body_size 200m;   # ohne diese Zeile endet alles über 1 MB mit 413
 
     location / {
         proxy_pass http://SWARM-KNOTEN:28000;
@@ -74,7 +79,8 @@ fleet.example.org {
 }
 ```
 
-`flush_interval -1` schaltet die Pufferung aus. Caddy setzt `Host` und `X-Forwarded-Proto` selbst.
+`flush_interval -1` schaltet die Pufferung aus. Caddy setzt `Host` und `X-Forwarded-Proto` selbst. Die Größe
+von Anfragen begrenzt Caddy von sich aus nicht; wer `request_body` mit `max_size` ergänzt, setzt mindestens 200 MB.
 
 ## Firewall: Port nur für den Proxy
 

@@ -8,12 +8,12 @@ another probe and in the pause after it. The agent only decides *whether* the ca
 goes out (signed grant with class `fix`, `agent.maintenance`), and passes nothing
 but the output number and, from the signed grant, person and grant id.
 
-Same rules as `agent.thermoctl_reader`: address and token file are local
-configuration, the cloud sets neither; the token goes to that one address, no
-redirects, no proxy from the environment, never logged. Any answer other than the
-documented one raises -- the executor turns that into the fixed `tool_failed`, and
-an answer with a field more than documented (a reading, say) is refused, not
-passed through.
+The client comes from `agent.thermoctl_reader.thermoctl_client`: address and
+token file are local configuration, the cloud sets neither; the token goes to
+that one address, no redirects, no proxy from the environment, never logged.
+Any answer other than the documented one raises -- the executor turns that into
+the fixed `tool_failed`, and an answer with a field more than documented (a
+reading, say) is refused, not passed through.
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ from pathlib import Path
 
 import httpx
 
+from agent.thermoctl_reader import thermoctl_client
 from protocol.maintenance import ControlProbeOutput, ControlProbeStatusOutput
 
 _PATH = "/api/v1/control-probe"
-_TIMEOUT_S = 5.0
 
 
 class ThermoctlProbeClient:
@@ -41,19 +41,10 @@ class ThermoctlProbeClient:
         self._transport = transport
 
     def _request(self, method: str, body: dict[str, object] | None = None) -> object:
-        token = self.token_file.read_text(encoding="ascii").strip()
-        if not token or any(character.isspace() for character in token):
-            raise ValueError("token file does not hold one token")
-        with httpx.Client(
-            base_url=self.base_url,
-            timeout=_TIMEOUT_S,
-            trust_env=False,
-            follow_redirects=False,
-            transport=self._transport,
+        with thermoctl_client(
+            self.base_url, self.token_file, transport=self._transport
         ) as client:
-            response = client.request(
-                method, _PATH, json=body, headers={"Authorization": f"Bearer {token}"}
-            )
+            response = client.request(method, _PATH, json=body)
         if response.status_code != 200:
             # 401/403: token without `control.probe`; 404: thermoctl too old.
             raise ValueError(f"{method} {_PATH} answered {response.status_code}")

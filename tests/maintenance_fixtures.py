@@ -35,8 +35,10 @@ from protocol.maintenance import (
 
 TENANT = "Anna Beispielmieterin"
 ROOM = "Wohnzimmer Süd"
-ROOM_TEMPERATURE = "23.71"
-SETPOINT = "19.46"
+# Markers, not realistic temperatures: no timestamp's "seconds.fraction" starts at 60 or above,
+# so they cannot turn up by chance in an answer that carries the current time.
+ROOM_TEMPERATURE = "73.7119"
+SETPOINT = "86.4621"
 IEEE = "0x00124b0012345678"
 MAC = "dc:a6:32:01:02:03"
 WIFI_PASSWORD = "Geheimnis-WLAN-7731"

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ from fleet.storage import get_storage
 from sqlalchemy import text
 from starlette import testclient
 
+import forwarded
 import harness
 
 _servers: dict[tuple[Any, ...], harness.Server] = {}
@@ -34,6 +36,17 @@ _original = testclient._TestClientTransport.handle_request
 
 # Tests send from several threads; one server per database, not one per thread.
 _lock = threading.Lock()
+
+
+def _wait_for_startup_jobs(server: harness.Server) -> None:
+    """The server runs every job once when it starts. Left running next to a
+    test, the alarm job can raise the test's alarm first, without the test's
+    notifier."""
+    deadline = time.monotonic() + 30
+    while "Startup jobs finished." not in server.log.read_text():
+        if time.monotonic() > deadline:
+            raise RuntimeError(server.log.read_text())
+        time.sleep(0.01)
 
 
 def _server_for_app() -> harness.Server:
@@ -63,6 +76,7 @@ def _server_for_app() -> harness.Server:
         server.environment.update(env)
         epoch = storage.get_epoch()
         server.start()
+        _wait_for_startup_jobs(server)
         # A TestClient runs no lifespan, so the tests expect the epoch they read.
         with storage.engine.begin() as connection:
             connection.execute(text("UPDATE fleet_epoch SET epoch = :epoch"), {"epoch": epoch})
@@ -97,6 +111,19 @@ def _handle(transport: Any, request: Any) -> Any:
 
 
 testclient._TestClientTransport.handle_request = _handle  # type: ignore[method-assign]
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    listed = set(forwarded.EXPECTED_FAILURES) | set(forwarded.SKIPPED)
+    for item in items:
+        if reason := forwarded.EXPECTED_FAILURES.get(item.nodeid):
+            item.add_marker(pytest.mark.xfail(reason=reason, strict=True))
+        if reason := forwarded.SKIPPED.get(item.nodeid):
+            item.add_marker(pytest.mark.skip(reason=reason))
+    # A renamed test must not stay on the list unnoticed.
+    missing = listed - {item.nodeid for item in items}
+    if missing and os.environ.get("FORWARDED_LIST_COMPLETE"):
+        raise pytest.UsageError(f"listed in forwarded.py but not collected: {sorted(missing)}")
 
 
 @pytest.fixture(autouse=True, scope="session")

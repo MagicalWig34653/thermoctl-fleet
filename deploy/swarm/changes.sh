@@ -40,7 +40,7 @@ print_changes() {
     /^- / { total++; if (total <= max) line[total] = "  " $0 " (" sha ")"; next }
     END {
       if (cur == "") print "  Laufende Revision unbekannt; hier die neuesten Einträge der Liste:"
-      else if (!found) print "  Laufende Revision " substr(cur, 1, 7) " steht nicht in der Liste (älter als die Liste); hier die neuesten Einträge:"
+      else if (!found) print "  Laufende Revision " substr(cur, 1, 7) " steht nicht in der Liste (älter als die Liste oder neuer als dieses Image); hier die neuesten Einträge:"
       if (total == 0) { print "  - keine für Nutzer sichtbaren Änderungen (nur Tests, CI oder Doku)"; exit }
       for (i = 1; i <= total && i <= max; i++) print line[i]
       if (total > max) print "  - … und " (total - max) " weitere"
@@ -48,13 +48,22 @@ print_changes() {
 }
 
 # show_whats_new NEW_IMAGE [RUNNING_IMAGE [RUNNING_REVISION]]
-# RUNNING_REVISION is for Compose, which has no running image reference: it reads it from the container before the pull.
+# RUNNING_REVISION is for Compose: it reads it from the container before the pull.
+# A rollback is told apart by the running image's own list: it contains the revision of the new image.
 show_whats_new() {
   local new=$1 running=${2-} revision=${3-} list new_revision
   [[ -z "$running" || "$running" != "$new" ]] || return 0
   [[ -n "$revision" || -z "$running" ]] || revision=$(image_label "$running" "$revision_label")
   new_revision=$(image_label "$new" "$revision_label")
   [[ -z "$revision" || "$revision" != "$new_revision" ]] || return 0
+  if [[ -n "$running" && -n "$new_revision" ]] &&
+    list=$(changes_decode "$(image_label "$running" "$changes_label")") &&
+    grep -Eq "^(## |<!-- skip )$new_revision" <<< "$list"; then
+    echo "Zurück auf eine ältere Version (${new_revision:0:7}). Diese Änderungen entfallen:"
+    print_changes "$list" "$new_revision"
+    echo
+    return 0
+  fi
   if ! list=$(changes_decode "$(image_label "$new" "$changes_label")"); then
     echo "Was ist neu: keine Änderungsliste im Image $new (das Update geht trotzdem weiter)."
     return 0

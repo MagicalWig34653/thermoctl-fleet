@@ -35,6 +35,7 @@ from agent.registration import (
     RegistrationError,
     apartment_id_from_token,
     load_token,
+    pinned_apartment_id,
     register,
 )
 from agent.restore import DEFAULT_RESTORE_POLL_INTERVAL_S, RestoreTargets
@@ -145,8 +146,15 @@ def _maintenance_executor(
     or unusable key still builds the executor: every request is then answered with
     `not_configured`, nothing runs."""
 
-    apartment_id = args.apartment_id or apartment_id_from_token(token)
+    try:
+        apartment_id = args.apartment_id or pinned_apartment_id(data_dir, token)
+    except OSError as error:
+        logging.getLogger(__name__).warning("Apartment id not readable: %r", error)
+        apartment_id = None
     if not apartment_id:
+        logging.getLogger(__name__).warning(
+            "Maintenance access is off: the token does not name this device's apartment."
+        )
         return None
     address = urlsplit(config.fleet_address)
     return MaintenanceExecutor(
@@ -204,6 +212,7 @@ def _run_agent(args: argparse.Namespace) -> int:
                     zigbee2mqtt_dir=Path(args.zigbee2mqtt_dir),
                     client=client,
                     recipients_file=Path(args.backup_recipients_file),
+                    watchdog_state_path=Path(args.watchdog_state_file),
                 )
             # P5.5b: always configured (unlike `backup_config`, restore has
             # no meaningful "disabled" state -- a freshly commissioned or
@@ -348,7 +357,8 @@ def _run_agent(args: argparse.Namespace) -> int:
                     reauth_backoff.wait_if_needed(backoff_path, datetime.now(UTC))
                     try:
                         outcome = reauthenticate(rotation_apartment_id, data_dir, client, token)
-                    except TokenRotationError:
+                    except Exception:
+                        # Every failure waits before the next try, a lost connection too.
                         reauth_backoff.record_failure(backoff_path, datetime.now(UTC))
                         raise
                     reauth_backoff.record_success(backoff_path)

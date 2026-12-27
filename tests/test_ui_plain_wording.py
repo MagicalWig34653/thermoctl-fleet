@@ -11,8 +11,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from fleet.hardening import _page_of, install_error_handlers
 from fleet.storage import Storage, UiUserRecord, create_storage, get_storage, upgrade
 from fleet.ui_format import _KNOWN_REASON_PREFIXES, format_technical_reason
 from protocol import Event, Heartbeat
@@ -366,7 +368,10 @@ def test_rollout_pages_count_and_format_like_a_person(
 # Card 9D351332 adds the technical terms of the radio part, the access keys and the logs.
 # Upper-case "Log" only: the console menu entry „View logs“ is quoted by name.
 JARGON = r"[Bb]ridge|Brücke\b|Tokens?\b|[Gg]erätetokens?\b|\bLogs?\b"
-INTERNAL_WORDS = re.compile(rf"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC|{JARGON}")
+# Card B30C0C18: the box in the apartment is the "Basisstation", never the "Gateway".
+INTERNAL_WORDS = re.compile(
+    rf"(?<!-)\b[Aa]gent(en|s)?\b|Herzschl|[Hh]eartbeat|eMMC|Gateway|{JARGON}"
+)
 # Command names are identifiers; templates use them as keys, so only texts are checked.
 COMMAND_NAMES = re.compile("|".join(command.value for command in CommandType))
 # Agent-facing API error details, served in English to programs, not rendered.
@@ -416,7 +421,7 @@ def test_no_ui_source_names_internal_parts() -> None:
         # The keys match what older agents send; they are never shown.
         if value not in _KNOWN_REASON_PREFIXES
         and (
-            re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC", value)
+            re.search(r"\bAgent(en|s)?\b|Herzschl|Heartbeat|eMMC|Gateway", value)
             or (path.name not in API_ONLY and " " in value and re.search(JARGON, value))
             or value == "Bridge-Fehler"
         )
@@ -769,3 +774,114 @@ def test_grant_kinds_say_what_they_allow_in_one_word_each(
         values = [_template_text(path)] if path.suffix == ".html" else _string_literals(path)
         hits = [v for v in values if re.search(banned, v)]
         assert not hits, f"{source}: {hits[:3]}"
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("/ui/apartments/w-lived/commands/fetch_logs/confirm", ""),
+        ("/ui/apartments/w-lived/tenant-change/confirm", ""),
+        ("/ui/apartments/w-lived/desired-state/confirm", ""),
+        ("/ui/inventory/apartments/w-lived/edit", ""),
+        ("/ui/inventory/devices/sn-1/state", ""),
+        ("/ui/rollouts/any/resume", ""),
+        ("/ui/rollouts/any/cancel", "  "),
+    ],
+)
+def test_empty_reason_past_the_browser_gives_a_german_page(
+    client: TestClient,
+    storage: Storage,
+    admin: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    path: str,
+    reason: str,
+) -> None:
+    """Card B30C0C18: the fields are `required`; whoever gets past that must not read JSON."""
+
+    monkeypatch.setenv("FLEET_DIAGNOSTIC_BUNDLE_STORAGE_DIR", str(tmp_path))
+    _lived_in(storage, "w-lived", reachable=True)
+    _register(storage, "sn-1")
+    data = {
+        "csrf_token": _csrf(client, "/ui/rollouts/new"),
+        "reason": reason,
+        "label": "A",
+        "state": "occupied",
+        "heating_circuits": "1",
+        "target_state": "faulty",
+    }
+
+    response = client.post(path, data=data, headers={"accept": "text/html"})
+
+    assert response.status_code == 400, response.text
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Ein Grund ist erforderlich." in response.text
+
+
+def _ended_rollout(client: TestClient, storage: Storage) -> str:
+    _make_rollout_apartment(storage, "w-pilot", pilot_mode=True)
+    rollout = storage.create_rollout(
+        service="thermoctl",
+        version="1.1",
+        digest="sha256:" + "a" * 64,
+        apartment_ids=["w-pilot"],
+        stagger_hours=48.0,
+        timeout_hours=2.0,
+        ui_username="tester",
+        reason="test",
+        now=datetime.now(UTC),
+    )
+    storage.cancel_rollout(rollout.id, ui_username="tester", reason="x", now=datetime.now(UTC))
+    return rollout.id
+
+
+@pytest.mark.parametrize(
+    ("action", "sentence"),
+    [("cancel", "lässt sich nicht mehr abbrechen"), ("resume", "lässt sich nicht fortsetzen")],
+)
+def test_refused_rollout_action_is_german_and_leads_back(
+    client: TestClient, storage: Storage, admin: None, action: str, sentence: str
+) -> None:
+    rollout_id = _ended_rollout(client, storage)
+    data = {"csrf_token": _csrf(client, "/ui/rollouts/new"), "reason": "again"}
+
+    response = client.post(
+        f"/ui/rollouts/{rollout_id}/{action}", data=data, headers={"accept": "text/html"}
+    )
+
+    assert response.status_code == 400
+    box = response.text.split('role="alert"')[1].split("</div></div>")[0]
+    assert sentence in box
+    assert "cancelled" not in _visible(response.text) and rollout_id not in _visible(response.text)
+    assert f'<a class="button primary" href="/ui/rollouts/{rollout_id}">Zurück<' in response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "back"),
+    [
+        ("/ui/rollouts/x/cancel", "/ui/rollouts/x"),
+        ("/ui/apartments/w-1/desired-state/confirm", "/ui/apartments/w-1/desired-state/edit"),
+        ("/ui/apartments/w-1/restore", "/ui/apartments/w-1"),
+        ("/ui/account/webauthn/register", "/ui/account"),
+        ("/ui/inventory/devices", "/ui/inventory"),
+        ("/ui/other", "/ui/"),
+    ],
+)
+def test_back_leads_to_the_page_of_the_form(path: str, back: str) -> None:
+    assert _page_of(path) == back
+
+
+def test_text_meant_for_programs_never_reaches_the_refusal_page() -> None:
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.post("/ui/x")
+    def refuse() -> None:
+        raise HTTPException(status_code=400, detail="Unknown rollout 'abc'.")
+
+    with TestClient(app) as plain:
+        page = plain.post("/ui/x", headers={"accept": "text/html"})
+        api = plain.post("/ui/x")
+
+    assert "Unknown" not in page.text and "Laden Sie die Seite neu" in page.text
+    assert api.json() == {"detail": "Unknown rollout 'abc'."}

@@ -244,7 +244,11 @@ def test_without_a_thermoctl_connection_the_probe_fails_by_code(
     )
     assert result.rejection == RejectionReason.TOOL_FAILED
     status = executor.handle(
-        call(signed(key, make_grant(APARTMENT, now=NOW)), MaintenanceTool.CONTROL_PROBE_STATUS)
+        call(
+            signed(key, make_grant(APARTMENT, now=NOW)),
+            MaintenanceTool.CONTROL_PROBE_STATUS,
+            now=NOW,
+        )
     )
     assert status.rejection == RejectionReason.TOOL_FAILED
 
@@ -353,6 +357,24 @@ def test_client_without_a_token_file_fails(tmp_path: Path) -> None:
         transport=httpx.MockTransport(lambda _r: httpx.Response(500)),
     )
     with pytest.raises(OSError):
+        client.status()
+
+
+@pytest.mark.parametrize("content", [None, "", "two words\n"])
+def test_client_with_missing_or_unusable_token_sends_nothing(
+    tmp_path: Path, content: str | None
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request without a token")
+
+    token_file = tmp_path / "thermoctl-token"
+    if content is not None:
+        token_file.write_text(content, encoding="ascii")
+    client = ThermoctlProbeClient(
+        "http://127.0.0.1:8000", token_file, transport=httpx.MockTransport(handler)
+    )
+
+    with pytest.raises((OSError, ValueError)):
         client.status()
 
 

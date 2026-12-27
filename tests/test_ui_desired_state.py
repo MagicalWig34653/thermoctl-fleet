@@ -23,6 +23,7 @@ from fleet.storage import InventoryAuditLogRecord, Storage, create_storage, get_
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.desired_state import DesiredState, Services, ServiceState, UpdateWindow
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.test_ui_create_success import _success_title
 
 USERNAME = "landlord"
 APARTMENT = "house7-desired-state-ui"
@@ -367,7 +368,7 @@ def test_confirm_post_creates_a_revision_and_audit_row(
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == f"/ui/apartments/{APARTMENT}"
+    assert response.headers["location"].startswith(f"/ui/apartments/{APARTMENT}?")
 
     stored = storage.get_desired_state(APARTMENT)
     assert stored is not None
@@ -744,6 +745,9 @@ def test_edit_and_confirm_pages_warn_about_active_rollout(
     assert confirm_response.status_code == 200
     assert rollout.id in confirm_response.text
     assert "laufenden Rollouts" in confirm_response.text
+    assert "nicht unter −2,0 °C" in confirm_response.text
+    technik = client.get(f"/ui/apartments/{APARTMENT}?ansicht=technik").text
+    assert "nicht unter −2,0 °C" in technik
 
 
 def test_edit_page_shows_no_rollout_warning_when_none_active(
@@ -804,3 +808,22 @@ def test_edit_page_has_no_pilot_warning_when_pilot_mode_is_on(
 
     assert edit.status_code == 200
     assert "nicht im Pilotbetrieb" not in edit.text
+
+
+def test_saving_the_desired_state_is_confirmed_on_the_following_page(
+    client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
+) -> None:
+    """Card E53881D2."""
+    _make_apartment(storage)
+    _login(client, password, totp_secret)
+    csrf_token = _extract_hidden_field(
+        client.get(f"/ui/apartments/{APARTMENT}/desired-state/edit").text, "csrf_token"
+    )
+
+    response = client.post(
+        f"/ui/apartments/{APARTMENT}/desired-state/confirm",
+        data={**_valid_form(), "csrf_token": csrf_token, "reason": "planned maintenance"},
+        follow_redirects=False,
+    )
+
+    assert _success_title(client, response) == "Sollzustand gespeichert."

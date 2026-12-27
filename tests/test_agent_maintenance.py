@@ -25,6 +25,7 @@ from protocol.maintenance import (
     MaintenanceRequest,
     MaintenanceResult,
     MaintenanceTool,
+    NetworkOutput,
     RejectionReason,
     SignedGrant,
     ToolClass,
@@ -526,3 +527,111 @@ def test_maintenance_poll_survives_a_transport_error() -> None:
 
     client = httpx.Client(transport=httpx.MockTransport(refuse), base_url="http://fleet")
     assert _poll_maintenance(client) == []
+
+
+# -- revocations are never lost, the list never locks the gateway for good ------
+
+
+def _revocation(grant_id: str) -> MaintenanceRequest:
+    return MaintenanceRequest(
+        request_id=secrets.token_hex(16),
+        expires_at=NOW + timedelta(hours=24),
+        revoke_grant_id=grant_id,
+    )
+
+
+def test_a_revocation_that_could_not_be_saved_counts_and_is_saved_later(
+    tmp_path: Path, key: Ed25519PrivateKey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import agent.maintenance as module
+
+    executor = _executor(tmp_path, key)
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+    other = signed(key, make_grant(APARTMENT, now=NOW))
+    revocation = _revocation(grant.grant().grant_id)
+    real_write = module.write_bytes_safe
+
+    def full_disk(path: Path, data: bytes) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(module, "write_bytes_safe", full_disk)
+    _assert_rejected(executor.handle(revocation), RejectionReason.NOT_CONFIGURED)
+    monkeypatch.setattr(module, "write_bytes_safe", real_write)
+
+    _assert_rejected(
+        executor.handle(call(grant, MaintenanceTool.SERVICES, now=NOW)), RejectionReason.REVOKED
+    )
+    assert executor.handle(call(other, MaintenanceTool.SERVICES, now=NOW)).ok
+    # On disk now, so a restart does not forget it ...
+    restarted = _executor(tmp_path, key)
+    _assert_rejected(
+        restarted.handle(call(grant, MaintenanceTool.SERVICES, now=NOW)), RejectionReason.REVOKED
+    )
+    # ... and the same request sent again succeeds instead of repeating the failure.
+    assert executor.handle(revocation).ok
+
+
+def test_a_full_revocation_list_opens_again_when_the_grants_have_expired(
+    tmp_path: Path, key: Ed25519PrivateKey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent.maintenance._MAX_ENTRIES", 20)
+    executor = _executor(tmp_path, key)
+    for _ in range(30):
+        assert executor.handle(_revocation(secrets.token_hex(16))).ok
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+    _assert_rejected(
+        executor.handle(call(grant, MaintenanceTool.SERVICES, now=NOW)),
+        RejectionReason.NOT_CONFIGURED,
+    )
+    later = NOW + timedelta(hours=25)
+    fresh = signed(key, make_grant(APARTMENT, now=later))
+    assert _executor(tmp_path, key, now=later).handle(
+        call(fresh, MaintenanceTool.SERVICES, now=later)
+    ).ok
+
+
+def test_a_revocation_with_a_wrong_clock_is_bounded_once_the_clock_is_right(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+    no_clock = _executor(tmp_path, key, now=datetime(1970, 1, 1, tzinfo=UTC))
+    assert no_clock.handle(_revocation(grant.grant().grant_id)).ok
+    _assert_rejected(
+        _executor(tmp_path, key).handle(call(grant, MaintenanceTool.SERVICES, now=NOW)),
+        RejectionReason.REVOKED,
+    )
+    state = json.loads((tmp_path / "maintenance-state.json").read_text(encoding="utf-8"))
+    until = datetime.fromisoformat(state["revoked"][grant.grant().grant_id])
+    assert until <= NOW + timedelta(hours=25)
+
+
+def test_requests_that_claim_to_live_long_do_not_fill_the_list(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    executor = _executor(tmp_path, key)
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+    far = call(grant, MaintenanceTool.SERVICES, now=NOW + timedelta(days=3650))
+    _assert_rejected(executor.handle(far), RejectionReason.REQUEST_EXPIRED)
+    assert not (tmp_path / "maintenance-state.json").exists()
+
+
+def test_a_name_never_starts_a_new_line_in_the_local_log(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    grant = make_grant(APARTMENT, now=NOW).model_copy(update={"person": "a\nb wartung: c"})
+    assert _executor(tmp_path, key).handle(
+        call(signed(key, grant), MaintenanceTool.SERVICES, now=NOW)
+    ).ok
+    assert len((tmp_path / "local.log").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_the_network_tool_reads_a_linked_resolv_conf(
+    tmp_path: Path, key: Ed25519PrivateKey
+) -> None:
+    (tmp_path / "stub-resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
+    (tmp_path / "linked.conf").symlink_to(tmp_path / "stub-resolv.conf")
+    executor = _executor(tmp_path, key, resolv_conf=tmp_path / "linked.conf")
+    grant = signed(key, make_grant(APARTMENT, now=NOW))
+    result = executor.handle(call(grant, MaintenanceTool.NETWORK, now=NOW))
+    assert isinstance(result.output, NetworkOutput)
+    assert result.output.dns_servers == 1

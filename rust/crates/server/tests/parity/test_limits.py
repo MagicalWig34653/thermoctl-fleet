@@ -49,7 +49,9 @@ def exchange(port: int, path: str, framing: str, body: bytes) -> tuple[int, byte
 def servers(tmp_path_factory: pytest.TempPathFactory):
     root: Path = tmp_path_factory.mktemp("limits")
     seed = harness.new_database(root / "seed.db")
-    set_apartment_token(harness.fleet_storage.create_storage(seed), APARTMENT, TOKEN)
+    storage = harness.fleet_storage.create_storage(seed)
+    set_apartment_token(storage, APARTMENT, TOKEN)
+    storage.engine.dispose()  # PostgreSQL copies only a database nobody is connected to.
     running = []
     try:
         for kind in ("python", "rust"):

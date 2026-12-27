@@ -55,6 +55,23 @@ REQUIRED = (
 )  # fmt: skip
 
 
+# Units that fail on this machine because it lacks the hardware, with the reason printed in
+# the report.
+VM_FAILURES = {
+    "rpi-eeprom-update.service": "no Pi EEPROM in the VM",
+    "thermoctl-usb-gadget.service": "no USB device controller in the VM",
+    "thermoctl-usb-dhcp.service": "needs the USB gadget",
+    "ssh.service": "requires the USB gadget",
+    "watchdog.service": "no hardware watchdog in the VM",
+}
+
+
+def describe_failed_units(failed: list[str]) -> tuple[bool, str]:
+    """Whether only expected units failed, and each failed one with its reason."""
+    named = ", ".join(f"{unit} ({VM_FAILURES.get(unit, 'not expected')})" for unit in failed)
+    return set(failed) <= VM_FAILURES.keys(), f"failed: {named or 'none'}"
+
+
 # Runs in the agent's container: the product's own reconcile, with the two readings a real
 # gateway does not have yet.
 SWAP = """
@@ -225,6 +242,10 @@ class Landlord:
         self.page.emulate_media(color_scheme="dark" if dark else "light")
         self.page.wait_for_timeout(600)  # colours fade when the theme changes
         self.page.screenshot(path=str(self.work / f"{name}.png"), full_page=True)
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.wait_for_timeout(700)  # the side bar slides out
+        self.page.screenshot(path=str(self.work / f"{name}-390.png"), full_page=True)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
         self.page.emulate_media(color_scheme="light")
 
     def create_apartment(self) -> None:
@@ -243,10 +264,9 @@ class Landlord:
         self.submit(path, values)
         shown = self.page.locator("pre.inventory-code").all_inner_texts()
         self.picture("fleet-prepared")
-        written = json.loads(shown[1])
-        if written["registration_code"] != shown[0].strip():
-            raise RuntimeError("the page shows two different codes")
-        return Fleet(written["fleet_address"], written["registration_code"])
+        self.picture("fleet-prepared-dark", dark=True)
+        address, code = (value.strip() for value in shown)
+        return Fleet(address, code)
 
     def confirm(self, code: str, *, reason: str, **more: str) -> None:
         self.open("/ui/inventory/devices/confirm")
@@ -478,6 +498,7 @@ class Journey:
         code = self.gateway.verification_code()
         landlord.open("/ui/inventory/devices/confirm")
         landlord.picture("fleet-confirm")
+        landlord.picture("fleet-confirm-dark", dark=True)
         self.report.add("waits_for_confirmation", DEVICE in landlord.text()
                         and not self.fleet.last_heartbeat(),
                         "gateway reported itself, no data before the confirmation")  # fmt: skip
@@ -495,11 +516,10 @@ class Journey:
         sh = self.gateway.out
         up = until(self.gateway.containers, 300, 5)
         self.report.add("containers", bool(up), str(up) or sh("docker ps -a"))
+        preset = "sed -n s/^desired=//p /var/lib/thermoctl-watchdog/state.env"
+        self.report.add("agent_digest", "sha256:" in sh(preset), sh(preset))
         failed = sh("systemctl --failed --plain --no-legend | awk '{print $1}'").split()
-        # No USB device controller, no hardware watchdog and no Pi EEPROM on this machine.
-        expected = {"thermoctl-usb-gadget.service", "thermoctl-usb-dhcp.service", "ssh.service",
-                    "watchdog.service", "rpi-eeprom-update.service"}  # fmt: skip
-        self.report.add("units", set(failed) <= expected, f"failed: {' '.join(failed) or 'none'}")
+        self.report.add("units", *describe_failed_units(failed))
         keys = sh("ls /etc/ssh/ssh_host_*_key; ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
         first = sh("systemctl show regenerate_ssh_host_keys -p ActiveState,ConditionResult")
         self.report.add("host_keys", keys.count("ssh_host_") >= 2 and "SHA256:" in keys,
@@ -732,6 +752,8 @@ def main(argv: list[str] | None = None) -> int:
     run.sh("shasum", "-a", "256", "-c", "SHA256SUMS", "--ignore-missing", cwd=packed.parent)
 
     journey = Journey(args, work, packed)
+    checksum = run.sh("shasum", "-a", "256", str(packed)).split()[0]
+    journey.report.add("image", True, f"{packed.name} sha256:{checksum}")
     try:
         journey.go()
     except Exception as error:  # noqa: BLE001 -- the report must still be written

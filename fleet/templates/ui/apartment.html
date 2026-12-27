@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 {% import "_confirm.html" as confirm %}
+{% from "_success.html" import success_line %}
 
 {# Karte F67807D5: "Zeige die letzten 50 von N" + "Ältere anzeigen"/"Neuere
    anzeigen" for the alarm and past-fault lists. Plain links (no JavaScript),
@@ -68,12 +69,25 @@
         <h1>{{ place }}</h1>
         <p class="subtitle">Kennung <code class="id-text">{{ apartment_id }}</code></p>
     </div>
-    {% if topology and detail.never_reported and tone != "gray" %}
+    {% if topology and detail.never_reported and tone != "gray" and detail.status != "awaiting_report" %}
     <span class="badge gray">Betriebsstatus unbekannt</span>
     {% else %}
     <span class="badge{% if sign.tone %} {{ sign.tone }}{% endif %}">{{ "!" if sign.tone == "error" else "◔" if sign.tone == "warn" else "–" if sign.tone == "gray" else "✓" }} {{ sign.label }}</span>
     {% endif %}
 </div>
+
+{{ success_line(success) }}
+{% if bundle_cleanup_failed %}
+{# Cross-review fix (2026-10-02): the tenant change itself (token rotation,
+   history deletion) already succeeded by the time this notice can appear --
+   it only ever means some diagnostic bundle blob file could not be removed
+   from disk; see the server log for which one. Above the tabs, because the
+   tenant change lands on the first one. #}
+<div class="notice error" role="alert">
+    {{ icons.icon("alert") }}
+    <div><b>Nicht alle Diagnose-Sicherungen gelöscht.</b><p>Mindestens eine Diagnose-Sicherung konnte nicht gelöscht werden – der Grund steht im Protokoll des Fleet-Servers.</p></div>
+</div>
+{% endif %}
 
 <nav class="tabs" aria-label="Wohnungsbereiche">
     <a href="?ansicht=ueberblick" {% if active_tab == "ueberblick" %}class="active" aria-current="page"{% endif %}>Überblick</a>
@@ -82,7 +96,7 @@
 </nav>
 
 {% if active_tab == "ueberblick" %}
-{% if topology and detail.never_reported and tone != "gray" %}
+{% if topology and detail.never_reported and tone != "gray" and detail.status != "awaiting_report" %}
 <p class="subtitle">Die Basisstation hat eine Netzkarte geschickt. Betriebsdaten zur Heizung stehen noch aus.</p>
 {% else %}
 {# Every open task of the apartment is named, as in the task list (card 995FADF5):
@@ -102,7 +116,7 @@
 {% if sign.task %}{% for task in sign.tasks %}{{ task_box(task) }}{% endfor %}{% endif %}
 {% if status_box %}
 <div class="notice{% if tone == 'error' %} error{% elif tone == 'gray' %} gray{% endif %}">
-    {{ icons.icon({"unreachable": "unplug", "alarm": "offline"}.get(detail.status, "alert")) }}
+    {{ icons.icon({"unreachable": "unplug", "alarm": "offline", "awaiting_report": "clock"}.get(detail.status, "alert")) }}
     <div>
         <b>{{ detail.status_label }}</b>
         <p>{{ detail.next_step_text }}</p>
@@ -147,7 +161,7 @@
     </div>
     {% endfor %}
     {% else %}
-    <div class="empty-state">{{ icons.icon("clock") }}<p>Keine Statusmeldung der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist die Basisstation ausgeschaltet, ohne Internet oder noch nicht eingerichtet.</p></div>
+    <div class="empty-state">{{ icons.icon("clock") }}<p>{% if detail.status == "awaiting_report" %}Seit dem Mieterwechsel liegt noch keine Statusmeldung vor.{% else %}Keine Statusmeldung der Basisstation im gewählten Zeitraum. Die Basisstation schickt sonst regelmäßig eine Statusmeldung. Fehlt sie, ist die Basisstation ausgeschaltet, ohne Internet oder noch nicht eingerichtet.{% endif %}</p></div>
     {% endif %}
 </section>
 
@@ -236,7 +250,7 @@
     {% else %}
     {% if not detail.thermoctl_reachable %}
     <p class="subtitle">Keine Angaben je Gerät, solange das Programm auf der Basisstation thermoctl nicht erreicht.</p>
-    {% else %}
+    {% elif detail.zones != 0 %}
     <p class="subtitle">Keine Angaben je Gerät (das Programm auf der Basisstation sendet diese Liste noch nicht).</p>
     {% endif %}
     {% endif %}
@@ -274,16 +288,6 @@
 <div class="notice" role="status">
     {{ icons.icon("check") }}
     <div><b>Befehl „{{ command_sent_label }}“ gesendet.</b><p>Der Befehl wartet jetzt auf die Basisstation. Er erscheint unten im Verlauf als „offen“ und läuft nach {{ command_expiry_minutes }} Minuten ab, falls die Basisstation ihn bis dahin nicht abholt.</p></div>
-</div>
-{% endif %}
-{% if bundle_cleanup_failed %}
-{# Cross-review fix (2026-10-02): the tenant change itself (token rotation,
-   history deletion) already succeeded by the time this notice can appear --
-   it only ever means some diagnostic bundle blob file could not be removed
-   from disk; see the server log for which one. #}
-<div class="notice error" role="alert">
-    {{ icons.icon("alert") }}
-    <div><b>Mieterwechsel durchgeführt.</b><p>Mindestens eine Diagnose-Sicherung konnte nicht gelöscht werden – der Grund steht im Protokoll des Fleet-Servers.</p></div>
 </div>
 {% endif %}
 {% set command_icons = {"report_now": "wifi", "fetch_logs": "list", "diagnostic_bundle": "box", "agent_restart": "update", "backup_now": "plus"} %}
@@ -554,7 +558,7 @@
         </span>
     </div>
     {% endfor %}
-    <p class="subtitle">Fenster: {{ detail.desired_state.window_from }}–{{ detail.desired_state.window_until }} Uhr, nicht unter {{ detail.desired_state.window_not_below_outdoor_temp_c }} °C</p>
+    <p class="subtitle">Fenster: {{ detail.desired_state.window_from }}–{{ detail.desired_state.window_until }} Uhr, nicht unter {{ detail.desired_state.window_not_below_outdoor_temp_c | temperature }} °C</p>
     {% else %}
     <p class="subtitle">Kein Sollzustand gesetzt.</p>
     {% endif %}

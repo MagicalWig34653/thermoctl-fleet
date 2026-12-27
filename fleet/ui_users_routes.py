@@ -32,6 +32,7 @@ from fleet.storage import (
 )
 from fleet.ui_auth import AuthenticatedUiSession, require_permission
 from fleet.ui_format import format_local_datetime, naive_utc
+from fleet.ui_inventory import SuccessLine
 from fleet.ui_routes import router, templates
 from fleet.ui_users import (
     BUSY,
@@ -44,6 +45,15 @@ from fleet.ui_users import (
 )
 
 _NEEDS_USERS_MANAGE = Depends(require_permission(Permission.USERS_MANAGE))
+
+# `?rolle=` after a redirect -> the success line on the users page.
+_ROLE_NOTICES = {"geaendert": "Rolle geändert.", "geloescht": "Rolle gelöscht."}
+# No names: after deleting, the database has none, and address text does not
+# belong in a success line.
+_DONE_NOTICES = {
+    "account_deleted": "Konto gelöscht.",
+    "invitation_revoked": "Einladung zurückgezogen.",
+}
 
 
 # Ids are bounded so an absurd value answers 422 instead of overflowing the
@@ -163,7 +173,7 @@ def _users_response(
             "roles": role_rows,
             "invitations": invitations,
             "error": error,
-            "notice": notice,
+            "success": SuccessLine(notice) if notice else None,
         },
         status_code,
     )
@@ -200,11 +210,10 @@ def users_page(
     authenticated: AuthenticatedUiSession = _NEEDS_USERS_MANAGE,
     storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
     rolle: str = "",
+    done: str = "",
 ) -> HTMLResponse:
-    return _users_response(
-        request, storage, authenticated,
-        notice="Rolle geändert." if rolle == "geaendert" else None,
-    )
+    notice = _ROLE_NOTICES.get(rolle) or _DONE_NOTICES.get(done)
+    return _users_response(request, storage, authenticated, notice=notice)
 
 
 @router.get("/users/roles/new", response_class=HTMLResponse)
@@ -298,7 +307,7 @@ def role_delete_submit(
         return _users_response(
             request, storage, authenticated, error=error, status_code=_error_status(error)
         )
-    return RedirectResponse(url="/ui/users", status_code=303)
+    return RedirectResponse(url="/ui/users?rolle=geloescht", status_code=303)
 
 
 @router.post("/users/invite")
@@ -349,7 +358,7 @@ def invitation_revoke_submit(
             error="Diese Einladung gibt es nicht mehr oder sie wurde bereits verwendet.",
             status_code=400,
         )
-    return RedirectResponse(url="/ui/users", status_code=303)
+    return RedirectResponse(url="/ui/users?done=invitation_revoked", status_code=303)
 
 
 @router.post("/users/{user_id}/role")
@@ -422,4 +431,4 @@ def user_delete_submit(
         return _users_response(
             request, storage, authenticated, error=error, status_code=_error_status(error)
         )
-    return RedirectResponse(url="/ui/users", status_code=303)
+    return RedirectResponse(url="/ui/users?done=account_deleted", status_code=303)

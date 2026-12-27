@@ -43,7 +43,9 @@ if TYPE_CHECKING:  # ui_overview imports this module
 RECENT_BACKUP_MAX_AGE = timedelta(hours=24)
 
 # Tile statuses (fleet.ui_house) an apartment does not count as "Erreichbar" for.
-_UNREACHABLE_STATUSES = frozenset({"alarm", "unreachable", "never_reported"})
+_UNREACHABLE_STATUSES = frozenset(
+    {"alarm", "unreachable", "never_reported", "awaiting_report"}
+)
 
 _MAX_WINDOWS_PER_ROW = 4
 # Window colours, worst last.

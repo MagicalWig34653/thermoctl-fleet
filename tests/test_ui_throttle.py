@@ -159,6 +159,28 @@ def test_resolve_client_ip_walks_a_chain_of_multiple_proxies(
     assert resolve_client_ip(request) == "203.0.113.5"
 
 
+def test_resolve_client_ip_reads_every_header_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A proxy may add its own line below the one the client sent."""
+
+    monkeypatch.setenv("FLEET_UI_TRUSTED_PROXIES", "10.0.0.2")
+    request = _make_request("10.0.0.2", {"X-Forwarded-For": "198.51.100.1"})
+    request.scope["headers"].append((b"x-forwarded-for", b"203.0.113.5"))
+
+    assert resolve_client_ip(request) == "203.0.113.5"
+
+
+def test_a_given_back_attempt_does_not_lift_a_running_block(storage: Storage) -> None:
+    now = datetime.now(UTC)
+
+    def reserve() -> bool:
+        return storage.reserve_ip_login_attempt("203.0.113.9", now, 2, 900.0, 900.0)
+
+    assert [reserve(), reserve(), reserve()] == [True, True, False]
+    # One of the first two turns out to be a success, while the block already runs.
+    storage.release_ip_login_attempt("203.0.113.9", now)
+    assert reserve() is False
+
+
 def test_resolve_client_ip_falls_back_to_the_direct_peer_if_every_hop_is_trusted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

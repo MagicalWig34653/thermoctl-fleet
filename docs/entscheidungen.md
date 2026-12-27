@@ -17,6 +17,125 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   mit 2048 Bit (Vorgabe der Bibliothek).
 - Kann `webauthn-rs-core` später Ed25519, entfällt das Modul.
 
+## 2026-12-26: „Wartet auf Meldung“ nach dem Mieterwechsel (Karte E53881D2, Abnahme)
+
+- Entscheidung: 15 Minuten nach einem Mieterwechsel heißt eine Wohnung mit Gerät ohne Meldung „Wartet auf Meldung“
+  (gelb, keine Aufgabe in der Liste) statt „Noch nie gemeldet“; danach gilt wieder die bisherige Warnung. Der Zeitpunkt
+  kommt aus dem Änderungsprotokoll, ohne neue Spalte.
+- Grund: Der Mieterwechsel löscht alle Meldungen. Die rote Warnung stand direkt unter „meldet sich in wenigen Minuten
+  neu“. Befristet, damit eine stumme Basisstation nicht dauerhaft harmlos aussieht.
+
+## 2026-12-26: Außer Betrieb beendet Wartungsfreigaben, Go und Rust im Vergleich (Karte E94D908D)
+
+- Entscheidung: Mit dem Wechsel auf „Außer Betrieb“ und dem Entfernen einer Wohnung enden ihre Wartungsfreigaben. Das Zugangszeichen des Geräts bleibt, damit der Widerruf dort ankommt.
+- Entscheidung: `rust/check_go_parity.sh` läuft als CI-Job `go-parity`, auch bei Änderungen unter `watchdog/`.
+- Grund: Go ist die Vorlage der Rust-Fassungen; ohne den Vergleich in der CI blieb eine davon unbemerkt zurück.
+
+## 2026-12-26: Erfolgszeile auch nach Mieterwechsel, Speichern, Löschen (Karte E53881D2)
+
+- Entscheidung: Eine Vorlage `_success.html` für Einrichtung, Wohnung und „Benutzer und Rollen“. Die Adresse nennt nur,
+  welcher feste Satz gilt (`tenant_changed`, `desired_state_saved`, `restore_started`, `done`), ohne Namen. Der Satz zur
+  Basisstation steht nur, wenn der Wohnung ein Gerät zugeordnet ist. Der Hinweis auf nicht gelöschte
+  Diagnose-Sicherungen steht jetzt über den Reitern.
+- Grund: Dieselbe Zeile wie beim Anlegen. Der Hinweis stand nur im Reiter „Wartung“, der Mieterwechsel landet aber auf
+  „Überblick“.
+
+## 2026-12-25: Rust-Wartungszugang folgt dem Stand von `main` (Karte EA1A96F3)
+- Entscheidung: Beim Einarbeiten von `main` zieht der Rust-Server die Python-Regeln aus E94D908D nach (frischer Code
+  je Freigabe, nichts unter widerrufener Freigabe ausliefern, gescheiterter Widerruf bleibt offen, Widerruf in einer
+  Transaktion, `end_access_of_user`). Die Kontoverwaltung, die das aufruft, gibt es in Rust noch nicht.
+- Grund: „Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust“; ohne sie wäre Rust schwächer.
+
+## 2026-12-25: Gateway ohne sichere Cookies (thermoctl-Karte 2E6BF633)
+
+- Entscheidung: `THERMOCTL_SECURE_COOKIES` bleibt im Gateway-Abbild aus; Begründung in `image/common/agent-compose.yml`,
+  im README daneben, in `EINRICHTUNG.md` und Schritt 10 der Aufbau-Anleitung. `tests/test_gateway_cookies.py` hält fest,
+  dass der Port nur an `127.0.0.1` hängt.
+- Grund: Die Seite ist nur über den SSH-Tunnel erreichbar. Mit `Secure` nähme WebKit das Cookie über
+  `http://127.0.0.1` nicht an; TLS auf Loopback brächte eine Browserwarnung ohne Schutzgewinn. Die Warnung von
+  thermoctl bleibt: thermoctl kann die Freigabe nur an Loopback nicht erkennen, und der Agent kennt ihren Wortlaut.
+
+## 2026-12-25: HIG-Prüfung als Bericht, ohne Änderung am Programm (Karte 39DB8261)
+
+Bericht `docs/pflege/hig-39db8261.md`. Aufnahmen in GitHub Actions auf einem Wegwerf-Zweig, weil der Mac ausgelastet
+war; Zweig und Prüfskript sind nicht Teil des Repos. Der eigene Hell/Dunkel-Umschalter gilt als Abweichung von H10,
+nicht als Mangel, weil er beim Aufräumen bewusst behalten wurde.
+
+## 2026-12-25: Weitergeleitete Tests warten auf die Start-Jobs des Rust-Servers (Karte 61BD161D)
+- Entscheidung: Der Rust-Server schreibt „Startup jobs finished.“, sobald jeder Hintergrundjob einmal gelaufen ist;
+  `parity/forward.py` wartet darauf. Der Server führt die Jobs weiter sofort beim Start aus, wie Python.
+- Grund: Unter Last lief der Alarm-Job erst nach dem Heartbeat des Tests, legte den Alarm ohne dessen Mailversand an,
+  und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
+  in Produktion an und wurde deshalb nicht gebaut.
+
+## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
+
+- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); offen heißt
+  der Knopf „Abbrechen“; die Meldung heißt
+  „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
+- Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
+  Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.
+
+## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
+
+- Entscheidung: Die Weiterleitung nennt nur die ID (`created_property`, `created`, `registered`, `state_changed`),
+  Namen und Zustand kommen aus der Datenbank (`build_success_line`). Wortlaut wie bei den Nachbarzeilen, ohne
+  Anführungszeichen um die Wohnung („Wohnung 06 (Haus) angelegt.“), damit „Wohnung“ nicht doppelt steht.
+  „Wohnung anlegen“ leitet auf `#top` weiter.
+- Grund: Der Browser behält sonst `#apartment-create` aus dem Formular und springt unter die Meldung.
+
+## 2026-12-24: nginx-Vorlage lässt 200 MB für den ganzen Server durch (Karte 584FCAF4)
+
+- Entscheidung: `client_max_body_size 200m;` steht im `server`-Block von `docs/PROXY.md`; die engeren Grenzen je
+  Adresse setzt Fleet selbst, nicht der Proxy. Wächter und E2E: `tests/test_proxy_guide.py` (E2E nur, wo nginx
+  installiert ist).
+- Grund: nginx weist ohne Angabe alles über 1 MB mit 413 ab. Eine zweite Liste von Grenzen im Proxy liefe
+  auseinander.
+
+## 2026-12-24: Karten am Handy tragen überall Beschriftungen (Karten 34C6CC09, 694BFB0E)
+- Entscheidung: Listen nutzen am Handy `labeled-cards`; `short-values` lässt die Tabelle am Rechner ohne Umbruch. Im
+  Rollout ist auch der erste Wert („Position“) beschriftet.
+- Grund: Eine Zahl ohne Namen versteht niemand; das Muster soll am Rechner nichts ändern.
+
+## 2026-12-24: Anlege-Regeln und Längenprüfung stehen in `ui_inventory`, ein Überblick je Seite (Karten D2FDE3E7, 39D6CA43)
+
+- Entscheidung: `new_apartment_error` und `length_error` in `fleet/ui_inventory.py` sind in der Einrichtung die einzige Stelle;
+  ihre Routen prüfen nicht selbst („Externe Instanzen“ prüft die Namenslänge in `ui_external.py` weiter selbst). Eine Seite, die `build_overview` braucht, gibt das Ergebnis mit `remember_overview` an die
+  Seitenleiste weiter. Wächter: `tests/test_ui_overview_once.py`.
+- Grund: „Anlegen per MCP“ braucht dieselben Regeln; Wohnungsliste und Wohnungsseite rechneten den Überblick doppelt.
+
+## 2026-12-24: Ein Weg zu thermoctl im Python-Agenten (Karte 3816910E)
+
+- Entscheidung: `agent.thermoctl_reader.thermoctl_client` liest die Token-Datei und baut den Client; Heartbeat und
+  Stellprobe nutzen nur ihn. Wächter: `tests/test_doppelwege.py`.
+- Grund: Zwei Kopien von Zugangsdaten-Code können auseinanderlaufen.
+
+## 2026-12-24: Link aus der Alarm-Mail führt auch durch die Anmeldung zur Wohnung (Karte 2A6670BB)
+
+- Entscheidung: Wer ohne Sitzung eine Seite unter `/ui/apartments/…` öffnet, bekommt ein zehn Minuten gültiges Cookie
+  `fleet_ui_return_to` (nur `/ui/login`); nach der Anmeldung geht es dorthin statt zur Übersicht. Andere Ziele
+  werden nicht gemerkt und nicht angenommen.
+- Grund: Aus einem Webmail kommt das Sitzungs-Cookie (`SameSite=Strict`, bleibt so) nicht mit; der Link endete
+  sonst auf der Übersicht. Ein Cookie statt `?next=`, weil beide Anmeldeformulare und Fehlversuche es ohne
+  Änderung mittragen.
+
+## 2026-12-24: Deutsche Fehlerseite statt JSON, Zeiträume „seit“ und „vor … bis vor“ (Karte B30C0C18)
+
+- Entscheidung: Formularfelder „Grund“ haben einen leeren Vorgabewert, damit die deutsche Prüfung der Route
+  antwortet. Ein 400 einer Oberflächen-Adresse wird für Browser zur Seite „Das hat nicht geklappt.“ mit der Meldung;
+  Programme bekommen weiter JSON.
+  Nachtrag (Abnahme): Die Seite zeigt nur Sätze aus `UiRefusal`, sonst einen festen deutschen Satz; „Zurück“ führt
+  zur Seite des Formulars (ohne Skript). Ein laufender Zeitraum heißt „seit X“, ein beendeter „vor X bis vor Y“, bei gleichem
+  Text nur „vor X“. Das Gerät in der Wohnung heißt in der Oberfläche immer „Basisstation“, auch bei der externen
+  Zigbee2MQTT-Instanz.
+- Grund: `Form(...)` wertet ein leeres Feld als fehlend und antwortete mit rohem JSON.
+
+## 2026-12-23: Abgelehntes „Wohnung anlegen“ zeigt Hinweis und Angaben im Formular selbst (Karte 84C99E7D)
+
+- Entscheidung: Die Antwort mit 400 öffnet das Formular, füllt es wieder und zeigt den Hinweis darin statt oben auf der
+  Seite (Sprung per Anker, ohne Skript).
+- Grund: Oben stand der Hinweis weit weg vom zugeklappten Formular.
+
 ## 2026-12-23: Rust-Portierung: Verzeichnisschnitt und gemeinsame Typen (Karte D17F92A0)
 
 - Entscheidung: Die Rust-Portierung liegt unter `rust/` als ein Cargo-Workspace mit je einem Besitzer pro Ordner.
@@ -29,6 +148,13 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   (`tools/rust_protocol_fixtures.py`); weicht Python ab, wird der pytest rot. Die Zertifikats-Pins sind nicht
   portiert (Entscheidung des Projektinhabers: das Pinning wird aus dem Produkt entfernt); `AgentRegistrationFile`
   überliest die beiden alten Felder und schreibt sie nie. Python und Go bleiben produktiv, nichts wird ausgeliefert.
+
+## 2026-12-24: Wohnungsliste sortiert nach der Farbe des Schilds (Karte 802FC529)
+
+- Entscheidung: Die Liste (`/ui/apartments` und „Übersicht → Liste“) steht rot, dann gelb, dann der Rest, nach der
+  Farbe aus `apartment_sign`. Innerhalb einer Farbe bleibt die Reihenfolge „nach Störung“ aus `build_house_overview`.
+  Sortiert wird an einer Stelle, in `build_apartments_list_view`.
+- Grund: Offene Aufgaben färben das Schild erst nach der Sortierung; eine rote Wohnung stand unter gelben und grünen.
 
 ## 2026-12-23: Kein Zertifikats-Pinning mehr (Karte CC44B661)
 
@@ -1021,6 +1147,15 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: der vom Image geerbte Check lässt Swarm den Job nach rund 70 s stoppen. Einen gestoppten Task mit Exit 0
   als fertig zu werten, würde nur den seltenen Grenzfall treffen; längere Migrationen würden weiter abgebrochen.
 
+## 2026-12-24: CI wird nur bei echten Fehlern rot (Karte 61BD161D)
+- Entscheidung: Die Netzkarte am Protokolllimit wird nicht mehr in Sekunden geprüft, sondern an der Zahl der
+  Python-Funktionsaufrufe (Grenze 9 Mio.; jetzt 4,6 Mio., vor der damaligen Beschleunigung 17,8 Mio.).
+- Grund: Dieselbe Berechnung dauerte auf CI-Läufern 3 bis 12 s; jede Zeitgrenze fiel ohne Codeänderung. Die Zahl ist
+  auf jeder Maschine gleich.
+- Entscheidung: `swarm_write` (deploy/swarm/lib.sh) wiederholt `service scale`, `service update` und `stack deploy`
+  nur bei „update out of sequence“, höchstens fünfmal im Abstand von 2 s. Jeder andere Fehler bricht sofort ab.
+- Grund: Swarm lehnt einen Schreibzugriff ab, wenn sich der Dienst gerade selbst ändert; dabei wird nichts angewendet.
+
 ## 2026-12-23: Eine Schreibfolge für Kommandozeile und Assistent (Karte 678D7B95)
 - Entscheidung: nur `core.execute_flash` schreibt; `--allow-large-disk` und `--boot-mount-point` sind dort Parameter. Der Hinweis auf
   `--allow-large-disk` bleibt in der Kommandozeile, damit er vor der Bestätigung erscheint.
@@ -1040,3 +1175,36 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Unverändert: Der Vermieter bestätigt das Gerät in Fleet mit dem Prüfcode, den es anzeigt (Spezifikation 15.3).
   Ob diese Bestätigung für vorbereitete Karten entfallen darf, ist eine offene Frage an Lino.
 - Grund: ohne vorgeladene Container startet nichts ohne Netzzugang zur Registry; der Code gilt nur einmal.
+
+## 2026-12-24: Anlegen auch per MCP, derselbe Weg wie im Formular (Karte 310AB986)
+
+- Entscheidung: `create_property` und `create_apartment` liegen am bestehenden `/mcp/maintenance`, mit dem Recht
+  `inventory.manage`. Formular und MCP legen über dieselbe Funktion an (`ui_inventory.create_apartment`). Neue
+  Wohnungen sind immer „bewohnt“ und nie im Pilotbetrieb; beides lässt sich beim Anlegen nicht setzen.
+- Grund: Jede Funktion gibt es auch per MCP (Lino, 18.12.), ohne zweite Regeln.
+- Folge: Vorhandene Wartungs-Schlüssel von Personen mit `inventory.manage` können jetzt auch anlegen. Die gemeinsame
+  Prüfung lehnt jetzt auch im Formular mehr als 9999 Heizkreise und eine ID mit Zeilenumbruch ab.
+
+## 2026-12-24: Beim Wechsel bleibt der alte Container stehen (Karte 903DF6BF)
+- Entscheidung: Der alte Container wird zu `<name>-previous` umbenannt und erst nach bestätigter Gesundheit gelöscht.
+  Der Vermerk über den Wechsel wird vor dem ersten Eingriff geschrieben und erst nach Erfolg oder geglücktem
+  Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
+- Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
+  hätte eine manipulierbare Vorlage für neue Container geschaffen.
+
+## 2026-12-24: Wartungsfreigabe mit frischem zweitem Faktor (Karte E94D908D)
+- Entscheidung (Lino): Wer eine Wartungsfreigabe erteilt, gibt dabei einen frischen Code aus der Authenticator-App ein.
+  Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust.
+- Entscheidung: Ohne Healthcheck gilt ein Dienst nach 60 s Laufzeit als stabil.
+- Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
+- Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
+  noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.
+
+## 2026-12-26: Eine Prüfung für den Bestätigungscode angemeldeter Konten (Karte 7B9611F1)
+- Entscheidung: Konto-Seite, Passwortwechsel, Passkey hinzufügen, Wartungsfreigabe und Zugangsschlüssel prüfen den Code
+  in `fleet.ui_account.check_account_code`. Überall gilt das Strengste: ein gesperrtes Konto wird abgelehnt, ein falscher
+  oder verbrauchter Code zählt zur Kontosperre, die Sperre meldet sich wie bei der Anmeldung. Meldungstexte je Seite.
+- Grund: Drei Kopien waren auseinandergelaufen; nur die Wartungsseite zählte Fehlversuche und beachtete die Sperre.
+- Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).
+- Nachtrag 27.12. (Abnahme): Die Sperrmeldung nennt, bis wann die Sperre gilt, bei einer Sperre von Hand, wer sie
+  aufheben kann (`fleet.ui_account.lock_notice`), und was nicht getan wurde.

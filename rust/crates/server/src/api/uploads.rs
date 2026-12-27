@@ -112,6 +112,14 @@ fn looks_like_an_age_file(prefix: &[u8]) -> bool {
         .is_some_and(|rest| rest.starts_with(b"-> "))
 }
 
+/// Runs to the end even when the client disconnects, so that a file which got
+/// its name also gets its row, or is removed again.
+async fn detached<T: Send + 'static>(
+    work: impl Future<Output = Result<T, ApiError>> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::spawn(work).await.map_err(ApiError::internal)?
+}
+
 /// Apartment ids become directory names.
 fn directory_name(apartment: &str) -> Result<&str, ApiError> {
     if apartment.is_empty() || apartment.contains(['/', '\\', '\0']) || apartment.starts_with('.') {
@@ -171,8 +179,16 @@ pub async fn backup(State(state): State<AppState>, request: Request) -> ApiResul
             ));
         }
         BackupKind::DeviceConfig => {
-            let content = std::fs::read(received.pending.temp_path())?;
-            if serde_json::from_slice::<serde::de::IgnoredAny>(&content).is_err() {
+            // Up to 200 MB: read and parsed off the async threads.
+            let path = received.pending.temp_path().to_owned();
+            let is_json = tokio::task::spawn_blocking(move || {
+                std::fs::read(path).map(|content| {
+                    serde_json::from_slice::<serde::de::IgnoredAny>(&content).is_ok()
+                })
+            })
+            .await
+            .map_err(ApiError::internal)??;
+            if !is_json {
                 return Err(ApiError::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "device_config upload is not valid JSON.",
@@ -182,19 +198,22 @@ pub async fn backup(State(state): State<AppState>, request: Request) -> ApiResul
         BackupKind::OperationalData => {}
     }
     let size = received.size;
-    let path = received.pending.finalize()?;
     let size_column = i64::try_from(size).map_err(ApiError::internal)?;
-    let summary = match state
-        .store
-        .create_backup_record(&apartment, kind, size_column, &hash, &path, Micros::now())
-        .await
-    {
-        Ok(summary) => summary,
-        Err(error) => {
-            state.backups.delete(&path)?;
-            return Err(error.into());
+    let summary = detached(async move {
+        let path = received.pending.finalize()?;
+        match state
+            .store
+            .create_backup_record(&apartment, kind, size_column, &hash, &path, Micros::now())
+            .await
+        {
+            Ok(summary) => Ok(summary),
+            Err(error) => {
+                state.backups.delete(&path)?;
+                Err(error.into())
+            }
         }
-    };
+    })
+    .await?;
     let received_at = summary
         .created_at
         .wire()
@@ -242,57 +261,60 @@ pub async fn bundle(
         ));
     }
     let size = received.size;
-    let path = received.pending.finalize()?;
     let size_column = i64::try_from(size).map_err(ApiError::internal)?;
-    let outcome = state
-        .store
-        .store_diagnostic_bundle(
-            &apartment,
-            &command_id,
-            size_column,
-            &hash,
-            &path,
-            Micros::now(),
-        )
-        .await;
-    match outcome {
-        Ok(BundleOutcome::Stored {
-            bundle_id,
-            created_at,
-        }) => {
-            let received_at = created_at
-                .wire()
-                .ok_or_else(|| ApiError::internal("created_at out of range"))?;
-            Ok(json_response(
-                StatusCode::CREATED,
-                &json!({
-                    "id": bundle_id,
-                    "command_id": command_id,
-                    "received_at": received_at,
-                    "size_bytes": size,
-                    "content_hash": hash,
-                }),
-            ))
+    detached(async move {
+        let path = received.pending.finalize()?;
+        let outcome = state
+            .store
+            .store_diagnostic_bundle(
+                &apartment,
+                &command_id,
+                size_column,
+                &hash,
+                &path,
+                Micros::now(),
+            )
+            .await;
+        match outcome {
+            Ok(BundleOutcome::Stored {
+                bundle_id,
+                created_at,
+            }) => {
+                let received_at = created_at
+                    .wire()
+                    .ok_or_else(|| ApiError::internal("created_at out of range"))?;
+                Ok(json_response(
+                    StatusCode::CREATED,
+                    &json!({
+                        "id": bundle_id,
+                        "command_id": command_id,
+                        "received_at": received_at,
+                        "size_bytes": size,
+                        "content_hash": hash,
+                    }),
+                ))
+            }
+            Ok(BundleOutcome::NotFound) => {
+                state.bundles.delete(&path)?;
+                Err(ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "Unknown diagnostic_bundle command.",
+                ))
+            }
+            Ok(BundleOutcome::AlreadyExists) => {
+                state.bundles.delete(&path)?;
+                Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "A diagnostic bundle was already stored for this command.",
+                ))
+            }
+            Err(error) => {
+                state.bundles.delete(&path)?;
+                Err(error.into())
+            }
         }
-        Ok(BundleOutcome::NotFound) => {
-            state.bundles.delete(&path)?;
-            Err(ApiError::new(
-                StatusCode::NOT_FOUND,
-                "Unknown diagnostic_bundle command.",
-            ))
-        }
-        Ok(BundleOutcome::AlreadyExists) => {
-            state.bundles.delete(&path)?;
-            Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "A diagnostic bundle was already stored for this command.",
-            ))
-        }
-        Err(error) => {
-            state.bundles.delete(&path)?;
-            Err(error.into())
-        }
-    }
+    })
+    .await
 }
 
 /// Python's `repr` of a string, for the one message that quotes it.
@@ -383,7 +405,7 @@ pub async fn restore(State(state): State<AppState>, request: Request) -> ApiResu
     else {
         return nothing();
     };
-    let operational = state.backups.read(&path)?;
+    let operational = state.backups.read(&path).await?;
     let mut config = None;
     if let Some(summary) = store.latest_device_config_backup(&apartment).await?
         && let Some(path) = store
@@ -392,7 +414,7 @@ pub async fn restore(State(state): State<AppState>, request: Request) -> ApiResu
     {
         config = Some((
             summary.backup_id,
-            STANDARD.encode(state.backups.read(&path)?),
+            STANDARD.encode(state.backups.read(&path).await?),
         ));
     }
     let (config_id, config_data) = config.unzip();

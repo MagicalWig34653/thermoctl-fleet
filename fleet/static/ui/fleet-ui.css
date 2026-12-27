@@ -433,7 +433,8 @@ code.digest{font-size:.85rem}
 .ui-form .button{justify-self:start}
 .ui-form fieldset{border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
 .ui-form legend{font-size:12px;color:var(--fleet-muted-text)}
-.inventory-code{overflow:auto;border:1px solid var(--line);background:var(--secondary);border-radius:7px;padding:15px;font-size:12px}
+.inventory-code{overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid var(--line);background:var(--secondary);border-radius:7px;padding:15px;font-size:12px}
+.panel h3:has(+.inventory-code){margin:22px 0 0}
 .inventory-replacement{max-width:760px;margin-top:20px}
 .inventory-replacement ul{list-style:none;padding:0}
 .inventory-replacement li{padding:12px 0;border-bottom:1px solid var(--line)}
@@ -470,6 +471,8 @@ body.menu-open .sidebar{transform:translateX(0)}
 .confirm-card{background:var(--background);border:1px solid var(--border);border-radius:14px;padding:28px;max-width:520px;box-shadow:0 12px 40px color-mix(in oklch, var(--foreground) 8%, transparent)}
 .confirm-card.wide{max-width:720px}
 .confirm-card .eyebrow{margin-bottom:8px}
+.confirm-card.refusal .notice{margin:16px 0}
+.confirm-card.refusal .button{min-height:44px}
 .confirm-card h1{font-size:26px;letter-spacing:-1px}
 .confirm-card .subtitle{font-size:13px;margin-top:10px}
 .confirm-card .notice{margin:18px 0 0}
@@ -680,6 +683,17 @@ html:not(.js) .js-only{display:none}
 .panel-aside{align-self:start}
 .panel-wide{grid-column:1/-1}
 .row-actions{display:flex;gap:20px;align-items:center}
+.role-actions{display:flex;gap:12px;align-items:flex-start}
+.role-actions summary{list-style:none;cursor:pointer}
+.role-actions summary::-webkit-details-marker{display:none}
+.role-actions details{flex:1 1 0;min-width:110px}
+.role-actions summary{width:max-content}
+.role-actions details[open] p{margin:8px 0}
+/* open, the summary reads "Abbrechen": neutral like "Bearbeiten", also under the pointer or a tap */
+.role-actions details[open] summary.button.button--danger{border-color:var(--border);color:var(--foreground)}
+.role-actions details[open] summary.button.button--danger:hover{background:var(--muted)}
+.role-actions details:not([open]) .when-open,.role-actions details[open] .when-closed{display:none}
+.role-actions>span{align-self:center}
 .row-actions-tight{display:flex;gap:15px;align-items:center}
 .max-760{max-width:760px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -793,12 +807,12 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .rollout-form-pair label,.rollout-form-pair input,.ui-form{width:100%;min-width:0}
 .rollout-table{overflow:visible}
 .rollout-table table{min-width:0}
-.rollout-table tbody tr{display:block}
+.rollout-table tbody tr,.rollout-table tbody tr:last-child{display:block}
 .rollout-table tbody td{padding:3px 0}
 .rollout-table tbody td:first-child{font-weight:600}
-.rollout-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.rollout-table tbody td::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
 .rollout-list-apartments tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
-.external-table tbody tr{display:block}
+.external-table tbody tr,.external-table tbody tr:last-child{display:block}
 .external-table tbody td{padding:3px 0}
 .external-table tbody td:first-child{font-weight:600}
 .external-table tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
@@ -910,7 +924,7 @@ progress.update-progress::-moz-progress-bar{background:var(--success);border-rad
 .shell-command{display:inline-block;min-width:16ch;max-width:32ch;white-space:normal;overflow-wrap:anywhere;font-size:12px}
 /* Results and exit codes in words are longer than the old raw values: they wrap
    instead of pushing the table past its card (acceptance 068303EB, round 2). */
-.labeled-cards table{white-space:normal}
+.labeled-cards:not(.short-values) table{white-space:normal}
 
 /* -- eMMC wear panel (card 027AE586) -- */
 .wear-history{margin:14px 0 0}

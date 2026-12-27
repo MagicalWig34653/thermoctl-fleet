@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import math
 import re
-import time
+import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -554,23 +555,36 @@ def _limit_net() -> ZigbeeTopology:
     )
 
 
-def test_dense_report_at_the_protocol_limit_is_laid_out_quickly() -> None:
-    """Gegenlese Befund 4: Ein zulässiger Bericht am Protokolllimit brauchte über acht
-    Sekunden. Grenze 8 s, also genau das, woran die alte Fassung schon auf dem
-    Entwicklungsrechner scheiterte (dort jetzt rund 0,65 s); die CI-Runner brauchen 3 bis
-    4 s (eine erste Grenze von 2 s war dort rot). Gemessen wird die Rechenzeit dieses
-    Prozesses, nicht die Wanduhr: Laufen parallel andere Suiten, verlängert deren Last
-    die Wanduhrzeit beliebig, und der Test würde zufällig scheitern, ohne dass das Layout
-    langsamer geworden wäre."""
+def _python_calls[T](work: Callable[[], T]) -> tuple[T, int]:
+    """Runs `work` and counts the Python function calls it makes in this thread."""
+
+    calls = 0
+
+    def count(_frame: object, event: str, _arg: object) -> None:
+        nonlocal calls
+        if event == "call":
+            calls += 1
+
+    previous = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        return work(), calls
+    finally:
+        sys.setprofile(previous)
+
+
+def test_dense_report_at_the_protocol_limit_is_laid_out_with_bounded_work() -> None:
+    """A permitted report at the protocol limit once took more than eight seconds to lay
+    out. The guard counts the work (Python calls) instead of seconds: the same layout
+    took 3 to 12 s on CI runners, so any time limit failed without a change in the code.
+    The count is the same on every machine: 4.6 million now, 17.8 million before the fix."""
 
     report = _limit_net()
     assert len(report.nodes) == MAX_NODES and len(report.links) == MAX_LINKS
-    assert len(report.model_dump_json().encode()) <= MAX_REPORT_BYTES  # zulässig
-    started = time.process_time()
-    view = build_topology_view(report, NOW)
-    elapsed = time.process_time() - started
+    assert len(report.model_dump_json().encode()) <= MAX_REPORT_BYTES  # permitted
+    view, calls = _python_calls(lambda: build_topology_view(report, NOW))
     assert len(view.nodes) == MAX_NODES
-    assert elapsed < 8.0, f"{elapsed:.2f} s"
+    assert calls < 9_000_000, f"{calls:,} Python calls"
 
 
 # Höchste leere Waagerechte im Diagramm: zwei Ringabstände (2 × 52 px). Weniger ist

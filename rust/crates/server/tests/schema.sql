@@ -1,3 +1,30 @@
+CREATE TABLE "apartments" (
+	id VARCHAR(128) NOT NULL, 
+	token_hash VARCHAR(64), 
+	property_id INTEGER, 
+	label VARCHAR(255) NOT NULL, 
+	floor VARCHAR(64), 
+	orientation VARCHAR(64), 
+	state VARCHAR(32) NOT NULL, 
+	heating_circuits INTEGER NOT NULL, 
+	pilot_mode BOOLEAN DEFAULT 0 NOT NULL, reauth_old_token_hash VARCHAR(64), rotation_nonce_hash VARCHAR(64), rotation_nonce_expires_at DATETIME, rotation_nonce_consumed_at DATETIME, zigbee_topology_at DATETIME, zigbee_topology_json TEXT, 
+	PRIMARY KEY (id), 
+	CONSTRAINT fk_apartments_property_id FOREIGN KEY(property_id) REFERENCES properties (id)
+);
+CREATE TABLE "ui_users" (
+	id INTEGER NOT NULL, 
+	username VARCHAR(255) NOT NULL, 
+	password_hash TEXT NOT NULL, 
+	totp_secret TEXT NOT NULL, 
+	last_totp_step INTEGER, 
+	failed_attempts INTEGER DEFAULT 0 NOT NULL, 
+	locked_until DATETIME, 
+	failure_window_started_at DATETIME, 
+	created_at DATETIME NOT NULL, 
+	role_id INTEGER NOT NULL, display_name VARCHAR(120), email VARCHAR(254), 
+	PRIMARY KEY (id), 
+	CONSTRAINT fk_ui_users_role_id FOREIGN KEY(role_id) REFERENCES ui_roles (id)
+);
 CREATE TABLE alarms (
 	id INTEGER NOT NULL, 
 	apartment_id VARCHAR(128) NOT NULL, 
@@ -13,20 +40,6 @@ CREATE TABLE alarms (
 CREATE TABLE alembic_version (
 	version_num VARCHAR(32) NOT NULL, 
 	CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
-);
-INSERT INTO "alembic_version" VALUES('0027');
-CREATE TABLE "apartments" (
-	id VARCHAR(128) NOT NULL, 
-	token_hash VARCHAR(64), 
-	property_id INTEGER, 
-	label VARCHAR(255) NOT NULL, 
-	floor VARCHAR(64), 
-	orientation VARCHAR(64), 
-	state VARCHAR(32) NOT NULL, 
-	heating_circuits INTEGER NOT NULL, 
-	pilot_mode BOOLEAN DEFAULT 0 NOT NULL, reauth_old_token_hash VARCHAR(64), rotation_nonce_hash VARCHAR(64), rotation_nonce_expires_at DATETIME, rotation_nonce_consumed_at DATETIME, zigbee_topology_at DATETIME, zigbee_topology_json TEXT, 
-	PRIMARY KEY (id), 
-	CONSTRAINT fk_apartments_property_id FOREIGN KEY(property_id) REFERENCES properties (id)
 );
 CREATE TABLE assignments (
 	id INTEGER NOT NULL, 
@@ -200,7 +213,6 @@ CREATE TABLE fleet_epoch (
 	created_at DATETIME NOT NULL, 
 	PRIMARY KEY (id)
 );
-INSERT INTO "fleet_epoch" VALUES(1,'00000000000000000000000000000000','2026-01-01 00:00:00.000000');
 CREATE TABLE fleet_settings (
 	name VARCHAR(64) NOT NULL, 
 	value TEXT NOT NULL, 
@@ -361,18 +373,6 @@ CREATE TABLE ui_role_permissions (
 	PRIMARY KEY (role_id, permission), 
 	FOREIGN KEY(role_id) REFERENCES ui_roles (id) ON DELETE CASCADE
 );
-INSERT INTO "ui_role_permissions" VALUES(1,'view');
-INSERT INTO "ui_role_permissions" VALUES(1,'faults.acknowledge');
-INSERT INTO "ui_role_permissions" VALUES(1,'commands.send');
-INSERT INTO "ui_role_permissions" VALUES(1,'backups.manage');
-INSERT INTO "ui_role_permissions" VALUES(1,'tenant_change');
-INSERT INTO "ui_role_permissions" VALUES(1,'desired_state.edit');
-INSERT INTO "ui_role_permissions" VALUES(1,'pilot_mode.set');
-INSERT INTO "ui_role_permissions" VALUES(1,'inventory.manage');
-INSERT INTO "ui_role_permissions" VALUES(1,'rollouts.manage');
-INSERT INTO "ui_role_permissions" VALUES(1,'users.manage');
-INSERT INTO "ui_role_permissions" VALUES(1,'maintenance.mcp');
-INSERT INTO "ui_role_permissions" VALUES(1,'settings.manage');
 CREATE TABLE ui_roles (
 	id INTEGER NOT NULL, 
 	name VARCHAR(100) NOT NULL, 
@@ -380,7 +380,6 @@ CREATE TABLE ui_roles (
 	PRIMARY KEY (id), 
 	UNIQUE (name)
 );
-INSERT INTO "ui_roles" VALUES(1,'Administrator','2026-01-01 00:00:00.000000');
 CREATE TABLE ui_sessions (
 	id INTEGER NOT NULL, 
 	token_hash VARCHAR(64) NOT NULL, 
@@ -390,20 +389,6 @@ CREATE TABLE ui_sessions (
 	expires_at DATETIME NOT NULL, 
 	last_seen_at DATETIME NOT NULL, user_agent VARCHAR(255), reauthenticated_at DATETIME, pending_totp_secret TEXT, 
 	PRIMARY KEY (id)
-);
-CREATE TABLE "ui_users" (
-	id INTEGER NOT NULL, 
-	username VARCHAR(255) NOT NULL, 
-	password_hash TEXT NOT NULL, 
-	totp_secret TEXT NOT NULL, 
-	last_totp_step INTEGER, 
-	failed_attempts INTEGER DEFAULT 0 NOT NULL, 
-	locked_until DATETIME, 
-	failure_window_started_at DATETIME, 
-	created_at DATETIME NOT NULL, 
-	role_id INTEGER NOT NULL, display_name VARCHAR(120), email VARCHAR(254), 
-	PRIMARY KEY (id), 
-	CONSTRAINT fk_ui_users_role_id FOREIGN KEY(role_id) REFERENCES ui_roles (id)
 );
 CREATE TABLE webauthn_challenges (
 	id INTEGER NOT NULL, 
@@ -427,51 +412,66 @@ CREATE TABLE webauthn_credentials (
 	last_used_at DATETIME, 
 	PRIMARY KEY (id)
 );
-CREATE INDEX ix_heartbeats_apartment_id ON heartbeats (apartment_id);
-CREATE INDEX ix_events_apartment_id ON events (apartment_id);
-CREATE UNIQUE INDEX ux_heartbeats_apartment_id_sent_at ON heartbeats (apartment_id, sent_at);
+INSERT INTO "alembic_version" VALUES('0027');
+INSERT INTO "fleet_epoch" VALUES(1,'00000000000000000000000000000000','2026-01-01 00:00:00.000000');
+INSERT INTO "ui_role_permissions" VALUES(1,'backups.manage');
+INSERT INTO "ui_role_permissions" VALUES(1,'commands.send');
+INSERT INTO "ui_role_permissions" VALUES(1,'desired_state.edit');
+INSERT INTO "ui_role_permissions" VALUES(1,'faults.acknowledge');
+INSERT INTO "ui_role_permissions" VALUES(1,'inventory.manage');
+INSERT INTO "ui_role_permissions" VALUES(1,'maintenance.mcp');
+INSERT INTO "ui_role_permissions" VALUES(1,'pilot_mode.set');
+INSERT INTO "ui_role_permissions" VALUES(1,'rollouts.manage');
+INSERT INTO "ui_role_permissions" VALUES(1,'settings.manage');
+INSERT INTO "ui_role_permissions" VALUES(1,'tenant_change');
+INSERT INTO "ui_role_permissions" VALUES(1,'users.manage');
+INSERT INTO "ui_role_permissions" VALUES(1,'view');
+INSERT INTO "ui_roles" VALUES(1,'Administrator','2026-01-01 00:00:00.000000');
 CREATE INDEX ix_alarms_apartment_id ON alarms (apartment_id);
-CREATE UNIQUE INDEX ux_alarms_apartment_id_kind_open ON alarms (apartment_id, kind) WHERE cleared_at IS NULL;
-CREATE UNIQUE INDEX ix_ui_sessions_token_hash ON ui_sessions (token_hash);
-CREATE INDEX ix_ui_sessions_user_id ON ui_sessions (user_id);
-CREATE INDEX ix_assignments_device_id ON assignments (device_id);
-CREATE INDEX ix_assignments_apartment_id ON assignments (apartment_id);
-CREATE UNIQUE INDEX ux_assignments_apartment_id_open ON assignments (apartment_id) WHERE ended_at IS NULL;
-CREATE UNIQUE INDEX ux_assignments_device_id_open ON assignments (device_id) WHERE ended_at IS NULL;
-CREATE INDEX ix_inventory_audit_log_entity ON inventory_audit_log (entity_type, entity_id);
-CREATE UNIQUE INDEX ix_apartments_token_hash ON apartments (token_hash);
 CREATE INDEX ix_apartments_property_id ON apartments (property_id);
-CREATE INDEX ix_device_registrations_device_id ON device_registrations (device_id);
-CREATE INDEX ix_device_registrations_code_hash ON device_registrations (code_hash);
-CREATE INDEX ix_device_registrations_apartment_id ON device_registrations (apartment_id);
-CREATE UNIQUE INDEX ux_device_registrations_device_id_active ON device_registrations (device_id) WHERE invalidated_at IS NULL AND confirmed_at IS NULL;
-CREATE UNIQUE INDEX ix_device_registrations_external_id ON device_registrations (external_id);
-CREATE UNIQUE INDEX ix_commands_command_id ON commands (command_id);
-CREATE INDEX ix_commands_apartment_id ON commands (apartment_id);
-CREATE UNIQUE INDEX ix_command_log_excerpts_command_id ON command_log_excerpts (command_id);
-CREATE INDEX ix_command_log_excerpts_apartment_id ON command_log_excerpts (apartment_id);
-CREATE UNIQUE INDEX ix_backups_backup_id ON backups (backup_id);
+CREATE INDEX ix_assignments_apartment_id ON assignments (apartment_id);
+CREATE INDEX ix_assignments_device_id ON assignments (device_id);
 CREATE INDEX ix_backups_apartment_id ON backups (apartment_id);
+CREATE INDEX ix_command_log_excerpts_apartment_id ON command_log_excerpts (apartment_id);
+CREATE INDEX ix_commands_apartment_id ON commands (apartment_id);
+CREATE INDEX ix_desired_state_outcomes_apartment_id ON desired_state_outcomes (apartment_id);
+CREATE INDEX ix_desired_states_apartment_id ON desired_states (apartment_id);
+CREATE INDEX ix_device_registrations_apartment_id ON device_registrations (apartment_id);
+CREATE INDEX ix_device_registrations_code_hash ON device_registrations (code_hash);
+CREATE INDEX ix_device_registrations_device_id ON device_registrations (device_id);
+CREATE INDEX ix_diagnostic_bundles_apartment_id ON diagnostic_bundles (apartment_id);
+CREATE INDEX ix_events_apartment_id ON events (apartment_id);
+CREATE INDEX ix_external_backups_instance_id ON external_backups (instance_id);
+CREATE INDEX ix_fault_acknowledgements_apartment_id ON fault_acknowledgements (apartment_id);
+CREATE INDEX ix_heartbeats_apartment_id ON heartbeats (apartment_id);
+CREATE INDEX ix_inventory_audit_log_entity ON inventory_audit_log (entity_type, entity_id);
+CREATE INDEX ix_maintenance_audit_apartment_id ON maintenance_audit (apartment_id);
+CREATE INDEX ix_maintenance_grants_apartment_id ON maintenance_grants (apartment_id);
+CREATE INDEX ix_maintenance_mcp_tokens_user_id ON maintenance_mcp_tokens (user_id);
+CREATE INDEX ix_maintenance_requests_apartment_id ON maintenance_requests (apartment_id);
+CREATE INDEX ix_pending_restores_apartment_id ON pending_restores (apartment_id);
+CREATE INDEX ix_rollout_apartments_apartment_id ON rollout_apartments (apartment_id);
+CREATE INDEX ix_rollout_apartments_rollout_id ON rollout_apartments (rollout_id);
+CREATE INDEX ix_ui_invitations_role_id ON ui_invitations (role_id);
+CREATE INDEX ix_ui_sessions_user_id ON ui_sessions (user_id);
+CREATE INDEX ix_ui_users_role_id ON ui_users (role_id);
+CREATE INDEX ix_webauthn_challenges_binding ON webauthn_challenges (binding);
+CREATE INDEX ix_webauthn_challenges_user_id ON webauthn_challenges (user_id);
+CREATE INDEX ix_webauthn_credentials_user_id ON webauthn_credentials (user_id);
+CREATE UNIQUE INDEX ix_apartments_token_hash ON apartments (token_hash);
+CREATE UNIQUE INDEX ix_backups_backup_id ON backups (backup_id);
+CREATE UNIQUE INDEX ix_command_log_excerpts_command_id ON command_log_excerpts (command_id);
+CREATE UNIQUE INDEX ix_commands_command_id ON commands (command_id);
+CREATE UNIQUE INDEX ix_device_registrations_external_id ON device_registrations (external_id);
 CREATE UNIQUE INDEX ix_diagnostic_bundles_bundle_id ON diagnostic_bundles (bundle_id);
 CREATE UNIQUE INDEX ix_diagnostic_bundles_command_id ON diagnostic_bundles (command_id);
-CREATE INDEX ix_diagnostic_bundles_apartment_id ON diagnostic_bundles (apartment_id);
-CREATE INDEX ix_pending_restores_apartment_id ON pending_restores (apartment_id);
-CREATE INDEX ix_desired_states_apartment_id ON desired_states (apartment_id);
-CREATE INDEX ix_desired_state_outcomes_apartment_id ON desired_state_outcomes (apartment_id);
-CREATE INDEX ix_rollout_apartments_rollout_id ON rollout_apartments (rollout_id);
-CREATE INDEX ix_rollout_apartments_apartment_id ON rollout_apartments (apartment_id);
-CREATE INDEX ix_fault_acknowledgements_apartment_id ON fault_acknowledgements (apartment_id);
-CREATE UNIQUE INDEX ux_fault_ack_occurrence ON fault_acknowledgements (apartment_id, fault_kind, zone, since);
-CREATE INDEX ix_webauthn_credentials_user_id ON webauthn_credentials (user_id);
-CREATE INDEX ix_webauthn_challenges_user_id ON webauthn_challenges (user_id);
-CREATE INDEX ix_webauthn_challenges_binding ON webauthn_challenges (binding);
-CREATE INDEX ix_ui_invitations_role_id ON ui_invitations (role_id);
-CREATE UNIQUE INDEX ix_ui_users_username ON ui_users (username);
-CREATE INDEX ix_ui_users_role_id ON ui_users (role_id);
 CREATE UNIQUE INDEX ix_external_backups_backup_id ON external_backups (backup_id);
-CREATE INDEX ix_external_backups_instance_id ON external_backups (instance_id);
+CREATE UNIQUE INDEX ix_ui_sessions_token_hash ON ui_sessions (token_hash);
+CREATE UNIQUE INDEX ix_ui_users_username ON ui_users (username);
+CREATE UNIQUE INDEX ux_alarms_apartment_id_kind_open ON alarms (apartment_id, kind) WHERE cleared_at IS NULL;
+CREATE UNIQUE INDEX ux_assignments_apartment_id_open ON assignments (apartment_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX ux_assignments_device_id_open ON assignments (device_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX ux_device_registrations_device_id_active ON device_registrations (device_id) WHERE invalidated_at IS NULL AND confirmed_at IS NULL;
+CREATE UNIQUE INDEX ux_fault_ack_occurrence ON fault_acknowledgements (apartment_id, fault_kind, zone, since);
+CREATE UNIQUE INDEX ux_heartbeats_apartment_id_sent_at ON heartbeats (apartment_id, sent_at);
 CREATE UNIQUE INDEX ux_storage_wear_days_apartment_id_day ON storage_wear_days (apartment_id, day);
-CREATE INDEX ix_maintenance_grants_apartment_id ON maintenance_grants (apartment_id);
-CREATE INDEX ix_maintenance_requests_apartment_id ON maintenance_requests (apartment_id);
-CREATE INDEX ix_maintenance_mcp_tokens_user_id ON maintenance_mcp_tokens (user_id);
-CREATE INDEX ix_maintenance_audit_apartment_id ON maintenance_audit (apartment_id);

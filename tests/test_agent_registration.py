@@ -24,6 +24,7 @@ import signal
 import socket
 import stat
 import threading
+import time
 import typing
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -58,6 +59,7 @@ from agent.transport import InvalidFleetAddress, build_client
 from fleet.app import app
 from fleet.storage import Storage, create_storage, get_storage, hash_token, upgrade
 from protocol.registration import RegistrationAccepted, TokenChallenge, TokenIssued, TokenRequest
+from tests.registration_wait import wait_for_submission
 from tests.tls_support import run_tls_fleet_app
 from tools.test_tls import generate_ca_and_leaf
 
@@ -161,20 +163,14 @@ def test_full_registration_end_to_end(
         thread = threading.Thread(target=_run_register)
         thread.start()
 
-        # Confirm from the "landlord" side once the device has reported in.
-        registration = None
-        for _ in range(400):
-            registration = landlord_storage.get_active_registration_for_device(DEVICE)
-            if registration is not None and registration.public_key is not None:
-                break
-            threading.Event().wait(0.01)
-        assert registration is not None and registration.public_key is not None
-        # Give the agent thread a brief, deterministic moment to make its
-        # first (necessarily-202, "not yet confirmed") challenge poll before
-        # this test confirms it -- otherwise this race could occasionally
-        # confirm the device before the agent's first poll and skip the
-        # 202/Retry-After path entirely.
-        threading.Event().wait(0.2)
+        # Confirm from the "landlord" side once the device has reported in and made
+        # its first (necessarily 202, "not yet confirmed") challenge poll, so the
+        # 202/Retry-After path is always taken.
+        registration = wait_for_submission(landlord_storage, DEVICE)
+        deadline = time.monotonic() + 30
+        while not sleep_calls:
+            assert time.monotonic() < deadline, f"the agent never polled: {result}"
+            time.sleep(0.01)
 
         from protocol.registration import verification_code_for
 

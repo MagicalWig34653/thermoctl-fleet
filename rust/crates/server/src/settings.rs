@@ -17,8 +17,17 @@ pub const RETENTION_LOG_DAYS: &str = "FLEET_LOG_RETENTION_DAYS";
 pub const RETENTION_BUNDLE_DAYS: &str = "FLEET_DIAGNOSTIC_BUNDLE_RETENTION_DAYS";
 
 /// Environment variables by name; a test supplies its own.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Env(HashMap<String, String>);
+
+/// Names only: the values hold keys, passwords and database URLs.
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut names: Vec<_> = self.0.keys().collect();
+        names.sort();
+        f.debug_tuple("Env").field(&names).finish()
+    }
+}
 
 impl Env {
     /// The process environment. Variables that are not UTF-8 are left out.
@@ -130,8 +139,10 @@ pub struct RetentionPeriods {
     pub bundles: Duration,
 }
 
-/// Read on every run of the cleanup jobs; a value that is no number is an
-/// error, never silently the default.
+const MAX_RETENTION_DAYS: u64 = 3650;
+
+/// Read on every run of the cleanup jobs; a value that is no number or outside
+/// the allowed range is an error, never silently the default.
 pub async fn retention_periods(
     store: &Store,
     env: &Env,
@@ -147,8 +158,13 @@ pub async fn retention_periods(
         values
             .get(name)
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .map(|days| Duration::from_secs(days.saturating_mul(86_400)))
-            .ok_or_else(|| SettingsError(format!("{name} is not a number of days")))
+            .filter(|days| (1..=MAX_RETENTION_DAYS).contains(days))
+            .map(|days| Duration::from_secs(days * 86_400))
+            .ok_or_else(|| {
+                SettingsError(format!(
+                    "{name} must be between 1 and {MAX_RETENTION_DAYS} days"
+                ))
+            })
     };
     Ok(RetentionPeriods {
         heartbeats: days(RETENTION_HEARTBEAT_DAYS)?,
@@ -156,4 +172,15 @@ pub async fn retention_periods(
         logs: days(RETENTION_LOG_DAYS)?,
         bundles: days(RETENTION_BUNDLE_DAYS)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_shows_names_and_no_values() {
+        let env = Env::from_pairs([(TOTP_KEY_ENV, "do-not-print"), ("A", "nor-this")]);
+        assert_eq!(format!("{env:?}"), r#"Env(["A", "FLEET_TOTP_KEY"])"#);
+    }
 }

@@ -807,6 +807,18 @@ def current_repo_digest(
     return None
 
 
+def _is_still_settling(container: str, *, socket_path: Path) -> bool:
+    """Running without a `HEALTHCHECK`, but not up long enough to be judged."""
+
+    try:
+        state = inspect_container_full(container, socket_path=socket_path).get("State")
+    except httpx.HTTPError:
+        return False
+    if not isinstance(state, dict) or isinstance(state.get("Health"), dict):
+        return False
+    return bool(state.get("Running")) and not state.get("Restarting")
+
+
 def container_is_healthy(
     container: str, *, socket_path: Path = DEFAULT_DOCKER_SOCKET
 ) -> bool | None:
@@ -823,7 +835,11 @@ def container_is_healthy(
     now" (container not found, socket error) -- treated by the caller's
     poll loop exactly like "not yet healthy", never like a hard failure,
     since a container can legitimately be briefly uninspectable right
-    after a recreate."""
+    after a recreate.
+
+    Without a `HEALTHCHECK` a single look says little: a container that dies
+    and restarts is "running" most of the time. It counts only once it has been
+    up for `STEADY_WITHOUT_HEALTHCHECK_S` without a restart."""
 
     try:
         state = inspect_container_full(container, socket_path=socket_path)
@@ -835,7 +851,94 @@ def container_is_healthy(
     health = container_state.get("Health")
     if isinstance(health, dict):
         return health.get("Status") == "healthy"
-    return bool(container_state.get("Running"))
+    if not container_state.get("Running") or container_state.get("Restarting"):
+        return False
+    try:
+        started = datetime.fromisoformat(str(container_state.get("StartedAt")))
+    except ValueError:
+        return False
+    if started.tzinfo is None:
+        return False
+    return (datetime.now(UTC) - started).total_seconds() >= STEADY_WITHOUT_HEALTHCHECK_S
+
+
+# The container a swap replaces is renamed, not removed, until the new one has
+# reported healthy (card 903DF6BF): thermoctl must never be without a container
+# to go back to. `image/common/thermoctl/thermoctl-start.sh` uses the same suffix.
+PREVIOUS_CONTAINER_SUFFIX = "-previous"
+
+
+def _container_exists(container: str, *, socket_path: Path) -> bool:
+    """`False` only on the engine's own 404; raises `httpx.HTTPError` if it
+    cannot be asked, so that no unanswered question ever leads to a removal."""
+
+    try:
+        inspect_container_full(container, socket_path=socket_path)
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            return False
+        raise
+    return True
+
+
+def _container_missing(container: str, *, socket_path: Path) -> bool:
+    """`True` only if the engine says so, never when it cannot be asked."""
+
+    try:
+        return not _container_exists(container, socket_path=socket_path)
+    except httpx.HTTPError:
+        return False
+
+
+def _container_call(
+    method: str,
+    path: str,
+    *,
+    socket_path: Path,
+    accept: int,
+    params: dict[str, str] | None = None,
+) -> None:
+    """One container lifecycle request; raises `httpx.HTTPError` for any status
+    that is neither a success nor `accept`."""
+
+    transport = httpx.HTTPTransport(uds=str(socket_path))
+    with httpx.Client(transport=transport, base_url="http://docker", timeout=120.0) as client:
+        response = client.request(method, path, params=params)
+        if not response.is_success and response.status_code != accept:
+            response.raise_for_status()
+
+
+def _start_container(container: str, *, socket_path: Path) -> None:
+    _container_call(
+        "POST", f"/containers/{container}/start", socket_path=socket_path, accept=304
+    )
+
+
+def _remove_container(container: str, *, socket_path: Path) -> None:
+    _container_call(
+        "DELETE",
+        f"/containers/{container}",
+        socket_path=socket_path,
+        accept=404,
+        params={"force": "true"},
+    )
+
+
+def _restore_kept_container(container: str, *, socket_path: Path) -> None:
+    """Puts the kept previous container back under its own name (if a swap got
+    that far) and starts whatever then carries the name."""
+
+    kept = f"{container}{PREVIOUS_CONTAINER_SUFFIX}"
+    if _container_exists(kept, socket_path=socket_path):
+        _remove_container(container, socket_path=socket_path)
+        _container_call(
+            "POST",
+            f"/containers/{kept}/rename",
+            socket_path=socket_path,
+            accept=204,
+            params={"name": container},
+        )
+    _start_container(container, socket_path=socket_path)
 
 
 def _recreate_container_with_image(
@@ -845,10 +948,9 @@ def _recreate_container_with_image(
     socket_path: Path = DEFAULT_DOCKER_SOCKET,
     env: list[str] | None = None,
 ) -> None:
-    """Stops, removes, and re-creates `container` with `image_ref`
-    (`"{repo}@{digest}"`), keeping its existing `Config`/`HostConfig`
-    otherwise unchanged -- section 13's own "swap, start the service"
-    (step 4), against the Docker Engine API directly.
+    """Replaces `container` with one running `image_ref` (`"{repo}@{digest}"`),
+    keeping its `Config`/`HostConfig` otherwise unchanged -- section 13's own
+    "swap, start the service" (step 4), against the Docker Engine API directly.
 
     thermoctl is first created from the image's fixed compose file
     (`image/common/agent-compose.yml`, card 8ACFE50A); this function then
@@ -857,10 +959,9 @@ def _recreate_container_with_image(
     digest survives the next boot. Zigbee2MQTT and Mosquitto have no
     compose service yet.
 
-    Raises `httpx.HTTPError` on any step's failure. **Not itself a
-    rollback**: `reconcile_desired_state`/`_rollback_to_previous` call
-    this same function again with the previous digest to roll back, they
-    do not special-case failure here beyond that.
+    The old container is stopped and renamed, **not removed**: the caller
+    removes it once the new one is healthy. If any step fails, the old one is
+    put back and started before the error is raised. Raises `httpx.HTTPError`.
     """
 
     inspect = inspect_container_full(container, socket_path=socket_path)
@@ -874,35 +975,66 @@ def _recreate_container_with_image(
         config["Env"] = env
     create_body: dict[str, object] = {**config, "HostConfig": host_config}
 
+    kept = f"{container}{PREVIOUS_CONTAINER_SUFFIX}"
+    _remove_container(kept, socket_path=socket_path)
     transport = httpx.HTTPTransport(uds=str(socket_path))
-    with httpx.Client(transport=transport, base_url="http://docker", timeout=120.0) as client:
-        stop = client.post(f"/containers/{container}/stop", params={"t": "30"})
-        if stop.status_code not in (204, 304):
-            stop.raise_for_status()
-        remove = client.delete(f"/containers/{container}", params={"force": "true"})
-        if remove.status_code not in (204, 404):
-            remove.raise_for_status()
-        create = client.post("/containers/create", params={"name": container}, json=create_body)
-        create.raise_for_status()
-        start = client.post(f"/containers/{container}/start")
-        if start.status_code not in (204, 304):
-            start.raise_for_status()
+    try:
+        with httpx.Client(transport=transport, base_url="http://docker", timeout=120.0) as client:
+            stop = client.post(f"/containers/{container}/stop", params={"t": "30"})
+            if stop.status_code not in (204, 304):
+                stop.raise_for_status()
+            rename = client.post(f"/containers/{container}/rename", params={"name": kept})
+            rename.raise_for_status()
+            create = client.post("/containers/create", params={"name": container}, json=create_body)
+            create.raise_for_status()
+            start = client.post(f"/containers/{container}/start")
+            if start.status_code not in (204, 304):
+                start.raise_for_status()
+    except httpx.HTTPError:
+        try:
+            _restore_kept_container(container, socket_path=socket_path)
+        except httpx.HTTPError:
+            logger.warning("Restoring the previous %s container failed.", container)
+        raise
 
 
 def _rollback_to_previous(
     container: str, repo: str, previous_digest: str, *, socket_path: Path = DEFAULT_DOCKER_SOCKET
 ) -> bool:
-    """Best-effort rollback to `previous_digest`, via
-    `_recreate_container_with_image` again -- swallows `httpx.HTTPError`
-    and reports `False` rather than raising, since every caller already
-    has a failure to report regardless of whether this second recreate
-    itself also succeeds."""
+    """Gets `container` running `previous_digest` again: from the kept previous
+    container if there is one, else by starting the current one if it already is
+    that digest, else by creating it anew. Swallows `httpx.HTTPError` and
+    reports `False`, since every caller already has a failure to report -- also
+    when there is a kept container whose digest cannot be read right now."""
+
+    kept = f"{container}{PREVIOUS_CONTAINER_SUFFIX}"
+    try:
+        kept_digest = None
+        if _container_exists(kept, socket_path=socket_path):
+            kept_digest = current_repo_digest(kept, repo, socket_path=socket_path)
+            if kept_digest is None:
+                return False
+        if kept_digest == previous_digest:
+            _restore_kept_container(container, socket_path=socket_path)
+        elif current_repo_digest(container, repo, socket_path=socket_path) == previous_digest:
+            _start_container(container, socket_path=socket_path)
+        else:
+            _recreate_container_with_image(
+                container, f"{repo}@{previous_digest}", socket_path=socket_path
+            )
+            _remove_container(kept, socket_path=socket_path)
+    except httpx.HTTPError:
+        return False
+    return True
+
+
+def _discard_previous_container(container: str, *, socket_path: Path) -> bool:
+    """Removes the kept previous container once the new one is healthy."""
 
     try:
-        _recreate_container_with_image(
-            container, f"{repo}@{previous_digest}", socket_path=socket_path
-        )
-    except httpx.HTTPError:
+        _remove_container(f"{container}{PREVIOUS_CONTAINER_SUFFIX}", socket_path=socket_path)
+    except httpx.HTTPError as error:
+        logger.warning("Removing the previous %s container failed (%s).", container, error)
         return False
     return True
 
@@ -991,6 +1123,7 @@ class BackupConfig:
     zigbee2mqtt_dir: Path
     client: httpx.Client
     recipients_file: Path = DEFAULT_RECIPIENTS_FILE
+    watchdog_state_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -2465,7 +2598,13 @@ class _DesiredStateReconciler:
             # or as a plain, never-converged retry -- purely from local
             # state (the persisted record plus the already-loaded held
             # state), no Docker call needed for the check itself.
-            blocked = _load_failed_rollback(self.failed_rollback_path)
+            # An unfinished swap (or rollback) is settled first, whatever the
+            # record says: otherwise a failed rollback would never be retried.
+            blocked = (
+                None
+                if self.pending_swap_path.exists()
+                else _load_failed_rollback(self.failed_rollback_path)
+            )
             if blocked is not None and blocked.revision == revision:
                 service_state = getattr(held.desired_state.services, blocked.service, None)
                 if service_state is not None and service_state.digest == blocked.digest:
@@ -3104,6 +3243,9 @@ PENDING_SWAP_SERVICES: tuple[str, ...] = ("thermoctl", "zigbee2mqtt", "mosquitto
 RECONCILE_HEALTH_DEADLINE_S = 900.0
 RECONCILE_HEALTH_POLL_INTERVAL_S = 5.0
 
+# A container whose image defines no HEALTHCHECK must have been up this long.
+STEADY_WITHOUT_HEALTHCHECK_S = 60.0
+
 # Section 13 step 1: "is there free space (> 20%)?"
 RECONCILE_MIN_FREE_DISK_PERCENT = 20.0
 
@@ -3443,6 +3585,7 @@ def _reconcile_gateway_config(
     socket_path: Path,
     hosts_release_path: Path,
     local_log_path: Path,
+    pending_swap_path: Path,
     health_deadline_s: float,
     poll_interval_s: float,
     sleep: Callable[[float], None],
@@ -3457,10 +3600,10 @@ def _reconcile_gateway_config(
     The effect starts with the container restart, not before. A failure that
     needed a rollback is reported as `rolled_back_unhealthy`, which makes
     `_DesiredStateReconciler` leave this revision alone instead of restarting the
-    heating controller on every tick. Not persisted across an agent restart in
-    the middle of the health wait (the container already has the new
-    environment then, and the next pass finds nothing to do); documented in
-    docs/STATUS.md.
+    heating controller on every tick. Recorded as a
+    `PendingSwap` with the same digest twice before the container is touched,
+    so an agent restart or power cut in the middle is picked up by
+    `_await_or_rollback_pending_swap`.
     """
 
     service = "thermoctl"
@@ -3485,8 +3628,27 @@ def _reconcile_gateway_config(
         _append_local_log(local_log_path, f"reconcile_desired_state rejected: {reason}")
         return ReconcileOutcome(successful=False, reason=reason, service=service)
 
-    image_ref = f"{agent_sources.ALLOWED_SOURCES[service]}@{desired.services.thermoctl.digest}"
+    repo = agent_sources.ALLOWED_SOURCES[service]
+    digest = desired.services.thermoctl.digest
+    image_ref = f"{repo}@{digest}"
     started = now().timestamp()
+    _save_pending_swap(
+        pending_swap_path,
+        PendingSwap(service=service, previous_digest=digest, new_digest=digest, since=started),
+    )
+
+    def roll_back(reason: str, *, unhealthy: bool) -> ReconcileOutcome:
+        if _rollback_to_previous(container, repo, digest, socket_path=socket_path):
+            _save_pending_swap(pending_swap_path, None)
+            if not unhealthy:
+                reason += " Rolled back to the previous environment."
+        else:
+            reason += " Rollback itself also failed -- manual intervention required."
+        _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
+        return ReconcileOutcome(
+            successful=False, reason=reason, service=service, rolled_back_unhealthy=True
+        )
+
     try:
         _recreate_container_with_image(
             container,
@@ -3496,10 +3658,7 @@ def _reconcile_gateway_config(
         )
     except httpx.HTTPError as error:
         reason = f"{service}: applying the external Zigbee2MQTT configuration failed ({error})."
-        return _roll_back_gateway_config(
-            container, image_ref, env, reason, service,
-            socket_path=socket_path, local_log_path=local_log_path, unhealthy=False,
-        )
+        return roll_back(reason, unhealthy=False)
 
     _append_local_log(
         local_log_path,
@@ -3508,6 +3667,8 @@ def _reconcile_gateway_config(
     )
     while True:
         if container_is_healthy(container, socket_path=socket_path):
+            if _discard_previous_container(container, socket_path=socket_path):
+                _save_pending_swap(pending_swap_path, None)
             _append_local_log(
                 local_log_path, f"{service}: gateway configuration confirmed healthy."
             )
@@ -3522,36 +3683,7 @@ def _reconcile_gateway_config(
         f"{service}: did not report healthy within {health_deadline_s:.0f}s after the "
         "external Zigbee2MQTT configuration -- rolling back to the previous environment."
     )
-    return _roll_back_gateway_config(
-        container, image_ref, env, reason, service,
-        socket_path=socket_path, local_log_path=local_log_path, unhealthy=True,
-    )
-
-
-def _roll_back_gateway_config(
-    container: str,
-    image_ref: str,
-    previous_env: list[str],
-    reason: str,
-    service: str,
-    *,
-    socket_path: Path,
-    local_log_path: Path,
-    unhealthy: bool,
-) -> ReconcileOutcome:
-    try:
-        _recreate_container_with_image(
-            container, image_ref, socket_path=socket_path, env=previous_env
-        )
-    except httpx.HTTPError:
-        reason += " Rollback itself also failed -- manual intervention required."
-    else:
-        if not unhealthy:
-            reason += " Rolled back to the previous environment."
-    _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
-    return ReconcileOutcome(
-        successful=False, reason=reason, service=service, rolled_back_unhealthy=True
-    )
+    return roll_back(reason, unhealthy=True)
 
 
 def _select_service_to_update(
@@ -3592,6 +3724,11 @@ def _await_or_rollback_pending_swap(
     agent-restart mid-wait resume correctly instead of granting a freshly
     restarted agent a brand new 15 minutes.
 
+    The record is written **before** the swap starts (card 903DF6BF), so it
+    may also describe one that was cut off in the middle (power loss): no
+    container under the name, or still the previous digest. Then the previous
+    version is brought back at once.
+
     **The container name and the source repository are resolved here,
     from `SERVICE_CONTAINER_NAMES`/`agent.sources.ALLOWED_SOURCES`, never
     read from `swap` itself** -- `PendingSwap` carries no such fields (see
@@ -3599,31 +3736,57 @@ def _await_or_rollback_pending_swap(
     `PENDING_SWAP_SERVICES` by `_load_pending_swap` before this function
     is ever called with it.
 
-    On success: clears the pending-swap record, reports success. On
+    On success: removes the kept previous container, clears the record. On
     timeout: **rolls back to `swap.previous_digest` on its own** (section
-    13 step 5, "no one has to intervene at night"), then clears the
-    pending-swap record regardless of whether the rollback itself
-    succeeded -- a failed rollback must not leave the agent stuck retrying
-    an ever-stale swap forever; it is reported as failed either way, and
-    the next `reconcile_desired_state` call's own digest comparison starts
-    fresh rather than trusting this stale record any further.
+    13 step 5, "no one has to intervene at night"). The record stays until
+    the rollback (or the removal) has succeeded, so the next call tries again.
     """
 
     container = SERVICE_CONTAINER_NAMES[swap.service]
     repo = agent_sources.ALLOWED_SOURCES[swap.service]
 
+    interrupted = _container_missing(container, socket_path=socket_path) or (
+        swap.previous_digest != swap.new_digest
+        and _container_missing(
+            f"{container}{PREVIOUS_CONTAINER_SUFFIX}", socket_path=socket_path
+        )
+        and current_repo_digest(container, repo, socket_path=socket_path) == swap.previous_digest
+    )
+    if interrupted:
+        reason = f"{swap.service}: the swap to {swap.new_digest} was interrupted."
+        if _rollback_to_previous(container, repo, swap.previous_digest, socket_path=socket_path):
+            _save_pending_swap(pending_swap_path, None)
+            reason += f" {swap.previous_digest} is running again."
+        else:
+            reason += " Rollback itself also failed -- manual intervention required."
+        _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
+        return ReconcileOutcome(successful=False, reason=reason, service=swap.service)
+
+    # A cut between creating and starting leaves the new container stopped.
+    try:
+        _start_container(container, socket_path=socket_path)
+    except httpx.HTTPError as error:
+        logger.warning("Starting %s failed (%s); judged by its health.", container, error)
+
     deadline = swap.since + health_deadline_s
+    # A resumed swap may be past its deadline while its container has only just
+    # started (reboot): it gets one steady period from now, once.
+    settle_until = now().timestamp() + STEADY_WITHOUT_HEALTHCHECK_S + poll_interval_s
     while True:
         healthy = container_is_healthy(container, socket_path=socket_path)
         if healthy:
-            _save_pending_swap(pending_swap_path, None)
+            if _discard_previous_container(container, socket_path=socket_path):
+                _save_pending_swap(pending_swap_path, None)
             _append_local_log(
                 local_log_path, f"{swap.service}: {swap.new_digest} confirmed healthy."
             )
             return ReconcileOutcome(
                 successful=True, reason="swap confirmed healthy.", service=swap.service
             )
-        if now().timestamp() >= deadline:
+        if now().timestamp() >= deadline and (
+            now().timestamp() >= settle_until
+            or not _is_still_settling(container, socket_path=socket_path)
+        ):
             break
         sleep(poll_interval_s)
 
@@ -3631,13 +3794,11 @@ def _await_or_rollback_pending_swap(
         f"{swap.service}: {swap.new_digest} did not report healthy within "
         f"{health_deadline_s:.0f}s -- rolling back to {swap.previous_digest}."
     )
-    rollback_ok = _rollback_to_previous(
-        container, repo, swap.previous_digest, socket_path=socket_path
-    )
-    if not rollback_ok:
+    if _rollback_to_previous(container, repo, swap.previous_digest, socket_path=socket_path):
+        _save_pending_swap(pending_swap_path, None)
+    else:
         reason += " Rollback itself also failed -- manual intervention required."
     _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
-    _save_pending_swap(pending_swap_path, None)
     return ReconcileOutcome(
         successful=False, reason=reason, service=swap.service, rolled_back_unhealthy=True
     )
@@ -3751,6 +3912,7 @@ def reconcile_desired_state(
                 socket_path=socket_path,
                 hosts_release_path=z2m_hosts_release_path,
                 local_log_path=local_log_path,
+                pending_swap_path=pending_swap_path,
                 health_deadline_s=health_deadline_s,
                 poll_interval_s=poll_interval_s,
                 sleep=sleep,
@@ -3923,18 +4085,7 @@ def reconcile_desired_state(
         _append_local_log(local_log_path, f"reconcile_desired_state rejected: {reason}")
         return ReconcileOutcome(successful=False, reason=reason, service=service)
 
-    image_ref = f"{repo}@{digest}"
-    try:
-        _recreate_container_with_image(container, image_ref, socket_path=socket_path)
-    except httpx.HTTPError as error:
-        reason = f"{service}: swapping the container failed ({error})."
-        if _rollback_to_previous(container, repo, previous_digest, socket_path=socket_path):
-            reason += f" Rolled back to {previous_digest}."
-        else:
-            reason += " Rollback itself also failed -- manual intervention required."
-        _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
-        return ReconcileOutcome(successful=False, reason=reason, service=service)
-
+    # On disk before anything is touched: a power cut mid-swap must be noticed.
     swap = PendingSwap(
         service=service,
         previous_digest=previous_digest,
@@ -3942,6 +4093,19 @@ def reconcile_desired_state(
         since=current_time.timestamp(),
     )
     _save_pending_swap(pending_swap_path, swap)
+    image_ref = f"{repo}@{digest}"
+    try:
+        _recreate_container_with_image(container, image_ref, socket_path=socket_path)
+    except httpx.HTTPError as error:
+        reason = f"{service}: swapping the container failed ({error})."
+        if _rollback_to_previous(container, repo, previous_digest, socket_path=socket_path):
+            _save_pending_swap(pending_swap_path, None)
+            reason += f" Rolled back to {previous_digest}."
+        else:
+            reason += " Rollback itself also failed -- manual intervention required."
+        _append_local_log(local_log_path, f"reconcile_desired_state: {reason}")
+        return ReconcileOutcome(successful=False, reason=reason, service=service)
+
     _append_local_log(
         local_log_path,
         f"{service}: swapped to {digest}, waiting up to {health_deadline_s:.0f}s for health.",
@@ -4537,6 +4701,7 @@ def create_and_upload_backup(
         thermoctl_db_path=config.thermoctl_db_path,
         zigbee2mqtt_dir=config.zigbee2mqtt_dir,
         recipients_file=config.recipients_file,
+        watchdog_state_path=config.watchdog_state_path,
     )
     try:
         return upload_backup(client, artifact)
@@ -4780,10 +4945,12 @@ def create_diagnostic_bundle(
         services_manifest: dict[str, dict[str, object]] = {}
         with tarfile.open(tar_path, mode="w") as tar:
             for container in containers:
+                # The file names carry the service, Docker knows the container name.
+                container_name = SERVICE_CONTAINER_NAMES.get(container, container)
                 log_path = bundle_dir / f"{container}.log"
                 try:
                     lines, truncated = log_window_reader(
-                        container,
+                        container_name,
                         since,
                         DIAGNOSTIC_BUNDLE_MAX_LINES_PER_SERVICE,
                         DIAGNOSTIC_BUNDLE_MAX_BYTES_PER_SERVICE,
@@ -4804,7 +4971,7 @@ def create_diagnostic_bundle(
                         "truncated": truncated,
                     }
                 try:
-                    services_manifest[container]["state"] = state_reader(container)
+                    services_manifest[container]["state"] = state_reader(container_name)
                 except Exception as error:  # noqa: BLE001 -- same "note, do not abort" reasoning
                     services_manifest[container]["state_error"] = str(error)
                 tar.add(log_path, arcname=f"services/{container}.log")

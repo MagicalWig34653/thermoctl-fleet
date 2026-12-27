@@ -6,7 +6,7 @@
 {% block crumb %}Einrichtung{% endblock %}
 
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow">Neue Installation</div><h1>Basisstation vorbereitet.</h1><p class="subtitle">Registrierungscode sicher auf das Gerät übertragen.</p></div></div>
+<div class="page-heading"><div><div class="eyebrow">Neue Installation</div><h1>Basisstation vorbereitet.</h1><p class="subtitle">Jetzt Adresse und Code auf die Basisstation übertragen.</p></div></div>
 {# Result page for "Vorbereiten" (P4.2, section 20.2 step 2, 15.3 step 1)
    – shows the one-time registration code exactly once (never logged,
    never stored in plain text – only its hash, see
@@ -14,34 +14,32 @@
 <h2 class="subpage-title">Gerät {{ device_id }} vorbereitet</h2>
 
 <section class="panel" aria-labelledby="code-heading">
-    <h2 id="code-heading">Registrierungscode</h2>
-    <p class="subtitle">Wird nur jetzt angezeigt und nirgends im Klartext gespeichert. Gilt 24 Stunden oder bis zur ersten Verwendung.</p>
-    <pre class="inventory-code">{{ registration_code }}</pre>
-    <p class="meta">Gültig bis: {{ expires_at }}</p>
-    <button type="button" class="button small copy-button" data-copy="{{ registration_code }}" aria-label="Registrierungscode kopieren">Kopieren</button>
-</section>
-
-<section class="panel" aria-labelledby="file-heading">
-    <h2 id="file-heading">Registrierungsdatei für die Basisstation</h2>
-    {% if registration_file_json %}
-    <pre class="inventory-code">{{ registration_file_json }}</pre>
-    <button type="button" class="button small copy-button" data-copy="{{ registration_file_json }}" aria-label="Inhalt der Datei kopieren">Kopieren</button>
+    <h2 id="code-heading">Adresse und Code für die Basisstation</h2>
+    <p class="subtitle">Der Code wird nur jetzt angezeigt und nirgends im Klartext gespeichert. Er gilt 24 Stunden oder bis zur ersten Verwendung.</p>
+    <h3 id="address-heading">Adresse von Fleet</h3>
+    {% if fleet_address %}
+    <pre class="inventory-code" aria-labelledby="address-heading">{{ fleet_address }}</pre>
+    <button type="button" class="button small copy-button" data-copy="{{ fleet_address }}" aria-label="Adresse von Fleet kopieren">Kopieren</button>
     {% else %}
     <div class="notice error" role="alert">{{ icons.icon("alert") }}<div>
         <b>Die öffentliche Adresse dieses Servers fehlt.</b>
-        <p>Deshalb kann die Datei hier nicht fertig angezeigt werden.
+        <p>Ohne sie findet die Basisstation Fleet nicht.
         {% if "settings.manage" in ui_session.permissions %}Tragen Sie sie unter
         <a class="inline-link" href="/ui/settings#settings-1">Einstellungen → Adresse und Proxy</a> ein{% else %}Bitten Sie eine Person mit Zugriff auf die Einstellungen, sie unter
         Einstellungen → Adresse und Proxy einzutragen{% endif %} und
         <a class="inline-link" href="/ui/inventory/devices/{{ device_id | urlpath }}/prepare">erzeugen Sie danach einen neuen Code</a>.</p>
     </div></div>
     {% endif %}
+    <h3 id="registration-code-heading">Registrierungscode</h3>
+    <pre class="inventory-code" aria-labelledby="registration-code-heading">{{ registration_code }}</pre>
+    <p class="meta">Gültig bis: {{ expires_at }}</p>
+    <button type="button" class="button small copy-button" data-copy="{{ registration_code }}" aria-label="Registrierungscode kopieren">Kopieren</button>
 </section>
 
 <section class="panel" aria-labelledby="next-heading">
     <h2 id="next-heading">So geht es weiter</h2>
     <ol class="steps">
-        <li class="step"><div><h3>Datei auf die Basisstation bringen</h3><p>Am einfachsten beim Beschreiben der Speicherkarte: Das Flash-Werkzeug auf Ihrem Arbeitsrechner fragt Adresse und Registrierungscode ab. Wie das geht und wie die Datei auf eine schon laufende Basisstation kommt, steht in der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#registrierungsdatei-auf-die-basisstation-bringen" rel="noopener">Anleitung „Registrierungsdatei auf die Basisstation bringen“</a>.</p></div></li>
+        <li class="step"><div><h3>Speicher der Basisstation beschreiben</h3><p>Das Flash-Werkzeug auf Ihrem Arbeitsrechner fragt diese Adresse und den Code ab. Wie das geht, auch bei einer schon laufenden Basisstation, steht in der <a class="inline-link" href="https://github.com/MagicalWig34653/thermoctl-fleet/blob/main/docs/EINRICHTUNG.md#registrierungsdatei-auf-die-basisstation-bringen" rel="noopener">Anleitung zum Einrichten der Basisstation</a>.</p></div></li>
         <li class="step"><div><h3>Basisstation einschalten</h3><p>Mit Strom und Netzwerkkabel (oder dem im Flash-Werkzeug eingetragenen WLAN) verbinden. Sie meldet sich bei Fleet und erzeugt dabei einen Bestätigungscode.</p></div></li>
         <li class="step"><div><h3>Registrierung bestätigen</h3><p>Hier in Fleet den Bestätigungscode vom Gerät eintragen und die Wohnung wählen. Den Code lesen Sie an der Basisstation ab: per USB-C-Kabel am Computer (oder mit Bildschirm und Tastatur), im Konsolenmenü „View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4) wählen. Die LEDs zeigen ihn nicht.</p><a class="button primary" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
     </ol>
