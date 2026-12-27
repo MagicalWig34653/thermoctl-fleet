@@ -398,6 +398,16 @@ def test_a_browser_reads_why_a_form_was_refused(
     refused(scenario, 400, message)
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_a_browser_is_told_that_a_role_is_gone(refused, method: str) -> None:
+    def scenario(side: Side, name: str) -> httpx.Response:
+        browser = side.browser(side.account(name, side.admin_role))
+        form = {"csrf_token": browser.csrf(), "name": "gone"} if method == "POST" else None
+        return browser.request(method, "/ui/users/roles/999999/edit", form, headers=_HTML)
+
+    refused(scenario, 404, "Seite nicht gefunden")
+
+
 @pytest.mark.parametrize("change", ["role_deleted", "invitation_revoked", "account_deleted"])
 def test_a_change_names_its_confirmation(sides, change: str) -> None:
     locations = []
