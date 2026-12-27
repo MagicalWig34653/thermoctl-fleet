@@ -85,8 +85,13 @@ impl Micros {
 
     /// `%d.%m.%Y, %H:%M` in Berlin, as mail texts show it.
     pub fn berlin_text(self) -> Option<String> {
+        self.local_text("Europe/Berlin")
+    }
+
+    /// The same in the time zone `name`; `None` for a name nobody knows.
+    pub fn local_text(self, name: &str) -> Option<String> {
         let instant = Timestamp::from_microsecond(self.0).ok()?;
-        let zone = TimeZone::get("Europe/Berlin").ok()?;
+        let zone = TimeZone::get(name).ok()?;
         let t = zone.to_datetime(instant);
         Some(format!(
             "{:02}.{:02}.{:04}, {:02}:{:02} Uhr",

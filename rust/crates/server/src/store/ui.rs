@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use super::maintenance::end_access_in;
 use super::{Audit, Result, Store, audit};
 use crate::auth::permission::{Permission, Permissions};
 use crate::db::{Arg, Backend, Row, Tx, args};
@@ -829,6 +830,15 @@ impl Store {
             )
             .await?;
             set_role_permissions(&mut tx, role_id, permissions).await?;
+            if !permissions.has(Permission::MaintenanceMcp) {
+                let now = Micros::now();
+                let members = tx
+                    .fetch_all("SELECT id FROM ui_users WHERE role_id = ?", &args![role_id])
+                    .await?;
+                for member in &members {
+                    end_access_in(&mut tx, member.int(0)?, now).await?;
+                }
+            }
             if before > 0 && usable_managers(&mut tx).await? == 0 {
                 return Ok(AdminOutcome::LastManager);
             }
@@ -890,6 +900,17 @@ impl Store {
                     &args![role_id, user_id],
                 )
                 .await?;
+                let maintains = tx
+                    .fetch_optional(
+                        "SELECT role_id FROM ui_role_permissions \
+                         WHERE role_id = ? AND permission = ?",
+                        &args![role_id, Permission::MaintenanceMcp.name()],
+                    )
+                    .await?
+                    .is_some();
+                if !maintains {
+                    end_access_in(&mut tx, user_id, Micros::now()).await?;
+                }
                 if before > 0 && usable_managers(&mut tx).await? == 0 {
                     return Ok(AdminOutcome::LastManager);
                 }
@@ -937,7 +958,7 @@ impl Store {
         Ok(())
     }
 
-    /// Removes the account with its sessions and passkeys.
+    /// Removes the account with its sessions, passkeys and maintenance access.
     pub async fn remove_user(&self, user_id: i64) -> Result<AdminOutcome> {
         busy(
             async {
@@ -949,6 +970,7 @@ impl Store {
                 tx.execute("DELETE FROM ui_sessions WHERE user_id = ?", &args![user_id])
                     .await?;
                 drop_passkeys(&mut tx, user_id).await?;
+                end_access_in(&mut tx, user_id, Micros::now()).await?;
                 tx.execute("DELETE FROM ui_users WHERE id = ?", &args![user_id])
                     .await?;
                 if before > 0 && usable_managers(&mut tx).await? == 0 {
@@ -1095,6 +1117,7 @@ impl Store {
         .await?;
         // The number may have belonged to a removed account.
         drop_passkeys(&mut tx, id).await?;
+        end_access_in(&mut tx, id, now).await?;
         tx.commit().await?;
         Ok(Some(id))
     }

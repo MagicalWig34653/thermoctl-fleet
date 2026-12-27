@@ -1,6 +1,7 @@
 //! What is reachable without a session: the login and the invitation link.
 
 use hmac::{Hmac, Mac};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use sha2::Sha256;
 
 use super::*;
@@ -18,6 +19,31 @@ const INVITE_CSRF_LIFETIME: u64 = 900;
 const INVITE_PATH: &str = "/ui/invite";
 const CHALLENGE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(120);
 const TRUSTED_PROXIES: &str = "FLEET_UI_TRUSTED_PROXIES";
+/// What Starlette leaves as it is in the address of a redirect.
+const LOCATION: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'-')
+    .remove(b'~')
+    .remove(b':')
+    .remove(b'/')
+    .remove(b'%')
+    .remove(b'#')
+    .remove(b'?')
+    .remove(b'=')
+    .remove(b'@')
+    .remove(b'[')
+    .remove(b']')
+    .remove(b'!')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')')
+    .remove(b'*')
+    .remove(b'+')
+    .remove(b',')
+    .remove(b';');
 
 pub(super) async fn handle(handler: Handler, context: &Context) -> Result<Response, ApiError> {
     match handler {
@@ -179,7 +205,7 @@ async fn verified(
     })
 }
 
-async fn count_failure(context: &Context, user: &User) -> Result<(), ApiError> {
+pub(super) async fn count_failure(context: &Context, user: &User) -> Result<(), ApiError> {
     let ui = &context.state.config.ui;
     let now = context.now();
     let locked_now = context
@@ -228,10 +254,6 @@ fn announce_lock(state: AppState, username: String, now: Micros) {
             tracing::error!("Announcing a UI account lock did not finish.");
         }
     });
-}
-
-fn is_locked(user: &User, now: Micros) -> bool {
-    user.locked_until.is_some_and(|until| now < until)
 }
 
 /// Stores the new signature counter and resets the failures; a lost race for
@@ -296,7 +318,11 @@ async fn start_session(context: &Context, user: &User) -> Result<Response, ApiEr
     if !created {
         return failure();
     }
-    let mut response = see_other("/ui/");
+    let target = cookie(&context.headers, RETURN_TO_COOKIE)
+        .filter(|path| path.starts_with(RETURN_TO_PREFIX))
+        .unwrap_or("/ui/");
+    let mut response = see_other(&utf8_percent_encode(target, LOCATION).to_string());
+    delete_cookie(&mut response, RETURN_TO_COOKIE, RETURN_TO_PATH);
     set_cookie(
         &mut response,
         SESSION_COOKIE,

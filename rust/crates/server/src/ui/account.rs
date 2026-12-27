@@ -74,24 +74,95 @@ fn open_secret(context: &Context, visitor: &Visitor, sealed: &str) -> Option<Str
     )
 }
 
-/// Takes the typed code for good. `secret` is the opened one.
-async fn use_code(
+/// Why a signed-in account's authenticator code does not count.
+enum CodeProblem {
+    Locked,
+    Throttled,
+    Unreadable,
+    Wrong,
+}
+
+/// The one check of a signed-in account's authenticator code; `None` means
+/// confirmed and consumed. `reserve`: take an attempt of the account's budget
+/// for it; `false` where the caller already holds one.
+async fn check_account_code(
     context: &Context,
     visitor: &Visitor,
-    secret: &str,
     code: &str,
-) -> Result<bool, ApiError> {
+    reserve_one: bool,
+) -> Result<Option<CodeProblem>, ApiError> {
     let now = context.now();
-    let Some(step) = totp::verify(secret, code, unix_seconds(now), visitor.user.last_totp_step)
-    else {
-        return Ok(false);
+    // First: a successful code would lift a temporary lock.
+    if is_locked(&visitor.user, now) {
+        return Ok(Some(CodeProblem::Locked));
+    }
+    // Reserved before the code is checked, so that attempts sent at once are counted too.
+    let key = confirmation_key(visitor);
+    if reserve_one && !reserve(context, &key, context.state.config.ui.address).await? {
+        return Ok(Some(CodeProblem::Throttled));
+    }
+    let Some(secret) = open_secret(context, visitor, &visitor.user.totp_secret) else {
+        tracing::error!(
+            user_id = visitor.user.id,
+            "Could not decrypt a TOTP secret."
+        );
+        return Ok(Some(CodeProblem::Unreadable));
     };
-    let same = |stored: &str| open_secret(context, visitor, stored).as_deref() == Some(secret);
-    Ok(context
-        .state
-        .store
-        .record_totp_success(visitor.user.id, step, &visitor.user.totp_secret, same)
-        .await?)
+    let step = totp::verify(
+        &secret,
+        names::strip(code),
+        unix_seconds(now),
+        visitor.user.last_totp_step,
+    );
+    let taken = match step {
+        Some(step) => {
+            let same = |stored: &str| {
+                open_secret(context, visitor, stored).as_deref() == Some(secret.as_str())
+            };
+            context
+                .state
+                .store
+                .record_totp_success(visitor.user.id, step, &visitor.user.totp_secret, same)
+                .await?
+        }
+        None => false,
+    };
+    if !taken {
+        // The account's lock as at the login: a stolen session cannot try
+        // codes without limit.
+        login::count_failure(context, &visitor.user).await?;
+        return Ok(Some(CodeProblem::Wrong));
+    }
+    if reserve_one {
+        context.state.store.release_login_attempt(&key).await?;
+    }
+    Ok(None)
+}
+
+/// What a locked account is told: until when. A lock by hand ends the session
+/// before any form is read, so only a temporary one is ever named.
+async fn lock_notice(context: &Context, user: &User) -> Result<String, ApiError> {
+    const ZONE: &str = "FLEET_DISPLAY_TIMEZONE";
+    let values = read_settings(
+        &context.state.store,
+        &context.state.env,
+        &[(ZONE, "Europe/Berlin", false)],
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    // Rounded up to the minute: at the named time the lock is over.
+    let end = user
+        .locked_until
+        .map(|until| until.plus(Duration::from_secs(59)))
+        .ok_or_else(|| ApiError::internal("no lock to name"))?;
+    let text = values
+        .get(ZONE)
+        .and_then(|zone| end.local_text(zone))
+        .or_else(|| end.berlin_text())
+        .ok_or_else(|| ApiError::internal("time out of range"))?;
+    Ok(format!(
+        "Das Konto ist vorübergehend gesperrt. Versuchen Sie es nach {text} erneut."
+    ))
 }
 
 async fn logout(context: &Context, visitor: &Visitor) -> Result<Response, ApiError> {
@@ -116,27 +187,21 @@ async fn register_begin(context: &Context, visitor: &Visitor) -> Result<Response
     let party = configured(context).await?;
     let now = context.now();
     if !recently_confirmed(visitor, now) {
-        // The same budget as every other confirmation of this account.
-        let key = confirmation_key(visitor);
-        if !reserve(context, &key, context.state.config.ui.address).await? {
-            return Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "Too many attempts.",
-            ));
-        }
-        let proven = match open_secret(context, visitor, &visitor.user.totp_secret) {
-            Some(secret) => {
-                use_code(context, visitor, &secret, context.form.text("totp_code")).await?
+        match check_account_code(context, visitor, context.form.text("totp_code"), true).await? {
+            None => {}
+            Some(CodeProblem::Throttled) => {
+                return Err(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "Too many attempts.",
+                ));
             }
-            None => false,
-        };
-        if !proven {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "Re-authentication failed.",
-            ));
+            Some(_) => {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "Re-authentication failed.",
+                ));
+            }
         }
-        context.state.store.release_login_attempt(&key).await?;
     }
     let challenge = crypto::random_bytes::<64>().map_err(ApiError::internal)?;
     let id = context
@@ -352,7 +417,7 @@ async fn check_identity(
     factor: &Factor<'_>,
     require_password: bool,
 ) -> Result<Option<Response>, ApiError> {
-    let refuse = |status, sentence| Ok(Some(page(status, sentence)));
+    let refuse = |status, sentence: &str| Ok(Some(page(status, sentence)));
     let key = confirmation_key(visitor);
     if !reserve(context, &key, context.state.config.ui.address).await? {
         return refuse(
@@ -373,17 +438,28 @@ async fn check_identity(
         );
     }
     if factor.assertion.is_empty() {
-        let Some(secret) = open_secret(context, visitor, &visitor.user.totp_secret) else {
-            return refuse(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Die Authenticator-App konnte nicht geprüft werden.",
-            );
-        };
-        if !use_code(context, visitor, &secret, factor.code).await? {
-            return refuse(
-                StatusCode::BAD_REQUEST,
-                "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein.",
-            );
+        match check_account_code(context, visitor, factor.code, false).await? {
+            None => {}
+            Some(CodeProblem::Locked) => {
+                let notice = lock_notice(context, &visitor.user).await?;
+                return refuse(
+                    StatusCode::FORBIDDEN,
+                    &format!("{notice} Ihre Identität wurde nicht bestätigt."),
+                );
+            }
+            Some(CodeProblem::Unreadable) => {
+                return refuse(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Die Authenticator-App konnte nicht geprüft werden.",
+                );
+            }
+            // No attempt is taken here, so it is never throttled.
+            Some(CodeProblem::Wrong | CodeProblem::Throttled) => {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein.",
+                );
+            }
         }
     } else if !passkey_confirms(context, visitor, factor).await? {
         return refuse(StatusCode::BAD_REQUEST, PASSKEY_FAILED);

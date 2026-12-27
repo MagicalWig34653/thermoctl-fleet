@@ -13,7 +13,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use percent_encoding::percent_decode_str;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use tokio::sync::Semaphore;
 
 use crate::api::{self, ApiError, AppState, json_response, peer, read_limited};
@@ -26,6 +26,19 @@ use crate::time::Micros;
 
 pub const SESSION_COOKIE: &str = "fleet_ui_session";
 pub const PRE_CSRF_COOKIE: &str = "fleet_ui_pre_csrf";
+/// Where the login leads back to: apartment pages only, so it can never leave
+/// this service.
+const RETURN_TO_COOKIE: &str = "fleet_ui_return_to";
+const RETURN_TO_PATH: &str = "/ui/login";
+const RETURN_TO_PREFIX: &str = "/ui/apartments/";
+const RETURN_TO_MAX_AGE: u64 = 600;
+/// `urllib.parse.quote` with its default `safe="/"`.
+const QUOTED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'-')
+    .remove(b'~')
+    .remove(b'/');
 /// Forms of these pages are small; a passkey is a few kilobytes.
 const MAX_FORM: usize = 1024 * 1024;
 const MAX_ID: i64 = i32::MAX as i64;
@@ -388,11 +401,17 @@ async fn visitor(state: &AppState, headers: &HeaderMap) -> Result<Option<Visitor
     }))
 }
 
+/// Locked by hand, or for a while after failed attempts.
+fn is_locked(user: &User, now: Micros) -> bool {
+    user.locked_until.is_some_and(|until| now < until)
+}
+
 /// The one permission check. `Ok(None)` only for actions open to anyone.
 async fn guard(
     access: Access,
     context: &Context,
     method: &Method,
+    path: &str,
 ) -> Result<Option<Visitor>, Response> {
     if access == Access::Anyone {
         return Ok(None);
@@ -401,7 +420,7 @@ async fn guard(
         .await
         .map_err(IntoResponse::into_response)?;
     let Some(visitor) = found else {
-        return Err(not_logged_in());
+        return Err(not_logged_in(method, path));
     };
     if *method != Method::GET {
         check_csrf(
@@ -421,11 +440,30 @@ async fn guard(
     }
 }
 
-fn not_logged_in() -> Response {
+/// Sends to the login. A link from an alarm mail is remembered: a click in a
+/// webmail arrives without the `SameSite=Strict` session cookie even when
+/// logged in.
+fn not_logged_in(method: &Method, path: &str) -> Response {
     let mut response = ApiError::new(StatusCode::SEE_OTHER, "Not logged in.").into_response();
     response
         .headers_mut()
         .insert(header::LOCATION, HeaderValue::from_static("/ui/login"));
+    // As Starlette reads the path of a request's URL.
+    let path = path
+        .replace('?', "%3F")
+        .replace('#', "%23")
+        .replace('\\', "%5C")
+        .replace(['\t', '\r', '\n'], "");
+    if *method == Method::GET && path.starts_with(RETURN_TO_PREFIX) {
+        // Quoted, as Python writes a value with a slash.
+        set_cookie(
+            &mut response,
+            RETURN_TO_COOKIE,
+            &format!("\"{}\"", utf8_percent_encode(&path, QUOTED)),
+            RETURN_TO_MAX_AGE,
+            RETURN_TO_PATH,
+        );
+    }
     response
 }
 
@@ -549,7 +587,7 @@ pub async fn handle(State(state): State<AppState>, request: Request) -> Response
         form,
         params,
     };
-    let visitor = match guard(route.access, &context, &parts.method).await {
+    let visitor = match guard(route.access, &context, &parts.method, &path).await {
         Ok(visitor) => visitor,
         Err(response) => return response,
     };

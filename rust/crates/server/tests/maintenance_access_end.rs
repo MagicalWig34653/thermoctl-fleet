@@ -7,11 +7,12 @@ mod maintenance_support;
 
 use common::{count, run};
 use fleet_protocol::maintenance::{MaintenanceRequest, MaintenanceTool};
+use fleet_server::auth::permission::{Permission, Permissions};
 use fleet_server::maintenance::device::pending;
 use fleet_server::maintenance::rules::{
     self, ActiveGrant, GrantForm, GrantWish, RuleError, create_grant, issue_from_form,
 };
-use fleet_server::store::Store;
+use fleet_server::store::{AdminOutcome, Store};
 use maintenance_support::*;
 
 async fn grant(db: &common::TestDb, store: &Store, user: i64) -> ActiveGrant {
@@ -200,5 +201,50 @@ async fn ending_an_accounts_access_removes_its_tokens_and_revokes_its_grants() {
     assert_eq!(left[0].grant_id, other.grant_id);
     let told = pending(&store, A, now()).await.unwrap();
     assert_eq!(told[0].revoke_grant_id.as_deref(), Some(&*own.grant_id));
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_refused_change_of_the_last_manager_keeps_the_access() {
+    let (db, store) = database().await;
+    let mut managing = Permissions::default();
+    managing.insert(Permission::UsersManage);
+    managing.insert(Permission::MaintenanceMcp);
+    store.create_role("managing", managing).await.unwrap();
+    store
+        .create_role("plain", Permissions::default())
+        .await
+        .unwrap();
+    let role = |name| format!("(SELECT id FROM ui_roles WHERE name = '{name}')");
+    let user = format!(
+        "INSERT INTO ui_users (id, username, password_hash, totp_secret, failed_attempts, \
+         created_at, role_id) VALUES (1, 'only', 'x', 'x', 0, ?, {})",
+        role("managing")
+    );
+    run(&store, &user, &[now().into()]).await;
+    grant(&db, &store, 1).await;
+    rules::create_token(&store, &actor(1), now(), 30)
+        .await
+        .unwrap();
+    let id = |name: &'static str| {
+        let sql = format!("SELECT id FROM ui_roles WHERE name = '{name}'");
+        let store = &store;
+        async move { count(store, &sql).await }
+    };
+
+    let removed = store.remove_user(1).await.unwrap();
+    let demoted = store.change_user_role(1, id("plain").await).await.unwrap();
+    let edited = store
+        .update_role(id("managing").await, "managing", Permissions::default())
+        .await
+        .unwrap();
+
+    for outcome in [removed, demoted, edited] {
+        assert_eq!(outcome, AdminOutcome::LastManager);
+    }
+    let tokens = "SELECT COUNT(*) FROM maintenance_mcp_tokens";
+    assert_eq!(count(&store, tokens).await, 1);
+    let running = "SELECT COUNT(*) FROM maintenance_grants WHERE revoked_at IS NULL";
+    assert_eq!(count(&store, running).await, 1);
     db.close().await;
 }
