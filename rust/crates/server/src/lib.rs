@@ -8,6 +8,7 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod jobs;
+pub mod maintenance;
 pub mod notify;
 mod pyjson;
 pub mod rollout;

@@ -326,3 +326,14 @@ def test_the_help_of_every_period_names_the_range_and_that_older_data_is_deleted
         help_text = FIELDS[name].help
         assert "1 bis 3650" in help_text, name
         assert "löscht" in help_text and "endgültig" in help_text, name
+
+
+@pytest.mark.parametrize("bad", ["0", "-3", "4000"])
+def test_a_nonsense_retention_in_the_environment_deletes_nothing(
+    database: Storage, monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    for name in RETENTION:
+        with monkeypatch.context() as patch:
+            patch.setenv(name, bad)
+            with pytest.raises(ValueError, match=name):
+                retention_days(database)

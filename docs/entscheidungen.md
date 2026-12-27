@@ -6,6 +6,29 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-26: „Wartet auf Meldung“ nach dem Mieterwechsel (Karte E53881D2, Abnahme)
+
+- Entscheidung: 15 Minuten nach einem Mieterwechsel heißt eine Wohnung mit Gerät ohne Meldung „Wartet auf Meldung“
+  (gelb, keine Aufgabe in der Liste) statt „Noch nie gemeldet“; danach gilt wieder die bisherige Warnung. Der Zeitpunkt
+  kommt aus dem Änderungsprotokoll, ohne neue Spalte.
+- Grund: Der Mieterwechsel löscht alle Meldungen. Die rote Warnung stand direkt unter „meldet sich in wenigen Minuten
+  neu“. Befristet, damit eine stumme Basisstation nicht dauerhaft harmlos aussieht.
+
+## 2026-12-26: Außer Betrieb beendet Wartungsfreigaben, Go und Rust im Vergleich (Karte E94D908D)
+
+- Entscheidung: Mit dem Wechsel auf „Außer Betrieb“ und dem Entfernen einer Wohnung enden ihre Wartungsfreigaben. Das Zugangszeichen des Geräts bleibt, damit der Widerruf dort ankommt.
+- Entscheidung: `rust/check_go_parity.sh` läuft als CI-Job `go-parity`, auch bei Änderungen unter `watchdog/`.
+- Grund: Go ist die Vorlage der Rust-Fassungen; ohne den Vergleich in der CI blieb eine davon unbemerkt zurück.
+
+## 2026-12-26: Erfolgszeile auch nach Mieterwechsel, Speichern, Löschen (Karte E53881D2)
+
+- Entscheidung: Eine Vorlage `_success.html` für Einrichtung, Wohnung und „Benutzer und Rollen“. Die Adresse nennt nur,
+  welcher feste Satz gilt (`tenant_changed`, `desired_state_saved`, `restore_started`, `done`), ohne Namen. Der Satz zur
+  Basisstation steht nur, wenn der Wohnung ein Gerät zugeordnet ist. Der Hinweis auf nicht gelöschte
+  Diagnose-Sicherungen steht jetzt über den Reitern.
+- Grund: Dieselbe Zeile wie beim Anlegen. Der Hinweis stand nur im Reiter „Wartung“, der Mieterwechsel landet aber auf
+  „Überblick“.
+
 ## 2026-12-25: Eingaben per MCP einmal prüfen, Kopien zusammenlegen (Karte 919330BE)
 - Entscheidung: `fleet/inventory_mcp.py` liest Textfelder beim Anlegen und Ändern über `_read_texts`; geprüft wird nur,
   was der Aufruf mitschickt. Die Wohnungs-ID zum Ändern und Entfernen läuft durch dieselbe Zeichenprüfung.
@@ -15,12 +38,41 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: Ein nicht mitgeschickter Altwert darf die Korrektur eines anderen Feldes nicht blockieren. Gleicher Name ist
   keine Kopie. Wächter: `tests/test_doppelwege.py`.
 
+## 2026-12-25: Rust-Wartungszugang folgt dem Stand von `main` (Karte EA1A96F3)
+- Entscheidung: Beim Einarbeiten von `main` zieht der Rust-Server die Python-Regeln aus E94D908D nach (frischer Code
+  je Freigabe, nichts unter widerrufener Freigabe ausliefern, gescheiterter Widerruf bleibt offen, Widerruf in einer
+  Transaktion, `end_access_of_user`). Die Kontoverwaltung, die das aufruft, gibt es in Rust noch nicht.
+- Grund: „Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust“; ohne sie wäre Rust schwächer.
+
+## 2026-12-25: Gateway ohne sichere Cookies (thermoctl-Karte 2E6BF633)
+
+- Entscheidung: `THERMOCTL_SECURE_COOKIES` bleibt im Gateway-Abbild aus; Begründung in `image/common/agent-compose.yml`,
+  im README daneben, in `EINRICHTUNG.md` und Schritt 10 der Aufbau-Anleitung. `tests/test_gateway_cookies.py` hält fest,
+  dass der Port nur an `127.0.0.1` hängt.
+- Grund: Die Seite ist nur über den SSH-Tunnel erreichbar. Mit `Secure` nähme WebKit das Cookie über
+  `http://127.0.0.1` nicht an; TLS auf Loopback brächte eine Browserwarnung ohne Schutzgewinn. Die Warnung von
+  thermoctl bleibt: thermoctl kann die Freigabe nur an Loopback nicht erkennen, und der Agent kennt ihren Wortlaut.
+
+## 2026-12-25: HIG-Prüfung als Bericht, ohne Änderung am Programm (Karte 39DB8261)
+
+Bericht `docs/pflege/hig-39db8261.md`. Aufnahmen in GitHub Actions auf einem Wegwerf-Zweig, weil der Mac ausgelastet
+war; Zweig und Prüfskript sind nicht Teil des Repos. Der eigene Hell/Dunkel-Umschalter gilt als Abweichung von H10,
+nicht als Mangel, weil er beim Aufräumen bewusst behalten wurde.
+
 ## 2026-12-25: Weitergeleitete Tests warten auf die Start-Jobs des Rust-Servers (Karte 61BD161D)
 - Entscheidung: Der Rust-Server schreibt „Startup jobs finished.“, sobald jeder Hintergrundjob einmal gelaufen ist;
   `parity/forward.py` wartet darauf. Der Server führt die Jobs weiter sofort beim Start aus, wie Python.
 - Grund: Unter Last lief der Alarm-Job erst nach dem Heartbeat des Tests, legte den Alarm ohne dessen Mailversand an,
   und `server-forwarded` wurde rot (Läufe 51568559107, 51647861079). Ein Schalter zum Abschalten der Jobs käme auch
   in Produktion an und wurde deshalb nicht gebaut.
+
+## 2026-12-25: „Rolle löschen“ fragt auf der Seite selbst nach (Karte 93C781DB)
+
+- Entscheidung: Aufklappen an Ort und Stelle wie bei „Konto löschen“ (ohne Skript, keine eigene Seite); offen heißt
+  der Knopf „Abbrechen“; die Meldung heißt
+  „Rolle gelöscht.“ wie „Rolle geändert.“, ohne den Namen in der Adresse.
+- Grund: Zwei Löschwege auf derselben Seite sollen sich gleich verhalten; nach dem Löschen gibt es den Namen in der
+  Datenbank nicht mehr, und Text aus der Adresse gehört nicht in eine Erfolgsmeldung.
 
 ## 2026-12-24: Erfolgszeile nach dem Anlegen (Karte 71A88215)
 
@@ -1137,3 +1189,18 @@ als Aufgabe zählt, was nicht in der Liste steht.
   Zurückschalten gelöscht. Ein beim Booten noch vorhandener `thermoctl-previous` gewinnt (`thermoctl-start`).
 - Grund: Die Laufkonfiguration des alten Containers ging mit dem Löschen verloren; sie in eine Datei zu schreiben,
   hätte eine manipulierbare Vorlage für neue Container geschaffen.
+
+## 2026-12-24: Wartungsfreigabe mit frischem zweitem Faktor (Karte E94D908D)
+- Entscheidung (Lino): Wer eine Wartungsfreigabe erteilt, gibt dabei einen frischen Code aus der Authenticator-App ein.
+  Änderungen am Wartungszugang kommen zuerst in Python, dann in Rust.
+- Entscheidung: Ohne Healthcheck gilt ein Dienst nach 60 s Laufzeit als stabil.
+- Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
+- Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
+  noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.
+
+## 2026-12-26: Eine Prüfung für den Bestätigungscode angemeldeter Konten (Karte 7B9611F1)
+- Entscheidung: Konto-Seite, Passwortwechsel, Passkey hinzufügen, Wartungsfreigabe und Zugangsschlüssel prüfen den Code
+  in `fleet.ui_account.check_account_code`. Überall gilt das Strengste: ein gesperrtes Konto wird abgelehnt, ein falscher
+  oder verbrauchter Code zählt zur Kontosperre, die Sperre meldet sich wie bei der Anmeldung. Meldungstexte je Seite.
+- Grund: Drei Kopien waren auseinandergelaufen; nur die Wartungsseite zählte Fehlversuche und beachtete die Sperre.
+- Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).

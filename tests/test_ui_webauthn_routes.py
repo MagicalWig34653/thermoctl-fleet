@@ -464,6 +464,33 @@ def test_register_begin_requires_login(client: TestClient) -> None:
     assert response.status_code == 303
 
 
+def test_register_begin_limits_the_attempts_per_account(
+    client: TestClient,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+    storage: Storage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _login_with_totp(client, password, totp_secret)
+    account_page = client.get("/ui/account/webauthn")
+    csrf_token = _extract_hidden_field(account_page.text, "csrf_token")
+    monkeypatch.setenv("FLEET_UI_IP_THROTTLE_THRESHOLD", "3")
+
+    def begin(code: str) -> int:
+        _reset_totp_replay_watermark(storage, USERNAME)
+        return client.post(
+            "/ui/account/webauthn/register/begin",
+            data={"csrf_token": csrf_token, "totp_code": code},
+        ).status_code
+
+    # Successes are given back, failures are not.
+    for _ in range(4):
+        assert begin(_totp_now(totp_secret, datetime.now(UTC))) == 200
+    assert [begin("x") for _ in range(4)] == [403, 403, 403, 429]
+    assert begin(_totp_now(totp_secret, datetime.now(UTC))) == 429
+
+
 def test_register_begin_rejects_wrong_totp_reauth_code(
     client: TestClient, password: str, totp_secret: str, user_id: int
 ) -> None:

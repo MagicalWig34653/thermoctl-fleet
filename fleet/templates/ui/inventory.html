@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% from "_success.html" import success_line %}
 
 {% block title %}Einrichtung – thermoctl-fleet{% endblock %}
 {% block crumb %}Einrichtung{% endblock %}
@@ -14,9 +15,7 @@
 <p class="error" role="alert">{{ error }}</p>
 {% endif %}
 
-{% if success %}
-<div class="notice success" role="status">{{ icons.icon("check") }}<div><strong>{{ success.title }}</strong>{% if success.apartment_href %}<p>{% if success.text %}{{ success.text }} {% endif %}<a href="{{ success.apartment_href }}">Zur Wohnung</a></p>{% endif %}</div></div>
-{% endif %}
+{{ success_line(success) }}
 
 <nav class="inventory-subnav tabs" aria-label="Einrichtung: Bereiche">
     <a href="/ui/inventory?bereich=objekte" {% if bereich == "objekte" %}aria-current="page"{% endif %}>Objekte &amp; Wohnungen</a>

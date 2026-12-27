@@ -43,6 +43,10 @@ fn repo(service: &str) -> &'static str {
 struct Engine {
     running: BTreeMap<String, String>,
     healthy: bool,
+    /// So many inspections show thermoctl without healthcheck, only just started;
+    /// afterwards it has been up for long.
+    young_for: usize,
+    settled: bool,
     pulls: Vec<String>,
     /// What the engine claims every pulled image is, if not what was asked for.
     foreign_repo_digest: Option<String>,
@@ -142,8 +146,16 @@ fn engine() -> (Arc<Mutex<Engine>>, FakeDocker) {
             } else {
                 "unhealthy"
             };
-            let body = json!({"Image": image, "Config": {"Image": image, "Env": ["A=1"]},
+            let mut body = json!({"Image": image, "Config": {"Image": image, "Env": ["A=1"]},
                 "HostConfig": {}, "State": {"Running": true, "Health": {"Status": health}}});
+            if name == "thermoctl" && engine.young_for > 0 {
+                engine.young_for -= 1;
+                engine.settled = engine.young_for == 0;
+                body["State"] =
+                    json!({"Running": true, "StartedAt": jiff::Timestamp::now().to_string()});
+            } else if name == "thermoctl" && engine.settled {
+                body["State"] = json!({"Running": true, "StartedAt": "2026-01-01T00:00:00Z"});
+            }
             return Reply::json(200, &body.to_string());
         }
         if let Some(image) = path
@@ -271,6 +283,7 @@ fn setup() -> Setup {
             thermoctl_db_path: root.join("db"),
             zigbee2mqtt_dir: root.join("z2m"),
             recipients_file: root.join("recipients"),
+            watchdog_state_path: None,
         }),
         client: Some(Arc::new(client)),
         docker_socket: docker.socket(),
@@ -589,6 +602,48 @@ fn a_swap_left_by_a_restart_keeps_its_deadline() {
     let calls = setup.docker.seen().len();
     assert!(setup.reconciler.attempt().is_err());
     assert_eq!(setup.docker.seen().len(), calls);
+}
+
+#[test]
+fn without_a_healthcheck_a_container_must_stay_up_for_a_while() {
+    let started = Arc::new(Mutex::new(String::new()));
+    let shared = started.clone();
+    let docker = FakeDocker::start(move |_| {
+        let body = json!({"State": {"Running": true, "StartedAt": *shared.lock().unwrap()}});
+        Reply::json(200, &body.to_string())
+    });
+    let client = fleet_agent::docker::Docker::new(&docker.socket()).unwrap();
+    let just_now = jiff::Timestamp::now().to_string();
+    for (at, healthy) in [
+        (just_now.as_str(), false),
+        ("garbage", false),
+        ("2026-01-01T00:00:00", false),
+        ("2026-01-01T00:00:00.123456789Z", true),
+    ] {
+        at.clone_into(&mut started.lock().unwrap());
+        assert_eq!(client.healthy("thermoctl"), Some(healthy), "{at}");
+    }
+}
+
+#[test]
+fn a_resumed_expired_swap_gives_a_just_started_container_time() {
+    let mut setup = setup();
+    {
+        let mut engine = setup.engine.lock().unwrap();
+        engine.running.insert("thermoctl".into(), image_of('b'));
+        engine.young_for = 2;
+    }
+    let swap = state::PendingSwap {
+        service: "thermoctl".into(),
+        previous_digest: digest('a'),
+        new_digest: digest('b'),
+        since: 0.0,
+    };
+    let path = setup.reconciler.pending_swap_path.clone();
+    state::save_pending_swap(&path, Some(&swap)).unwrap();
+    setup.hold(&desired(1, false, &[]));
+    assert_eq!(setup.attempt()["reason"], "swap confirmed healthy.");
+    setup.assert_runs('b');
 }
 
 #[test]

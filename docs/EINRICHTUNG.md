@@ -77,6 +77,11 @@ Die Ersteinrichtung von thermoctl geht nur am Gerät, über das USB-C-Kabel: Ein
 dann „Heating controller“ ablesen, mit `ssh -L 8000:127.0.0.1:8000 techniker@172.30.7.1` verbinden und
 `http://127.0.0.1:8000` öffnen.
 
+`http` ist hier richtig: thermoctl ist auf der Basisstation nur für das Gerät selbst geöffnet, nicht für WLAN oder
+Netzwerkbuchse, und die Anmeldung läuft verschlüsselt durch die SSH-Verbindung. Darum ist
+`THERMOCTL_SECURE_COOKIES` aus (Safari ließe die Anmeldung sonst nicht zu). thermoctl sieht die Freigabe nur für
+das Gerät nicht und schreibt beim Start trotzdem eine Warnung dazu ins Protokoll; auf der Basisstation ist sie normal.
+
 Nur bei einem selbst gebauten Gerät ohne unser Image: in thermoctl ein API-Token mit dem Recht `health.read`
 ausstellen (nichts weiter) und als Datei `/var/lib/thermoctl-agent/thermoctl-token` ablegen (Rechte 0600,
 Besitzer: Benutzer 10002).

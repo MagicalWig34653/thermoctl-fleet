@@ -23,6 +23,7 @@ const (
 	DetailSizeMismatch       = "staged file size does not match the manifest"
 	DetailHashMismatch       = "staged file sha256 does not match the manifest"
 	DetailDestinationMissing = "destination directory does not exist"
+	DetailDestinationWrite   = "destination could not be written (full or read-only)"
 	DetailPartialMove        = "move failed partway; remaining files left staged"
 	// DetailJournalWriteFailed (P5.5d): the pre-rename journal (journal.go)
 	// could not be persisted before the first rename -- this program

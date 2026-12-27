@@ -436,6 +436,23 @@ def test_update_shows_what_is_new_since_the_running_revision(
     assert out.index("Was ist neu") < out.index("Bestätigung übersprungen")
 
 
+def test_update_names_a_rollback_and_what_goes_away(stub: dict[str, str], tmp_path: Path) -> None:
+    history, older = typical_history(tmp_path / "history")
+    labels = Path(stub["STUB"]) / "labels"
+    labels.mkdir()
+    safe = re.sub("[/:@]", "_", f"{REPO}:sha-2222222@sha256:{1:064d}")
+    stub["STUB_LIVE_IMAGE"] = "running-image"
+    (labels / f"{safe}.{REVISION_LABEL}").write_text(older)
+    (labels / f"{safe}.{CHANGES_LABEL}").write_text(history.label(older))
+    (labels / f"running-image.{REVISION_LABEL}").write_text(history.head())
+    (labels / f"running-image.{CHANGES_LABEL}").write_text(history.label())
+    out = _ok(_run("update.sh", stub, "--tag", "sha-2222222", "--yes"))
+    assert "Was ist neu" not in out
+    assert f"Zurück auf eine ältere Version ({older[:7]})" in out
+    assert "- Export als CSV im Projektmenü" in out
+    assert "Running image change" not in out
+
+
 # --- takeover of installations from before ------------------------------------
 
 

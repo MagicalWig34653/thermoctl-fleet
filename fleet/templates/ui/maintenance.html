@@ -93,6 +93,9 @@
             <input type="text" id="grant-hours" name="hours" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="leer: {{ default_hours }} bzw. {{ max_shell_hours }} bei Befehlen und Stellprobe"{% if f.hours %} value="{{ f.hours }}"{% endif %} aria-describedby="{% if f.field == "hours" %}grant-error {% endif %}grant-hours-hint"{% if f.field == "hours" %} aria-invalid="true"{% endif %}>
             <span class="tiny muted" id="grant-hours-hint">Leer lassen für die Vorgabe: Ansehen und Prüfen {{ default_hours }} Stunden, „Befehle ausführen“ und Stellprobe {{ max_shell_hours }} Stunde. Höchstens {{ max_hours }} bzw. {{ max_shell_hours }} Stunde, auch Bruchteile wie 0,5.</span>
         </label>
+        <label for="grant-totp"><span class="field-label-text">Code aus der Authenticator-App</span>
+            <input type="text" id="grant-totp" name="totp_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required{% if f.field == "totp_code" %} aria-invalid="true" aria-describedby="grant-error"{% endif %}>
+        </label>
         <button class="button primary" type="submit"{% if not signer_ready %} disabled{% endif %}>Freigabe erteilen</button>
     </form>
 </section>

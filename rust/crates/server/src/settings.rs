@@ -161,8 +161,10 @@ pub struct RetentionPeriods {
     pub bundles: Duration,
 }
 
-/// Read on every run of the cleanup jobs; a value that is no number is an
-/// error, never silently the default.
+const MAX_RETENTION_DAYS: u64 = 3650;
+
+/// Read on every run of the cleanup jobs; a value that is no number or outside
+/// the allowed range is an error, never silently the default.
 pub async fn retention_periods(
     store: &Store,
     env: &Env,
@@ -178,8 +180,13 @@ pub async fn retention_periods(
         values
             .get(name)
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .map(|days| Duration::from_secs(days.saturating_mul(86_400)))
-            .ok_or_else(|| SettingsError(format!("{name} is not a number of days")))
+            .filter(|days| (1..=MAX_RETENTION_DAYS).contains(days))
+            .map(|days| Duration::from_secs(days * 86_400))
+            .ok_or_else(|| {
+                SettingsError(format!(
+                    "{name} must be between 1 and {MAX_RETENTION_DAYS} days"
+                ))
+            })
     };
     Ok(RetentionPeriods {
         heartbeats: days(RETENTION_HEARTBEAT_DAYS)?,

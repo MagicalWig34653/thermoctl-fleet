@@ -79,6 +79,33 @@ pub fn apartment_id_from_token(token: &str) -> Option<String> {
     (url_safe && !apartment.is_empty()).then(|| apartment.to_owned())
 }
 
+const APARTMENT_ID_FILENAME: &str = "apartment_id";
+
+/// Keeps the apartment this device was registered for in its own file.
+pub fn pin_apartment_id(data_dir: &Path, token: &str) -> Result<(), RegistrationError> {
+    let Some(apartment) = apartment_id_from_token(token) else {
+        return Ok(());
+    };
+    let path = data_dir.join(APARTMENT_ID_FILENAME);
+    safe_io::write_bytes_safe(&path, apartment.as_bytes(), 0o600).map_err(failed)
+}
+
+/// The apartment this device was registered for, or `None` if `token` names a
+/// different one: only a new registration on the device changes the apartment.
+/// A device registered before this file existed keeps what its token names now.
+pub fn pinned_apartment_id(
+    data_dir: &Path,
+    token: &str,
+) -> Result<Option<String>, RegistrationError> {
+    let named = apartment_id_from_token(token);
+    let path = data_dir.join(APARTMENT_ID_FILENAME);
+    let Some(raw) = safe_io::read_bytes_safe(&path, 1024).map_err(failed)? else {
+        pin_apartment_id(data_dir, token)?;
+        return Ok(named);
+    };
+    Ok(named.filter(|named| named.as_bytes() == raw.as_slice()))
+}
+
 #[derive(Debug)]
 pub struct RegistrationError(pub String);
 
@@ -399,6 +426,7 @@ pub fn register(
         .map_err(failed)?;
     let issued: TokenIssued = expect(&response, 200, "POST .../token")?;
 
+    pin_apartment_id(data_dir, &issued.token)?;
     write_private_file(&token_path(data_dir), issued.token.as_bytes()).map_err(failed)?;
     remove_pending(data_dir)?;
     write_status(data_dir, "assigned", None)?;

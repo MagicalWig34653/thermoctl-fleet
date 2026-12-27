@@ -14,6 +14,8 @@ pub const DEFAULT_DOCKER_SOCKET: &str = "/var/run/docker.sock";
 /// The container a swap replaces is renamed, not removed, until the new one is
 /// healthy. `image/common/thermoctl/thermoctl-start.sh` uses the same suffix.
 const PREVIOUS_SUFFIX: &str = "-previous";
+/// A container whose image defines no health check must have been up this long.
+pub const STEADY_WITHOUT_HEALTHCHECK_S: i64 = 60;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const RECREATE_TIMEOUT: Duration = Duration::from_secs(120);
 const PULL_TIMEOUT: Duration = Duration::from_secs(600);
@@ -75,6 +77,11 @@ fn success(response: &Response, also: &[u16]) -> Result<(), DockerError> {
             response.status
         )))
     }
+}
+
+fn running(state: &Map<String, Value>) -> bool {
+    state.get("Running").and_then(Value::as_bool) == Some(true)
+        && state.get("Restarting").and_then(Value::as_bool) != Some(true)
 }
 
 pub struct Docker {
@@ -161,13 +168,32 @@ impl Docker {
         }))
     }
 
-    /// `None`: cannot tell right now.
+    /// `None`: cannot tell right now. Without a health check a single look says
+    /// little, so the container counts only once it has been up for a while.
     pub fn healthy(&self, container: &str) -> Option<bool> {
         let found = self.inspect(container).ok()?;
         let state = found.get("State")?.as_object()?;
-        Some(match state.get("Health").and_then(Value::as_object) {
-            Some(health) => health.get("Status").and_then(Value::as_str) == Some("healthy"),
-            None => state.get("Running").and_then(Value::as_bool) == Some(true),
+        if let Some(health) = state.get("Health").and_then(Value::as_object) {
+            return Some(health.get("Status").and_then(Value::as_str) == Some("healthy"));
+        }
+        let steady = state
+            .get("StartedAt")
+            .and_then(Value::as_str)
+            .and_then(|at| at.parse::<jiff::Timestamp>().ok())
+            .is_some_and(|at| {
+                jiff::Timestamp::now().as_second() - at.as_second() >= STEADY_WITHOUT_HEALTHCHECK_S
+            });
+        Some(running(state) && steady)
+    }
+
+    /// Running without a health check, but not up long enough to be judged.
+    #[must_use]
+    pub fn still_settling(&self, container: &str) -> bool {
+        let Ok(found) = self.inspect(container) else {
+            return false;
+        };
+        found["State"].as_object().is_some_and(|state| {
+            !state.get("Health").is_some_and(Value::is_object) && running(state)
         })
     }
 

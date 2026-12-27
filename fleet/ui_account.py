@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from email.headerregistry import Address
+from enum import StrEnum
 from io import BytesIO
 from typing import Annotated, NamedTuple
 
 import segno
-from fastapi import Depends, Form, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from fleet import webauthn_auth
-from fleet.storage import Storage, get_storage, naive_utc
+from fleet.alarms import Notifier
+from fleet.maintenance_mcp import is_account_locked
+from fleet.storage import Storage, UiUserRecord, get_storage, naive_utc
 from fleet.totp_crypto import (
     TotpDecryptionError,
     TotpKeyError,
@@ -25,6 +29,7 @@ from fleet.totp_crypto import (
 from fleet.ui_auth import (
     MIN_PASSWORD_LENGTH,
     AuthenticatedUiSession,
+    _record_failure_and_maybe_notify,
     _verify_password,
     generate_totp_secret,
     hash_password,
@@ -39,7 +44,9 @@ from fleet.ui_auth import (
     webauthn_begin_throttle_threshold,
 )
 from fleet.ui_format import format_local_datetime
-from fleet.ui_routes import _clear_session_cookie, router, templates
+from fleet.ui_routes import _clear_session_cookie, get_ui_notifiers, router, templates
+
+logger = logging.getLogger(__name__)
 
 _Account = Annotated[AuthenticatedUiSession, Depends(require_ui_user)]
 _Db = Annotated[Storage, Depends(get_storage)]
@@ -47,6 +54,7 @@ _TOTP = Annotated[str, Form(max_length=12)]
 _Password = Annotated[str, Form(max_length=1024)]
 _Challenge = Annotated[int | None, Form(ge=1, le=2**31 - 1)]
 _Assertion = Annotated[str, Form(max_length=16384)]
+_Notifiers = Annotated[list[Notifier], Depends(get_ui_notifiers)]
 _FRESH_FOR = timedelta(minutes=5)
 _NOTICE = {
     "profile": ("Profil gespeichert.", "profil"),
@@ -212,10 +220,69 @@ def _reserve(database: Storage, key: str, now: datetime, threshold: int) -> bool
     )
 
 
+def _confirmation_key(user_id: int) -> str:
+    return f"confirm:{user_id}"
+
+
+def reserve_confirmation(database: Storage, user_id: int, now: datetime) -> bool:
+    """One budget per account for every confirmation with a second factor;
+    `False` means too many attempts. Give it back on success."""
+
+    return _reserve(database, _confirmation_key(user_id), now, ip_throttle_threshold())
+
+
+def release_confirmation(database: Storage, user_id: int, now: datetime) -> None:
+    database.release_ip_login_attempt(_confirmation_key(user_id), now)
+
+
 class Factor(NamedTuple):
     code: str
     assertion: str
     challenge: int | None
+
+
+class CodeProblem(StrEnum):
+    LOCKED = "locked"
+    THROTTLED = "throttled"
+    UNREADABLE = "unreadable"
+    WRONG = "wrong"
+
+
+def check_account_code(
+    database: Storage,
+    user: UiUserRecord,
+    code: str,
+    now: datetime,
+    *,
+    notifiers: list[Notifier],
+    background_tasks: BackgroundTasks,
+    reserve: bool = True,
+) -> CodeProblem | None:
+    """The one check of a signed-in account's authenticator code; `None` means
+    confirmed and consumed. Callers word the message. `reserve=False`: the
+    caller already holds the attempt (`reserve_confirmation`)."""
+
+    # First: a successful code would lift a temporary lock.
+    if is_account_locked(user, now):
+        return CodeProblem.LOCKED
+    # Reserved before the code is checked, so that attempts sent at once are counted too.
+    if reserve and not reserve_confirmation(database, user.id, now):
+        return CodeProblem.THROTTLED
+    try:
+        secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
+    except (TotpKeyError, TotpDecryptionError):
+        logger.exception("Could not decrypt TOTP secret for user %r.", user.username)
+        return CodeProblem.UNREADABLE
+    step = verify_totp(secret, code.strip(), now, user.last_totp_step)
+    if step is None or not database.record_ui_login_success(
+        user.id, step, expected_secret=user.totp_secret
+    ):
+        # Same account lockout as the login: a stolen session cannot try codes without limit.
+        _record_failure_and_maybe_notify(database, user, now, notifiers, background_tasks)
+        return CodeProblem.WRONG
+    if reserve:
+        release_confirmation(database, user.id, now)
+    return None
 
 
 def _check_identity(
@@ -226,10 +293,11 @@ def _check_identity(
     now: datetime,
     *,
     require_password: bool,
+    notifiers: list[Notifier],
+    background_tasks: BackgroundTasks,
 ) -> tuple[str, int]:
     user = account.user
-    key = f"confirm:{user.id}"
-    if not _reserve(database, key, now, ip_throttle_threshold()):
+    if not reserve_confirmation(database, user.id, now):
         return "Zu viele Versuche. Warten Sie kurz und versuchen Sie es erneut.", 429
     if (require_password or not factor.assertion) and not _verify_password(
         user.password_hash, password
@@ -260,21 +328,25 @@ def _check_identity(
         ):
             return "Der Passkey konnte nicht bestätigt werden. Versuchen Sie es erneut.", 400
     else:
-        try:
-            secret = decrypt_totp_secret(user.totp_secret, user.id, totp_key())
-        except (TotpKeyError, TotpDecryptionError):
+        problem = check_account_code(
+            database,
+            user,
+            factor.code,
+            now,
+            notifiers=notifiers,
+            background_tasks=background_tasks,
+            reserve=False,
+        )
+        if problem == CodeProblem.LOCKED:
+            return "Das Konto ist gesperrt. Ihre Identität wurde nicht bestätigt.", 403
+        if problem == CodeProblem.UNREADABLE:
             return "Die Authenticator-App konnte nicht geprüft werden.", 503
-        step = verify_totp(secret, factor.code, now, user.last_totp_step)
-        if step is None or not database.record_ui_login_success(
-            user.id,
-            step,
-            expected_secret=user.totp_secret,
-        ):
+        if problem is not None:
             return (
                 "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein.",
                 400,
             )
-    database.release_ip_login_attempt(key, now)
+    release_confirmation(database, user.id, now)
     return "", 200
 
 
@@ -283,6 +355,8 @@ def account_reauth(
     request: Request,
     account: _Account,
     database: _Db,
+    background_tasks: BackgroundTasks,
+    notifiers: _Notifiers,
     password: _Password = "",
     totp_code: _TOTP = "",
     webauthn_assertion: _Assertion = "",
@@ -296,6 +370,8 @@ def account_reauth(
         Factor(totp_code, webauthn_assertion, webauthn_challenge_id),
         now,
         require_password=False,
+        notifiers=notifiers,
+        background_tasks=background_tasks,
     )
     if error:
         return _render(
@@ -338,6 +414,8 @@ def account_password(
     request: Request,
     account: _Account,
     database: _Db,
+    background_tasks: BackgroundTasks,
+    notifiers: _Notifiers,
     old_password: _Password = "",
     new_password: _Password = "",
     new_password_again: _Password = "",
@@ -365,6 +443,8 @@ def account_password(
         Factor(totp_code, webauthn_assertion, webauthn_challenge_id),
         now,
         require_password=True,
+        notifiers=notifiers,
+        background_tasks=background_tasks,
     )
     if error:
         return _render(request, account, database, error=error, section="passwort", status=status)

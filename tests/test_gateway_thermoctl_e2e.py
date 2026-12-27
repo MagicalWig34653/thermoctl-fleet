@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import time
@@ -195,6 +196,7 @@ def test_agent_reads_thermoctl_on_the_gateway_image() -> None:
     assert not TOKEN_FILE.exists()
 
     _run("docker", "exec", "-u", "thermoctl", "thermoctl", "python", "-c", _SETUP)
+    _assert_published_on_loopback_only()
     _run("bash", str(TOKEN))
     info = TOKEN_FILE.stat()
     assert stat.S_IMODE(info.st_mode) == 0o600
@@ -222,6 +224,63 @@ def test_agent_reads_thermoctl_on_the_gateway_image() -> None:
     _run("bash", str(TOKEN))
     assert TOKEN_FILE.read_text(encoding="ascii").strip() != token
     assert _heartbeat()["thermoctl"]["reachable"] is True
+
+    # Why the image leaves secure cookies off: as shipped the sign-in works, with
+    # them on a WebKit browser cannot stay signed in over the plain http tunnel.
+    for engine in ("chromium", "webkit"):
+        assert _sign_in(engine) == (True, [False, False]), engine
+    override = ETC / "secure-cookies.yml"
+    override.write_text(
+        'services:\n  thermoctl:\n    environment:\n      THERMOCTL_SECURE_COOKIES: "true"\n',
+        encoding="utf-8",
+    )
+    try:
+        _compose("-f", str(override), "up", "-d", "--pull", "never", "--force-recreate",
+                 "thermoctl")  # fmt: skip
+        _wait_for_thermoctl()
+        assert _sign_in("webkit")[0] is False
+    finally:
+        override.unlink()
+
+
+def _assert_published_on_loopback_only() -> None:
+    assert _run("docker", "port", "thermoctl").stdout.split() == [
+        "8000/tcp", "->", "127.0.0.1:8000",
+    ]  # fmt: skip
+    socket.create_connection(("127.0.0.1", 8000), timeout=5).close()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("192.0.2.1", 9))  # no packet leaves, only picks the route
+        address = probe.getsockname()[0]
+    assert not address.startswith("127.")
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection((address, 8000), timeout=5)
+    # thermoctl cannot see the publish rule and warns; the documentation says so.
+    logs = _run("docker", "logs", "thermoctl")
+    assert "THERMOCTL_SECURE_COOKIES ist aus" in logs.stdout + logs.stderr
+
+
+def _sign_in(engine: str) -> tuple[bool, list[bool]]:
+    """Signs in as the technician does. Returns whether the session survives a new page
+    load, and the `secure` flag of every cookie."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = getattr(playwright, engine).launch()
+        page = browser.new_page(viewport={"width": 1100, "height": 720})
+        page.goto("http://127.0.0.1:8000/app/login")
+        page.get_by_label("Benutzername").fill("admin")
+        page.get_by_label("Passwort").fill("e2e-" + "x" * 20)
+        page.locator("form button[type=submit]").click()
+        page.wait_for_timeout(3000)
+        page.goto("http://127.0.0.1:8000/app/")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(1000)
+        # The address stays /app/ either way; signed out, the login form is shown there.
+        signed_in = page.get_by_label("Passwort").count() == 0
+        flags = [cookie["secure"] for cookie in page.context.cookies()]
+        print(f"SIGN-IN {engine}: signed_in={signed_in} secure={flags} url={page.url}")
+        browser.close()
+    return signed_in, flags
 
 
 def _heartbeat() -> dict[str, dict[str, object]]:

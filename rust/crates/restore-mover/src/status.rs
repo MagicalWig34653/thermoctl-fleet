@@ -1,6 +1,6 @@
 //! The status file and the atomic write, plus Go's JSON string encoding.
 
-use crate::{gopath, validate::create_temp_in_dir};
+use crate::{gopath, sync_dir, validate::create_temp_in_dir};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -32,8 +32,8 @@ pub fn json_string(text: &str) -> String {
     out + "\""
 }
 
-/// Temporary file in the same directory, fsync, chmod, rename: never half a file. The
-/// directory is not synced (as in Go).
+/// Temporary file in the same directory, fsync, chmod, rename, fsync of the directory:
+/// never half a file, and a power cut cannot undo the rename.
 pub fn write_file_atomic(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
     let dir = gopath::dir(path);
     let (mut file, temp) = create_temp_in_dir(&dir).map_err(|e| {
@@ -48,7 +48,8 @@ pub fn write_file_atomic(path: &Path, data: &[u8], mode: u32) -> Result<(), Stri
         drop(file);
         std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(mode))
             .map_err(|e| format!("chmod temporary file: {e}"))?;
-        std::fs::rename(&temp, path).map_err(|e| format!("renaming file into place: {e}"))
+        std::fs::rename(&temp, path).map_err(|e| format!("renaming file into place: {e}"))?;
+        sync_dir(&dir).map_err(|e| format!("fsyncing {}: {e}", dir.display()))
     })();
     // As Go's deferred remove: finds nothing after a successful rename.
     let _ = std::fs::remove_file(&temp);

@@ -1,10 +1,55 @@
 # Status
 
+## 2026-12-26: Nachforderung zur Abnahme (Karte E53881D2, f-04661382)
+
+Nach dem Mieterwechsel steht 15 Minuten „Wartet auf Meldung“ statt der roten Warnung. Der Browsertest der fünf Wege
+läuft im CI-Job `browser`. Kein Deploy.
+
+## 2026-12-26: Nacharbeit Wartung (Karte E94D908D, f-e041fa99)
+
+Der Stand aus PR #173 ist nachgeprüft: 24 Änderungen wurden in Kopien einzeln zurückgenommen, jedes Mal wurde ein Test rot.
+Dazu Pflege am Wartungszugang (Python und Rust); der Rust-Restore-Mover folgt wieder dem Go-Programm. Neu ist der
+CI-Job `go-parity`, der die Go-Programme mit ihren Rust-Fassungen vergleicht. Die Zeile „der Rust-Restore-Mover noch
+nicht“ weiter unten ist damit überholt. Kein Deploy.
+
+## 2026-12-26: Bestätigungscode an einer Stelle geprüft (Karte 7B9611F1, f-7dc8a657)
+
+`check_account_code` ersetzt die drei Kopien; Sperre, Fehlversuchszähler und Sperrmeldung gelten jetzt auf allen fünf
+Wegen. Bilder: `docs/pflege/7b9611f1/`. Kein Deploy.
+
+## 2026-12-26: Erfolgszeile nach Mieterwechsel, Speichern, Löschen (Karte E53881D2, f-04661382)
+
+Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zurückziehen und Konto löschen bestätigen
+sich auf der Folgeseite. Test zuerst rot, Browsertest je Weg in Handy- und Rechnerbreite. Bilder und offene Punkte:
+`docs/pflege/e53881d2/bericht.md`. Kein Deploy.
+
 ## 2026-12-25: MCP weist ungültige Zeichen auch beim Ändern ab, Kopien zusammengelegt (Karte 919330BE)
 
 `update_property` und `update_apartment` (auch `reason`) antworten bei NUL oder einzelnem Surrogat mit „<Feld>: Text
 erwartet.“ und speichern nichts; eine so unbrauchbare Wohnungs-ID wird ebenfalls abgewiesen. Token-Hash und drei
 Sim-Helfer stehen je an einer Stelle, Verhalten unverändert. Der Rust-Server kennt diese Werkzeuge nicht. Kein Deploy.
+
+## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
+
+`main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue
+Freigaben brauchen einen frischen Code, unter einer widerrufenen Freigabe geht nichts mehr ans Gateway, ein dort nicht
+gespeicherter Widerruf wird erneut geschickt, Widerruf und Protokollzeile entstehen in einem Schritt. Neu:
+`end_access_of_user` für die spätere Kontoverwaltung. Weiterhin nicht eingebaut: Seiten und MCP-Route. Kein Deploy.
+
+## 2026-12-24: Rust-Portierung, Wartungszugang auf der Serverseite (Stufe 4)
+
+`rust/crates/server`: Speicherung, Regeln für Freigaben und Zugangsschlüssel, die beiden Geräte-Routen und das
+Ereignis `maintenance`, der Signierdienst als eigenes Programm mit Client und die MCP-Werkzeuge als Funktionen.
+Verglichen mit dem Python-Server auf Kopien derselben Datenbank; der Python- und der Rust-Agent liefen mit einem
+nachgestellten Shell-Socket. Nicht eingebaut: die Seiten unter `/ui/maintenance` und die Route
+`POST /mcp/maintenance` (beide brauchen die Anmeldung), die MCP-Werkzeuge zur Einrichtung. Lokal nur SQLite
+gelaufen. Sicherheitsnotiz: `rust/crates/server/MAINTENANCE.md`. Python bleibt produktiv. Kein Deploy.
+
+## 2026-12-25: HIG-Prüfung aller Fleet-Seiten (Karte 39DB8261, f-353f28d5)
+
+Nur geprüft: `docs/pflege/hig-39db8261.md` mit sechzehn Bildern (markiert für die Karte: 1–8, 13–16). 21 Befunde (4 hoch, 10 mittel, 7 Nit), vor allem
+Überlauf bei langen Namen. Nach der Abnahme nachgeprüft: Einzelseite eines Rollouts, „Sollzustand bestätigen“,
+Zigbee-Netz mit Messwerten, Fehler am Feld, Überdeckung in Wohnung → Technik. Offen: Beheben; Tastatur/VoiceOver nicht geprüft. Kein Deploy.
 
 ## 2026-12-25: Rote CI im Rust-Job `server-forwarded` (Karte 61BD161D)
 
@@ -18,10 +63,27 @@ Die überholte Aussage „noch nie an echter Hardware“ ist ersetzt: ein Abschn
 dem Stand vom echten CM5 (v0.5.0). Mit v0.12.0 ist dort noch nichts geprüft. Abbild und Befehle unverändert.
 Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
 
+## 2026-12-25: „Rolle löschen“ fragt nach und meldet Erfolg (Karte 93C781DB)
+
+„Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
+gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
+`tests/test_ui_role_delete_browser.py` (1280, 820 und 390 px, hell und dunkel). Nachbesserung nach Abnahme:
+„Abbrechen“ bleibt auch unter dem Zeiger neutral. Offen (nicht Teil der Karte): „Konto
+löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
+
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)
 
 Bericht `docs/pflege/2026-12-25.md`: drei Aufräumkarten (MCP-Eingabeprüfung beim Ändern, `tools/e2e`, wortgleiche
 Kopien) und drei Funde aus Nutzersicht. Kein Produktivcode geändert, Karten noch nicht auf dem Board.
+
+## 2026-12-24: Pflege von Agent, Server und Wartungszugang (Karte E94D908D)
+
+Eine Wartungsfreigabe braucht jetzt einen frischen Code aus der Authenticator-App. Ein Dienst ohne Healthcheck gilt in
+beiden Agenten erst nach 60 s Laufzeit als gesund. Aufbewahrungsfristen gelten von 1 bis 3650 Tagen.
+`update.sh` nennt eine Rückkehr zu einer älteren Version beim Namen und zeigt, was dadurch entfällt.
+Vier Tests hängen nicht mehr von der Geschwindigkeit des Rechners ab. CI: `cargo audit` und Lizenzliste
+(`rust/LICENCES.md`). Rust-Server und Rust-Agent sind
+nachgezogen, der Rust-Restore-Mover noch nicht. Kein Deploy.
 
 ## 2026-12-24: Nach dem Anlegen steht eine Erfolgszeile (Karte 71A88215)
 

@@ -25,7 +25,13 @@ use crate::{pytext, state};
 
 pub const DAILY_INTERVAL: Duration = Duration::from_secs(86_400);
 /// The service names of the desired state, as the Python agent reads them.
-const BUNDLE_CONTAINERS: [&str; 4] = ["thermoctl", "zigbee2mqtt", "mosquitto", "agent"];
+/// Name in the bundle and name of the container.
+const BUNDLE_CONTAINERS: [(&str, &str); 4] = [
+    ("thermoctl", "thermoctl"),
+    ("zigbee2mqtt", "zigbee2mqtt"),
+    ("mosquitto", "mosquitto"),
+    ("agent", "thermoctl-agent"),
+];
 /// A snapshot, not a channel: not configurable.
 const BUNDLE_WINDOW_HOURS: i64 = 6;
 const BUNDLE_MAX_LINES: usize = 2000;
@@ -41,6 +47,7 @@ pub struct BackupConfig {
     pub thermoctl_db_path: PathBuf,
     pub zigbee2mqtt_dir: PathBuf,
     pub recipients_file: PathBuf,
+    pub watchdog_state_path: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -287,16 +294,16 @@ pub fn upload_backup(
     answer(&upload(client, &target, &artifact.path)?)
 }
 
-/// `create_backup` and `upload_backup`. No watchdog state file is passed on,
-/// as in the Python agent.
+/// `create_backup` and `upload_backup`.
 pub fn create_and_upload(
     client: &Client,
     config: &BackupConfig,
     operational_data: bool,
     now: Timestamp,
 ) -> Result<BackupUploadAccepted, CycleError> {
+    let watchdog = config.watchdog_state_path.as_deref();
     let artifact =
-        create_backup(operational_data, config, now, None).map_err(CycleError::Create)?;
+        create_backup(operational_data, config, now, watchdog).map_err(CycleError::Create)?;
     upload_backup(client, &artifact).map_err(CycleError::Upload)
 }
 
@@ -377,7 +384,7 @@ pub fn create_diagnostic_bundle(
     };
 
     let mut services = Map::new();
-    for container in BUNDLE_CONTAINERS {
+    for (name, container) in BUNDLE_CONTAINERS {
         let window = docker.log_window(container, since, BUNDLE_MAX_LINES, BUNDLE_MAX_BYTES);
         let (content, mut entry) = match window {
             Ok((lines, truncated)) => (
@@ -394,11 +401,11 @@ pub fn create_diagnostic_bundle(
             Err(error) => entry["state_error"] = error.to_string().into(),
         }
         add(
-            &format!("{container}.log"),
+            &format!("{name}.log"),
             content.as_bytes(),
-            &format!("services/{container}.log"),
+            &format!("services/{name}.log"),
         )?;
-        services.insert(container.into(), entry);
+        services.insert(name.into(), entry);
     }
 
     let (content, note) = zigbee_state(&config.zigbee2mqtt_dir);

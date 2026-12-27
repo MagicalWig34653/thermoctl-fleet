@@ -170,3 +170,15 @@ def test_reading_a_blob_does_not_hold_up_other_requests(server: harness.Server) 
         os.close(handle)
         request.join(timeout=30)
     assert answers == [200]
+
+
+def test_a_stream_ends_once_its_token_no_longer_counts(server: harness.Server) -> None:
+    storage = server.storage()
+    with httpx.stream(
+        "GET", server.base + "/v1/commands", timeout=10,
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    ) as response:
+        assert response.status_code == 200
+        set_apartment_token(storage, A, f"agent_{A}_" + "b" * 43)
+        for _line in response.iter_lines():
+            pass  # a stream that stays open runs into the read timeout

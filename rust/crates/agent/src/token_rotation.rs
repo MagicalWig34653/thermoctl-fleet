@@ -10,6 +10,7 @@ use fleet_protocol::{TokenChallenge, TokenIssued, TokenRequest};
 use serde::de::DeserializeOwned;
 
 use crate::http::{Client, Request, Response};
+use crate::registration::apartment_id_from_token;
 use crate::registration::{
     RegistrationError, expect, failed, json, load_or_create_private_key, token_path,
 };
@@ -85,6 +86,11 @@ pub fn reauthenticate(
         )
         .map_err(failed)?;
     let issued: TokenIssued = accepted(&response, "POST .../token-rotation/token")?;
+    if apartment_id_from_token(&issued.token).is_some_and(|named| named != apartment_id) {
+        return Err(RotationError::Failed(failed(
+            "The new token names a different apartment.",
+        )));
+    }
     overwrite_token_file(&token_path(data_dir), &issued.token)?;
     Ok(issued.token)
 }

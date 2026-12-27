@@ -28,6 +28,7 @@ from protocol.backups import BackupKind
 from tests import server_database
 from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
 from tests.restore_helpers import make_confirmed_device
+from tests.test_ui_create_success import _success_title
 
 USERNAME = "landlord"
 APARTMENT = "house7-a03"
@@ -393,3 +394,34 @@ def test_restore_create_unknown_apartment_is_404(
         },
     )
     assert response.status_code == 404
+
+
+def test_starting_a_restore_is_confirmed_on_the_following_page(
+    client: TestClient,
+    storage: Storage,
+    blob_storage: BackupBlobStorage,
+    password: str,
+    totp_secret: str,
+    user_id: int,
+) -> None:
+    """Card E53881D2."""
+    now = datetime.now(UTC)
+    device_identity = _confirmed_device_with_recipient(storage, now)
+    backup_id = _create_operational_backup(storage, blob_storage, now)
+    _login(client, password, totp_secret)
+    csrf_token = _extract_hidden_field(
+        client.get(f"/ui/apartments/{APARTMENT}").text, "csrf_token"
+    )
+    key_block = pyrage.encrypt(b"key", [device_identity.to_public()])
+
+    response = client.post(
+        f"/ui/apartments/{APARTMENT}/restore",
+        data={
+            "backup_id": backup_id,
+            "key_block_b64": base64.b64encode(key_block).decode("ascii"),
+            "csrf_token": csrf_token,
+        },
+        follow_redirects=False,
+    )
+
+    assert _success_title(client, response) == "Wiederherstellung angestoßen."

@@ -42,7 +42,8 @@ def _overview(
         )
         latest = SimpleNamespace(heartbeat=heartbeat, outdated=outdated)
     return SimpleNamespace(
-        inactive=None, open_alarm=object() if alarm else None, latest=latest, other_alarms=()
+        inactive=None, open_alarm=object() if alarm else None, latest=latest, other_alarms=(),
+        tenant_changed_at=None,
     )
 
 
@@ -53,7 +54,7 @@ def test_tile_and_apartment_page_deliver_the_same_status(
     alarm: bool, reported: bool, reachable: bool, stalled: bool, faults: int, outdated: bool
 ) -> None:
     overview = _overview(alarm, reported, reachable, stalled, faults, outdated)
-    tile_status = ui_house._status(overview)  # type: ignore[arg-type]
+    tile_status = ui_house._status(overview, datetime.now(UTC).replace(tzinfo=None))  # type: ignore[arg-type]
     detail_status, _, _ = _detail_status(
         never_reported=not reported,
         has_open_alarm=alarm,
@@ -83,6 +84,7 @@ def test_rank_is_the_order_of_the_statuses() -> None:
         "notice_open",
         "outdated",
         "never_reported",
+        "awaiting_report",
         "ok",
         "retired",
         "no_device",

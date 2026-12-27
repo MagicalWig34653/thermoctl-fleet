@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -230,7 +231,7 @@ func prepareFile(sr *StagingRoot, entry ManifestFile, targets Targets) (prepared
 
 	temp, tempPath, err := createTempInDir(destDir)
 	if err != nil {
-		return preparedFile{}, err
+		return preparedFile{}, errUnsafe(DetailDestinationWrite)
 	}
 
 	hasher := sha256.New()
@@ -238,6 +239,9 @@ func prepareFile(sr *StagingRoot, entry ManifestFile, targets Targets) (prepared
 	if err != nil {
 		temp.Close()
 		os.Remove(tempPath)
+		if pathErr := (*os.PathError)(nil); errors.As(err, &pathErr) && pathErr.Op == "write" {
+			return preparedFile{}, errUnsafe(DetailDestinationWrite)
+		}
 		return preparedFile{}, err
 	}
 	if written > MaxStagedFileBytes || written != entry.SizeBytes {
@@ -255,7 +259,7 @@ func prepareFile(sr *StagingRoot, entry ManifestFile, targets Targets) (prepared
 	if err := temp.Sync(); err != nil {
 		temp.Close()
 		os.Remove(tempPath)
-		return preparedFile{}, err
+		return preparedFile{}, errUnsafe(DetailDestinationWrite)
 	}
 	if err := applyDestinationOwnership(temp, destDir); err != nil {
 		temp.Close()
@@ -264,7 +268,7 @@ func prepareFile(sr *StagingRoot, entry ManifestFile, targets Targets) (prepared
 	}
 	if err := temp.Close(); err != nil {
 		os.Remove(tempPath)
-		return preparedFile{}, err
+		return preparedFile{}, errUnsafe(DetailDestinationWrite)
 	}
 
 	return preparedFile{

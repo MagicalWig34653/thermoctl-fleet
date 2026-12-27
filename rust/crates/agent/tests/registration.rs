@@ -363,6 +363,7 @@ fn a_torn_temporary_file_does_not_block_the_key_or_the_token() {
         [
             "age_identity.txt",
             "agent_token",
+            "apartment_id",
             "device_private_key.pem",
             "registration_status"
         ]

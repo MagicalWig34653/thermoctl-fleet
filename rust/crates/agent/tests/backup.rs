@@ -48,6 +48,7 @@ fn setup() -> Setup {
         thermoctl_db_path: root.join("thermoctl.db"),
         zigbee2mqtt_dir: root.join("z2m"),
         recipients_file: root.join("recipients.txt"),
+        watchdog_state_path: Some(root.join("watchdog.env")),
     };
     Setup {
         directory,
@@ -178,7 +179,11 @@ fn an_upload_names_kind_and_hash_and_the_stage_is_emptied() {
         }
     });
     let client = Client::new(&server.url(), Trust::Only(authority.pem.clone())).unwrap();
+    let watchdog = setup.directory.path().join("watchdog.env");
+    std::fs::write(&watchdog, "desired=d1\nproven=p1\n").unwrap();
     let accepted = backup::create_and_upload(&client, &setup.config, false, now()).unwrap();
+    let sent = String::from_utf8_lossy(&server.seen()[0].body).into_owned();
+    assert!(sent.contains("\"agent_proven_digest\": \"p1\""), "{sent}");
     assert_eq!(accepted.content_hash.len(), 64);
     let failed = backup::create_and_upload(&client, &setup.config, true, now());
     assert!(matches!(
@@ -212,7 +217,7 @@ fn the_diagnostic_bundle_is_encrypted_and_notes_what_is_missing() {
                 headers: Vec::new(),
                 body: frames(&["decided something\n"]),
             },
-            "/containers/thermoctl/json" => {
+            "/containers/thermoctl/json" | "/containers/thermoctl-agent/json" => {
                 Reply::json(200, r#"{"State":{"Status":"running"},"Image":"i"}"#)
             }
             _ => Reply::new(404),
@@ -237,7 +242,7 @@ fn the_diagnostic_bundle_is_encrypted_and_notes_what_is_missing() {
         ]
     );
     assert_eq!(found["services/thermoctl.log"], b"decided something\n");
-    assert!(found["services/agent.log"].starts_with(b"log unavailable for 'agent': "));
+    assert!(found["services/agent.log"].starts_with(b"log unavailable for 'thermoctl-agent': "));
     let manifest: Value = serde_json::from_slice(&found["manifest.json"]).unwrap();
     assert_eq!(manifest["apartment_id"], "flat-1");
     assert_eq!(manifest["window_hours"], 6.0);
@@ -250,7 +255,8 @@ fn the_diagnostic_bundle_is_encrypted_and_notes_what_is_missing() {
         "running"
     );
     assert_eq!(manifest["services"]["agent"]["available"], false);
-    assert!(manifest["services"]["agent"]["state_error"].is_string());
+    assert_eq!(manifest["services"]["agent"]["state"]["status"], "running");
+    assert!(manifest["services"]["mosquitto"]["state_error"].is_string());
     assert_eq!(manifest["zigbee_state"]["included"], true);
     assert_eq!(manifest["control_decisions"]["available"], false);
     // Like Python: `null` where there is no /proc (a development machine).

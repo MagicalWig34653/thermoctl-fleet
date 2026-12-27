@@ -366,11 +366,16 @@ def valid_field(field: Field, value: str) -> bool:
 def retention_days(storage: Storage) -> tuple[int, int, int, int]:
     """Heartbeat, fault, log and diagnostic-bundle retention in days, read on every run of
     the cleanup jobs: a value saved in the UI applies to the next run, no restart. The
-    environment wins over the database; a value that is no number raises (logged by the
-    job, retried at the next run) rather than silently falling back to the default."""
+    environment wins over the database; a value that is no number or outside the allowed
+    range raises (logged by the job, retried at the next run) rather than silently
+    falling back to the default or deleting everything."""
 
     values = read_settings(storage, *RETENTION_FIELDS)
-    heartbeat, fault, log, bundle = (int(values[name]) for name in RETENTION_FIELDS)
+    days = [int(values[name]) for name in RETENTION_FIELDS]
+    for name, value in zip(RETENTION_FIELDS, days, strict=True):
+        if not 1 <= value <= MAX_RETENTION_DAYS:
+            raise ValueError(f"{name} must be between 1 and {MAX_RETENTION_DAYS} days.")
+    heartbeat, fault, log, bundle = days
     return heartbeat, fault, log, bundle
 
 

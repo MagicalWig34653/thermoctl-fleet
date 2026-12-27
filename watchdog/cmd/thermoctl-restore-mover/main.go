@@ -47,7 +47,12 @@ func run(cfg Config, warn func(format string, args ...any), now func() time.Time
 		}
 		// No manifest at all -- nothing pending. Not an error, and
 		// nothing is written to the status file: a status file describes
-		// the outcome of an actual restore attempt, and there was none.
+		// the outcome of an actual restore attempt, and there was none --
+		// unless the last run was cut off right after removing the manifest:
+		// then its journal is still here and the result was never reported.
+		if journal, ok := readJournal(cfg.JournalFilePath); ok && everythingInPlace(journal) {
+			finish(cfg, warn, now, journal.BackupID)
+		}
 		return 0
 	}
 	if err != nil {
@@ -80,6 +85,11 @@ func run(cfg Config, warn func(format string, args ...any), now func() time.Time
 			writeOutcome(cfg, warn, now, manifest.BackupID, ResultFailure, DetailLiveStoreNotEmpty)
 			return 1
 		}
+		if journal, ok := readJournal(cfg.JournalFilePath); ok && everythingInPlace(journal) {
+			// Cut off during the cleanup: staged files may already be gone.
+			cleanUpAndFinish(cfg, warn, now, sr, manifest)
+			return 0
+		}
 		warn("thermoctl-restore-mover: live store matches this program's own journal for backup %s; resuming the interrupted finalize", manifest.BackupID)
 	}
 
@@ -110,26 +120,27 @@ func run(cfg Config, warn func(format string, args ...any), now func() time.Time
 		return 1
 	}
 
+	cleanUpAndFinish(cfg, warn, now, sr, manifest)
+	return 0
+}
+
+// cleanUpAndFinish empties the staging directory and reports success. Every file is
+// already safely in its destination, so a failed cleanup is logged, never reported
+// as a failed restore.
+func cleanUpAndFinish(cfg Config, warn func(format string, args ...any), now func() time.Time, sr *StagingRoot, manifest *Manifest) {
 	if err := removeStagingContents(sr, manifest); err != nil {
-		// Every file is already safely in its destination at this point
-		// -- a failure to clean up staging afterward must not be reported
-		// as a failed restore (that would be exactly the kind of
-		// misleading report agent/restore.py's own module docstring
-		// warns against for its "staged, awaiting apply" wording,
-		// applied here to "applied" itself). Logged, not fatal.
 		warn("thermoctl-restore-mover: %v (data already moved; staging left behind for manual cleanup)", err)
 	}
+	finish(cfg, warn, now, manifest.BackupID)
+}
+
+// finish reports success first and removes the journal last: as long as the journal
+// exists, a run that was cut off reports again.
+func finish(cfg Config, warn func(format string, args ...any), now func() time.Time, backupID string) {
+	writeOutcome(cfg, warn, now, backupID, ResultSuccess, DetailApplied)
 	if err := removeJournal(cfg.JournalFilePath); err != nil {
-		// Same reasoning: the restore already fully succeeded, a leftover
-		// journal is harmless (it names a manifest that no longer exists
-		// in staging, so it can never be mistaken for a still-pending
-		// resumption) and must not turn a success into a reported
-		// failure.
 		warn("thermoctl-restore-mover: removing journal %s: %v (data already moved; harmless leftover)", cfg.JournalFilePath, err)
 	}
-
-	writeOutcome(cfg, warn, now, manifest.BackupID, ResultSuccess, DetailApplied)
-	return 0
 }
 
 func writeOutcome(cfg Config, warn func(format string, args ...any), now func() time.Time, backupID, result, detail string) {

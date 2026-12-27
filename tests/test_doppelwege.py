@@ -111,3 +111,12 @@ def test_sim_helpers_exist_once() -> None:
     for module in ("tenant", "up_fleet"):
         source = (ROOT / "tools" / "sim" / "env" / f"{module}.py").read_text()
         assert not re.search(r"^def (_write_private|_run)\(", source, flags=re.MULTILINE), module
+
+
+def test_a_signed_in_accounts_code_is_checked_in_one_place() -> None:
+    """Card 7B9611F1: lock, attempt counting and code consumption in one function."""
+
+    pages = [p for p in (ROOT / "fleet").glob("*.py") if p.name != "ui_auth.py"]
+    source = "".join(p.read_text() for p in pages)
+    assert source.count("record_ui_login_success(") == 2  # storage definition + one caller
+    assert source.count("def check_account_code(") == 1

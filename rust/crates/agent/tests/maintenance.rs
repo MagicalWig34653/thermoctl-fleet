@@ -266,7 +266,7 @@ fn signed_request(key: &SigningKey, tool: &str, class: &str, extra: Value) -> Ma
         tool,
         class,
         ["2026-12-23T12:00:00Z", "2026-12-23T12:30:00Z"],
-        "2026-12-23T12:20:00Z",
+        "2026-12-23T12:12:00Z",
         extra,
     )
 }
@@ -404,7 +404,7 @@ fn a_state_file_that_cannot_be_trusted_or_is_full_refuses_everything() {
         ),
         (
             "revoked full",
-            json!({"seen": {}, "revoked": entries(1000, later)}).to_string(),
+            json!({"seen": {}, "revoked": {"*": later}}).to_string(),
         ),
     ];
     let request = signed_request(&key, "self_test", "check", json!({}));
@@ -614,4 +614,102 @@ fn a_runner_that_accepts_no_connection_is_given_up() {
             .kind()
     });
     assert_eq!(kind, std::io::ErrorKind::TimedOut);
+}
+
+/// The same signed request under another request id.
+fn numbered(key: &SigningKey, number: u32) -> MaintenanceRequest {
+    let mut request = signed_request(key, "self_test", "check", json!({}));
+    request.request_id = format!("{number:032x}");
+    request
+}
+
+fn revocation(number: u32, grant_id: &str) -> MaintenanceRequest {
+    serde_json::from_value(json!({
+        "request_id": format!("{number:032x}"), "expires_at": "2026-12-24T12:00:00Z",
+        "tool": null, "grant": null, "revoke_grant_id": grant_id,
+        "lines": null, "command": null, "output": null,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_revocation_that_cannot_be_stored_still_counts() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let state = root.join("state/maintenance_state.json");
+    std::fs::write(&state, "torn").unwrap();
+    let revoke = revocation(1, &"a".repeat(32));
+    assert_eq!(answer(&mut executor, &revoke)["ok"], false);
+    std::fs::remove_file(&state).unwrap();
+    assert_eq!(
+        answer(&mut executor, &numbered(&key, 2))["rejection"],
+        "revoked"
+    );
+    // Delivered again, it is stored and confirmed.
+    assert_eq!(answer(&mut executor, &revoke)["ok"], true);
+    assert!(
+        std::fs::read_to_string(&state)
+            .unwrap()
+            .contains(&"a".repeat(32))
+    );
+}
+
+#[test]
+fn a_full_revocation_list_forgets_nothing() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let revoked: serde_json::Map<_, _> = (0..1000)
+        .map(|n| (format!("{n:032x}"), json!("2026-12-23T13:00:00+00:00")))
+        .collect();
+    let state = json!({"seen": {}, "revoked": revoked}).to_string();
+    std::fs::write(root.join("state/maintenance_state.json"), state).unwrap();
+    assert_eq!(
+        answer(&mut executor, &revocation(1, &"a".repeat(32)))["ok"],
+        true
+    );
+    assert_eq!(
+        answer(&mut executor, &numbered(&key, 2))["rejection"],
+        "not_configured"
+    );
+}
+
+#[test]
+fn a_request_that_claims_to_live_for_hours_is_refused() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let mut request = numbered(&key, 1);
+    request.expires_at = serde_json::from_value(json!("2026-12-23T18:00:00Z")).unwrap();
+    assert_eq!(
+        answer(&mut executor, &request)["rejection"],
+        "request_expired"
+    );
+}
+
+#[test]
+fn a_linked_resolver_file_is_read() {
+    let directory = TempDir::new();
+    let root = directory.path();
+    std::fs::write(root.join("real.conf"), "nameserver 192.0.2.53\n").unwrap();
+    std::os::unix::fs::symlink("real.conf", root.join("resolv.conf")).unwrap();
+    std::fs::write(root.join("route"), "Iface\tDestination\n").unwrap();
+    std::fs::create_dir(root.join("net")).unwrap();
+    let (key, mut executor) = at_ten_past(root, sources_in(root));
+    let request = signed_request(&key, "network", "see", json!({}));
+    let result = answer(&mut executor, &request);
+    assert_eq!(result["output"]["dns_servers"], 1, "{result}");
+}
+
+#[test]
+fn the_apartment_is_pinned_at_the_first_token() {
+    let directory = TempDir::new();
+    let token = |apartment: &str| format!("agent_{apartment}_{}", "a".repeat(43));
+    let pinned = |apartment: &str| {
+        fleet_agent::registration::pinned_apartment_id(directory.path(), &token(apartment)).unwrap()
+    };
+    assert_eq!(pinned("flat-1").as_deref(), Some("flat-1"));
+    assert_eq!(pinned("flat-2"), None);
+    assert_eq!(pinned("flat-1").as_deref(), Some("flat-1"));
 }

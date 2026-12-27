@@ -103,12 +103,20 @@ impl Store {
         .await?;
         let row = tx
             .fetch_optional(
-                "SELECT failures FROM device_registration_throttle WHERE ip = ? AND purpose = ?",
+                "SELECT failures, blocked_until FROM device_registration_throttle \
+                 WHERE ip = ? AND purpose = ?",
                 &args![ip, purpose],
             )
             .await?;
         let within = match row {
-            Some(row) => row.int(0)? <= limits.threshold,
+            // The count alone is not enough: a success given back while the block runs lowers
+            // it below the threshold again.
+            Some(row) => {
+                row.int(0)? <= limits.threshold
+                    && row
+                        .opt_time(1)?
+                        .is_none_or(|blocked_until| blocked_until <= now)
+            }
             None => true,
         };
         tx.commit().await?;
