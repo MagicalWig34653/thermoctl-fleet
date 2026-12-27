@@ -6,6 +6,11 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-27: SQLite- und Browser-Tests laufen parallel (Auftrag L-357d)
+
+- Entscheidung: `check` und `browser` in `ci.yml` starten pytest mit `-n auto`, wie die Server-Datenbank-Jobs schon vorher.
+- Grund: `check` lief 30 bis 32 Minuten auf einem Kern, `browser` 16 Minuten. Die Testzahl bleibt gleich.
+
 ## 2026-12-26: „Wartet auf Meldung“ nach dem Mieterwechsel (Karte E53881D2, Abnahme)
 
 - Entscheidung: 15 Minuten nach einem Mieterwechsel heißt eine Wohnung mit Gerät ohne Meldung „Wartet auf Meldung“
