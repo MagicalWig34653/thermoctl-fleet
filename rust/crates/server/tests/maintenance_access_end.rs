@@ -82,7 +82,7 @@ async fn a_grant_needs_a_fresh_second_factor() {
         (
             400,
             Some("totp_code"),
-            "Der Code aus der Authenticator-App stimmt nicht."
+            "Der Code stimmt nicht oder wurde schon verwendet. Geben Sie einen neuen ein."
         )
     );
     assert_eq!(
