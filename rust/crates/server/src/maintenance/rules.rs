@@ -463,14 +463,11 @@ pub async fn revoke_grant(
     revoke(store, grant_id, &actor.username, now).await
 }
 
-/// The revocation, the request that tells the gateway and the audit row, all or
-/// nothing.
-async fn revoke(
-    store: &Store,
+/// The request that tells the gateway about a revocation: its id, body and end.
+pub(crate) fn revocation_request(
     grant_id: &str,
-    revoked_by: &str,
     now: Micros,
-) -> Result<bool, RuleError> {
+) -> Result<(String, String, Micros), RuleError> {
     // Deliverable for as long as the grant could have been used.
     let expires = now.plus(MAX_GRANT_DURATION);
     let request = MaintenanceRequest {
@@ -485,25 +482,33 @@ async fn revoke(
     };
     let body =
         serde_json::to_string(&request).map_err(|error| RuleError::Internal(error.to_string()))?;
+    Ok((request.request_id, body, expires))
+}
+
+/// The revocation, the request that tells the gateway and the audit row, all or
+/// nothing.
+async fn revoke(
+    store: &Store,
+    grant_id: &str,
+    revoked_by: &str,
+    now: Micros,
+) -> Result<bool, RuleError> {
+    let (request_id, body, expires) = revocation_request(grant_id, now)?;
     let revocation = Revocation {
         grant_id,
         revoked_by,
         at: now,
-        request_id: &request.request_id,
+        request_id: &request_id,
         body: &body,
         expires_at: expires,
     };
     Ok(store.revoke_maintenance_grant(revocation).await?)
 }
 
-/// Removes the account's MCP tokens and revokes its running grants: what account
-/// management calls when an account is removed, reset or loses the permission.
+/// Removes the account's MCP tokens and revokes its running grants. Account
+/// management does the same inside its own transaction.
 pub async fn end_access_of_user(store: &Store, user_id: i64, now: Micros) -> Result<(), RuleError> {
-    store.delete_maintenance_tokens(user_id).await?;
-    for grant in store.active_maintenance_grants(now, Some(user_id)).await? {
-        revoke(store, &grant.grant_id, &grant.username, now).await?;
-    }
-    Ok(())
+    Ok(store.end_maintenance_access(user_id, now).await?)
 }
 
 /// A personal MCP token; the first value is shown once and only its hash is

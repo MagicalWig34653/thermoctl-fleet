@@ -35,11 +35,22 @@ There is no per-apartment limit on grants and no rate limit on see/check grants.
 
 `Actor` and `McpAccount` are trusted as given. Login has to set `permissions` from the account's
 role, `second_factor_confirmed` only for a code accepted for exactly this action, and check the CSRF
-token and session before calling `rules`. Account management has to call
-`rules::end_access_of_user` when it removes or resets an account or takes the permission away
-(Python does this in `fleet/storage.py`); it removes the MCP tokens and revokes the running grants.
+token and session before calling `rules`.
 Read the code only after the other checks of the form pass, or a refused form uses it up. The web pages keep the form's HTTP statuses and texts from
 `FormRefusal`. MCP inventory tools have to be dispatched before `Mcp::handle`.
+
+## When an account loses its access
+
+Account management removes the MCP tokens and revokes the running grants in the same transaction as
+its own change (`store::maintenance::end_access_in`): when an account is removed, when a new account
+takes a number (rows left behind), and when an account loses `maintenance.mcp` by a change of its role
+or of the role's permissions. The first two are what Python does; the last is stricter (Python only
+refuses at the next use, see `docs/entscheidungen.md`). A refused change (last manager) ends nothing.
+
+Open for whoever mounts grant issuing and tokens: `create_grant` and `create_token` do not re-check
+the account inside their insert, as in Python. A grant signed while the account is removed or loses
+the permission would stay. Lock as account management does (`alembic_version`) and re-check account
+and permission in that transaction. Not reachable now, nothing mounts them.
 
 ## What is signed and what is not
 

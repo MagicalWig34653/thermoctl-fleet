@@ -16,15 +16,16 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
 use crate::blobs::BlobRoot;
-use crate::config::ServerConfig;
-use crate::crypto;
+use crate::config::{ServerConfig, in_networks};
+use crate::crypto::{self, constant_time_eq};
+use crate::settings::Env;
 use crate::store::Store;
 
 /// Cap for JSON bodies without a tighter one of their own.
@@ -36,8 +37,11 @@ pub struct AppState(Arc<Inner>);
 pub struct Inner {
     pub store: Store,
     pub config: ServerConfig,
+    pub env: Env,
     pub backups: BlobRoot,
     pub bundles: BlobRoot,
+    /// Compared with the password typed for a name nobody has.
+    pub unknown_name_hash: String,
     /// Turns `true` when the server stops, so that open streams end.
     pub shutdown: watch::Receiver<bool>,
 }
@@ -98,6 +102,10 @@ impl ApiError {
             body: None,
             headers: Vec::new(),
         }
+    }
+
+    pub(crate) fn status(&self) -> StatusCode {
+        self.status
     }
 
     pub fn into_response(self) -> Response {
@@ -278,14 +286,6 @@ fn reauth_required() -> ApiError {
     .header(header::WWW_AUTHENTICATE, "Bearer error=\"reauth_required\"")
 }
 
-fn constant_time_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0, |acc, (x, y)| acc | (x ^ y))
-            == 0
-}
-
 /// For routes without an apartment in the address: the token names it.
 pub async fn apartment_by_token(store: &Store, headers: &HeaderMap) -> Result<String, ApiError> {
     let hash = crypto::hash_token(&bearer(headers)?);
@@ -331,27 +331,29 @@ pub async fn require_old_token(
 
 /// The address requests are throttled by. `X-Forwarded-For` counts only when
 /// the peer itself is a trusted proxy.
-pub fn client_ip(config: &ServerConfig, headers: &HeaderMap, peer: Option<IpAddr>) -> String {
+pub fn client_ip(trusted: &[(IpAddr, u8)], headers: &HeaderMap, peer: Option<IpAddr>) -> String {
     let Some(peer) = peer else {
         return "unknown".to_owned();
     };
     let direct = peer.to_string();
-    if !config.is_trusted_proxy(peer) {
+    if !in_networks(trusted, peer) {
         return direct;
     }
-    let chain: Vec<&str> = headers
+    // Every header line counts: a proxy may add its own instead of extending
+    // the one it was given. Read as Latin-1, as the Python server does.
+    let lines: Vec<String> = headers
         .get_all("x-forwarded-for")
         .iter()
-        .next()
-        .and_then(|v| v.to_str().ok())
-        .into_iter()
-        .flat_map(|v| v.split(','))
-        .filter(|entry| !entry.trim().is_empty())
+        .map(|line| line.as_bytes().iter().map(|&b| char::from(b)).collect())
         .collect();
-    for entry in chain.into_iter().rev() {
+    let chain = lines
+        .iter()
+        .flat_map(|line| line.split(','))
+        .filter(|entry| !entry.trim().is_empty());
+    for entry in chain.rev() {
         let candidate = strip_port(entry);
         match candidate.parse::<IpAddr>() {
-            Ok(address) if config.is_trusted_proxy(address) => {}
+            Ok(address) if in_networks(trusted, address) => {}
             // As Python: the text of the entry, not a normalised form.
             Ok(_) => return candidate.to_owned(),
             Err(_) => return direct,
@@ -380,17 +382,27 @@ pub fn peer(request: &Request) -> Option<IpAddr> {
 
 async fn security_headers(request: Request, next: Next) -> Response {
     let strict = request.uri().path() == "/healthz" || request.uri().path().starts_with("/v1/");
+    let ui = request.uri().path().starts_with("/ui");
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    if ui {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'self'; script-src 'self'"),
+        );
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     if strict {
         headers.insert(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static("default-src 'none'"),
         );
+    }
+    if strict || ui {
         headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
         headers.insert(
             header::REFERRER_POLICY,
@@ -456,6 +468,9 @@ async fn healthz() -> Response {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/ui", any(crate::ui::handle))
+        .route("/ui/", any(crate::ui::handle))
+        .route("/ui/{*rest}", any(crate::ui::handle))
         .route("/v1/zigbee-topology", post(device::zigbee_topology))
         .route("/v1/heartbeat", post(device::heartbeat))
         .route("/v1/heartbeats", post(device::heartbeats))
@@ -495,4 +510,26 @@ pub fn router(state: AppState) -> Router {
         .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state, body_limits))
         .layer(middleware::from_fn(security_headers))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A proxy may add its own line instead of extending the one it was given.
+    #[test]
+    fn every_forwarded_line_counts() {
+        let proxy: IpAddr = "10.0.0.2".parse().unwrap();
+        let resolve = |lines: &[&[u8]]| {
+            let mut headers = HeaderMap::new();
+            for line in lines {
+                headers.append("x-forwarded-for", HeaderValue::from_bytes(line).unwrap());
+            }
+            client_ip(&[(proxy, 32)], &headers, Some(proxy))
+        };
+        assert_eq!(resolve(&[b"198.51.100.1", b"203.0.113.5"]), "203.0.113.5");
+        assert_eq!(resolve(&[b"203.0.113.5", b"10.0.0.2"]), "203.0.113.5");
+        // A line that is no text is an unreadable entry, not an absent one.
+        assert_eq!(resolve(&[b"198.51.100.1", b"\xff"]), "10.0.0.2");
+    }
 }

@@ -3,6 +3,7 @@
 
 pub mod alarms;
 pub mod api;
+pub mod auth;
 pub mod blobs;
 pub mod config;
 pub mod crypto;
@@ -16,3 +17,4 @@ pub mod server;
 pub mod settings;
 pub mod store;
 pub mod time;
+pub mod ui;

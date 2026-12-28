@@ -1,5 +1,55 @@
 # Status
 
+## 2026-12-28: Rust-Fleet-Anmeldung, CI-Zeitlimit beim Serverstart behoben (Karte 60C922E6)
+
+- `check (ubuntu-latest)` fiel in `maintenance_device`: der Argon2id-Hash beim Start brauchte im Debug-Build rund 3 s
+  von 3,5 s. `argon2` wird jetzt auch in Debug- und Test-Builds optimiert (`rust/Cargo.toml`, `docs/entscheidungen.md`).
+
+## 2026-12-27: Rust-Fleet-Anmeldung auf dem Stand von main, Sicherheitspunkte geschlossen (Karte 60C922E6)
+
+main (e2b3a28) ist eingearbeitet. Der Rust-Server beendet den Wartungszugang eines Kontos beim Entfernen, beim neu
+angelegten Konto und beim Rechteentzug, prüft die Kontosperre beim App-Code, führt nach der Anmeldung zur Wohnung
+zurück und nennt abgewiesene Formulare verständlich. Vergleich mit dem Python-Server auf SQLite, MariaDB und
+PostgreSQL sowie Sicherheitsreview: `docs/pflege/60c922e6.md`. Offen: CI samt arm64, die Vorlagen der Seiten; die
+Alarm-Mails des Rust-Servers haben noch keinen Link zur Wohnung. Python bleibt produktiv. Kein Deploy, kein Image.
+
+## 2026-12-26: Rust-Fleet-Server, Versuchsgrenzen wie in Python (Karte 60C922E6)
+
+Drei Funde der Abnahme behoben, je erst rot, dann grün: Die Versuchsgrenzen je Konto und je Adresse im
+Rust-Server verhalten sich jetzt wie beim Python-Server aus main (0cc6e49). Beide Server geben in den gezielten
+Vergleichen dieselben Antworten (SQLite, MariaDB 11.8, PostgreSQL 17).
+
+Zahlen und Bilder: `docs/pflege/60c922e6.md`. Offen: die neuere Code-Prüfung aus main (9086167),
+main einarbeiten (Konflikte in `docs/STATUS.md`, `docs/entscheidungen.md`, `rust/README.md`,
+`rust/Cargo.lock`, `tests/parity/harness.py`), CI samt arm64. Drei Neuerungen aus main fehlen im Rust-Server noch:
+die Rückkehr zur Wohnung nach der Anmeldung über einen Mail-Link, das Beenden des Wartungszugangs beim Entfernen
+oder Neuanlegen eines Kontos und das Schließen des Befehlskanals, sobald das Token nicht mehr gilt.
+Kein Deploy, kein Image.
+
+## 2026-12-25: Rust-Fleet-Server, Anmeldung auf allen drei Datenbanken verglichen (Karte 60C922E6)
+
+Voller Vergleich mit dem Python-Server: je 244 Tests auf SQLite, MariaDB 11.8 und PostgreSQL 17, alle bestanden.
+Neu darin ist die Anmeldung im echten Browser (`test_ui_browser.py`): Drei Rollen melden sich mit Passwort und mit
+Passkey an und sehen danach dieselben Seiten, Links und Knöpfe wie beim Python-Server. Passkeys mit
+Ed25519-Schlüssel gehen jetzt auch in Rust (`docs/entscheidungen.md`). Vierzehn vorhandene Python-Testdateien gegen
+den Rust-Server, 360 Tests: 14 scheitern auf SQLite, 16 auf MariaDB und PostgreSQL, alle am Testaufbau (Gründe wie
+im Eintrag zur Geräteseite; die zwei zusätzlichen übergeben immer eine SQLite-Datei). Offen: Gegenlesen durch eine
+zweite Person oder Sitzung, main einarbeiten, CI samt arm64, die Vorlagen der Seiten. Python bleibt produktiv.
+Kein Deploy, kein Image.
+
+## 2026-12-23: Rust-Fleet-Server, Anmeldung und Rechte (Karte D17F92A0)
+
+`rust/crates/server` kann jetzt Anmeldung (Passwort mit Code oder Passkey, nur Passkey), Einladungen, Sitzungen,
+das eigene Konto und die Benutzer- und Rollenverwaltung; eine Tabelle der Aktionen und eine Prüfung davor, was
+nicht in der Tabelle steht, gibt es nicht. Verglichen mit dem Python-Server über dieselben Anfragen (jede Ablehnung
+einzeln, Rollen mal Aktionen als Matrix, Eingaben wie E-Mail-Adressen und Benutzernamen) und im Wechselbetrieb auf
+derselben Datenbank in beide Richtungen. Die Seiten sind bis zu den Vorlagen nur Platzhalter; die lesenden Seiten
+und alles Weitere unter `/ui` antworten hinter ihrer Rechteprüfung mit 501. Strenger als Python: E-Mail-Adressen in
+der Form `=?…?=` werden abgelehnt. In der Geräte-API war die Prüfung des age-Empfängers strenger als
+`pyrage` (ungenutzte Füllbits); jetzt wie Python. Offen: Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
+Vergleich auf allen drei Datenbanken: siehe Eintrag vom 25.12.2026.
+Kein Deploy, kein Image.
+
 ## 2026-12-26: Nachforderung zur Abnahme (Karte E53881D2, f-04661382)
 
 Nach dem Mieterwechsel steht 15 Minuten „Wartet auf Meldung“ statt der roten Warnung. Der Browsertest der fünf Wege

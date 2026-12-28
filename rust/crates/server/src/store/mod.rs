@@ -10,6 +10,7 @@ mod maintenance;
 mod registration;
 mod retention;
 mod rollouts;
+mod ui;
 mod uploads;
 
 pub use alarms::{AlarmRow, Raised};
@@ -20,6 +21,7 @@ pub use heartbeats::LatestHeartbeat;
 pub use maintenance::{AuditRow, GrantRow, NewAudit, NewGrant, Revocation, TokenRow};
 pub use registration::{Registration, RegistrationStatus, ThrottleLimits};
 pub use rollouts::{Rollout, RolloutApartment, StartRefused};
+pub use ui::{AdminOutcome, Credential, Invitation, NewSession, Session, User, manual_lock_until};
 pub use uploads::{BackupSummary, BundleOutcome, ExcerptOutcome, PendingRestoreRow, RestoreFetch};
 
 use std::collections::HashMap;

@@ -6,6 +6,16 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-27: Rust-Fleet-Server beendet den Wartungszugang auch beim Rechteentzug (Karte 60C922E6)
+
+- Entscheidung: Verliert ein Konto das Recht `maintenance.mcp` (andere Rolle oder geänderte Rolle), enden im
+  Rust-Server in derselben Transaktion seine Zugangszeichen und laufenden Freigaben. Beim Entfernen und beim neu
+  angelegten Konto verhält er sich wie Python. Ein eigenes „Zurücksetzen“ eines Kontos gibt es in Rust nicht
+  (nur Entfernen und neu Einladen).
+- Abweichung von Python: Python prüft das Recht erst beim nächsten Gebrauch. Gibt jemand es zurück, lebt dort eine
+  noch nicht abgelaufene Freigabe wieder auf, in Rust nicht. Der Auftrag nennt den Rechteentzug ausdrücklich.
+- Gilt für Python weiter wie bisher; dort ist nichts geändert.
+
 ## 2026-12-27: Swarm-Prüfung mit kürzerer Beobachtungszeit (Auftrag L-357d)
 
 - Entscheidung: `tools/swarm-e2e.sh` rollt eine Kopie von `deploy/` und `scripts/` aus und setzt darin `monitor` von 60 s auf 15 s.
@@ -16,6 +26,17 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 
 - Entscheidung: `check` und `browser` in `ci.yml` starten pytest mit `-n auto`, wie die Server-Datenbank-Jobs schon vorher.
 - Grund: `check` lief 30 bis 32 Minuten auf einem Kern, `browser` 16 Minuten. Die Testzahl bleibt gleich.
+
+## 2026-12-25: Rust-Fleet-Server: Ed25519-Passkeys im eigenen Modul (Karte 60C922E6)
+
+- Entscheidung: `rust/crates/server/src/auth/passkey_ed25519.rs` prüft Passkeys mit Ed25519-Schlüssel; alle anderen
+  Schlüsselarten prüft weiter `webauthn-rs-core`. Das Modul rechnet nichts selbst: Die Signatur prüft
+  `ed25519-dalek`, die Daten des Geräts liest `webauthn-rs-core`. Zertifikate zum Schlüssel nimmt es nicht an.
+- Grund: Der Python-Server bietet Ed25519 an und hat solche Passkeys gespeichert, `webauthn-rs-core` 0.6.3 kennt die
+  Schlüsselart nicht. Ohne das Modul müssten Betroffene ihren Passkey neu anlegen.
+- Strenger als Python: Eine Passkey-Antwort aus einem fremden Rahmen (`crossOrigin`) zählt nicht; RSA-Schlüssel nur
+  mit 2048 Bit (Vorgabe der Bibliothek).
+- Kann `webauthn-rs-core` später Ed25519, entfällt das Modul.
 
 ## 2026-12-26: „Wartet auf Meldung“ nach dem Mieterwechsel (Karte E53881D2, Abnahme)
 
@@ -1217,3 +1238,9 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).
 - Nachtrag 27.12. (Abnahme): Die Sperrmeldung nennt, bis wann die Sperre gilt, bei einer Sperre von Hand, wer sie
   aufheben kann (`fleet.ui_account.lock_notice`), und was nicht getan wurde.
+
+## 2026-12-28: `argon2` wird auch in Debug- und Test-Builds optimiert (Karte 60C922E6)
+- Entscheidung: `[profile.dev.package.argon2] opt-level = 3` in `rust/Cargo.toml`. Zeitlimits der Tests bleiben.
+- Grund: Der Server bildet vor der ersten Antwort einen Argon2id-Hash (64 MiB). Unoptimiert dauerte das 2,95 s
+  (arm64, gemessen), optimiert 0,18 s. `maintenance_device` hat für Start und Antwort 3,5 s und fiel in der CI.
+  Das ausgelieferte Programm (Release) ändert sich nicht.
