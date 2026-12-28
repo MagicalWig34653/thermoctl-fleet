@@ -18,8 +18,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
-import hmac
-import json
 import logging
 import os
 import re
@@ -48,7 +46,6 @@ from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
 from fleet.data_retention import run_data_retention
 from fleet.ed25519_checks import reject_low_order_public_key, reject_malleable_signature
-from fleet.external_api import CONTENT_HASH_PATTERN
 from fleet.external_api import router as external_router
 from fleet.hardening import (
     HeartbeatBodyLimitMiddleware,
@@ -71,11 +68,7 @@ from fleet.totp_crypto import previous_totp_key
 from fleet.ui_auth import resolve_client_ip, totp_key
 from fleet.ui_routes import install_security_headers
 from fleet.ui_routes import router as ui_router
-from fleet.upload_streaming import (
-    AGE_PLAUSIBILITY_PREFIX_BYTES,
-    looks_like_an_age_file,
-    stream_upload_body,
-)
+from fleet.upload_streaming import receive_upload
 from protocol import (
     AGE_HEADER_MAGIC,
     MAX_BACKUP_UPLOAD_BYTES,
@@ -1123,14 +1116,6 @@ def receive_desired_state_result(
     storage.record_desired_state_outcome(authenticated_apartment, report, now=datetime.now(UTC))
 
 
-# `_stream_backup_body`/`_looks_like_an_age_file`/`_AGE_PLAUSIBILITY_PREFIX_BYTES`
-# used to live here -- moved to `fleet.upload_streaming` (P5.3b, imported
-# above as `stream_upload_body`/`looks_like_an_age_file`/
-# `AGE_PLAUSIBILITY_PREFIX_BYTES`) so `upload_diagnostic_bundle` below
-# reuses exactly the same streaming-cap and age-file-plausibility logic,
-# rather than a second, copied implementation.
-
-
 @app.post("/v1/backups", status_code=201, response_model=BackupUploadAccepted)
 async def upload_backup(
     request: Request,
@@ -1150,54 +1135,12 @@ async def upload_backup(
     backup's own content is already JSON *bytes*, which wrapping in a
     second layer of JSON would only have to unwrap again.
 
-    **What is checked, and why, in order:**
-
-    1. **Size, enforced while the body is still arriving, never after
-       fully buffering it** (cross-review finding: `await request.body()`
-       used to read the *entire* body into memory before the size check
-       ever ran at all -- a caller that simply never bothered to respect
-       `protocol.backups.MAX_BACKUP_UPLOAD_BYTES` could exhaust memory
-       regardless of what the eventual `413` said, since the buffering
-       itself was already unbounded). Fixed two ways, together: a declared
-       `Content-Length` above the cap is refused, `413`, **before a single
-       byte of the body is read at all**; independently (a client can
-       still omit or lie about `Content-Length`), the body is streamed via
-       `request.stream()` straight into a temp file
-       (`BackupBlobStorage.begin_upload`), with a running total checked on
-       every chunk -- the moment it exceeds the cap, the upload is
-       aborted, `413`, having never held more than one chunk's worth of
-       the body in memory at once and never written more than the cap's
-       worth to disk. CLAUDE.md security principle 5 applied to a
-       client-supplied length header either way: never trusted alone.
-    2. **`content_hash` must match a fresh SHA-256 of the body actually
-       received** (computed incrementally, alongside the streaming write
-       above -- never a second full pass over the body) -- `400` on a
-       mismatch. This is not a cryptographic integrity check in the "TLS
-       already covers transport integrity" sense; it exists so a
-       truncated or corrupted upload is caught here, immediately, with a
-       clear error, rather than stored and only discovered wrong at
-       restore time, months later.
-    3. **For `operational_data`: the first `AGE_PLAUSIBILITY_PREFIX_BYTES`
-       bytes must look like the start of a real age file**
-       (`looks_like_an_age_file` -- the header line *and* a recipient
-       stanza line, see that function's own docstring for why the header
-       line alone, this endpoint's own original check, was not enough) --
-       security principle 4's "no tenant data in plain text in the cloud"
-       enforced structurally, not merely assumed of a well-behaved agent:
-       a buggy or compromised agent that tried to upload plaintext
-       operational data is refused here, `422`. Deliberately reads only a
-       bounded prefix back from the temp file for this check, not the
-       whole (potentially up-to-the-cap-sized) body a second time.
-    4. **For `device_config`: the body must parse as JSON** -- `422`
-       otherwise. This kind's own body is read back in full for this
-       check (JSON parsing has no bounded-prefix equivalent), but section
-       15.1 already describes this kind as "kilobytes", never the
-       multi-megabyte case the streaming/prefix-only handling above is
-       actually for. This endpoint does not otherwise interpret the
-       JSON's fields (masking or validating their *content* against
-       section 6 is `agent.loop.create_backup`'s job, on the device,
-       before the upload ever happens -- the fleet only ever stores what
-       it receives for this kind).
+    Size, hash and content are checked by `fleet.upload_streaming.receive_upload`
+    (see there for order and reasoning). `operational_data` must be an age file.
+    `device_config` must parse as JSON instead; section 15.1 describes it as
+    "kilobytes", so reading it back in full is fine. Its fields are not
+    interpreted here: masking them against section 6 is
+    `agent.loop.create_backup`'s job, on the device, before the upload.
 
     Storage itself is two writes in sequence, not one transaction (a
     blob-then-row ordering, matching `Storage.delete_backups`'s own
@@ -1208,84 +1151,33 @@ async def upload_backup(
     first, `Storage.create_backup_record` second.
     """
 
-    normalized_hash = content_hash.lower()
-    if not CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
-        raise HTTPException(
-            status_code=400,
-            detail="content_hash must be 64 lowercase hex characters (SHA-256).",
-        )
-
-    declared_length = request.headers.get("content-length")
-    if declared_length is not None:
-        try:
-            if int(declared_length) > MAX_BACKUP_UPLOAD_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"Backup upload exceeds {MAX_BACKUP_UPLOAD_BYTES} bytes.",
-                )
-        except ValueError:
-            # A malformed Content-Length is not this check's job to
-            # reject -- the streaming running-total check below enforces
-            # the real cap regardless of what this header claims.
-            pass
-
-    pending = backup_storage.begin_upload(authenticated_apartment, kind)
-    try:
-        total_bytes, actual_hash = await stream_upload_body(
-            request.stream(), pending, MAX_BACKUP_UPLOAD_BYTES, what="Backup upload"
-        )
-    except BaseException:
-        pending.abort()
-        raise
-
-    if total_bytes == 0:
-        pending.abort()
-        raise HTTPException(status_code=400, detail="Backup upload is empty.")
-
-    if not hmac.compare_digest(actual_hash, normalized_hash):
-        pending.abort()
-        raise HTTPException(
-            status_code=400,
-            detail="content_hash does not match the received body.",
-        )
-
-    if kind == BackupKind.OPERATIONAL_DATA:
-        with pending.temp_path.open("rb") as handle:
-            prefix = handle.read(AGE_PLAUSIBILITY_PREFIX_BYTES)
-        if not looks_like_an_age_file(prefix):
-            pending.abort()
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "operational_data upload is not a valid age file (missing the "
-                    f"{AGE_HEADER_MAGIC!r} header and a recipient stanza) -- "
-                    "refusing to store plaintext tenant data (CLAUDE.md security "
-                    "principle 4)."
-                ),
-            )
-    else:  # BackupKind.DEVICE_CONFIG
-        with pending.temp_path.open("rb") as handle:
-            content = handle.read()
-        try:
-            json.loads(content)
-        except ValueError as error:
-            pending.abort()
-            raise HTTPException(
-                status_code=422, detail="device_config upload is not valid JSON."
-            ) from error
-
-    storage_path = pending.finalize()
+    upload = await receive_upload(
+        request,
+        content_hash,
+        lambda: backup_storage.begin_upload(authenticated_apartment, kind),
+        max_bytes=MAX_BACKUP_UPLOAD_BYTES,
+        what="Backup upload",
+        expects_json=kind == BackupKind.DEVICE_CONFIG,
+        content_refusal=(
+            "device_config upload is not valid JSON."
+            if kind == BackupKind.DEVICE_CONFIG
+            else "operational_data upload is not a valid age file (missing the "
+            f"{AGE_HEADER_MAGIC!r} header and a recipient stanza) -- "
+            "refusing to store plaintext tenant data (CLAUDE.md security "
+            "principle 4)."
+        ),
+    )
     try:
         summary = storage.create_backup_record(
             authenticated_apartment,
             kind,
-            size_bytes=total_bytes,
-            content_hash=actual_hash,
-            storage_path=storage_path,
+            size_bytes=upload.size_bytes,
+            content_hash=upload.content_hash,
+            storage_path=upload.storage_path,
             now=datetime.now(UTC),
         )
     except Exception:
-        backup_storage.delete(storage_path)
+        backup_storage.delete(upload.storage_path)
         raise
 
     return BackupUploadAccepted(
@@ -1482,31 +1374,10 @@ async def upload_diagnostic_bundle(
     -- agent-token-authenticated exactly like `upload_backup` above
     (`require_apartment_token_by_hash`); `content_hash` is a query
     parameter, the raw bytes are the body, never wrapped in JSON (same
-    reasoning as `upload_backup`'s own docstring). **Reuses that endpoint's
-    own streaming-cap and age-file-plausibility mechanics directly**
-    (`fleet.upload_streaming.stream_upload_body`/`looks_like_an_age_file`)
-    rather than a second, copied implementation (P5.3b work order).
-
-    **Checked, in order, mirroring `upload_backup`'s own structure:**
-
-    1. `content_hash` is 64 lowercase hex characters -- `400` otherwise,
-       before a single byte of the body is read.
-    2. **Size, enforced while the body is still arriving**: a declared
-       `Content-Length` above `protocol.diagnostics
-       .MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES` is refused, `413`, before any
-       byte is read; independently, the body is streamed straight into a
-       temp file with a running total checked on every chunk
-       (`stream_upload_body`) -- the moment it exceeds the cap, `413`,
-       having never held more than one chunk's worth in memory or written
-       more than the cap's worth to disk.
-    3. `content_hash` must match a fresh SHA-256 of the body actually
-       received -- `400` on a mismatch, same reasoning as `upload_backup`.
-    4. **The body must look like a real age file** (`looks_like_an_age_file`)
-       -- `422` otherwise. Unlike a backup, a diagnostic bundle has only one
-       possible kind (always end-to-end encrypted, project owner decision
-       2026-09-27: "full content, encrypted ... no second procedure"), so
-       this check applies unconditionally, not only for one `BackupKind`
-       branch.
+    reasoning as `upload_backup`'s own docstring). Checked by the same
+    `fleet.upload_streaming.receive_upload`. A diagnostic bundle is always
+    end-to-end encrypted (project owner decision 2026-09-27: "full content,
+    encrypted ... no second procedure"), so it must be an age file.
 
     **Ownership/type/duplicate scoping is `Storage.store_diagnostic_bundle`'s
     job** (see that method's own docstring) -- mirrors `receive_log_excerpt`'s own
@@ -1523,80 +1394,31 @@ async def upload_diagnostic_bundle(
     establishes, applied to a blob instead of a database row).
     """
 
-    normalized_hash = content_hash.lower()
-    if not CONTENT_HASH_PATTERN.fullmatch(normalized_hash):
-        raise HTTPException(
-            status_code=400,
-            detail="content_hash must be 64 lowercase hex characters (SHA-256).",
-        )
-
-    declared_length = request.headers.get("content-length")
-    if declared_length is not None:
-        try:
-            if int(declared_length) > MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES:
-                raise HTTPException(
-                    status_code=413,
-                    detail=(
-                        f"Diagnostic bundle upload exceeds "
-                        f"{MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES} bytes."
-                    ),
-                )
-        except ValueError:
-            # A malformed Content-Length is not this check's job to
-            # reject -- the streaming running-total check below enforces
-            # the real cap regardless of what this header claims.
-            pass
-
-    pending = bundle_storage.begin_upload(authenticated_apartment)
-    try:
-        total_bytes, actual_hash = await stream_upload_body(
-            request.stream(),
-            pending,
-            MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES,
-            what="Diagnostic bundle upload",
-        )
-    except BaseException:
-        pending.abort()
-        raise
-
-    if total_bytes == 0:
-        pending.abort()
-        raise HTTPException(status_code=400, detail="Diagnostic bundle upload is empty.")
-
-    if not hmac.compare_digest(actual_hash, normalized_hash):
-        pending.abort()
-        raise HTTPException(
-            status_code=400,
-            detail="content_hash does not match the received body.",
-        )
-
-    with pending.temp_path.open("rb") as handle:
-        prefix = handle.read(AGE_PLAUSIBILITY_PREFIX_BYTES)
-    if not looks_like_an_age_file(prefix):
-        pending.abort()
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "diagnostic_bundle upload is not a valid age file (missing the "
-                f"{AGE_HEADER_MAGIC!r} header and a recipient stanza) -- refusing "
-                "to store plaintext content (CLAUDE.md security principle 4)."
-            ),
-        )
-
-    storage_path = pending.finalize()
+    upload = await receive_upload(
+        request,
+        content_hash,
+        lambda: bundle_storage.begin_upload(authenticated_apartment),
+        max_bytes=MAX_DIAGNOSTIC_BUNDLE_UPLOAD_BYTES,
+        what="Diagnostic bundle upload",
+        content_refusal=(
+            "diagnostic_bundle upload is not a valid age file (missing the "
+            f"{AGE_HEADER_MAGIC!r} header and a recipient stanza) -- refusing "
+            "to store plaintext content (CLAUDE.md security principle 4)."
+        ),
+    )
     outcome, summary = storage.store_diagnostic_bundle(
         authenticated_apartment,
         id,
-        size_bytes=total_bytes,
-        content_hash=actual_hash,
-        storage_path=storage_path,
+        size_bytes=upload.size_bytes,
+        content_hash=upload.content_hash,
+        storage_path=upload.storage_path,
         now=datetime.now(UTC),
     )
     if outcome is StoreDiagnosticBundleOutcome.NOT_FOUND:
-        bundle_storage.delete(storage_path)
+        bundle_storage.delete(upload.storage_path)
         raise HTTPException(status_code=404, detail="Unknown diagnostic_bundle command.")
     if outcome is StoreDiagnosticBundleOutcome.ALREADY_EXISTS:
-        bundle_storage.delete(storage_path)
+        bundle_storage.delete(upload.storage_path)
         raise HTTPException(
             status_code=409,
             detail="A diagnostic bundle was already stored for this command.",

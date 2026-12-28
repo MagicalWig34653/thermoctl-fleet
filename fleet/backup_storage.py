@@ -40,7 +40,7 @@ class PendingBackupUpload:
     checked, letting a caller who simply never bothered to respect the
     documented limit exhaust memory regardless of what the eventual `413`
     said). `BackupBlobStorage.begin_upload` creates this; the caller
-    (`fleet.app.upload_backup`) streams the request body into it chunk by
+    (`fleet.upload_streaming.receive_upload`) streams the request body into it chunk by
     chunk via `write`, aborting via `abort()` the moment the running total
     exceeds the cap -- **never** accumulating an unbounded amount of
     memory or disk regardless of how large a misbehaving or malicious
@@ -58,8 +58,8 @@ class PendingBackupUpload:
         """The temp file's path -- readable (by a *separate* `open()` call,
         never through this same file descriptor) once the caller has
         finished writing to it, for the structural checks
-        (`fleet.app.upload_backup`'s own age-header/JSON plausibility
-        checks) that need to look at what was actually received before
+        (`fleet.upload_streaming.receive_upload`'s age-header/JSON
+        plausibility checks) that need to look at what was actually received before
         deciding whether to `finalize()` or `abort()`."""
 
         return self._temp_path
