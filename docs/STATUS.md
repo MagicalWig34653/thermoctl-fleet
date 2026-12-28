@@ -73,6 +73,13 @@ Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zur
 sich auf der Folgeseite. Test zuerst rot, Browsertest je Weg in Handy- und Rechnerbreite. Bilder und offene Punkte:
 `docs/pflege/e53881d2/bericht.md`. Kein Deploy.
 
+## 2026-12-25: Hochgeladene Dateien werden nur an einer Stelle geprüft (Karte A242AA8F)
+
+Sicherungen, Diagnosepakete und Sicherungen externer Instanzen laufen alle durch `fleet.upload_streaming.receive_upload`.
+Statuscodes und Meldungen unverändert (lokal mit erfundenen Daten über HTTP verglichen, 27 Antworten gleich). Neu nur:
+Auch ein unerwarteter Fehler während der Prüfung entfernt die halbe Datei. Tests: `tests/test_upload_refusals.py`,
+Wächter in `tests/test_doppelwege.py`. Kein Deploy.
+
 ## 2026-12-25: MCP weist ungültige Zeichen auch beim Ändern ab, Kopien zusammengelegt (Karte 919330BE)
 
 `update_property` und `update_apartment` (auch `reason`) antworten bei NUL oder einzelnem Surrogat mit „<Feld>: Text

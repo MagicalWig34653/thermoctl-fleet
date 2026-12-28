@@ -4,6 +4,7 @@ Produktcode nur fuer einen Test in `fleet.ui_zigbee`."""
 
 from __future__ import annotations
 
+import ast
 import inspect
 import re
 from datetime import timedelta
@@ -120,3 +121,17 @@ def test_a_signed_in_accounts_code_is_checked_in_one_place() -> None:
     source = "".join(p.read_text() for p in pages)
     assert source.count("record_ui_login_success(") == 2  # storage definition + one caller
     assert source.count("def check_account_code(") == 1
+
+
+def test_uploads_are_checked_for_age_in_one_place_only() -> None:
+    """Card A242AA8F: size, emptiness, hash and the age check (security principle 4)
+    of the three upload paths live in `fleet.upload_streaming`."""
+
+    callers = [
+        path.name
+        for path in sorted((ROOT / "fleet").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", getattr(node.func, "attr", None)) == "looks_like_an_age_file"
+    ]
+    assert callers == ["upload_streaming.py"], callers
