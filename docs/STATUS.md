@@ -1,5 +1,10 @@
 # Status
 
+## 2026-12-28: Rust-Fleet-Anmeldung, CI-Zeitlimit beim Serverstart behoben (Karte 60C922E6)
+
+- `check (ubuntu-latest)` fiel in `maintenance_device`: der Argon2id-Hash beim Start brauchte im Debug-Build rund 3 s
+  von 3,5 s. `argon2` wird jetzt auch in Debug- und Test-Builds optimiert (`rust/Cargo.toml`, `docs/entscheidungen.md`).
+
 ## 2026-12-27: Rust-Fleet-Anmeldung auf dem Stand von main, Sicherheitspunkte geschlossen (Karte 60C922E6)
 
 main (e2b3a28) ist eingearbeitet. Der Rust-Server beendet den Wartungszugang eines Kontos beim Entfernen, beim neu

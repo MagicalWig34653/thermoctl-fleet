@@ -1238,3 +1238,9 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).
 - Nachtrag 27.12. (Abnahme): Die Sperrmeldung nennt, bis wann die Sperre gilt, bei einer Sperre von Hand, wer sie
   aufheben kann (`fleet.ui_account.lock_notice`), und was nicht getan wurde.
+
+## 2026-12-28: `argon2` wird auch in Debug- und Test-Builds optimiert (Karte 60C922E6)
+- Entscheidung: `[profile.dev.package.argon2] opt-level = 3` in `rust/Cargo.toml`. Zeitlimits der Tests bleiben.
+- Grund: Der Server bildet vor der ersten Antwort einen Argon2id-Hash (64 MiB). Unoptimiert dauerte das 2,95 s
+  (arm64, gemessen), optimiert 0,18 s. `maintenance_device` hat für Start und Antwort 3,5 s und fiel in der CI.
+  Das ausgelieferte Programm (Release) ändert sich nicht.

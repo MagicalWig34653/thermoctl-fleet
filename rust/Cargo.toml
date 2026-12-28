@@ -51,3 +51,8 @@ unicode-general-category = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Unoptimized, one Argon2id hash (64 MiB) takes about 3 s; the server makes one before it
+# answers, which used up the time limits of tests. Debug and test builds only.
+[profile.dev.package.argon2]
+opt-level = 3
