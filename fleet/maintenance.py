@@ -20,7 +20,6 @@ call that asked for it, at most `_SHELL_OUTPUT_KEPT`, and is handed over once.
 from __future__ import annotations
 
 import functools
-import hashlib
 import math
 import os
 import secrets
@@ -35,7 +34,7 @@ from sqlalchemy import ColumnElement, DateTime, Integer, String, Text, delete, s
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from fleet.maintenance_signer import GrantSigner, HttpGrantSigner, SignerUnavailable
-from fleet.storage import ApartmentRecord, Base, Storage, aware_utc, naive_utc
+from fleet.storage import ApartmentRecord, Base, Storage, aware_utc, hash_token, naive_utc
 from protocol.maintenance import (
     MAINTENANCE_REQUEST_EXPIRY,
     MAX_FIX_GRANT_DURATION,
@@ -161,10 +160,6 @@ class GrantError(ValueError):
 def _require_in_operation(apartment: ApartmentRecord | None) -> None:
     if apartment is None or apartment.state == "retired":
         raise GrantError("Unbekannte oder stillgelegte Basisstation.", "apartment_id")
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def _request_record(
@@ -488,7 +483,7 @@ class MaintenanceStore:
         with self._storage.session() as session:
             record = MaintenanceTokenRecord(
                 user_id=user_id,
-                token_hash=_hash(raw),
+                token_hash=hash_token(raw),
                 created_at=naive_utc(now),
                 expires_at=naive_utc(now + timedelta(days=days)),
             )
@@ -503,7 +498,7 @@ class MaintenanceStore:
         with self._storage.session() as session:
             record = session.scalar(
                 select(MaintenanceTokenRecord).where(
-                    MaintenanceTokenRecord.token_hash == _hash(raw)
+                    MaintenanceTokenRecord.token_hash == hash_token(raw)
                 )
             )
             if record is None or record.revoked_at is not None:

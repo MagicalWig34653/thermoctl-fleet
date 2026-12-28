@@ -16,6 +16,17 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   noch nicht abgelaufene Freigabe wieder auf, in Rust nicht. Der Auftrag nennt den Rechteentzug ausdrücklich.
 - Gilt für Python weiter wie bisher; dort ist nichts geändert.
 
+## 2026-12-27: Swarm-Prüfung mit kürzerer Beobachtungszeit (Auftrag L-357d)
+
+- Entscheidung: `tools/swarm-e2e.sh` rollt eine Kopie von `deploy/` und `scripts/` aus und setzt darin `monitor` von 60 s auf 15 s.
+  Die Updates, die scheitern müssen, behalten 60 s. Ausgelieferte Dateien bleiben gleich.
+- Grund: Rund zwanzig Rollouts mit je 75 s machten den Großteil der 33 Minuten je Architektur aus.
+
+## 2026-12-27: SQLite- und Browser-Tests laufen parallel (Auftrag L-357d)
+
+- Entscheidung: `check` und `browser` in `ci.yml` starten pytest mit `-n auto`, wie die Server-Datenbank-Jobs schon vorher.
+- Grund: `check` lief 30 bis 32 Minuten auf einem Kern, `browser` 16 Minuten. Die Testzahl bleibt gleich.
+
 ## 2026-12-25: Rust-Fleet-Server: Ed25519-Passkeys im eigenen Modul (Karte 60C922E6)
 
 - Entscheidung: `rust/crates/server/src/auth/passkey_ed25519.rs` prüft Passkeys mit Ed25519-Schlüssel; alle anderen
@@ -49,6 +60,15 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
   Diagnose-Sicherungen steht jetzt über den Reitern.
 - Grund: Dieselbe Zeile wie beim Anlegen. Der Hinweis stand nur im Reiter „Wartung“, der Mieterwechsel landet aber auf
   „Überblick“.
+
+## 2026-12-25: Eingaben per MCP einmal prüfen, Kopien zusammenlegen (Karte 919330BE)
+- Entscheidung: `fleet/inventory_mcp.py` liest Textfelder beim Anlegen und Ändern über `_read_texts`; geprüft wird nur,
+  was der Aufruf mitschickt. Die Wohnungs-ID zum Ändern und Entfernen läuft durch dieselbe Zeichenprüfung.
+  Der Token-Hash steht nur in `fleet.storage.hash_token`; die Sim-Helfer in `tools/sim/env/host.py` und
+  `tools/sim/clock.as_utc`. `_write_private` in `fleet_setup.py` (atomar) und `tls.py` (Bytes, neu anlegen) sowie
+  `_run`/`_subprocess_run` in `vm_reauth.py` und `events.py` (andere Zeitgrenzen) tun anderes und bleiben.
+- Grund: Ein nicht mitgeschickter Altwert darf die Korrektur eines anderen Feldes nicht blockieren. Gleicher Name ist
+  keine Kopie. Wächter: `tests/test_doppelwege.py`.
 
 ## 2026-12-25: Rust-Wartungszugang folgt dem Stand von `main` (Karte EA1A96F3)
 - Entscheidung: Beim Einarbeiten von `main` zieht der Rust-Server die Python-Regeln aus E94D908D nach (frischer Code
