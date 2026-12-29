@@ -17,6 +17,7 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Entscheidung: `BodyLimitMiddleware` (`fleet/hardening.py`) begrenzt jeden Körper auf 1 MiB, wenn für die Adresse
   nichts anderes gilt. Höher liegen nur die drei Datei-Uploads (eigene Grenze im Endpunkt, ungepuffert) und der
   Nachholstapel der Heartbeats; Heartbeat und Zigbee-Netz bleiben enger. Keine neue Stellschraube.
+- Fleet-Server und Signierdienst (`fleet/maintenance_signer.py`, eigene App) hängen dieselbe Middleware ein.
 - Ein Formular unter `/ui/` über der Grenze bekommt die vorhandene Fehlerseite, alles andere weiter JSON.
 - Grund: Eine Grenze, die man je Adresse oder Bereich eintragen muss, fehlt leicht.
 
