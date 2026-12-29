@@ -3,7 +3,8 @@
 ## 2026-12-29: Größengrenze für jede Anfrage (Karte 4E96B34E)
 
 Jeder Anfragekörper hat eine Größengrenze (1 MiB); höher liegen nur die Datei-Uploads und der Nachholstapel der
-Meldungen. Darüber 413; ein Browser sieht dann eine deutsche Seite mit „Zurück“. Tests: `tests/test_body_limit.py`,
+Meldungen. Darüber 413; ein Browser sieht dann eine deutsche Seite mit „Zurück“. Das gilt für den Fleet-Server
+und den Signierdienst. Tests: `tests/test_body_limit.py`,
 `tests/test_body_limit_browser.py`. Kein Deploy.
 
 ## 2026-12-28: Rust-Fleet-Anmeldung, CI-Zeitlimit beim Serverstart behoben (Karte 60C922E6)

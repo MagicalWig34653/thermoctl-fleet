@@ -47,6 +47,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI, Header, HTTPException
 
+from fleet.hardening import BodyLimitMiddleware
 from protocol.maintenance import (
     MaintenanceGrant,
     SignedGrant,
@@ -102,6 +103,7 @@ def create_signer_app(
     max_fix_grants_per_hour: int = DEFAULT_MAX_FIX_GRANTS_PER_HOUR,
 ) -> FastAPI:
     app = FastAPI(title="thermoctl-fleet maintenance signer", docs_url=None, redoc_url=None)
+    app.add_middleware(BodyLimitMiddleware)
     # Count, sign and append as one step, so parallel requests cannot overrun the budget.
     lock = threading.Lock()
 
