@@ -8,9 +8,7 @@
 {% block content %}
 {# Inventory view model supplies the objects and devices for these three
    server-rendered sections. Forms and their submitted fields are unchanged. #}
-{# An account that may only look gets the lists, no form and no way into one. #}
-{% set can_manage = "inventory.manage" in ui_session.permissions %}
-<div class="page-heading"><div><div class="eyebrow">Verwaltung</div>{% if view.property_groups %}<h1>Gut eingerichtet.</h1><p class="subtitle">{% if can_manage %}Liegenschaften organisieren und Basisstationen in Betrieb nehmen.{% else %}Liegenschaften, Wohnungen und Basisstationen. Ändern kann sie, wer die Einrichtung ändern darf.{% endif %}</p>{% elif not can_manage %}<h1>Noch nichts eingerichtet.</h1><p class="subtitle">Ändern kann das, wer die Einrichtung ändern darf.</p>{% else %}<h1>Hier fängt die Einrichtung an.</h1><p class="subtitle">Legen Sie zuerst eine Liegenschaft an, dann eine Wohnung darin und danach die Basisstation, die dort hängt.</p>{% endif %}</div></div>
+<div class="page-heading"><div><div class="eyebrow">Verwaltung</div>{% if view.property_groups %}<h1>Gut eingerichtet.</h1><p class="subtitle">Liegenschaften organisieren und Basisstationen in Betrieb nehmen.</p>{% else %}<h1>Hier fängt die Einrichtung an.</h1><p class="subtitle">Legen Sie zuerst eine Liegenschaft an, dann eine Wohnung darin und danach die Basisstation, die dort hängt.</p>{% endif %}</div></div>
 
 {% set entered = apartment_values or {} %}
 {% if error and not apartment_values %}
@@ -22,18 +20,18 @@
 <nav class="inventory-subnav tabs" aria-label="Einrichtung: Bereiche">
     <a href="/ui/inventory?bereich=objekte" {% if bereich == "objekte" %}aria-current="page"{% endif %}>Objekte &amp; Wohnungen</a>
     <a href="/ui/inventory?bereich=basisstationen" {% if bereich == "basisstationen" %}aria-current="page"{% endif %}>Basisstationen</a>
-{% if can_manage %}    <a href="/ui/inventory?bereich=vorbereiten" {% if bereich == "vorbereiten" %}aria-current="page"{% endif %}>Neue Installation</a>{% endif %}
+    <a href="/ui/inventory?bereich=vorbereiten" {% if bereich == "vorbereiten" %}aria-current="page"{% endif %}>Neue Installation</a>
 </nav>
 
-{% if bereich == "objekte" or (bereich != "basisstationen" and not can_manage) %}
-<div class="inventory-overview{% if can_manage %} split{% endif %}"><section class="panel" aria-labelledby="inventory-objects-heading">
+{% if bereich == "objekte" %}
+<div class="inventory-overview split"><section class="panel" aria-labelledby="inventory-objects-heading">
     <h2 id="inventory-objects-heading">Liegenschaften &amp; Wohnungen</h2>
     {% if view.property_groups %}
     {% for group in view.property_groups %}
     <details class="inventory-property">
         <summary class="list-row"><span><strong>{{ group.name }}</strong><small>{{ group.address }} · {{ group.apartments | length }} {{ "Wohnung" if group.apartments | length == 1 else "Wohnungen" }}</small></span><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
         {% if group.notes %}<p class="apartment-detail__note">{{ group.notes }}</p>{% endif %}
-        {% if can_manage %}<p><a class="text-button" href="/ui/inventory/properties/{{ group.id }}/edit">Liegenschaft bearbeiten {{ icons.icon("arrow") }}</a></p>{% endif %}
+        <p><a class="text-button" href="/ui/inventory/properties/{{ group.id }}/edit">Liegenschaft bearbeiten {{ icons.icon("arrow") }}</a></p>
         {% if group.apartments %}
         <ul class="inventory-apartments">
             {% for apartment in group.apartments %}
@@ -41,7 +39,7 @@
                 <a href="{{ apartment.href }}"><strong>{{ apartment.label or apartment.id }}</strong></a>
                 <small>{% if apartment.state_label != 'Bewohnt' %}{{ apartment.state_label }} · {% endif %}{% if apartment.floor %}{{ apartment.floor }} · {% endif %}{% if apartment.orientation %}{{ apartment.orientation }} · {% endif %}{{ apartment.heating_circuits }} Heizkreis{% if apartment.heating_circuits != 1 %}e{% endif %} · Basisstation: {{ apartment.current_device_id or 'keine' }}</small>
                 <code>{{ apartment.id }}</code>{% if apartment.pilot_mode %} <span class="apartment-tile__tag">Pilotbetrieb</span>{% endif %}
-            </span>{% if can_manage %}<span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Gerät ausbauen/tauschen</a>{% endif %}</span>{% endif %}</li>
+            </span><span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Gerät ausbauen/tauschen</a>{% endif %}</span></li>
             {% endfor %}
         </ul>
         {% else %}
@@ -58,12 +56,12 @@
         <summary class="list-row"><strong>Ohne Liegenschaft</strong><span class="text-button">Ansehen {{ icons.icon("arrow") }}</span></summary>
         <ul class="inventory-apartments">
             {% for apartment in view.unassigned_apartments %}
-            <li class="inventory-apartment-row"><span class="inventory-apartment-info"><a href="{{ apartment.href }}"><strong>{{ apartment.label or apartment.id }}</strong></a><small>{% if apartment.state_label != 'Bewohnt' %}{{ apartment.state_label }} · {% endif %}{{ apartment.heating_circuits }} Heizkreis{% if apartment.heating_circuits != 1 %}e{% endif %} · Basisstation: {{ apartment.current_device_id or 'keine' }}</small><code>{{ apartment.id }}</code></span>{% if can_manage %}<span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Gerät ausbauen/tauschen</a>{% endif %}</span>{% endif %}</li>
+            <li class="inventory-apartment-row"><span class="inventory-apartment-info"><a href="{{ apartment.href }}"><strong>{{ apartment.label or apartment.id }}</strong></a><small>{% if apartment.state_label != 'Bewohnt' %}{{ apartment.state_label }} · {% endif %}{{ apartment.heating_circuits }} Heizkreis{% if apartment.heating_circuits != 1 %}e{% endif %} · Basisstation: {{ apartment.current_device_id or 'keine' }}</small><code>{{ apartment.id }}</code></span><span class="inventory-apartment-actions"><a href="{{ apartment.edit_href }}">Bearbeiten</a>{% if apartment.replace_device_href %}<a href="{{ apartment.replace_device_href }}">Gerät ausbauen/tauschen</a>{% endif %}</span></li>
             {% endfor %}
         </ul>
     </details>
     {% endif %}
-{% if can_manage %}    <div class="inventory-create-row">
+    <div class="inventory-create-row">
     <details class="inventory-create"><summary class="button">{{ icons.icon("plus") }} Liegenschaft anlegen</summary>
         <div class="inventory-form-card">
             <h2>Liegenschaft anlegen</h2>
@@ -111,7 +109,7 @@
 </div>
 </details>
     </div>
-{% endif %}</section>{% if can_manage %}<aside class="panel panel-aside"><div class="eyebrow mb-12">Neue Installation</div><h2>Eine Wohnung anschließen.</h2><p class="subtitle">Wohnung zuordnen, Basisstation vorbereiten und die erste Verbindung bestätigen.</p><a class="button primary mt-23" href="/ui/inventory?bereich=vorbereiten">Einrichtung starten {{ icons.icon("arrow") }}</a></aside>{% endif %}</div>
+</section><aside class="panel panel-aside"><div class="eyebrow mb-12">Neue Installation</div><h2>Eine Wohnung anschließen.</h2><p class="subtitle">Wohnung zuordnen, Basisstation vorbereiten und die erste Verbindung bestätigen.</p><a class="button primary mt-23" href="/ui/inventory?bereich=vorbereiten">Einrichtung starten {{ icons.icon("arrow") }}</a></aside></div>
 
 {% elif bereich == "basisstationen" %}
 <section class="panel inventory-device-panel" aria-labelledby="inventory-devices-heading">
@@ -121,15 +119,15 @@
         <a href="/ui/inventory?bereich=basisstationen{% if value %}&amp;filter={{ value }}{% endif %}"{% if (view.active_filter or "") == value %} aria-current="page"{% endif %}>{{ name }}</a>
         {% endfor %}
     </nav>
-    {% if can_manage %}<p><a class="text-button" href="/ui/inventory/devices/confirm">Geräteregistrierungen bestätigen {{ icons.icon("arrow") }}</a></p>{% endif %}
+    <p><a class="text-button" href="/ui/inventory/devices/confirm">Geräteregistrierungen bestätigen {{ icons.icon("arrow") }}</a></p>
     {% if view.devices_not_in_service %}
     <ul class="inventory-devices">
         {% for device in view.devices_not_in_service %}
         <li class="inventory-device-row"><div class="list-row"><span><strong>{{ device.id }}</strong><small>{{ device.model }} · seit {{ device.acquisition_date }} · Image {{ device.image_version }} · Watchdog {{ device.watchdog_version }}</small></span><span class="badge {{ 'error' if device.state_label == 'Defekt' else 'gray' }}">{{ device.state_label }}</span>
-            {% if can_manage and device.prepare_href %}
+            {% if device.prepare_href %}
             <a class="text-button" href="{{ device.prepare_href }}">{{ "Neu vorbereiten" if device.state == "prepared" else "Vorbereiten" }} {{ icons.icon("arrow") }}</a>
             {% endif %}
-            </div>{% if can_manage and device.allowed_target_states %}
+            </div>{% if device.allowed_target_states %}
             <h3>Gerätezustand ändern</h3>
             <form class="ui-form" method="post" action="{{ device.state_action_href }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -153,7 +151,7 @@
     <p>Keine Geräte in dieser Ansicht.</p>
     {% endif %}
 </section>
-{% if can_manage %}<article class="inventory-form-card panel" id="device-register-form">
+<article class="inventory-form-card panel" id="device-register-form">
     <h2>Gerät registrieren</h2>
     <form class="ui-form" method="post" action="/ui/inventory/devices">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -176,8 +174,8 @@
         <p class="field-note" id="device_versions_help">Darf leer bleiben: Vor dem Beschreiben der Speicherkarte kennen Sie die Versionen noch nicht. Dann steht dort „unbekannt“.</p>
         <button class="button primary" type="submit">Registrieren</button>
     </form>
-</article>{% endif %}
-{% elif can_manage %}
+</article>
+{% else %}
 <section class="setup-flow panel max-760" aria-labelledby="setup-flow-heading">
     <h2 id="setup-flow-heading">Schritt für Schritt zur neuen Basisstation</h2>
     {# A guided step flow – numbered steps are justified here (brief:

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from html import unescape
 from pathlib import Path
 
@@ -27,7 +28,14 @@ _OWN_FORMS = re.compile(r"/ui/(logout|account(/.*)?)$")
 def storage(tmp_path: Path) -> Storage:
     url = f"sqlite:///{tmp_path}/view_only.db"
     demo.seed(url)
-    return create_storage(url)
+    storage = create_storage(url)
+    # A stopped rollout, so "waiting for a decision" is on the task page.
+    rollout = storage.list_rollouts()[0]
+    waiting = [a for a in storage.rollout_apartments(rollout.id) if a.status != "converged"]
+    storage.mark_rollout_apartment_failed(
+        rollout.id, waiting[0].apartment_id, reason="Test", now=datetime.now(UTC)
+    )
+    return storage
 
 
 def _client(storage: Storage, permissions: set[Permission]) -> TestClient:
@@ -67,6 +75,7 @@ def test_view_only_account_is_offered_nothing_it_may_not_do(storage: Storage) ->
     for path, page in pages.items():
         assert "Wohnung einrichten" not in page, path
         assert "quittieren</" not in page.lower(), path
+        assert "entscheiden</" not in page.lower(), path
         forms = [
             action
             for action in re.findall(r'<form[^>]*method="post"[^>]*action="([^"#?]*)', page)
@@ -78,9 +87,18 @@ def test_view_only_account_is_offered_nothing_it_may_not_do(storage: Storage) ->
 def test_allowed_accounts_keep_the_buttons(storage: Storage) -> None:
     client = _client(
         storage,
-        {Permission.VIEW, Permission.INVENTORY_MANAGE, Permission.FAULTS_ACKNOWLEDGE},
+        {
+            Permission.VIEW,
+            Permission.INVENTORY_MANAGE,
+            Permission.FAULTS_ACKNOWLEDGE,
+            Permission.ROLLOUTS_MANAGE,
+        },
     )
 
     for path in ("/ui/", "/ui/apartments"):
         assert "Wohnung einrichten" in client.get(path).text, path
-    assert "Ansehen und quittieren" in client.get("/ui/tasks").text
+    tasks = client.get("/ui/tasks").text
+    assert "Ansehen und quittieren" in tasks
+    assert "Ansehen und entscheiden" in tasks
+    assert 'href="/ui/inventory"' in tasks  # the menu entry "Einrichtung"
+    assert "Neuer Rollout" in client.get("/ui/rollouts").text

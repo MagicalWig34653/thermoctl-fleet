@@ -10,7 +10,11 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from fleet.maintenance import MaintenanceStore
+from fleet.maintenance_signer import sign_grant
+from protocol.maintenance import MaintenanceGrant, SignedGrant
 from tests.test_ui_account_browser import Instance, _login, instance  # noqa: F401
 
 pytest.importorskip("playwright.sync_api")
@@ -37,8 +41,24 @@ _CUT_OFF = """() => {
       if (over > 1) found.push(node.tagName + ' ' + Math.round(over) + ' px out of its card');
     }
   }
+  // An ordinary word of a name stays whole: it sits on one line.
+  const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode()); ) {
+    if (!node.parentElement.closest('table') || !node.parentElement.checkVisibility()) continue;
+    for (const word of node.data.matchAll(/[A-Za-zÄÖÜäöüß]{2,}/g)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      if (range.getClientRects().length > 1) found.push('word broken: ' + word[0]);
+    }
+  }
   return found;
 }"""
+
+
+class _Signer:
+    def sign(self, grant: MaintenanceGrant) -> SignedGrant:
+        return sign_grant(Ed25519PrivateKey.generate(), grant)
 
 
 def _lengthen_names(instance: Instance) -> None:  # noqa: F811
@@ -72,6 +92,16 @@ def _lengthen_names(instance: Instance) -> None:  # noqa: F811
         "sn-waiting", ui_username="demo", confirmed_reset=False, now=now
     )
     assert storage.record_device_report(code, "pubkey-waiting", secrets.token_hex(4), now)
+    # An active grant, so the maintenance table shows the long name too.
+    MaintenanceStore(storage).create_grant(
+        _Signer(),
+        apartment_id=apartment.id,
+        user_id=instance.user_id,
+        username=instance.username,
+        reason="Heizkreis im Dachgeschoss wird nicht warm, bitte Ventile und Fühler prüfen",
+        hours=2,
+        now=now,
+    )
 
 
 def _pages(instance: Instance) -> dict[str, str]:  # noqa: F811
@@ -80,6 +110,7 @@ def _pages(instance: Instance) -> dict[str, str]:  # noqa: F811
         "apartments": "/ui/apartments",
         "overview-list": "/ui/?ansicht=liste",
         "rollout": f"/ui/rollouts/{rollout_id}",
+        "rollout-list": "/ui/rollouts",
         "confirm": "/ui/inventory/devices/confirm",
         "maintenance": "/ui/maintenance",
     }

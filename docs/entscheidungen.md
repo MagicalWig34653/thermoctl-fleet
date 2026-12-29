@@ -6,6 +6,15 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-29: Lange Namen brechen um, „Nur ansehen“ wird in keine Sackgasse geführt (Karte 513F9CD2)
+
+- Entscheidung: Tabellen mit Wohnungs- und Liegenschaftsnamen brechen um statt seitlich wegzulaufen; die Namensspalten
+  haben eine Mindestbreite, damit gewöhnliche Wörter ganz bleiben. Ein Knopf oder Menüpunkt, dessen Seite das Konto
+  ablehnt, wird nicht angezeigt (auch „Einrichtung“ ohne `inventory.manage`); eine Karte, die mehr als Ansehen
+  verspricht, heißt ohne das Recht „Ansehen“.
+- Grund: Status und letzte Meldung waren sonst unsichtbar, und die Knöpfe endeten in „Dafür fehlt Ihnen die
+  Berechtigung“. Die Rechte selbst bleiben unverändert.
+
 ## 2026-12-27: Rust-Fleet-Server beendet den Wartungszugang auch beim Rechteentzug (Karte 60C922E6)
 
 - Entscheidung: Verliert ein Konto das Recht `maintenance.mcp` (andere Rolle oder geänderte Rolle), enden im
