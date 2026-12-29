@@ -27,7 +27,7 @@ APARTMENT = "Dachgeschosswohnung links mit Galerie und Südwestbalkon"
 LONG_PROPERTY = "Gemeinnützige Wohnungsbaugenossenschaftsverwaltungsgesellschaft"
 LONG_APARTMENT = "Erdgeschosshinterhauseinliegerwohnung"
 # 651/820: tablet without the menu; 1024/1100: the menu beside the content.
-WIDTHS = (390, 651, 820, 1024, 1100, 1280)
+WIDTHS = (320, 390, 651, 820, 1024, 1100, 1280)
 
 # Hidden columns (a sideways scroll nobody sees) and controls or text that
 # reach out of the card around them.
@@ -45,7 +45,7 @@ _CUT_OFF = """() => {
     if (wrap.scrollWidth > wrap.clientWidth + 1)
       found.push('table hides ' + (wrap.scrollWidth - wrap.clientWidth) + ' px');
   }
-  for (const card of document.querySelectorAll('main .panel')) {
+  for (const card of document.querySelectorAll('main .panel, main .building')) {
     const edge = card.getBoundingClientRect().right;
     for (const node of card.querySelectorAll('*')) {
       if (!node.checkVisibility() || node.closest('.visually-hidden')) continue;
@@ -53,16 +53,25 @@ _CUT_OFF = """() => {
       if (over > 1) found.push(node.tagName + ' ' + Math.round(over) + ' px out of its card');
     }
   }
+  // A heading is not clipped or slid under the picture beside it.
+  for (const title of document.querySelectorAll('.building-heading h3')) {
+    const icon = title.closest('.building-heading').lastElementChild.getBoundingClientRect();
+    if (title.scrollWidth > title.clientWidth + 1) found.push('building name clipped');
+    if (icon.width && title.getBoundingClientRect().right > icon.left + 1)
+      found.push('building name under icon');
+  }
   // An ordinary word of a name stays whole: it sits on one line.
-  // Words of more than 30 letters are not ordinary and may break.
+  // Words of more than 30 letters (15 on the narrowest phone) may break.
   const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
   for (let node; (node = walker.nextNode()); ) {
-    if (!node.parentElement.closest('table') || !node.parentElement.checkVisibility()) continue;
+    const box = node.parentElement;
+    if (!box.closest('table, .cell-label') || !box.checkVisibility()) continue;
     for (const word of node.data.matchAll(/[A-Za-zÄÖÜäöüß]{2,}/g)) {
       const range = document.createRange();
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
-      const lines = word[0].length > 30 ? 1 : range.getClientRects().length;
+      const longest = window.innerWidth < 390 ? 15 : 30;
+      const lines = word[0].length > longest ? 1 : range.getClientRects().length;
       if (lines > 1) found.push('word broken: ' + word[0]);
     }
   }
@@ -125,6 +134,7 @@ def _lengthen_names(
 def _pages(instance: Instance) -> dict[str, str]:  # noqa: F811
     rollout_id = instance.storage.list_rollouts()[0].id
     return {
+        "overview": "/ui/",
         "apartments": "/ui/apartments",
         "overview-list": "/ui/?ansicht=liste",
         "rollout": f"/ui/rollouts/{rollout_id}",

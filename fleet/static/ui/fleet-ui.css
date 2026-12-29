@@ -1068,6 +1068,11 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
 .ui-form input[type=checkbox],.ui-form input[type=radio]{flex:none}
 /* A card on the Übersicht is never wider than its column. */
 .issues>*,.split>*,.bottom-grid>*{min-width:0;overflow-wrap:break-word}
+/* The round symbol stays round beside a long name. */
+.activity-icon{flex:none}
+/* A long property name wraps beside the building picture. */
+.building-heading>*{min-width:0}
+.building-heading h3{overflow-wrap:anywhere}
 /* A filter is never wider than the screen because of one long name. */
 .toolbar select{max-width:100%;min-width:0}
 /* In a table no free text may widen its column past the card around it. */
@@ -1090,14 +1095,14 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
 .stacking tbody tr:hover{background:var(--background)}
 .stacking tbody tr.is-new,.stacking tbody tr.is-new:hover{background:var(--mint)}
 .stacking tbody td{display:block;padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
-.stacking td.empty{grid-column:1/-1;padding:30px 0}
+.stacking tbody td.empty{grid-column:1/-1;padding:30px 0}
 .apartment-table td:nth-child(1){grid-column:1;grid-row:1}
 .apartment-table td.chevron-cell{grid-column:2;grid-row:1;width:auto}
 .apartment-table td.muted-cell{grid-column:1/-1;grid-row:2;font-size:11px}
 .apartment-table td.status-cell{grid-column:1;grid-row:3}
 .apartment-table td.muted:not(.muted-cell){grid-column:2;grid-row:3;font-size:11px;text-align:right}
 .apartment-table td.storage-cell{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:8px}
-.apartment-table td.storage-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
+.apartment-table td.storage-cell .cell-label{display:inline;flex:none;font-size:11px;color:var(--fleet-muted-text)}
 .rollout-list-apartments tbody td:first-child{grid-column:1/-1}
 .rollout-list-apartments tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
 .rollout-table tbody tr,.rollout-table tbody tr:last-child,.labeled-cards.stacking tbody tr,.labeled-cards.stacking tbody tr:last-child{display:block}
