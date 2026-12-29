@@ -7,15 +7,18 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import secrets
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
 from fleet.app import app
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.bundle_storage import DiagnosticBundleBlobStorage, get_bundle_storage
+from fleet.maintenance_signer import create_signer_app
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from tests.conftest import set_apartment_token
 from tests.test_external_backups_e2e import _paired_instance
@@ -73,6 +76,26 @@ def test_body_without_content_length_is_capped_too(client: TestClient, path: str
             yield b"a" * (64 * 1024)
 
     assert client.post(path, content=chunks()).status_code == 413
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_the_signer_app_has_the_same_cap(tmp_path: Path, chunked: bool) -> None:
+    signer = TestClient(
+        create_signer_app(
+            Ed25519PrivateKey.generate(), secrets.token_urlsafe(24), tmp_path / "audit.jsonl"
+        )
+    )
+
+    def chunks() -> Iterator[bytes]:
+        for _ in range(17):
+            yield b"a" * (64 * 1024)
+
+    response = signer.post(
+        "/v1/sign",
+        content=chunks() if chunked else b"a" * (MIB + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 413
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "GET"])
