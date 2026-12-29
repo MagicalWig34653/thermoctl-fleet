@@ -144,3 +144,20 @@ def test_long_names_cut_nothing_off(instance: Instance, scheme: str) -> None:  #
                 if problems:
                     found[f"{name} {width}"] = problems[:4]
     assert not found, found
+
+
+def test_the_wrapping_rules_leave_other_layouts_alone(instance: Instance) -> None:  # noqa: F811
+    with sync_playwright() as playwright:
+        page = _open(playwright.chromium.launch(), instance, 1280, "light")
+        page.goto(instance.url + "/ui/settings")
+        columns = page.eval_on_selector(
+            ".settings-fields", "node => getComputedStyle(node).gridTemplateColumns"
+        )
+        assert len(columns.split()) == 2, columns  # still side by side on a computer
+        page.set_viewport_size({"width": 390, "height": 900})
+        page.goto(instance.url + "/ui/apartments")
+        padding = page.eval_on_selector_all(
+            ".apartment-table tbody tr:first-child td",
+            "cells => cells.map(node => getComputedStyle(node).paddingLeft)",
+        )
+        assert set(padding) == {"0px"}, padding  # the phone card stays aligned

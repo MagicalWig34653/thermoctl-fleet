@@ -102,3 +102,15 @@ def test_allowed_accounts_keep_the_buttons(storage: Storage) -> None:
     assert "Ansehen und entscheiden" in tasks
     assert 'href="/ui/inventory"' in tasks  # the menu entry "Einrichtung"
     assert "Neuer Rollout" in client.get("/ui/rollouts").text
+
+
+def test_each_right_shows_only_its_own_controls(storage: Storage) -> None:
+    client = _client(
+        storage, {Permission.VIEW, Permission.FAULTS_ACKNOWLEDGE, Permission.COMMANDS_SEND}
+    )
+
+    tasks = client.get("/ui/tasks").text
+    assert "Ansehen und quittieren" in tasks
+    assert "Ansehen und entscheiden" not in tasks
+    assert 'href="/ui/inventory"' not in tasks
+    assert "Neuer Rollout" not in client.get("/ui/rollouts").text
