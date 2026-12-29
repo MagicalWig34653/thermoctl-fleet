@@ -394,7 +394,7 @@ fn read_only_destination_is_reported_and_nothing_moves() {
     let probe = create_temp_in_dir(&s.z2m);
     if probe.is_err() {
         assert_eq!(s.run(), 1);
-        assert_eq!(s.read_status().0, "failure");
+        assert_eq!(s.read_status().1, detail::DESTINATION_WRITE);
         assert!(!exists(&s.db) && exists(s.manifest_path()));
         assert!(s.leftover_temps().is_empty());
     }
@@ -445,6 +445,58 @@ fn partial_finalize_is_resumed() {
     assert_eq!(s.read_status().1, "applied");
     assert!(!exists(&s.journal) && entries(&s.staging) == 0);
     assert_eq!(read(s.z2m.join("coordinator_backup.json")), BACKUP);
+}
+
+#[test]
+fn partial_finalize_is_resumed_with_a_trailing_slash() {
+    let s = partial_finalize();
+    let mut config = s.config();
+    config.zigbee2mqtt_dir.as_mut_os_string().push("/");
+    assert_eq!(run(&config, &warn, &|| NOW), 0);
+    assert_eq!(s.read_status().1, "applied");
+}
+
+/// A power cut in the cleanup: everything is in place, the journal is there, and the
+/// named staged entries are already gone.
+fn cut_off_during_cleanup(gone: &[&str]) -> Setup {
+    let s = partial_finalize();
+    write(s.z2m.join("coordinator_backup.json"), BACKUP);
+    for name in gone {
+        let path = s.staging.join(name);
+        if path.is_dir() {
+            fs::remove_dir_all(path).expect("remove");
+        } else {
+            fs::remove_file(path).expect("remove");
+        }
+    }
+    s
+}
+
+#[test]
+fn a_cleanup_that_was_cut_off_is_finished() {
+    let steps: [&[&str]; 4] = [
+        &[],
+        &["thermoctl.db"],
+        &["thermoctl.db", "zigbee2mqtt"],
+        &["thermoctl.db", "zigbee2mqtt", "manifest.json"],
+    ];
+    for gone in steps {
+        let s = cut_off_during_cleanup(gone);
+        assert_eq!(s.run(), 0, "{gone:?}");
+        let want = ("success", "applied", "backup-1");
+        let (result, detail, id) = s.read_status();
+        assert_eq!((result.as_str(), detail.as_str(), id.as_str()), want);
+        assert_eq!(entries(&s.staging), 0, "{gone:?}");
+        assert!(!exists(&s.journal), "{gone:?}");
+    }
+}
+
+#[test]
+fn without_a_manifest_a_changed_live_file_reports_nothing() {
+    let s = cut_off_during_cleanup(&["thermoctl.db", "zigbee2mqtt", "manifest.json"]);
+    write(&s.db, b"written since");
+    assert_eq!(s.run(), 0);
+    assert!(!exists(&s.status) && exists(&s.journal));
 }
 
 #[test]

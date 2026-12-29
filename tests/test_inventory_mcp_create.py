@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from fleet.permissions import Permission
 from fleet.storage import Storage
+from tests.conftest import list_audit_log_for_entity
 from tests.test_inventory_edit_remove import (  # noqa: F401
     _apartment,
     _install_device,
@@ -264,3 +265,66 @@ def test_mcp_refuses_text_the_database_cannot_hold(
         assert result["isError"]
         assert result["structuredContent"]["error"] == f"{field}: Text erwartet."
     assert len(storage.list_properties()) == 1 and storage.list_apartments() == []
+
+
+def _raw_tool(client: TestClient, token: str, tool: str, arguments: dict[str, Any]) -> Any:
+    response = client.post(
+        "/mcp/maintenance",
+        headers={"Authorization": f"Bearer {token}"},
+        # `json=` cannot encode a lone surrogate; send the escaped form, as a client would.
+        content=json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": tool, "arguments": arguments},
+            }
+        ),
+    )
+    return response.json()["result"]
+
+
+@pytest.mark.parametrize("text", ["\ud800", "a\x00b"], ids=["surrogate", "nul"])
+def test_mcp_update_refuses_text_the_database_cannot_hold(
+    client: TestClient, storage: Storage, user_id: int, text: str
+) -> None:
+    token = _token(storage, user_id)
+    property_id = _property(storage)
+    apartment_id = _apartment(storage, property_id)
+    before = _tool(client, token, "list_inventory")["structuredContent"]
+    def audit() -> list[int]:
+        return [
+            len(list_audit_log_for_entity(storage, kind, str(key)))
+            for kind, key in (("property", property_id), ("apartment", apartment_id))
+        ]
+
+    audit_before = audit()
+
+    cases = [
+        ("update_property", {"property": property_id, "name": "Neu"}, field)
+        for field in ("name", "address", "notes")
+    ] + [
+        ("update_apartment", {"apartment": apartment_id, "reason": "Tippfehler"}, field)
+        for field in ("label", "floor", "orientation", "reason")
+    ]
+    for tool, arguments, field in cases:
+        result = _raw_tool(client, token, tool, {**arguments, field: text})
+        assert result["isError"], (tool, field)
+        assert result["structuredContent"]["error"] == f"{field}: Text erwartet.", (tool, field)
+
+    assert _tool(client, token, "list_inventory")["structuredContent"] == before
+    assert audit() == audit_before
+
+
+@pytest.mark.parametrize("text", ["\ud800", "a\x00b"], ids=["surrogate", "nul"])
+def test_mcp_refuses_an_apartment_id_the_database_cannot_hold(
+    client: TestClient, storage: Storage, user_id: int, text: str
+) -> None:
+    token = _token(storage, user_id)
+    for tool, arguments in (
+        ("update_apartment", {"apartment": text, "reason": "Tippfehler"}),
+        ("remove_apartment", {"apartment": text}),
+    ):
+        result = _raw_tool(client, token, tool, arguments)
+        assert result["isError"], tool
+        assert result["structuredContent"]["error"] == "apartment: Wohnungs-ID aus list_inventory."

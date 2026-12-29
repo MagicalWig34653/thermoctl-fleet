@@ -1,10 +1,11 @@
 //! The tables of migrations 0025/0026, written as `fleet/maintenance.py` writes
 //! them: the same rows and the same transaction boundaries.
 
-use fleet_protocol::maintenance::MaintenanceRequest;
+use fleet_protocol::maintenance::{MaintenanceRequest, MaintenanceTool};
 
 use super::Store;
 use crate::db::{DbError, Result, Row, Tx, args};
+use crate::maintenance::rules::revocation_request;
 use crate::time::Micros;
 
 pub struct NewGrant<'a> {
@@ -79,6 +80,86 @@ const INSERT_REQUEST: &str = "INSERT INTO maintenance_requests (request_id, apar
 const INSERT_AUDIT: &str = "INSERT INTO maintenance_audit (at, person, apartment_id, grant_id, \
      tool, status, command, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
+async fn revoke_in(tx: &mut Tx, revocation: Revocation<'_>) -> Result<bool> {
+    let sql = format!(
+        "SELECT apartment_id, revoked_at FROM maintenance_grants WHERE grant_id = ?{}",
+        tx.for_update()
+    );
+    let Some(row) = tx.fetch_optional(&sql, &args![revocation.grant_id]).await? else {
+        return Ok(false);
+    };
+    if row.opt_time(1)?.is_some() {
+        return Ok(false);
+    }
+    let apartment = row.text(0)?;
+    tx.execute(
+        "UPDATE maintenance_grants SET revoked_at = ?, revoked_by = ? WHERE grant_id = ?",
+        &args![revocation.at, revocation.revoked_by, revocation.grant_id],
+    )
+    .await?;
+    tx.execute(
+        INSERT_REQUEST,
+        &args![
+            revocation.request_id,
+            &*apartment,
+            revocation.body,
+            revocation.at,
+            revocation.expires_at
+        ],
+    )
+    .await?;
+    tx.execute(
+        INSERT_AUDIT,
+        &args![
+            revocation.at,
+            first_chars(revocation.revoked_by, 255),
+            first_chars(&apartment, 128),
+            Some(revocation.grant_id),
+            "grant",
+            "revoked",
+            None::<&str>,
+            None::<i64>,
+        ],
+    )
+    .await?;
+    Ok(true)
+}
+
+/// Removes the account's MCP tokens and revokes its running grants, as part of
+/// the change to the account that is under way in `tx`.
+pub(super) async fn end_access_in(tx: &mut Tx, user_id: i64, now: Micros) -> Result<()> {
+    tx.execute(
+        "DELETE FROM maintenance_mcp_tokens WHERE user_id = ?",
+        &args![user_id],
+    )
+    .await?;
+    let running = tx
+        .fetch_all(
+            "SELECT grant_id, username FROM maintenance_grants \
+             WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?",
+            &args![user_id, now],
+        )
+        .await?;
+    for row in &running {
+        let (grant_id, username) = (row.text(0)?, row.text(1)?);
+        let (request_id, body, expires_at) = revocation_request(&grant_id, now)
+            .map_err(|_| DbError::other("no revocation request"))?;
+        revoke_in(
+            tx,
+            Revocation {
+                grant_id: &grant_id,
+                revoked_by: &username,
+                at: now,
+                request_id: &request_id,
+                body: &body,
+                expires_at,
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 fn first_chars(value: &str, count: usize) -> &str {
     value
         .char_indices()
@@ -95,7 +176,10 @@ fn token_row(row: &Row) -> Result<TokenRow> {
 }
 
 /// Owner, whether it is answered, and whether it is a revocation.
-async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<Option<(String, bool, bool)>> {
+async fn lock_request(
+    tx: &mut Tx,
+    request_id: &str,
+) -> Result<Option<(String, bool, MaintenanceRequest)>> {
     let sql = format!(
         "SELECT apartment_id, result_at, body FROM maintenance_requests WHERE request_id = ?{}",
         tx.for_update()
@@ -105,37 +189,43 @@ async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<Option<(String, b
         .map(|row| {
             let request: MaintenanceRequest = serde_json::from_str(&row.text(2)?)
                 .map_err(|_| DbError::other("stored maintenance request is invalid"))?;
-            Ok((
-                row.text(0)?,
-                row.opt_time(1)?.is_some(),
-                request.revoke_grant_id.is_some(),
-            ))
+            Ok((row.text(0)?, row.opt_time(1)?.is_some(), request))
         })
         .transpose()
 }
 
 impl Store {
-    pub async fn insert_maintenance_grant(&self, grant: NewGrant<'_>) -> Result<()> {
-        self.database()
-            .execute(
-                "INSERT INTO maintenance_grants (grant_id, apartment_id, user_id, username, \
+    /// `false`, nothing stored, for an unknown or retired apartment.
+    pub async fn insert_maintenance_grant(&self, grant: NewGrant<'_>) -> Result<bool> {
+        let mut tx = self.database().begin().await?;
+        let sql = format!(
+            "SELECT state FROM apartments WHERE id = ?{}",
+            tx.for_update()
+        );
+        match tx.fetch_optional(&sql, &args![grant.apartment_id]).await? {
+            Some(row) if row.text(0)? != "retired" => {}
+            _ => return Ok(false),
+        }
+        tx.execute(
+            "INSERT INTO maintenance_grants (grant_id, apartment_id, user_id, username, \
                  reason, classes, created_at, expires_at, payload, signature) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                &args![
-                    grant.grant_id,
-                    grant.apartment_id,
-                    grant.user_id,
-                    grant.username,
-                    grant.reason,
-                    grant.classes,
-                    grant.created_at,
-                    grant.expires_at,
-                    grant.payload,
-                    grant.signature,
-                ],
-            )
-            .await?;
-        Ok(())
+            &args![
+                grant.grant_id,
+                grant.apartment_id,
+                grant.user_id,
+                grant.username,
+                grant.reason,
+                grant.classes,
+                grant.created_at,
+                grant.expires_at,
+                grant.payload,
+                grant.signature,
+            ],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Neither revoked nor expired, oldest first.
@@ -178,49 +268,17 @@ impl Store {
     /// one transaction; `false` for an unknown or already revoked grant.
     pub async fn revoke_maintenance_grant(&self, revocation: Revocation<'_>) -> Result<bool> {
         let mut tx = self.database().begin().await?;
-        let sql = format!(
-            "SELECT apartment_id, revoked_at FROM maintenance_grants WHERE grant_id = ?{}",
-            tx.for_update()
-        );
-        let Some(row) = tx.fetch_optional(&sql, &args![revocation.grant_id]).await? else {
-            return Ok(false);
-        };
-        if row.opt_time(1)?.is_some() {
-            return Ok(false);
+        let revoked = revoke_in(&mut tx, revocation).await?;
+        if revoked {
+            tx.commit().await?;
         }
-        let apartment = row.text(0)?;
-        tx.execute(
-            "UPDATE maintenance_grants SET revoked_at = ?, revoked_by = ? WHERE grant_id = ?",
-            &args![revocation.at, revocation.revoked_by, revocation.grant_id],
-        )
-        .await?;
-        tx.execute(
-            INSERT_REQUEST,
-            &args![
-                revocation.request_id,
-                &*apartment,
-                revocation.body,
-                revocation.at,
-                revocation.expires_at
-            ],
-        )
-        .await?;
-        tx.execute(
-            INSERT_AUDIT,
-            &args![
-                revocation.at,
-                first_chars(revocation.revoked_by, 255),
-                first_chars(&apartment, 128),
-                Some(revocation.grant_id),
-                "grant",
-                "revoked",
-                None::<&str>,
-                None::<i64>,
-            ],
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(true)
+        Ok(revoked)
+    }
+
+    pub async fn end_maintenance_access(&self, user_id: i64, now: Micros) -> Result<()> {
+        let mut tx = self.database().begin().await?;
+        end_access_in(&mut tx, user_id, now).await?;
+        tx.commit().await
     }
 
     pub async fn insert_maintenance_request(
@@ -306,22 +364,21 @@ impl Store {
 
     /// `false` for a request that does not exist or belongs to another
     /// apartment. A revocation the gateway answers with `ok: false` stays open
-    /// and is handed out again. The first answer stays; `first` runs for it before it becomes
-    /// visible to readers.
+    /// and is handed out again. The first answer stays; `first` gets the tool that was asked
+    /// for and returns what is stored, before the answer becomes visible to readers.
     pub async fn store_maintenance_result(
         &self,
         apartment: &str,
         request_id: &str,
-        result_json: &str,
         ok: bool,
         now: Micros,
-        first: impl FnOnce(),
+        first: impl FnOnce(Option<MaintenanceTool>) -> Result<String>,
     ) -> Result<bool> {
         let mut tx = self.database().begin().await?;
         match lock_request(&mut tx, request_id).await? {
-            Some((owner, answered, revocation)) if owner == apartment => {
-                if !answered && (ok || !revocation) {
-                    first();
+            Some((owner, answered, request)) if owner == apartment => {
+                if !answered && (ok || request.revoke_grant_id.is_none()) {
+                    let result_json = first(request.tool)?;
                     tx.execute(
                         "UPDATE maintenance_requests SET result_json = ?, result_at = ? \
                          WHERE request_id = ?",
@@ -404,16 +461,6 @@ impl Store {
             return Ok(None);
         }
         Ok(Some(row.int(0)?))
-    }
-
-    pub async fn delete_maintenance_tokens(&self, user_id: i64) -> Result<()> {
-        self.database()
-            .execute(
-                "DELETE FROM maintenance_mcp_tokens WHERE user_id = ?",
-                &args![user_id],
-            )
-            .await?;
-        Ok(())
     }
 
     pub async fn maintenance_tokens(&self, user_id: i64, now: Micros) -> Result<Vec<TokenRow>> {

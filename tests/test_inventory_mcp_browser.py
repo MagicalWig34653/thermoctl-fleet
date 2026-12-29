@@ -40,7 +40,7 @@ def _mark(page: Page, selector: str, text: str) -> None:
     )
 
 
-def _call(url: str, token: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def _send(url: str, token: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
     response = httpx.post(
         url + "/mcp/maintenance",
         headers={"Authorization": f"Bearer {token}"},
@@ -53,7 +53,11 @@ def _call(url: str, token: str, tool: str, arguments: dict[str, Any]) -> dict[st
         timeout=20,
     )
     response.raise_for_status()
-    result = response.json()["result"]
+    return response.json()["result"]  # type: ignore[no-any-return]
+
+
+def _call(url: str, token: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    result = _send(url, token, tool, arguments)
     assert not result["isError"], result
     return result["structuredContent"]  # type: ignore[no-any-return]
 
@@ -95,4 +99,63 @@ def test_agent_creates_over_mcp_and_the_operator_sees_both(instance: Instance) -
         expect(page.locator("main table tbody tr")).to_have_count(1)
         _mark(page, "main table tbody tr", "Wohnung 1, EG links")
         _shot(page, "02-apartments")
+        browser.close()
+
+
+def test_agent_update_with_invalid_characters_is_refused(instance: Instance) -> None:
+    """Card 919330BE: over real HTTP the refusal comes back and the page keeps the old name."""
+    token, _ = MaintenanceStore(instance.storage).create_token(instance.user_id, datetime.now(UTC))
+    property_id = _call(
+        instance.url,
+        token,
+        "create_property",
+        {"name": "Lindenhof 12", "address": "Lindenstr. 12, 30159 Hannover"},
+    )["property"]
+    _call(
+        instance.url,
+        token,
+        "create_apartment",
+        {
+            "apartment": "linden12-a01",
+            "property": property_id,
+            "label": "Wohnung 1, EG links",
+            "heating_circuits": 3,
+        },
+    )
+
+    answers = []
+    for tool, arguments in (
+        ("update_property", {"property": property_id, "name": "Linden\x00hof"}),
+        ("update_apartment", {"apartment": "linden12-a01", "label": "a\x00b", "reason": "Test"}),
+    ):
+        result = _send(instance.url, token, tool, arguments)
+        assert result["isError"], result
+        answers.append(result["structuredContent"]["error"])
+    assert answers == ["name: Text erwartet.", "label: Text erwartet."]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.set_default_timeout(20000)
+        _login(page, instance.url, instance.username, instance.password, instance.totp)
+        # One row shows both names the assistant tried to change.
+        page.goto(instance.url + "/ui/apartments?q=linden12-a01")
+        row = page.locator("main table tbody tr")
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text("Wohnung 1, EG links")
+        expect(row).to_contain_text("Lindenhof 12")
+        # Test annotation on the picture only: what the assistant was told.
+        page.locator("main").evaluate(
+            """(main, text) => {
+                const note = document.createElement('div');
+                note.textContent = text;
+                note.style.cssText =
+                    'border:3px solid #e8590c;padding:12px;margin-bottom:16px;font-weight:600';
+                main.prepend(note);
+            }""",
+            "Hier prüfen (Testhinweis): Der Assistent wollte beide Namen mit ungültigen Zeichen "
+            f"ändern. Antwort: „{answers[0]}“ und „{answers[1]}“ "
+            "Wohnung und Liegenschaft unten heißen wie vorher.",
+        )
+        _shot(page, "03-update-refused")
         browser.close()

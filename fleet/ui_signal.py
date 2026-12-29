@@ -15,6 +15,7 @@ from datetime import datetime
 
 from fleet.storage import ApartmentOverview
 from fleet.ui_format import relative_duration
+from fleet.ui_house import awaits_report
 from fleet.ui_inventory import apartment_href
 from fleet.ui_tasks import (
     SIGNAL_WEAK_BELOW,
@@ -53,6 +54,8 @@ class UnknownRow:
     floor: str | None
     # No heartbeat and no map ever: the setup is the cause, not the map setting.
     never_reported: bool = False
+    # Just after a tenant change: missing data is expected.
+    awaiting_report: bool = False
     # Only under "Ohne Netzkarte": the earlier measure as a raw value, and whether it
     # is under the alarm limit of specification section 8 (no grade of its own).
     signal_quality: int | None = None
@@ -137,6 +140,8 @@ def build_signal_view(overviews: list[ApartmentOverview], now: datetime) -> Sign
             property_name=overview.property_name,
             floor=overview.floor,
             never_reported=overview.latest is None and overview.zigbee_topology is None,
+            awaiting_report=overview.latest is None
+            and awaits_report(overview.tenant_changed_at, now),
         )
         if overview.zigbee_topology is None and overview.latest is not None:
             devices = overview.latest.heartbeat.devices

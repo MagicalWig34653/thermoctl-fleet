@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
+
+from tools.sim.clock import as_utc
 
 MIN_FREE_BYTES = 1024**3  # refuse to continue when the fleet data volume has less than 1 GiB
 HEARTBEAT_MAX_AGE = timedelta(minutes=15)
@@ -49,10 +51,6 @@ def parse_df_avail(output: str) -> int | None:
         return None
 
 
-def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
 def build_health_check(
     *,
     healthz: Callable[[], str | None],
@@ -82,8 +80,8 @@ def build_health_check(
         except Exception as exc:  # noqa: BLE001 - any read failure is itself a problem
             problems.append(f"cannot read heartbeats: {exc}")
         else:
-            cutoff = _utc(now()) - HEARTBEAT_MAX_AGE
-            stale = [a for a in expected if (last := seen.get(a)) is None or _utc(last) < cutoff]
+            cutoff = as_utc(now()) - HEARTBEAT_MAX_AGE
+            stale = [a for a in expected if (last := seen.get(a)) is None or as_utc(last) < cutoff]
             if stale:
                 fresh = len(expected) - len(stale)
                 problems.append(

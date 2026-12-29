@@ -3,6 +3,7 @@
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -12,6 +13,12 @@ pub fn hex(bytes: &[u8]) -> String {
 /// an unsalted fast hash is right for them (never for passwords).
 pub fn hash_token(token: &str) -> String {
     hex(&Sha256::digest(token.as_bytes()))
+}
+
+/// Equality that does not say where two values differ. The length is not
+/// secret.
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    a.as_bytes().ct_eq(b.as_bytes()).into()
 }
 
 /// Fails only when the operating system cannot deliver randomness; callers
@@ -84,42 +91,33 @@ pub fn verify_signature(public_key: &[u8], signature: &[u8], message: &[u8]) -> 
     key.verify(message, &Signature::from_bytes(&raw)).is_ok()
 }
 
-/// An age X25519 public recipient: bech32 with the prefix `age` over 32 bytes.
-pub fn is_age_recipient(recipient: &str) -> bool {
-    if recipient.contains("AGE-SECRET-KEY-") {
-        return false;
-    }
-    let text = recipient.trim();
+/// The human-readable part and the data (checksum removed) of a BIP-173
+/// string.
+fn bech32_decode(text: &str) -> Option<(String, Vec<u8>)> {
+    const CHARSET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
     let mixed = text.bytes().any(|b| b.is_ascii_lowercase())
         && text.bytes().any(|b| b.is_ascii_uppercase());
-    if mixed || !text.is_ascii() {
-        return false;
+    if mixed || text.len() > 90 || !text.bytes().all(|b| (33..=126).contains(&b)) {
+        return None;
     }
     let lower = text.to_ascii_lowercase();
-    let Some((prefix, data)) = lower.rsplit_once('1') else {
-        return false;
-    };
-    // 32 bytes are 52 characters, then 6 of checksum.
-    if prefix != "age" || data.len() != 58 {
-        return false;
+    let (prefix, data) = lower.rsplit_once('1')?;
+    if prefix.is_empty() || data.len() < 6 {
+        return None;
     }
-    const CHARSET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
     let mut values = Vec::with_capacity(data.len());
     for c in data.bytes() {
-        match CHARSET.iter().position(|&x| x == c) {
-            Some(value) => values.push(value as u32),
-            None => return false,
-        }
+        values.push(u8::try_from(CHARSET.iter().position(|&x| x == c)?).ok()?);
     }
     let expanded = prefix
         .bytes()
-        .map(|b| u32::from(b >> 5))
+        .map(|b| b >> 5)
         .chain([0])
-        .chain(prefix.bytes().map(|b| u32::from(b & 31)));
+        .chain(prefix.bytes().map(|b| b & 31));
     let mut checksum: u32 = 1;
     for value in expanded.chain(values.iter().copied()) {
         let top = checksum >> 25;
-        checksum = ((checksum & 0x01ff_ffff) << 5) ^ value;
+        checksum = ((checksum & 0x01ff_ffff) << 5) ^ u32::from(value);
         for (i, generator) in [
             0x3b6a_57b2,
             0x2650_8e6d,
@@ -135,8 +133,19 @@ pub fn is_age_recipient(recipient: &str) -> bool {
             }
         }
     }
-    // The last of the 52 characters carries 1 data bit and 4 zero bits.
-    checksum == 1 && values[51] & 0x0f == 0
+    values.truncate(values.len() - 6);
+    (checksum == 1).then(|| (prefix.to_owned(), values))
+}
+
+/// An age X25519 public recipient: bech32 with the prefix `age` over 32 bytes.
+pub fn is_age_recipient(recipient: &str) -> bool {
+    if recipient.contains("AGE-SECRET-KEY-") {
+        return false;
+    }
+    // 32 bytes are 52 characters. The four bits left over in the last one are
+    // not looked at, as in pyrage.
+    bech32_decode(crate::auth::names::strip(recipient))
+        .is_some_and(|(prefix, data)| prefix == "age" && data.len() == 52)
 }
 
 #[cfg(test)]
@@ -173,5 +182,56 @@ mod tests {
         p[31] = 0x7f;
         assert!(!public_key_is_acceptable(&p));
         assert!(!public_key_is_acceptable(&[1; 31]));
+    }
+
+    #[test]
+    fn the_valid_strings_of_bip_173_decode() {
+        for text in [
+            "A12UEL5L",
+            "an83characterlonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1tt5tgs",
+            "abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw",
+            "11qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqc8247j",
+            "split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w",
+        ] {
+            assert!(bech32_decode(text).is_some(), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_invalid_strings_of_bip_173_and_bech32m_do_not() {
+        for text in [
+            " 1nwldj5",
+            "abc1\u{2192}axkwrx",
+            "an84characterslonghumanreadablepartthatcontainsthenumber1andtheexcludedcharactersbio1569pvx",
+            "pzry9x0s0muk",
+            "1pzry9x0s0muk",
+            "x1b4n0q5v",
+            "ABC1DEFGOH",
+            "li1dgmt3",
+            "de1lg7wt\u{ff}",
+            "\u{20}1xj0phk",
+            "\u{7F}1g6xzxy",
+            "an84characterslonghumanreadablepartthatcontainsthetheexcludedcharactersbioandnumber11d6pts4",
+            "qyrz8wqd2c9m",
+            "1qyrz8wqd2c9m",
+            "y1b0jsk6g",
+            "lt1igcx5c0",
+            "in1muywd",
+            "mm1crxm3i",
+            "au1s5cgom",
+            "M1VUXWEZ",
+            "16plkw9",
+            "1p2gdwpf",
+            "bc1p2",
+            // Checksum over the upper-case prefix, empty prefixes.
+            "A1G7SGD8",
+            "10a06t8",
+            "1qzzfhee",
+            // Bech32m, a different checksum.
+            "A1LQFN3A",
+            "abcdef1l7aum6echk45nj3s0wdvt2fg8x9yrzpqzd3ryx",
+        ] {
+            assert!(bech32_decode(text).is_none(), "{text:?}");
+        }
     }
 }

@@ -167,6 +167,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let context = Context::connect(env).await?;
     let (_stop, stopped) = tokio::sync::watch::channel(false);
     let state = AppState::new(Inner {
+        // Nobody logs in through the driver.
+        unknown_name_hash: String::new(),
+        env: context.env.clone(),
         store: context.store.clone(),
         config: ServerConfig::from_env(&context.env)?,
         backups: context.backups,

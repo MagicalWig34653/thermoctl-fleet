@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fleet.alarms import (
     ALARM_TEXTS,
@@ -53,7 +53,7 @@ from fleet.alarms import (
     urgency_of,
 )
 from fleet.storage import ApartmentOverview, Storage, place_text
-from fleet.ui_format import relative_duration
+from fleet.ui_format import naive_utc, relative_duration
 from fleet.ui_storage_wear import list_badge
 from protocol import FaultKind
 from protocol.heartbeat import OpenFault
@@ -127,7 +127,7 @@ def status_tone(status: str) -> str:
         return ""
     if status in INACTIVE_STATUSES:
         return "gray"
-    return "warn" if status in ("outdated", "notice_open") else "error"
+    return "warn" if status in ("outdated", "notice_open", "awaiting_report") else "error"
 
 
 @dataclass(frozen=True)
@@ -156,6 +156,7 @@ STATUS_LABELS: dict[str, str] = {
     "notice_open": "Hinweis offen",
     "outdated": "Veraltete Version",
     "never_reported": "Noch nie gemeldet",
+    "awaiting_report": "Wartet auf Meldung",
     "ok": "In Ordnung",
     "retired": "Außer Betrieb",
     "no_device": "Kein Gerät",
@@ -180,6 +181,10 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
     "retired": "Diese Wohnung ist außer Betrieb. Sie wird nicht überwacht.",
     "no_device": "Dieser Wohnung ist kein Gerät zugeordnet. Sie wird nicht überwacht.",
     "never_reported": "Einrichtung der Basisstation prüfen.",
+    "awaiting_report": (
+        "Sie müssen jetzt nichts tun. Kommt 15 Minuten nach dem Mieterwechsel keine "
+        "Meldung, prüfen Sie die Basisstation."
+    ),
     "ok": None,
 }
 
@@ -295,10 +300,22 @@ STATUS_RANK = {
     "notice_open": 5,
     "outdated": 6,
     "never_reported": 7,
-    "ok": 8,
-    "retired": 9,
-    "no_device": 10,
+    "awaiting_report": 8,
+    "ok": 9,
+    "retired": 10,
+    "no_device": 11,
 }
+
+# How long after a tenant change the missing report is expected. It deletes the
+# heartbeats; the base station signs in again within minutes.
+TENANT_CHANGE_REPORT_WINDOW = timedelta(minutes=15)
+
+
+def awaits_report(tenant_changed_at: datetime | None, now: datetime) -> bool:
+    return (
+        tenant_changed_at is not None
+        and naive_utc(now) - naive_utc(tenant_changed_at) <= TENANT_CHANGE_REPORT_WINDOW
+    )
 
 
 def status_key(
@@ -310,6 +327,7 @@ def status_key(
     outdated: bool,
     stalled: bool = False,
     open_alarm_kinds: Collection[str] = (),
+    awaiting_report: bool = False,
 ) -> str:
     """The status of one apartment, one of `STATUS_RANK`'s keys. A device
     that never reported has no heartbeat, so it can be neither unreachable
@@ -332,7 +350,7 @@ def status_key(
     if outdated:
         return "outdated"
     if never_reported:
-        return "never_reported"
+        return "awaiting_report" if awaiting_report else "never_reported"
     return "ok"
 
 
@@ -345,13 +363,14 @@ def status_wording(status: str, open_alarm_kinds: Collection[str]) -> tuple[str,
     return STATUS_LABELS[status], NEXT_STEP_TEXT[status]
 
 
-def _status(overview: ApartmentOverview) -> str:
+def _status(overview: ApartmentOverview, now: datetime) -> str:
     if overview.inactive is not None:
         return overview.inactive
     latest = overview.latest
     return status_key(
         has_open_alarm=overview.open_alarm is not None,
         never_reported=latest is None,
+        awaiting_report=awaits_report(overview.tenant_changed_at, now),
         thermoctl_unreachable=latest is not None and not latest.heartbeat.thermoctl.reachable,
         stalled=latest is not None and control_stalled(latest.heartbeat) is True,
         open_fault_count=len(latest.heartbeat.open_faults) if latest is not None else 0,
@@ -370,7 +389,7 @@ def _build_tile(overview: ApartmentOverview, now: datetime) -> ApartmentTile:
         if overview.open_alarm is not None
         else None
     )
-    status = _status(overview)
+    status = _status(overview, now)
     short_label = _short_label(overview.apartment_id, overview.label)
     status_label, next_step_text = status_wording(
         status, [alarm.kind for alarm in overview.other_alarms]
@@ -455,7 +474,7 @@ def build_house_overview(storage: Storage, now: datetime) -> list[ApartmentTile]
     overviews_sorted = sorted(
         overviews,
         key=lambda overview: (
-            STATUS_RANK[_status(overview)],
+            STATUS_RANK[_status(overview, now)],
             -len(overview.latest.heartbeat.open_faults) if overview.latest is not None else 0,
             overview.apartment_id,
         ),

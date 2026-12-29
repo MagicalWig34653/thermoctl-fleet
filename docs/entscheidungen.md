@@ -6,6 +6,79 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-27: Rust-Fleet-Server beendet den Wartungszugang auch beim Rechteentzug (Karte 60C922E6)
+
+- Entscheidung: Verliert ein Konto das Recht `maintenance.mcp` (andere Rolle oder geänderte Rolle), enden im
+  Rust-Server in derselben Transaktion seine Zugangszeichen und laufenden Freigaben. Beim Entfernen und beim neu
+  angelegten Konto verhält er sich wie Python. Ein eigenes „Zurücksetzen“ eines Kontos gibt es in Rust nicht
+  (nur Entfernen und neu Einladen).
+- Abweichung von Python: Python prüft das Recht erst beim nächsten Gebrauch. Gibt jemand es zurück, lebt dort eine
+  noch nicht abgelaufene Freigabe wieder auf, in Rust nicht. Der Auftrag nennt den Rechteentzug ausdrücklich.
+- Gilt für Python weiter wie bisher; dort ist nichts geändert.
+
+## 2026-12-27: Swarm-Prüfung mit kürzerer Beobachtungszeit (Auftrag L-357d)
+
+- Entscheidung: `tools/swarm-e2e.sh` rollt eine Kopie von `deploy/` und `scripts/` aus und setzt darin `monitor` von 60 s auf 15 s.
+  Die Updates, die scheitern müssen, behalten 60 s. Ausgelieferte Dateien bleiben gleich.
+- Grund: Rund zwanzig Rollouts mit je 75 s machten den Großteil der 33 Minuten je Architektur aus.
+
+## 2026-12-27: SQLite- und Browser-Tests laufen parallel (Auftrag L-357d)
+
+- Entscheidung: `check` und `browser` in `ci.yml` starten pytest mit `-n auto`, wie die Server-Datenbank-Jobs schon vorher.
+- Grund: `check` lief 30 bis 32 Minuten auf einem Kern, `browser` 16 Minuten. Die Testzahl bleibt gleich.
+
+## 2026-12-25: Rust-Fleet-Server: Ed25519-Passkeys im eigenen Modul (Karte 60C922E6)
+
+- Entscheidung: `rust/crates/server/src/auth/passkey_ed25519.rs` prüft Passkeys mit Ed25519-Schlüssel; alle anderen
+  Schlüsselarten prüft weiter `webauthn-rs-core`. Das Modul rechnet nichts selbst: Die Signatur prüft
+  `ed25519-dalek`, die Daten des Geräts liest `webauthn-rs-core`. Zertifikate zum Schlüssel nimmt es nicht an.
+- Grund: Der Python-Server bietet Ed25519 an und hat solche Passkeys gespeichert, `webauthn-rs-core` 0.6.3 kennt die
+  Schlüsselart nicht. Ohne das Modul müssten Betroffene ihren Passkey neu anlegen.
+- Strenger als Python: Eine Passkey-Antwort aus einem fremden Rahmen (`crossOrigin`) zählt nicht; RSA-Schlüssel nur
+  mit 2048 Bit (Vorgabe der Bibliothek).
+- Kann `webauthn-rs-core` später Ed25519, entfällt das Modul.
+
+## 2026-12-26: „Wartet auf Meldung“ nach dem Mieterwechsel (Karte E53881D2, Abnahme)
+
+- Entscheidung: 15 Minuten nach einem Mieterwechsel heißt eine Wohnung mit Gerät ohne Meldung „Wartet auf Meldung“
+  (gelb, keine Aufgabe in der Liste) statt „Noch nie gemeldet“; danach gilt wieder die bisherige Warnung. Der Zeitpunkt
+  kommt aus dem Änderungsprotokoll, ohne neue Spalte.
+- Grund: Der Mieterwechsel löscht alle Meldungen. Die rote Warnung stand direkt unter „meldet sich in wenigen Minuten
+  neu“. Befristet, damit eine stumme Basisstation nicht dauerhaft harmlos aussieht.
+
+## 2026-12-26: Außer Betrieb beendet Wartungsfreigaben, Go und Rust im Vergleich (Karte E94D908D)
+
+- Entscheidung: Mit dem Wechsel auf „Außer Betrieb“ und dem Entfernen einer Wohnung enden ihre Wartungsfreigaben. Das Zugangszeichen des Geräts bleibt, damit der Widerruf dort ankommt.
+- Entscheidung: `rust/check_go_parity.sh` läuft als CI-Job `go-parity`, auch bei Änderungen unter `watchdog/`.
+- Grund: Go ist die Vorlage der Rust-Fassungen; ohne den Vergleich in der CI blieb eine davon unbemerkt zurück.
+
+## 2026-12-26: Erfolgszeile auch nach Mieterwechsel, Speichern, Löschen (Karte E53881D2)
+
+- Entscheidung: Eine Vorlage `_success.html` für Einrichtung, Wohnung und „Benutzer und Rollen“. Die Adresse nennt nur,
+  welcher feste Satz gilt (`tenant_changed`, `desired_state_saved`, `restore_started`, `done`), ohne Namen. Der Satz zur
+  Basisstation steht nur, wenn der Wohnung ein Gerät zugeordnet ist. Der Hinweis auf nicht gelöschte
+  Diagnose-Sicherungen steht jetzt über den Reitern.
+- Grund: Dieselbe Zeile wie beim Anlegen. Der Hinweis stand nur im Reiter „Wartung“, der Mieterwechsel landet aber auf
+  „Überblick“.
+
+## 2026-12-25: Ein Prüfweg für hochgeladene Dateien (Karte A242AA8F)
+
+- Entscheidung: `fleet.upload_streaming.receive_upload` prüft Hash-Form, Größe, „leer“, Prüfsumme und Inhalt für alle
+  drei Upload-Wege. Ohne Angabe gilt die age-Prüfung; JSON nur mit `expects_json` (Gerätekonfiguration). Die Meldungen
+  bleiben je Weg wie bisher und kommen als Parameter. Die Folgeschritte (Eintrag speichern, 404/409) bleiben beim Weg.
+  `CONTENT_HASH_PATTERN` steht jetzt dort statt in `external_api` (ersetzt den Ort aus Karte 6C38545E).
+- Grund: Drei Kopien der Prüfung aus Sicherheitsgrundsatz 4 konnten auseinanderlaufen. Die strenge Prüfung ist die
+  Vorgabe, damit ein neuer Weg sie nicht vergessen kann.
+
+## 2026-12-25: Eingaben per MCP einmal prüfen, Kopien zusammenlegen (Karte 919330BE)
+- Entscheidung: `fleet/inventory_mcp.py` liest Textfelder beim Anlegen und Ändern über `_read_texts`; geprüft wird nur,
+  was der Aufruf mitschickt. Die Wohnungs-ID zum Ändern und Entfernen läuft durch dieselbe Zeichenprüfung.
+  Der Token-Hash steht nur in `fleet.storage.hash_token`; die Sim-Helfer in `tools/sim/env/host.py` und
+  `tools/sim/clock.as_utc`. `_write_private` in `fleet_setup.py` (atomar) und `tls.py` (Bytes, neu anlegen) sowie
+  `_run`/`_subprocess_run` in `vm_reauth.py` und `events.py` (andere Zeitgrenzen) tun anderes und bleiben.
+- Grund: Ein nicht mitgeschickter Altwert darf die Korrektur eines anderen Feldes nicht blockieren. Gleicher Name ist
+  keine Kopie. Wächter: `tests/test_doppelwege.py`.
+
 ## 2026-12-25: Rust-Wartungszugang folgt dem Stand von `main` (Karte EA1A96F3)
 - Entscheidung: Beim Einarbeiten von `main` zieht der Rust-Server die Python-Regeln aus E94D908D nach (frischer Code
   je Freigabe, nichts unter widerrufener Freigabe ausliefern, gescheiterter Widerruf bleibt offen, Widerruf in einer
@@ -1165,3 +1238,18 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Entscheidung: `cargo audit` läuft mit einer kurzen Ausnahmeliste im Workflow.
 - Grund: Die Bibliotheken `age`, `rusqlite` und `sqlx` haben noch keine passende neue Version; das Rust-Programm wird
   noch nicht ausgeliefert. Vor der Auslieferung muss die Liste leer sein.
+
+## 2026-12-26: Eine Prüfung für den Bestätigungscode angemeldeter Konten (Karte 7B9611F1)
+- Entscheidung: Konto-Seite, Passwortwechsel, Passkey hinzufügen, Wartungsfreigabe und Zugangsschlüssel prüfen den Code
+  in `fleet.ui_account.check_account_code`. Überall gilt das Strengste: ein gesperrtes Konto wird abgelehnt, ein falscher
+  oder verbrauchter Code zählt zur Kontosperre, die Sperre meldet sich wie bei der Anmeldung. Meldungstexte je Seite.
+- Grund: Drei Kopien waren auseinandergelaufen; nur die Wartungsseite zählte Fehlversuche und beachtete die Sperre.
+- Nicht betroffen: Anmeldung, Einladung und das Einrichten eines neuen Authenticator-Eintrags (anderer Schlüssel).
+- Nachtrag 27.12. (Abnahme): Die Sperrmeldung nennt, bis wann die Sperre gilt, bei einer Sperre von Hand, wer sie
+  aufheben kann (`fleet.ui_account.lock_notice`), und was nicht getan wurde.
+
+## 2026-12-28: `argon2` wird auch in Debug- und Test-Builds optimiert (Karte 60C922E6)
+- Entscheidung: `[profile.dev.package.argon2] opt-level = 3` in `rust/Cargo.toml`. Zeitlimits der Tests bleiben.
+- Grund: Der Server bildet vor der ersten Antwort einen Argon2id-Hash (64 MiB). Unoptimiert dauerte das 2,95 s
+  (arm64, gemessen), optimiert 0,18 s. `maintenance_device` hat für Start und Antwort 3,5 s und fiel in der CI.
+  Das ausgelieferte Programm (Release) ändert sich nicht.

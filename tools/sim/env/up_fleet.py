@@ -29,6 +29,7 @@ from tools.sim.clock import SIM_START, clock_path
 from tools.sim.env import db_access
 from tools.sim.env.config import FLEET_URL, PREFIX, ROOT, state_dir, virtual_now
 from tools.sim.env.enroll import CONTAINER_APARTMENTS, TOKEN_DIRNAME
+from tools.sim.env.host import run_checked, write_private_text
 
 COMPOSE_FILE = Path(__file__).with_name("compose.sim.yml")
 BASE_IMAGE = f"{PREFIX}-fleet-base:local"
@@ -36,12 +37,6 @@ RunCmd = Callable[[list[str], Mapping[str, str]], object]
 SCRATCH_DIRNAME = "db-scratch"  # local working copy while seeding; emptied afterwards
 # State files that only make sense together with the database; `down` removes them with it.
 DB_BOUND_STATE = ("registrations", TOKEN_DIRNAME, "users.json", "totp.key")
-
-
-def _write_private(path: Path, content: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(content)
 
 
 def prepare_state(directory: Path) -> str:
@@ -52,7 +47,7 @@ def prepare_state(directory: Path) -> str:
     key_path = directory / "totp.key"
     if not key_path.exists():
         key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
-        _write_private(key_path, key + "\n")
+        write_private_text(key_path, key + "\n")
     clock = clock_path(directory)
     clock.parent.mkdir(exist_ok=True)
     if not clock.exists():
@@ -197,10 +192,6 @@ def check(directory: Path, db: db_access.FleetDb | None = None) -> str:
     return format_heartbeat_report(last_heartbeats(fleet_db), virtual_now(directory))
 
 
-def _run(cmd: list[str], env: Mapping[str, str]) -> object:  # pragma: no cover - needs Docker
-    return subprocess.run(cmd, check=True, env=dict(env), cwd=ROOT)  # noqa: S603
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tools.sim.env.up_fleet", description=__doc__)
     parser.add_argument("--down", action="store_true", help="remove thermoctl-sim containers")
@@ -211,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     directory = state_dir()
     try:
         if args.down:
-            down(directory, _run)
+            down(directory, run_checked)
         elif args.logins:
             from tools.sim.env import logins
 
@@ -220,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.check:
             print(check(directory))
         else:
-            up(directory, _run, agents=args.agents)
+            up(directory, run_checked, agents=args.agents)
             print(f"fleet up at {FLEET_URL}; credentials in {directory / 'users.json'}")
     except (subprocess.CalledProcessError, RuntimeError, db_access.DbAccessError) as exc:
         print(f"error: {exc}", file=sys.stderr)

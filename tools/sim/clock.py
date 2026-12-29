@@ -18,6 +18,11 @@ def clock_path(state_dir: Path) -> Path:
     return state_dir / CLOCK_DIRNAME / "clock"
 
 
+def as_utc(value: datetime) -> datetime:
+    """A naive database time is UTC; an aware one is converted to UTC."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
 @dataclass
 class SimClock:
     path: Path

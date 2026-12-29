@@ -1,5 +1,96 @@
 # Status
 
+## 2026-12-28: Rust-Fleet-Anmeldung, CI-Zeitlimit beim Serverstart behoben (Karte 60C922E6)
+
+- `check (ubuntu-latest)` fiel in `maintenance_device`: der Argon2id-Hash beim Start brauchte im Debug-Build rund 3 s
+  von 3,5 s. `argon2` wird jetzt auch in Debug- und Test-Builds optimiert (`rust/Cargo.toml`, `docs/entscheidungen.md`).
+
+## 2026-12-27: Rust-Fleet-Anmeldung auf dem Stand von main, Sicherheitspunkte geschlossen (Karte 60C922E6)
+
+main (e2b3a28) ist eingearbeitet. Der Rust-Server beendet den Wartungszugang eines Kontos beim Entfernen, beim neu
+angelegten Konto und beim Rechteentzug, prüft die Kontosperre beim App-Code, führt nach der Anmeldung zur Wohnung
+zurück und nennt abgewiesene Formulare verständlich. Vergleich mit dem Python-Server auf SQLite, MariaDB und
+PostgreSQL sowie Sicherheitsreview: `docs/pflege/60c922e6.md`. Offen: CI samt arm64, die Vorlagen der Seiten; die
+Alarm-Mails des Rust-Servers haben noch keinen Link zur Wohnung. Python bleibt produktiv. Kein Deploy, kein Image.
+
+## 2026-12-26: Rust-Fleet-Server, Versuchsgrenzen wie in Python (Karte 60C922E6)
+
+Drei Funde der Abnahme behoben, je erst rot, dann grün: Die Versuchsgrenzen je Konto und je Adresse im
+Rust-Server verhalten sich jetzt wie beim Python-Server aus main (0cc6e49). Beide Server geben in den gezielten
+Vergleichen dieselben Antworten (SQLite, MariaDB 11.8, PostgreSQL 17).
+
+Zahlen und Bilder: `docs/pflege/60c922e6.md`. Offen: die neuere Code-Prüfung aus main (9086167),
+main einarbeiten (Konflikte in `docs/STATUS.md`, `docs/entscheidungen.md`, `rust/README.md`,
+`rust/Cargo.lock`, `tests/parity/harness.py`), CI samt arm64. Drei Neuerungen aus main fehlen im Rust-Server noch:
+die Rückkehr zur Wohnung nach der Anmeldung über einen Mail-Link, das Beenden des Wartungszugangs beim Entfernen
+oder Neuanlegen eines Kontos und das Schließen des Befehlskanals, sobald das Token nicht mehr gilt.
+Kein Deploy, kein Image.
+
+## 2026-12-25: Rust-Fleet-Server, Anmeldung auf allen drei Datenbanken verglichen (Karte 60C922E6)
+
+Voller Vergleich mit dem Python-Server: je 244 Tests auf SQLite, MariaDB 11.8 und PostgreSQL 17, alle bestanden.
+Neu darin ist die Anmeldung im echten Browser (`test_ui_browser.py`): Drei Rollen melden sich mit Passwort und mit
+Passkey an und sehen danach dieselben Seiten, Links und Knöpfe wie beim Python-Server. Passkeys mit
+Ed25519-Schlüssel gehen jetzt auch in Rust (`docs/entscheidungen.md`). Vierzehn vorhandene Python-Testdateien gegen
+den Rust-Server, 360 Tests: 14 scheitern auf SQLite, 16 auf MariaDB und PostgreSQL, alle am Testaufbau (Gründe wie
+im Eintrag zur Geräteseite; die zwei zusätzlichen übergeben immer eine SQLite-Datei). Offen: Gegenlesen durch eine
+zweite Person oder Sitzung, main einarbeiten, CI samt arm64, die Vorlagen der Seiten. Python bleibt produktiv.
+Kein Deploy, kein Image.
+
+## 2026-12-23: Rust-Fleet-Server, Anmeldung und Rechte (Karte D17F92A0)
+
+`rust/crates/server` kann jetzt Anmeldung (Passwort mit Code oder Passkey, nur Passkey), Einladungen, Sitzungen,
+das eigene Konto und die Benutzer- und Rollenverwaltung; eine Tabelle der Aktionen und eine Prüfung davor, was
+nicht in der Tabelle steht, gibt es nicht. Verglichen mit dem Python-Server über dieselben Anfragen (jede Ablehnung
+einzeln, Rollen mal Aktionen als Matrix, Eingaben wie E-Mail-Adressen und Benutzernamen) und im Wechselbetrieb auf
+derselben Datenbank in beide Richtungen. Die Seiten sind bis zu den Vorlagen nur Platzhalter; die lesenden Seiten
+und alles Weitere unter `/ui` antworten hinter ihrer Rechteprüfung mit 501. Strenger als Python: E-Mail-Adressen in
+der Form `=?…?=` werden abgelehnt. In der Geräte-API war die Prüfung des age-Empfängers strenger als
+`pyrage` (ungenutzte Füllbits); jetzt wie Python. Offen: Oberfläche, externe API, MCP, Fernzugriff. Python bleibt produktiv.
+Vergleich auf allen drei Datenbanken: siehe Eintrag vom 25.12.2026.
+Kein Deploy, kein Image.
+
+## 2026-12-26: Nachforderung zur Abnahme (Karte E53881D2, f-04661382)
+
+Nach dem Mieterwechsel steht 15 Minuten „Wartet auf Meldung“ statt der roten Warnung. Der Browsertest der fünf Wege
+läuft im CI-Job `browser`. Kein Deploy.
+
+## 2026-12-26: Nacharbeit Wartung (Karte E94D908D, f-e041fa99)
+
+Der Stand aus PR #173 ist nachgeprüft: 24 Änderungen wurden in Kopien einzeln zurückgenommen, jedes Mal wurde ein Test rot.
+Dazu Pflege am Wartungszugang (Python und Rust); der Rust-Restore-Mover folgt wieder dem Go-Programm. Neu ist der
+CI-Job `go-parity`, der die Go-Programme mit ihren Rust-Fassungen vergleicht. Die Zeile „der Rust-Restore-Mover noch
+nicht“ weiter unten ist damit überholt. Kein Deploy.
+
+## 2026-12-26: Bestätigungscode an einer Stelle geprüft (Karte 7B9611F1, f-7dc8a657)
+
+`check_account_code` ersetzt die drei Kopien; Sperre, Fehlversuchszähler und Sperrmeldung gelten jetzt auf allen fünf
+Wegen. Bilder: `docs/pflege/7b9611f1/`. Kein Deploy.
+
+## 2026-12-26: Erfolgszeile nach Mieterwechsel, Speichern, Löschen (Karte E53881D2, f-04661382)
+
+Mieterwechsel, Sollzustand speichern, Wiederherstellung anstoßen, Einladung zurückziehen und Konto löschen bestätigen
+sich auf der Folgeseite. Test zuerst rot, Browsertest je Weg in Handy- und Rechnerbreite. Bilder und offene Punkte:
+`docs/pflege/e53881d2/bericht.md`. Kein Deploy.
+
+## 2026-12-25: Hochgeladene Dateien werden nur an einer Stelle geprüft (Karte A242AA8F)
+
+Sicherungen, Diagnosepakete und Sicherungen externer Instanzen laufen alle durch `fleet.upload_streaming.receive_upload`.
+Statuscodes und Meldungen unverändert (lokal mit erfundenen Daten über HTTP verglichen, 27 Antworten gleich). Neu nur:
+Auch ein unerwarteter Fehler während der Prüfung entfernt die halbe Datei. Tests: `tests/test_upload_refusals.py`,
+Wächter in `tests/test_doppelwege.py`. Kein Deploy.
+
+## 2026-12-25: MCP weist ungültige Zeichen auch beim Ändern ab, Kopien zusammengelegt (Karte 919330BE)
+
+`update_property` und `update_apartment` (auch `reason`) antworten bei NUL oder einzelnem Surrogat mit „<Feld>: Text
+erwartet.“ und speichern nichts; eine so unbrauchbare Wohnungs-ID wird ebenfalls abgewiesen. Token-Hash und drei
+Sim-Helfer stehen je an einer Stelle, Verhalten unverändert. Der Rust-Server kennt diese Werkzeuge nicht. Kein Deploy.
+
+Abschluss 2026-12-27: `main` eingemergt (`c181f19`). ruff und mypy sauber; alle 5949 Tests in Teilen gelaufen, 5870
+bestanden, 79 übersprungen. Sechs waren im ersten Anlauf rot: dreimal fehlte `pip` in der Testumgebung, dreimal blieb
+ein Browsertest bei der Anmeldung hängen; alle sind in der Wiederholung grün. Offen: Die Anmeldung im Browsertest hängt
+unter VM132 sporadisch auf der Code-Seite (Ursache ungeklärt).
+
 ## 2026-12-25: Rust-Wartungszugang nachgezogen und geprüft (Karte EA1A96F3, f-7dbbbcf0)
 
 `main` eingearbeitet. Das Sicherheitsreview fand vier Stellen, an denen Rust hinter Python lag; alle behoben: neue
@@ -38,7 +129,8 @@ Test: `test_guide_lists_what_only_the_real_device_can_show`. Kein Deploy.
 
 „Löschen“ bei einer unbenutzten Rolle klappt erst die Rückfrage auf („Endgültig löschen“), danach steht „Rolle
 gelöscht.“ oben auf der Seite; „Bearbeiten“ und „Löschen“ haben Abstand. Tests `tests/test_ui_users_routes.py`,
-`tests/test_ui_role_delete_browser.py` (Desktop und 390 px, hell und dunkel). Offen (nicht Teil der Karte): „Konto
+`tests/test_ui_role_delete_browser.py` (1280, 820 und 390 px, hell und dunkel). Nachbesserung nach Abnahme:
+„Abbrechen“ bleibt auch unter dem Zeiger neutral. Offen (nicht Teil der Karte): „Konto
 löschen“ meldet weiterhin keinen Erfolg. Kein Deploy.
 
 ## 2026-12-25: Pflege-Runde, sechs Kartenvorschläge (f-410c3cd4)

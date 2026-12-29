@@ -7,7 +7,7 @@ One owner per folder:
 | Folder | Status | Content |
 | --- | --- | --- |
 | `crates/protocol` | exists | Shared types of the fleet-agent contract (port of `protocol/`). A change here is its own small commit. |
-| `crates/server` | device side | Fleet server: database layer, device API, background jobs, maintenance access and its signer. Login, web interface, external API and the MCP endpoint are not ported or mounted. |
+| `crates/server` | device side, login, maintenance access | Fleet server: database layer, device API, background jobs, login and permissions, maintenance access and its signer. Web interface, external API and the MCP endpoint are not ported or mounted. |
 | `crates/agent` | ported, not shipped | Gateway agent. Remote access (maintenance shell) is reviewed on its own. |
 | `crates/watchdog` | ported | No dependency at all (not even `fleet-protocol`), no network, stays small (CLAUDE.md principle 6). |
 | `crates/leds` | ported | Status LEDs. No dependency. |
@@ -35,7 +35,7 @@ the input, and `Debug` leaves out secrets, shell output and log lines
 `crates/{watchdog,leds,restore-mover}` port `watchdog/`. Their tests include the Go tests and
 the contracts in `fixtures/watchdog/` (see `SOURCE.md` there). `check_go_parity.sh` builds the
 Go programs and runs both on the same generated directories, including a SIGKILL before every
-file-changing system call of the restore mover (x86_64 Linux, needs Go; not part of CI).
+file-changing system call of the restore mover (x86_64 Linux, needs Go). CI runs it (`go-parity`).
 
 The restore mover reads the manifest more strictly than Go: a lone surrogate escape, nesting
 deeper than 128, an out-of-range number in an unknown field and `-0` as a size are malformed.
@@ -65,8 +65,19 @@ are verified strictly; a `registration_pending` whose id is not a string is igno
 
 It runs on the schema the Alembic migrations create, creates and migrates nothing, and refuses
 to start on a revision it does not know (`SCHEMA_REVISION` in `src/db/mod.rs`). The environment
-variables are the Python service's. A new migration needs, in this crate:
-`python crates/server/tools/schema.py --write` (from the repository root) and the new revision.
+variables are the Python service's.
+
+**Every new Alembic migration needs a step in this crate, in the same change:** run
+`python crates/server/tools/schema.py --write` (from the repository root) and set
+`SCHEMA_REVISION` to the new revision. CI fails otherwise.
+
+Passkeys are checked by `webauthn-rs-core`, those with an Ed25519 key by `src/auth/passkey_ed25519.rs`.
+Stricter than Python: an answer given inside a foreign frame (`crossOrigin`) and RSA keys other
+than 2048 bits are refused. At most eight password checks run at once; more of them wait.
+
+Under `/ui` the login, the invitation link, the own account and the user administration are
+ported; their pages are placeholders until the templates are. `FLEET_TOTP_KEY` opens the stored
+authenticator secrets, as in Python.
 
     fleet-server [--host ADDRESS] [--port PORT]
     fleet-server run-once JOB [--now 'YYYY-MM-DD HH:MM:SS']
@@ -75,6 +86,9 @@ Comparison with the Python server, from the repository root:
 
     FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
         python -m pytest --no-cov rust/crates/server/tests/parity
+
+`test_ui_browser.py` in there needs Playwright with Chromium (`pip install -e ".[docs]"`) and is
+skipped without.
 
 ### Maintenance access
 
@@ -94,7 +108,7 @@ Stricter than Python: a `float()` of non-ASCII digits is refused; a second answe
 revocation cannot slip in concurrently; the MCP body must be UTF-8 JSON without `NaN`; the signer
 reads only unencrypted PKCS#8 keys without the public part and only an array of classes in its log.
 
-Existing Python HTTP tests, answered by the Rust server (also a CI job):
+The existing Python HTTP tests, answered by the Rust server (also a CI job):
 
     FLEET_RUST_SERVER_BIN=$PWD/rust/target/debug/fleet-server \
         python rust/crates/server/tests/parity/forwarded.py -n 4

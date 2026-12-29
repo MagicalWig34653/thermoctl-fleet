@@ -8,8 +8,10 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 
 use crate::api::{self, AppState, Inner};
+use crate::auth::password;
 use crate::blobs::BlobRoot;
 use crate::config::{ServerConfig, seconds};
+use crate::crypto;
 use crate::db::{Database, DatabaseUrl};
 use crate::jobs;
 use crate::notify;
@@ -156,9 +158,16 @@ pub async fn serve(
         // The forwarded Python tests wait for this line (parity/forward.py).
         tracing::info!("Startup jobs finished.");
     });
+    // Before the first request: made on demand, it would cost that one twice.
+    let unknown_name_hash = crypto::token_urlsafe::<32>()
+        .ok()
+        .and_then(|random| password::hash(&random))
+        .ok_or_else(|| SettingsError("password hashing failed".to_owned()))?;
     let state = AppState::new(Inner {
+        unknown_name_hash,
         store: context.store,
         config,
+        env: context.env.clone(),
         backups: context.backups,
         bundles: context.bundles,
         shutdown: stopped,

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
+{% from "_success.html" import success_line %}
 
 {% block title %}Benutzer und Rollen – thermoctl-fleet{% endblock %}
 {% block crumb %}Benutzer und Rollen{% endblock %}
@@ -10,7 +11,7 @@
 </div>
 
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-{% if notice %}<p class="notice notice--success" role="status">{{ notice }}</p>{% endif %}
+{{ success_line(success) }}
 
 <section class="panel" aria-labelledby="users-heading">
     <h2 id="users-heading">Konten</h2>

@@ -87,7 +87,9 @@
     <p class="subtitle">Die letzte Netzkarte enthält keine Geräte. Die Basisstation hat die Karte geschickt, aber in ihr steht kein Zigbee-Gerät, auch nicht der Koordinator. Bei angelernten Geräten den Zigbee-Dienst der Basisstation prüfen.</p>
     {% endif %}
     {% else %}
-    {% if detail is defined and detail.never_reported %}
+    {% if detail is defined and detail.status == "awaiting_report" %}
+    <p class="subtitle zigbee-missing">Eine Netzkarte kann erst nach der nächsten Meldung der Basisstation ankommen.</p>
+    {% elif detail is defined and detail.never_reported %}
     {# Never reported at all: no map can arrive yet, so the opt-in setting is not the cause. #}
     <p class="subtitle zigbee-missing">Die Basisstation hat sich noch nie gemeldet; erst danach kann eine Netzkarte ankommen. Zuerst die Einrichtung der Basisstation prüfen (Strom, Internet, Registrierung), siehe den Hinweis darunter.</p>
     {% elif detail is defined and detail.status == "alarm" %}
