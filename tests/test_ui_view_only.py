@@ -124,7 +124,7 @@ def _empty_storage(tmp_path: Path, name: str) -> Storage:
 
 def test_texts_ask_a_view_only_account_for_nothing(storage: Storage, tmp_path: Path) -> None:
     updates = _client(storage, {Permission.VIEW}).get("/ui/rollouts").text
-    assert "dafür ist die Verwaltung zuständig" in updates  # not their menu
+    assert "dafür ist die Administration zuständig" in updates  # not their menu
 
     page = _client(_empty_storage(tmp_path, "empty"), {Permission.VIEW}).get("/ui/rollouts").text
     assert "Noch keine Rollouts angelegt." in page

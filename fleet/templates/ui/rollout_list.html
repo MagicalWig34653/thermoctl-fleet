@@ -30,6 +30,6 @@
 {% endif %}
 {% endfor %}
 {% else %}
-<section class="panel"><h2>Noch keine Rollouts angelegt.</h2><p class="subtitle">{% if "rollouts.manage" in ui_session.permissions %}Wählen Sie einen Dienst und die Wohnungen für die Softwareverteilung aus.{% else %}Sobald die Verwaltung eine Softwareverteilung startet, sehen Sie hier ihren Stand.{% endif %}</p></section>
+<section class="panel"><h2>Noch keine Rollouts angelegt.</h2><p class="subtitle">{% if "rollouts.manage" in ui_session.permissions %}Wählen Sie einen Dienst und die Wohnungen für die Softwareverteilung aus.{% else %}Sobald die Administration eine Softwareverteilung startet, sehen Sie hier ihren Stand.{% endif %}</p></section>
 {% endif %}
 {% endblock %}
