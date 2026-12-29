@@ -13,7 +13,9 @@ dependencies = [
 [project.optional-dependencies]
 # Cloud side: FastAPI application, SSE output.
 fleet = [
-    "fastapi>=0.115",
+    # 0.170 answers HEAD on every GET route, the Rust server does not
+    # (server-parity goes red). Lift the cap together with a decision on HEAD.
+    "fastapi>=0.115,<0.170",
     # fastapi 0.165.1 telemetry calls opentelemetry's get_logger() with the
     # pre-1.46 signature; with opentelemetry-api 1.46.0 (2026-12-04) every
     # request answers 500 (TypeError). Lift the cap once fastapi is fixed;

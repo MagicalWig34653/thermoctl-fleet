@@ -6,6 +6,12 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-29: FastAPI vorerst unter 0.170
+
+- Entscheidung: `fastapi>=0.115,<0.170` in `pyproject.toml`.
+- Grund: 0.170 (28.12.) beantwortet `HEAD` auf jeder `GET`-Route, der Rust-Server nicht; `server-parity` wurde rot.
+  Die Grenze hebt, wer entschieden hat, ob beide Server `HEAD` beantworten sollen.
+
 ## 2026-12-29: Lange Namen brechen um, „Nur ansehen“ wird in keine Sackgasse geführt (Karte 513F9CD2)
 
 - Entscheidung: Tabellen mit Wohnungs- und Liegenschaftsnamen brechen um statt seitlich wegzulaufen; die Namensspalten
