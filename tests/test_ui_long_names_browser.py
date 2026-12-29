@@ -27,9 +27,11 @@ WIDTHS = (390, 820, 1280)
 # Hidden columns (a sideways scroll nobody sees) and controls or text that
 # reach out of the card around them.
 # Linux and Windows fonts run wider than the Mac ones; set through the DOM, as
-# the content security policy allows.
-_WIDE_FONT = """() => document.querySelectorAll('body *').forEach(
-    node => node.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif')"""
+# the content security policy allows. The extra spacing leaves room to spare.
+_WIDE_FONT = """() => document.querySelectorAll('body *').forEach(node => {
+    node.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif';
+    node.style.letterSpacing = '0.3px';
+})"""
 
 _CUT_OFF = """() => {
   const found = [];

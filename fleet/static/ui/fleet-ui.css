@@ -1073,3 +1073,7 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
 /* :where() so a form with its own columns (settings) keeps them. */
 :where(.ui-form,.ui-form label,.ui-form .grant-kind){grid-template-columns:minmax(0,1fr)}
 .ui-form input[type=checkbox],.ui-form input[type=radio]{flex:none}
+/* On a tablet the decorative house icon gives its room to the columns. */
+@media(min-width:651px) and (max-width:1023px){.apartment-table .unit-icon{display:none}}
+/* On a phone the apartment name takes the whole card width. */
+@media(max-width:650px){.rollout-list-apartments td:first-child{grid-column:1/-1}}
