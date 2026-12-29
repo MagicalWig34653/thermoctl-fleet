@@ -56,10 +56,12 @@ def nav_links(permissions: frozenset[Permission], counts: NavCounts | None) -> l
         NavLink("wohnungen", "/ui/apartments", "home", "Wohnungen"),
         NavLink("aufgaben", "/ui/tasks", "tasks", "Aufgaben", counts.tasks if counts else 0),
         NavLink("funk", "/ui/funk", "network", "Zigbee-Netz", counts.weak_signals if counts else 0),
-        NavLink("einrichtung", "/ui/inventory", "box", "Einrichtung"),
         NavLink("extern", "/ui/external", "wifi", "Externe Instanzen"),
         NavLink("updates", "/ui/rollouts", "update", "Updates", counts.updates if counts else 0),
     ]
+    # The setup pages refuse everybody else, so nobody else is led there.
+    if Permission.INVENTORY_MANAGE in permissions:
+        links.insert(4, NavLink("einrichtung", "/ui/inventory", "box", "Einrichtung"))
     if Permission.MAINTENANCE_MCP in permissions:
         links.append(NavLink("wartung", "/ui/maintenance", "key", "Wartungszugang"))
     return links + account_links(permissions)

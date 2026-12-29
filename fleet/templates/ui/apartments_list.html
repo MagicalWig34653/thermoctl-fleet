@@ -20,7 +20,7 @@
         <h1>Wohnungen</h1>
         <p class="subtitle">Alle Basisstationen, ihr Zustand und der letzte Kontakt.</p>
     </div>
-    <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
+    {% if "inventory.manage" in ui_session.permissions %}<a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>{% endif %}
 </div>
 
 <div id="fleet-apartments">

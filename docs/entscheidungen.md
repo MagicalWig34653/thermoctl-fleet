@@ -12,6 +12,16 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 - Grund: 0.170 (28.12.) beantwortet `HEAD` auf jeder `GET`-Route, der Rust-Server nicht; `server-parity` wurde rot.
   Die Grenze hebt, wer entschieden hat, ob beide Server `HEAD` beantworten sollen.
 
+## 2026-12-29: Lange Namen brechen um, „Nur ansehen“ wird in keine Sackgasse geführt (Karte 513F9CD2)
+
+- Entscheidung: Tabellen mit Wohnungs- und Liegenschaftsnamen laufen nie seitlich weg. Ist der Inhaltsbereich
+  schmaler als 900 px (Handy, Tablet, schmales Fenster neben dem Menü), werden aus den Zeilen Karten wie am Handy;
+  darüber brechen die Namen um. Ein Knopf oder Menüpunkt, dessen Seite das Konto
+  ablehnt, wird nicht angezeigt (auch „Einrichtung“ ohne `inventory.manage`); eine Karte, die mehr als Ansehen
+  verspricht, heißt ohne das Recht „Ansehen“.
+- Grund: Status und letzte Meldung waren sonst unsichtbar, und die Knöpfe endeten in „Dafür fehlt Ihnen die
+  Berechtigung“. Die Rechte selbst bleiben unverändert.
+
 ## 2026-12-29: Jeder Anfragekörper hat eine Größengrenze (Karte 4E96B34E)
 
 - Entscheidung: `BodyLimitMiddleware` (`fleet/hardening.py`) begrenzt jeden Körper auf 1 MiB, wenn für die Adresse

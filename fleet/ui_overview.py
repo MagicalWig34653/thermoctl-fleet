@@ -73,6 +73,7 @@ from datetime import datetime, timedelta
 from urllib.parse import quote
 
 from fleet.alarms import ALARM_TEXTS, AlarmKind, Urgency, urgency_of
+from fleet.permissions import Permission
 from fleet.storage import Storage
 from fleet.ui_apartment import ALARM_KIND_LABELS
 from fleet.ui_format import relative_duration
@@ -145,6 +146,8 @@ class InboxItem:
     # `build_overview`); it decides nothing else.
     icon: str = "alert"
     warn: bool = False
+    # What the label promises beyond looking; without it the card says "Ansehen".
+    action_permission: Permission | None = None
     # The apartment the row is about (None for a rollout row).
     apartment_id: str | None = None
     # The long part of the card, shown on the task page only.
@@ -221,6 +224,7 @@ def _fault_item(task: FaultTask, names: dict[str, str]) -> InboxItem:
         apartment_id=task.apartment_id,
         since_text=task.since_text,
         action_label="Ansehen und quittieren",
+        action_permission=Permission.FAULTS_ACKNOWLEDGE,
         action_href=_ansicht_href(task.apartment_id, ansicht="ueberblick"),
         stale_hint=task.stale_hint,
         icon="alert",
@@ -372,6 +376,7 @@ def _rollout_item(entry: RolloutListEntry) -> InboxItem:
         subtitle=f"{entry.service_label} {entry.version}",
         since_text=f"seit {entry.created_text}" if entry.created_text else None,
         action_label="Ansehen und entscheiden",
+        action_permission=Permission.ROLLOUTS_MANAGE,
         action_href=f"/ui/rollouts/{quote(entry.rollout_id, safe='')}",
         stale_hint=entry.stopped_reason,
         icon="update",

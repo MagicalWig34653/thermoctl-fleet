@@ -11,7 +11,7 @@ caller's imports.
    (fleet.ui_overview). The whole card is one link to the place the action
    lives -- no state-changing form is cloned here (see ui_overview's note).
    `detailed` adds `item.detail`; the Übersicht leaves it off. #}
-{% macro issue_card(item, detailed=false) -%}
+{% macro issue_card(item, permissions, detailed=false) -%}
 <a class="issue" href="{{ item.action_href }}">
     <div class="issue-top">
         <span class="issue-symbol{% if item.warn %} warn{% endif %}">{{ icons.icon(item.icon) }}</span>
@@ -20,7 +20,7 @@ caller's imports.
     <h3>{{ item.title }}</h3>
     <p>{{ item.subtitle }}{% if detailed and item.detail %} – {{ item.detail }}{% endif %}</p>
     {% if item.stale_hint %}<p>{{ item.stale_hint }}</p>{% endif %}
-    <div class="issue-bottom"><span>{{ item.action_label }}</span>{{ icons.icon("arrow") }}</div>
+    <div class="issue-bottom"><span>{{ item.action_label if not item.action_permission or item.action_permission in permissions else "Ansehen" }}</span>{{ icons.icon("arrow") }}</div>
 </a>
 {%- endmacro %}
 
@@ -29,7 +29,7 @@ caller's imports.
    draws the Lucide glyphs of the "Wohnungen" page. #}
 {% macro apartment_table(rows, empty_text, thin_icons=false) -%}
 {% set glyphs = lucide if thin_icons else icons %}
-<div class="table-wrap">
+<div class="table-wrap apartment-table stacking">
     <table>
         <thead>
             <tr><th scope="col">Wohnung</th><th scope="col">Liegenschaft</th><th scope="col">Status</th><th scope="col">Datenträger</th><th scope="col">Letzte Meldung</th><th scope="col"><span class="visually-hidden">Details</span></th></tr>
