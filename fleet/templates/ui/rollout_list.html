@@ -17,7 +17,7 @@
 </article>
 {% if entry.state in ('running', 'stopped') and entry.apartments %}
 <section class="rollout-list-apartments" aria-label="Wohnungen im Rollout {{ entry.service_label }} {{ entry.version }}">
-<h2 class="rollout-table-title">Wohnungen im Rollout</h2><div class="table-wrap"><table>
+<h2 class="rollout-table-title">Wohnungen im Rollout</h2><div class="table-wrap stacking"><table>
     <thead><tr><th>Wohnung</th><th>Version</th><th>Fortschritt</th><th>Ergebnis</th></tr></thead>
     <tbody>{% for apartment in entry.apartments %}<tr>
         <td><a href="/ui/apartments/{{ apartment.apartment_id | urlpath }}"><strong>{{ apartment.label }}</strong></a><small>{{ apartment.apartment_id }}</small></td>

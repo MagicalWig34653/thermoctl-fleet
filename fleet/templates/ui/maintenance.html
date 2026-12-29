@@ -31,7 +31,7 @@
     <div class="notice success" role="status">{{ icons.icon("check") }}<div><b>Freigabe erteilt:</b> {{ g.apartment_id }} · {{ g.kind }} · gültig bis {{ g.expires }}.{% if created.same == 1 %}<p>Von Ihnen ist für diese Basisstation schon eine weitere gleiche Freigabe aktiv. Wird sie nicht mehr gebraucht, bitte mit „Widerrufen“ beenden.</p>{% elif created.same %}<p>Von Ihnen sind für diese Basisstation schon {{ created.same }} weitere gleiche Freigaben aktiv. Nicht mehr benötigte bitte mit „Widerrufen“ beenden.</p>{% endif %}</div></div>
     {% endif %}
     {% if grants %}
-    <div class="table-wrap labeled-cards"><table>
+    <div class="table-wrap labeled-cards stacking"><table>
         <thead><tr><th>Basisstation</th><th>Art</th><th>Grund</th><th>Erteilt von</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
         <tbody>
         {% for grant in grants %}
@@ -103,7 +103,7 @@
 <section class="panel" aria-labelledby="tokens-heading">
     <h2 id="tokens-heading">Meine Zugangsschlüssel für den KI-Assistenten</h2>
     {% if tokens %}
-    <div class="table-wrap labeled-cards"><table>
+    <div class="table-wrap labeled-cards stacking"><table>
         <thead><tr><th>Erstellt</th><th>Gültig bis</th><th>Aktion</th></tr></thead>
         <tbody>
         {% for token in tokens %}
@@ -137,7 +137,7 @@
 <section class="panel" aria-labelledby="audit-heading">
     <h2 id="audit-heading">Protokoll</h2>
     {% if audit %}
-    <div class="table-wrap labeled-cards"><table>
+    <div class="table-wrap labeled-cards stacking"><table>
         <thead><tr><th>Zeit</th><th>Person</th><th>Basisstation</th><th>Werkzeug</th><th>Befehl</th><th>Ergebnis</th><th>Rückgabe</th></tr></thead>
         <tbody>
         {% for entry in audit %}

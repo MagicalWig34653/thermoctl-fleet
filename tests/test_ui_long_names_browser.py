@@ -1,5 +1,6 @@
 """Card 513F9CD2 (HIG findings 1-3) in Chromium: a long property and apartment
-name cuts off nothing at 390, 820 and 1280 px. Set `FLEET_LONG_NAME_SCREENSHOTS`
+name cuts off nothing from a phone to a computer, also where the menu leaves
+little room and when one word is longer than any column. Set `FLEET_LONG_NAME_SCREENSHOTS`
 to a directory to keep the pictures."""
 
 from __future__ import annotations
@@ -22,7 +23,11 @@ from playwright.sync_api import Browser, Page, sync_playwright  # noqa: E402
 
 PROPERTY = "Wohnungsbaugenossenschaft Friedrich-Wilhelm-Raiffeisen, Nordflügel 112a–114c"
 APARTMENT = "Dachgeschosswohnung links mit Galerie und Südwestbalkon"
-WIDTHS = (390, 820, 1280)
+# One word each that no column can hold: these may break, but nothing may hide.
+LONG_PROPERTY = "Gemeinnützige Wohnungsbaugenossenschaftsverwaltungsgesellschaft"
+LONG_APARTMENT = "Erdgeschosshinterhauseinliegerwohnung"
+# 651/820: tablet without the menu; 1024/1100: the menu beside the content.
+WIDTHS = (390, 651, 820, 1024, 1100, 1280)
 
 # Hidden columns (a sideways scroll nobody sees) and controls or text that
 # reach out of the card around them.
@@ -49,6 +54,7 @@ _CUT_OFF = """() => {
     }
   }
   // An ordinary word of a name stays whole: it sits on one line.
+  // Words of more than 30 letters are not ordinary and may break.
   const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
   for (let node; (node = walker.nextNode()); ) {
     if (!node.parentElement.closest('table') || !node.parentElement.checkVisibility()) continue;
@@ -56,7 +62,8 @@ _CUT_OFF = """() => {
       const range = document.createRange();
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].length);
-      if (range.getClientRects().length > 1) found.push('word broken: ' + word[0]);
+      const lines = word[0].length > 30 ? 1 : range.getClientRects().length;
+      if (lines > 1) found.push('word broken: ' + word[0]);
     }
   }
   return found;
@@ -68,17 +75,21 @@ class _Signer:
         return sign_grant(Ed25519PrivateKey.generate(), grant)
 
 
-def _lengthen_names(instance: Instance) -> None:  # noqa: F811
+def _lengthen_names(
+    instance: Instance,  # noqa: F811
+    property_name: str = PROPERTY,
+    label: str = APARTMENT,
+) -> None:
     storage = instance.storage
     now = datetime.now(UTC)
     first = storage.list_properties()[0]
     storage.update_property(
-        first.id, name=PROPERTY, address=first.address, notes=None, ui_username="demo"
+        first.id, name=property_name, address=first.address, notes=None, ui_username="demo"
     )
     apartment = storage.list_apartments()[0]
     storage.update_apartment(
         apartment.id,
-        label=APARTMENT,
+        label=label,
         floor=apartment.floor,
         orientation=apartment.orientation,
         heating_circuits=apartment.heating_circuits,
@@ -132,9 +143,22 @@ def _open(browser: Browser, instance: Instance, width: int, scheme: str) -> Page
     return page
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_long_names_cut_nothing_off(instance: Instance, scheme: str) -> None:  # noqa: F811
-    _lengthen_names(instance)
+@pytest.mark.parametrize(
+    ("scheme", "property_name", "label"),
+    [
+        ("light", PROPERTY, APARTMENT),
+        ("dark", PROPERTY, APARTMENT),
+        ("light", LONG_PROPERTY, LONG_APARTMENT),
+    ],
+    ids=["light", "dark", "very-long-words"],
+)
+def test_long_names_cut_nothing_off(
+    instance: Instance,  # noqa: F811
+    scheme: str,
+    property_name: str,
+    label: str,
+) -> None:
+    _lengthen_names(instance, property_name, label)
     output = os.environ.get("FLEET_LONG_NAME_SCREENSHOTS")
     found: dict[str, list[str]] = {}
     with sync_playwright() as playwright:

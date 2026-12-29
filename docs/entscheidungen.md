@@ -14,8 +14,9 @@ Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub
 
 ## 2026-12-29: Lange Namen brechen um, „Nur ansehen“ wird in keine Sackgasse geführt (Karte 513F9CD2)
 
-- Entscheidung: Tabellen mit Wohnungs- und Liegenschaftsnamen brechen um statt seitlich wegzulaufen; ab
-  Tabletbreite bleibt dabei jedes Wort ganz, das allein in eine Spalte passt. Ein Knopf oder Menüpunkt, dessen Seite das Konto
+- Entscheidung: Tabellen mit Wohnungs- und Liegenschaftsnamen laufen nie seitlich weg. Ist der Inhaltsbereich
+  schmaler als 900 px (Handy, Tablet, schmales Fenster neben dem Menü), werden aus den Zeilen Karten wie am Handy;
+  darüber brechen die Namen um. Ein Knopf oder Menüpunkt, dessen Seite das Konto
   ablehnt, wird nicht angezeigt (auch „Einrichtung“ ohne `inventory.manage`); eine Karte, die mehr als Ansehen
   verspricht, heißt ohne das Recht „Ansehen“.
 - Grund: Status und letzte Meldung waren sonst unsichtbar, und die Knöpfe endeten in „Dafür fehlt Ihnen die

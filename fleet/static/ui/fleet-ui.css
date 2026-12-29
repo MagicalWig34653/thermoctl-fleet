@@ -1061,19 +1061,49 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
  * beside a table and no field reaches out of its card. */
 .apartment-table table,.rollout-list-apartments table,.labeled-cards:not(.short-values) table{white-space:normal}
 .apartment-table td:nth-child(-n+2),.rollout-list-apartments td:first-child{overflow-wrap:anywhere}
-/* From a tablet on, a column is never narrower than its longest word, in any
- * font, so ordinary words stay whole. The phone cards keep their own spacing. */
-@media(min-width:651px){
-.apartment-table th,.apartment-table td{padding-left:8px;padding-right:8px}
-.apartment-table th:first-child,.apartment-table td:first-child{padding-left:14px}
-.apartment-table td:nth-child(-n+2),.rollout-list-apartments td:first-child,.rollout-table td[data-label="Wohnung"]{overflow-wrap:break-word}
-}
 .apartment-table td.status-cell,.apartment-table td.storage-cell,.apartment-table .badge{white-space:normal}
 /* A select is as wide as its longest option unless the column may be narrower. */
 /* :where() so a form with its own columns (settings) keeps them. */
 :where(.ui-form,.ui-form label,.ui-form .grant-kind){grid-template-columns:minmax(0,1fr)}
 .ui-form input[type=checkbox],.ui-form input[type=radio]{flex:none}
-/* On a tablet the decorative house icon gives its room to the columns. */
-@media(min-width:651px) and (max-width:1023px){.apartment-table .unit-icon{display:none}}
-/* On a phone the apartment name takes the whole card width. */
-@media(max-width:650px){.rollout-list-apartments td:first-child{grid-column:1/-1}}
+/* A card on the Übersicht is never wider than its column. */
+.issues>*,.split>*,.bottom-grid>*{min-width:0;overflow-wrap:break-word}
+/* A filter is never wider than the screen because of one long name. */
+.toolbar select{max-width:100%;min-width:0}
+/* In a table no free text may widen its column past the card around it. */
+.rollout-table td[data-label="Letzte Rückmeldung"],
+.stacking td:is([data-label="Basisstation"],[data-label="Grund"],[data-label="Erteilt von"],[data-label="Person"],[data-label="Befehl"]){overflow-wrap:anywhere}
+/* Narrow cell padding leaves the name columns room for whole words. */
+@container main (min-width:900px){
+.apartment-table th,.apartment-table td{padding-left:8px;padding-right:8px}
+.apartment-table th:first-child,.apartment-table td:first-child{padding-left:14px}
+.apartment-table td:first-child{width:27%}
+}
+/* Where the columns do not fit (tablets, narrow windows beside the menu) the
+ * same rows are cards, as on a phone: nothing hides and words stay whole. */
+.main{container:main / inline-size}
+@container main (max-width:899px){
+.table-wrap.stacking{position:static;border:0;background:transparent;overflow:visible;border-radius:0}
+.stacking table,.stacking tbody{display:block;min-width:0;white-space:normal}
+.stacking thead{display:none}
+.stacking tbody tr,.stacking tbody tr:last-child{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;background:var(--background);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+.stacking tbody tr:hover{background:var(--background)}
+.stacking tbody tr.is-new,.stacking tbody tr.is-new:hover{background:var(--mint)}
+.stacking tbody td{display:block;padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+.stacking td.empty{grid-column:1/-1;padding:30px 0}
+.apartment-table td:nth-child(1){grid-column:1;grid-row:1}
+.apartment-table td.chevron-cell{grid-column:2;grid-row:1;width:auto}
+.apartment-table td.muted-cell{grid-column:1/-1;grid-row:2;font-size:11px}
+.apartment-table td.status-cell{grid-column:1;grid-row:3}
+.apartment-table td.muted:not(.muted-cell){grid-column:2;grid-row:3;font-size:11px;text-align:right}
+.apartment-table td.storage-cell{grid-column:1/-1;grid-row:4;display:flex;align-items:center;gap:8px}
+.apartment-table td.storage-cell .cell-label{display:inline;font-size:11px;color:var(--fleet-muted-text)}
+.rollout-list-apartments tbody td:first-child{grid-column:1/-1}
+.rollout-list-apartments tbody td:not(:first-child)::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.rollout-table tbody tr,.rollout-table tbody tr:last-child,.labeled-cards.stacking tbody tr,.labeled-cards.stacking tbody tr:last-child{display:block}
+.rollout-table tbody td,.labeled-cards.stacking tbody td{padding:3px 0}
+.rollout-table tbody td:first-child,.labeled-cards.stacking tbody td:first-child{font-weight:600}
+.rollout-table tbody td::before,.labeled-cards.stacking tbody td::before{content:attr(data-label) ': ';font-weight:600;color:var(--fleet-muted-text)}
+.labeled-cards.stacking tbody td:empty{display:none}
+.labeled-cards.stacking .shell-command{max-width:none}
+}

@@ -2,12 +2,12 @@
 
 ## 2026-12-29: Lange Namen und „Nur ansehen“, die vier hohen HIG-Punkte (Karte 513F9CD2)
 
-Befunde 1 bis 4 aus `docs/pflege/hig-39db8261.md` behoben. Bei langen Liegenschafts- und Wohnungsnamen brechen die
-Tabellen (Wohnungen, Übersicht „Liste“, Rollout, Updates, Wartungszugang) und die Formulare (Registrierung bestätigen,
-Freigabe) um. Wer nur ansehen darf, bekommt „Einrichtung“, „Wohnung einrichten“ und „Neuer Rollout“ nicht mehr
+Befunde 1 bis 4 aus `docs/pflege/hig-39db8261.md` behoben. Die Tabellen (Wohnungen, Übersicht „Liste“, Rollout,
+Updates, Wartungszugang) zeigen Karten wie am Handy, sobald der Inhaltsbereich schmaler als 900 px ist, sonst brechen
+lange Namen um; auch die Formulare (Registrierung bestätigen, Freigabe) brechen um. Wer nur ansehen darf, bekommt „Einrichtung“, „Wohnung einrichten“ und „Neuer Rollout“ nicht mehr
 angeboten; Aufgabenkarten ohne das Recht heißen „Ansehen“, und die Texte unter „Updates“ fordern dann zu nichts
 auf. An den Rechten selbst ist nichts geändert. Tests:
-`tests/test_ui_long_names_browser.py` (390/820/1280 px, hell und dunkel, im CI-Job `browser`), Vorher-nachher-Bilder in `docs/pflege/513f9cd2/`,
+`tests/test_ui_long_names_browser.py` (390 bis 1280 px, hell und dunkel, auch mit sehr langen Einzelwörtern, im CI-Job `browser`), Vorher-nachher-Bilder in `docs/pflege/513f9cd2/`,
 `tests/test_ui_view_only.py`. Offen: die geschlossene Auswahlliste am Handy kürzt sehr lange Einträge wie im Browser
 üblich; aufgeklappt stehen sie vollständig da. Kein Deploy, kein Image.
 
