@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from fleet.hardening import install_error_handlers
 from fleet.permissions import Permission
-from fleet.storage import Storage, create_storage, get_storage
+from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_routes import router as ui_router
 from tests.conftest import login_with_role
 from tools import docs_screenshots as demo
@@ -114,3 +114,22 @@ def test_each_right_shows_only_its_own_controls(storage: Storage) -> None:
     assert "Ansehen und entscheiden" not in tasks
     assert 'href="/ui/inventory"' not in tasks
     assert "Neuer Rollout" not in client.get("/ui/rollouts").text
+
+
+def _empty_storage(tmp_path: Path, name: str) -> Storage:
+    url = f"sqlite:///{tmp_path}/{name}.db"
+    upgrade(url)
+    return create_storage(url)
+
+
+def test_texts_ask_a_view_only_account_for_nothing(storage: Storage, tmp_path: Path) -> None:
+    updates = _client(storage, {Permission.VIEW}).get("/ui/rollouts").text
+    assert "dafür ist die Verwaltung zuständig" in updates  # not their menu
+
+    page = _client(_empty_storage(tmp_path, "empty"), {Permission.VIEW}).get("/ui/rollouts").text
+    assert "Noch keine Rollouts angelegt." in page
+    assert "Wählen Sie" not in page
+
+    managing = {Permission.VIEW, Permission.ROLLOUTS_MANAGE}
+    allowed = _client(_empty_storage(tmp_path, "empty_allowed"), managing)
+    assert "Wählen Sie" in allowed.get("/ui/rollouts").text
