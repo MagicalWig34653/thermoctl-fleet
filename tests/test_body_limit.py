@@ -174,7 +174,7 @@ def test_uploads_above_the_default_cap_still_work(
         path = f"/v1/commands/{_create_bundle_command(storage)}/bundle"
     else:
         path = "/v1/external/backups"
-        _, token = _paired_instance(storage, "body-limit")
+        _, token = _paired_instance(storage, "4")
     response = client.post(
         path, params=params, content=body, headers={"Authorization": f"Bearer {token}"}
     )
