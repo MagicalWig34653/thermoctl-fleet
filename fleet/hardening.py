@@ -1,5 +1,5 @@
 """Request-level hardening for the agent API and the public surface (sim
-findings 12, 13, 20-23): API docs switch, heartbeat body cap, a 4xx for
+findings 12, 13, 20-23): API docs switch, request body caps, a 4xx for
 pathologically nested JSON, and a templated 404 for browsers under `/ui/`.
 
 Kept out of `fleet/app.py` so each piece is testable on its own.
@@ -30,9 +30,9 @@ MAX_HEARTBEAT_BATCH_BODY_ENV = "FLEET_MAX_HEARTBEAT_BATCH_BODY_BYTES"
 # 64 KiB); a catch-up batch holds at most 240 of them.
 DEFAULT_MAX_HEARTBEAT_BODY_BYTES = 64 * 1024
 DEFAULT_MAX_HEARTBEAT_BATCH_BODY_BYTES = 4 * 1024 * 1024
-# Every other JSON body under `/v1/`: the largest are a log excerpt (256 KiB of text)
-# and a maintenance result, both with room for JSON escapes.
-MAX_JSON_BODY_BYTES = 1024 * 1024
+# Every other request body: forms and JSON documents. The largest are a log excerpt
+# (256 KiB of text) and a maintenance result, both with room for JSON escapes.
+DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 # These routes stream their body and enforce their own cap.
 _UPLOAD_PATH = re.compile(r"/v1/(?:backups|external/backups|commands/[^/]+/bundle)")
 
@@ -61,28 +61,48 @@ def _int_env(name: str, default: int) -> int:
     return value
 
 
-class HeartbeatBodyLimitMiddleware:
-    """Refuses `POST` bodies under `/v1/` above the cap of their route with
-    `413` -- by `Content-Length` first, then by counting the streamed
-    bytes (a client may omit or lie about the header). These bodies are
-    small, so the body is buffered (at most the cap) and replayed."""
+_TOO_LARGE_PAGE = "Die Eingabe ist zu groß. Kürzen Sie den Text und senden Sie ihn erneut."
+
+
+def _too_large(scope: Scope, limit: int) -> Response:
+    """A browser gets a page for a form under `/ui/`, everything else JSON."""
+
+    request = Request(scope)
+    path = scope["path"]
+    if path.startswith("/ui/") and "text/html" in request.headers.get("accept", ""):
+        from fleet.ui_routes import templates
+
+        context = {"message": _TOO_LARGE_PAGE, "back": _page_of(path)}
+        return templates.TemplateResponse(request, "bad_request.html", context, status_code=413)
+    return JSONResponse({"detail": f"Request body exceeds {limit} bytes."}, status_code=413)
+
+
+class BodyLimitMiddleware:
+    """Refuses a request body above the cap of its route with `413` -- by
+    `Content-Length` first, then by counting the streamed bytes (a client may
+    omit or lie about the header). Runs before routing and authentication.
+    The body is buffered (at most the cap) and replayed; only the uploads
+    pass through."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     def _limit_for(self, scope: Scope) -> int | None:
-        if scope["type"] != "http" or scope["method"] != "POST":
+        if scope["type"] != "http":
             return None
         path = scope["path"]
-        if path == "/v1/heartbeat":
-            return _int_env(MAX_HEARTBEAT_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BODY_BYTES)
-        if path == "/v1/heartbeats":
-            return _int_env(MAX_HEARTBEAT_BATCH_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BATCH_BODY_BYTES)
-        if path == "/v1/zigbee-topology":
-            return MAX_REPORT_BYTES
-        if path.startswith("/v1/") and not _UPLOAD_PATH.fullmatch(path):
-            return MAX_JSON_BODY_BYTES
-        return None
+        if scope["method"] == "POST":
+            if _UPLOAD_PATH.fullmatch(path):
+                return None
+            if path == "/v1/heartbeat":
+                return _int_env(MAX_HEARTBEAT_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BODY_BYTES)
+            if path == "/v1/heartbeats":
+                return _int_env(
+                    MAX_HEARTBEAT_BATCH_BODY_ENV, DEFAULT_MAX_HEARTBEAT_BATCH_BODY_BYTES
+                )
+            if path == "/v1/zigbee-topology":
+                return MAX_REPORT_BYTES
+        return DEFAULT_MAX_BODY_BYTES
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         limit = self._limit_for(scope)
@@ -90,9 +110,6 @@ class HeartbeatBodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        too_large = JSONResponse(
-            {"detail": f"Request body exceeds {limit} bytes."}, status_code=413
-        )
         for name, value in scope["headers"]:
             if name == b"content-length":
                 try:
@@ -100,7 +117,7 @@ class HeartbeatBodyLimitMiddleware:
                 except ValueError:
                     break  # malformed: the byte count below decides
                 if declared > limit:
-                    await too_large(scope, receive, send)
+                    await _too_large(scope, limit)(scope, receive, send)
                     return
                 break
 
@@ -114,7 +131,7 @@ class HeartbeatBodyLimitMiddleware:
             body = message.get("body", b"")
             total += len(body)
             if total > limit:
-                await too_large(scope, receive, send)
+                await _too_large(scope, limit)(scope, receive, send)
                 return
             chunks.append(body)
             if not message.get("more_body", False):
@@ -127,7 +144,7 @@ class HeartbeatBodyLimitMiddleware:
             if not replayed:
                 replayed = True
                 return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
-            return await receive()  # pragma: no cover -- only a disconnect
+            return await receive()  # only a disconnect is left
 
         await self.app(scope, replay, send)
 

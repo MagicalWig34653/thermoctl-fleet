@@ -48,7 +48,7 @@ from fleet.data_retention import run_data_retention
 from fleet.ed25519_checks import reject_low_order_public_key, reject_malleable_signature
 from fleet.external_api import router as external_router
 from fleet.hardening import (
-    HeartbeatBodyLimitMiddleware,
+    BodyLimitMiddleware,
     fastapi_docs_kwargs,
     install_error_handlers,
 )
@@ -556,7 +556,7 @@ app = FastAPI(
     **fastapi_docs_kwargs(),
 )
 # Added before `install_security_headers`, so the headers also cover its 413.
-app.add_middleware(HeartbeatBodyLimitMiddleware)
+app.add_middleware(BodyLimitMiddleware)
 install_error_handlers(app)
 
 # Fleet UI login (P3.0) -- entirely separate auth path from the `/v1/...`

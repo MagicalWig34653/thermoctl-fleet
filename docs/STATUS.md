@@ -11,6 +11,12 @@ auf. An den Rechten selbst ist nichts geändert. Tests:
 `tests/test_ui_view_only.py`. Offen: die geschlossene Auswahlliste am Handy kürzt sehr lange Einträge wie im Browser
 üblich; aufgeklappt stehen sie vollständig da. Kein Deploy, kein Image.
 
+## 2026-12-29: Größengrenze für jede Anfrage (Karte 4E96B34E)
+
+Jeder Anfragekörper hat eine Größengrenze (1 MiB); höher liegen nur die Datei-Uploads und der Nachholstapel der
+Meldungen. Darüber 413; ein Browser sieht dann eine deutsche Seite mit „Zurück“. Tests: `tests/test_body_limit.py`,
+`tests/test_body_limit_browser.py`. Kein Deploy.
+
 ## 2026-12-28: Rust-Fleet-Anmeldung, CI-Zeitlimit beim Serverstart behoben (Karte 60C922E6)
 
 - `check (ubuntu-latest)` fiel in `maintenance_device`: der Argon2id-Hash beim Start brauchte im Debug-Build rund 3 s
