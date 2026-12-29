@@ -6,6 +6,20 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-29: FastAPI vorerst unter 0.170
+
+- Entscheidung: `fastapi>=0.115,<0.170` in `pyproject.toml`.
+- Grund: 0.170 (28.12.) beantwortet `HEAD` auf jeder `GET`-Route, der Rust-Server nicht; `server-parity` wurde rot.
+  Die Grenze hebt, wer entschieden hat, ob beide Server `HEAD` beantworten sollen.
+
+## 2026-12-29: Jeder Anfragekörper hat eine Größengrenze (Karte 4E96B34E)
+
+- Entscheidung: `BodyLimitMiddleware` (`fleet/hardening.py`) begrenzt jeden Körper auf 1 MiB, wenn für die Adresse
+  nichts anderes gilt. Höher liegen nur die drei Datei-Uploads (eigene Grenze im Endpunkt, ungepuffert) und der
+  Nachholstapel der Heartbeats; Heartbeat und Zigbee-Netz bleiben enger. Keine neue Stellschraube.
+- Ein Formular unter `/ui/` über der Grenze bekommt die vorhandene Fehlerseite, alles andere weiter JSON.
+- Grund: Eine Grenze, die man je Adresse oder Bereich eintragen muss, fehlt leicht.
+
 ## 2026-12-27: Rust-Fleet-Server beendet den Wartungszugang auch beim Rechteentzug (Karte 60C922E6)
 
 - Entscheidung: Verliert ein Konto das Recht `maintenance.mcp` (andere Rolle oder geänderte Rolle), enden im
