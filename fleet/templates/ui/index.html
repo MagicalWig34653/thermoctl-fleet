@@ -22,7 +22,7 @@
             {% endif %}
         </p>
     </div>
-    <a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>
+    {% if "inventory.manage" in ui_session.permissions %}<a class="button primary" href="/ui/inventory">{{ icons.icon("plus") }}Wohnung einrichten</a>{% endif %}
 </div>
 
 {% if alerts_nowhere %}
@@ -62,7 +62,7 @@
     {% if overview.inbox %}
     <div class="issues">
         {% for item in overview.inbox[:3] %}
-        {{ cards.issue_card(item) }}
+        {{ cards.issue_card(item, ui_session.permissions) }}
         {% endfor %}
     </div>
     {% else %}
@@ -114,7 +114,7 @@
     </div>
     <p class="tiny muted map-hint">Jedes Fenster ist eine Wohnung. Anklicken öffnet die Details.</p>
     {% else %}
-    <div class="panel"><p class="empty">Noch keine Wohnungen eingerichtet. <a class="text-button" href="/ui/inventory">Wohnung einrichten {{ icons.icon("arrow") }}</a></p></div>
+    <div class="panel"><p class="empty">Noch keine Wohnungen eingerichtet.{% if "inventory.manage" in ui_session.permissions %} <a class="text-button" href="/ui/inventory">Wohnung einrichten {{ icons.icon("arrow") }}</a>{% endif %}</p></div>
     {% endif %}
 </section>
 
