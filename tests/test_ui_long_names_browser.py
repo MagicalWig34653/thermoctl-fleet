@@ -26,6 +26,11 @@ WIDTHS = (390, 820, 1280)
 
 # Hidden columns (a sideways scroll nobody sees) and controls or text that
 # reach out of the card around them.
+# Linux and Windows fonts run wider than the Mac ones; set through the DOM, as
+# the content security policy allows.
+_WIDE_FONT = """() => document.querySelectorAll('body *').forEach(
+    node => node.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif')"""
+
 _CUT_OFF = """() => {
   const found = [];
   if (document.documentElement.scrollWidth > window.innerWidth) found.push('page scrolls');
@@ -140,9 +145,12 @@ def test_long_names_cut_nothing_off(instance: Instance, scheme: str) -> None:  #
                     page.screenshot(
                         path=Path(output) / f"{name}-{width}-{scheme}.png", full_page=True
                     )
-                problems = page.evaluate(_CUT_OFF)
-                if problems:
-                    found[f"{name} {width}"] = problems[:4]
+                for font in ("", " wide font"):
+                    if font:
+                        page.evaluate(_WIDE_FONT)
+                    problems = page.evaluate(_CUT_OFF)
+                    if problems:
+                        found[f"{name} {width}{font}"] = problems[:4]
     assert not found, found
 
 

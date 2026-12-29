@@ -1061,13 +1061,12 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
  * beside a table and no field reaches out of its card. */
 .apartment-table table,.rollout-list-apartments table,.labeled-cards:not(.short-values) table{white-space:normal}
 .apartment-table td:nth-child(-n+2),.rollout-list-apartments td:first-child{overflow-wrap:anywhere}
-/* Wide enough that ordinary words stay whole, on a tablet too. The phone
- * cards keep their own spacing. */
+/* From a tablet on, a column is never narrower than its longest word, in any
+ * font, so ordinary words stay whole. The phone cards keep their own spacing. */
 @media(min-width:651px){
 .apartment-table th,.apartment-table td{padding-left:8px;padding-right:8px}
 .apartment-table th:first-child,.apartment-table td:first-child{padding-left:14px}
-.apartment-table .unit-title>span:last-child{min-width:11.5em}
-.apartment-table td.muted-cell{min-width:17em}
+.apartment-table td:nth-child(-n+2),.rollout-list-apartments td:first-child,.rollout-table td[data-label="Wohnung"]{overflow-wrap:break-word}
 }
 .apartment-table td.status-cell,.apartment-table td.storage-cell,.apartment-table .badge{white-space:normal}
 /* A select is as wide as its longest option unless the column may be narrower. */
