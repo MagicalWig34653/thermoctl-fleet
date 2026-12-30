@@ -116,6 +116,8 @@ def test_property_and_apartment_stay_recognisable(
         page.goto(instance.url + "/ui/apartments/gartenweg8-w06/desired-state/edit")
         link = page.get_by_role("link", name="thermoctl 0.9.6 ansehen")
         expect(link).to_be_visible()
+        box = link.bounding_box()
+        assert box is not None and box["height"] >= 28, box
         _check(page, "4-rollout", ".notice.warn:has-text('Laufender Rollout')")
         link.click()
         expect(page.locator(".rollout-card h2")).to_have_text("thermoctl 0.9.6")
