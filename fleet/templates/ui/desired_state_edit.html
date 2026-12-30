@@ -44,7 +44,7 @@
     </div>
     {% endif %}
 
-    {% if active_rollout_id %}
+    {% if active_rollout %}
     {# P5.4c cross-review: a manual edit here while this apartment is still
        queued/in_progress in a running rollout changes its current revision
        out from under that rollout -- `fleet.rollout.advance_rollout`'s own
@@ -54,11 +54,8 @@
         {{ icons.icon("alert") }}
         <div>
             <b>Laufender Rollout</b>
-            <p>Diese Wohnung ist Teil des laufenden Rollouts
-            <a class="inline-link" href="/ui/rollouts/{{ active_rollout_id | urlpath }}">{{ active_rollout_id }}</a>.
-            Eine manuelle Änderung hier stoppt diesen Rollout beim nächsten Durchlauf
-            des Rollout-Workers (die Revision passt dann nicht mehr zu dem, was der
-            Rollout erwartet).</p>
+            <p>Diese Wohnung ist Teil des laufenden Rollouts. Wenn Sie hier speichern, hält das laufende Update kurz darauf an.</p>
+            <p><a class="inline-link standalone" href="/ui/rollouts/{{ active_rollout.id | urlpath }}">{{ active_rollout.name }} ansehen</a></p>
         </div>
     </div>
     {% endif %}

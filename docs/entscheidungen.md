@@ -6,6 +6,14 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2026-12-30: „Liegenschaft · Wohnung“ im Wartungszugang (Karte 0934D374)
+
+- Entscheidung: Der Wartungszugang bildet den Namen mit `fleet.storage.place_text` („Gartenweg 8 · Wohnung 01“, wie auf
+  der Wohnungsseite), nicht mit `apartment_display_name` („Wohnung 01 (Gartenweg 8)“). Die Kennung steht als Zusatz.
+  Die Seiten, die `apartment_display_name` schon nutzen, bleiben unverändert.
+- Grund: Die Karte nennt die Schreibweise wörtlich und zugleich die andere Funktion; beides geht nicht. In Listen und
+  Auswahl steht so die Liegenschaft vorn.
+
 ## 2026-12-29: FastAPI vorerst unter 0.170
 
 - Entscheidung: `fastapi>=0.115,<0.170` in `pyproject.toml`.

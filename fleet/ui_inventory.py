@@ -654,6 +654,10 @@ def apartment_error(
     return None
 
 
+# The action a blocker sends people to; the removal page turns the name into a link.
+REPLACE_DEVICE_ACTION = "Basisstation ausbauen/austauschen"
+
+
 def removal_blocker_texts(blockers: list[tuple[str, str]]) -> list[str]:
     """What `Storage.remove_apartment`/`remove_property` found, in plain words."""
 
@@ -664,12 +668,12 @@ def removal_blocker_texts(blockers: list[tuple[str, str]]) -> list[str]:
         elif kind == "device":
             texts.append(
                 f"Die Basisstation {detail} ist hier eingebaut. Bauen Sie sie zuerst aus "
-                "(Einrichtung, „Gerät ausbauen/tauschen“)."
+                f"(Einrichtung, „{REPLACE_DEVICE_ACTION}“)."
             )
         elif kind == "backups":
-            noun = "Sicherung" if detail == "1" else "Sicherungen"
+            stored = "ist 1 Sicherung" if detail == "1" else f"sind {detail} Sicherungen"
             texts.append(
-                f"Zu dieser Wohnung sind {detail} {noun} gespeichert. Wird sie nicht mehr "
+                f"Zu dieser Wohnung {stored} gespeichert. Wird sie nicht mehr "
                 "genutzt, setzen Sie sie beim Bearbeiten auf „Außer Betrieb“."
             )
         else:
@@ -711,7 +715,7 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
         if apartment is None:
             return None
         return SuccessLine(
-            f"Gerät {device_id} ist jetzt der "
+            f"Basisstation {device_id} ist jetzt der "
             f"{apartment_phrase(apartment_display_name(storage, apartment))} zugeordnet.",
             "Als verbunden erscheint die Wohnung, sobald sich die Basisstation zum ersten "
             "Mal meldet, meist innerhalb weniger Minuten.",
@@ -727,9 +731,9 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
         ):
             return None
         return SuccessLine(
-            f"Gerät {device_id} ist aus der "
+            f"Basisstation {device_id} ist aus der "
             f"{apartment_phrase(apartment_display_name(storage, apartment))} ausgebaut.",
-            f"Es steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
+            f"Sie steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“.",
             apartment_href(apartment.id),
         )
     if (value := params.get("created_property")) and value.isdecimal() and len(value) < 10:

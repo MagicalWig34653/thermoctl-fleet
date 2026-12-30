@@ -447,3 +447,87 @@ def test_removed_apartment_leaves_no_dead_link_in_undelivered_alarms(storage: St
     storage.remove_apartment(apartment_id, ui_username="landlord")
 
     assert build_undelivered_alarms(storage, now) == []
+
+
+# -- card 0934D374: "Basisstation", singular and plural, a link ------------------
+
+
+def _visible(page: str) -> str:
+    main = re.search(r"<main.*?</main>", page, re.S)
+    assert main is not None
+    return re.sub(r"<[^>]+>", " ", re.sub(r"<!--.*?-->", "", main.group(0), flags=re.S))
+
+
+@pytest.mark.parametrize(
+    "count,sentence",
+    [(1, "ist 1 Sicherung gespeichert"), (2, "sind 2 Sicherungen gespeichert")],
+)
+def test_removal_blockers_count_backups_and_link_the_base_station_swap(
+    client: TestClient, storage: Storage, user_id: int, count: int, sentence: str
+) -> None:
+    apartment_id = _apartment(storage, _property(storage))
+    _install_device(storage, apartment_id)
+    for number in range(count):
+        storage.create_backup_record(
+            apartment_id,
+            BackupKind.OPERATIONAL_DATA,
+            size_bytes=1,
+            content_hash=str(number) * 64,
+            storage_path=f"x{number}",
+            now=datetime.now(UTC),
+        )
+
+    page = client.get(f"/ui/inventory/apartments/{apartment_id}/remove").text
+
+    assert f"Zu dieser Wohnung {sentence}." in page
+    link = re.search(r'<a class="inline-link" href="([^"]+)">([^<]+)</a>', page)
+    assert link is not None
+    assert link.group(2) == "Basisstation ausbauen/austauschen"
+    assert client.get(link.group(1)).status_code == 200
+    assert "Gerät" not in _visible(page)
+
+
+def test_swap_page_says_base_station_everywhere(
+    client: TestClient, storage: Storage, user_id: int
+) -> None:
+    apartment_id = _apartment(storage, _property(storage))
+    _install_device(storage, apartment_id)
+    storage.register_device(
+        "dev-2",
+        model="rpi5",
+        acquisition_date=date(2026, 1, 1),
+        image_version="1",
+        watchdog_version="1",
+    )
+    path = f"/ui/inventory/apartments/{apartment_id}/replace-device"
+
+    page = client.get(path).text
+
+    for text in (
+        "<title>Basisstation ausbauen/austauschen",
+        "Basisstation ausbauen/austauschen: Wohnung EG links",
+        "Aktuelle Basisstation: dev-1",
+        "Zielzustand der ausgebauten Basisstation",
+        "Bestätigen: Basisstation ausbauen",
+        "Ersatz-Basisstation aus dem Lager",
+    ):
+        assert text in page
+    assert "Gerät" not in _visible(page) and "gerät" not in _visible(page)
+    overview = client.get("/ui/inventory?bereich=objekte").text
+    assert ">Basisstation ausbauen/austauschen</a>" in overview
+    assert "Gerät ausbauen" not in overview
+
+    response = _post(
+        client,
+        path,
+        expected_assignment_id=str(storage.get_current_assignment(apartment_id).id),
+        target_state="in_storage",
+        reason="Austausch",
+    )
+    done = client.get(response.headers["location"]).text
+
+    assert "Basisstation dev-1 ist aus der Wohnung EG links" in done
+    assert "Sie steht jetzt auf „" in done
+    gone = client.get(path)
+    assert gone.status_code == 404
+    assert "keine Basisstation zugewiesen" in gone.text

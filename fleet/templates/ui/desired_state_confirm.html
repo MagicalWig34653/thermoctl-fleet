@@ -38,14 +38,12 @@
     </div>
     {% endif %}
 
-    {% if active_rollout_id %}
+    {% if active_rollout %}
     <div class="notice warn" role="alert">
         {{ icons.icon("alert") }}
         <div><b>Laufender Rollout</b>
-        <p>Diese Wohnung ist Teil des laufenden Rollouts
-        <a class="inline-link" href="/ui/rollouts/{{ active_rollout_id | urlpath }}">{{ active_rollout_id }}</a>.
-        Eine manuelle Änderung hier stoppt diesen Rollout beim nächsten Durchlauf
-        des Rollout-Workers.</p></div>
+        <p>Diese Wohnung ist Teil des laufenden Rollouts. Wenn Sie hier speichern, hält das laufende Update kurz darauf an.</p>
+        <p><a class="inline-link standalone" href="/ui/rollouts/{{ active_rollout.id | urlpath }}">{{ active_rollout.name }} ansehen</a></p></div>
     </div>
     {% endif %}
 

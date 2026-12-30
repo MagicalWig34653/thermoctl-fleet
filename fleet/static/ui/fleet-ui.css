@@ -497,7 +497,7 @@ body.menu-open .sidebar{transform:translateX(0)}
 .digest-details ul{margin:8px 0 0;padding-left:18px;display:grid;gap:6px}
 .button.danger-solid{background:var(--red);border-color:var(--red);color:var(--primary-foreground)}
 .button.danger-solid:hover{background:var(--danger)}
-.inline-link{text-decoration:underline}
+.inline-link{text-decoration:underline}.inline-link.standalone{display:inline-block;padding-block:8px}
 @media(max-width:650px){
 .confirm-card{padding:20px}
 .fld-grid{grid-template-columns:1fr}

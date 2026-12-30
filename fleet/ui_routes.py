@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from datetime import time as time_of_day
 from pathlib import Path
@@ -111,6 +112,7 @@ from fleet.ui_inventory import (
     MAX_DEVICE_MODEL_LENGTH,
     MAX_REASON_LENGTH,
     MAX_VERSION_LENGTH,
+    REPLACE_DEVICE_ACTION,
     UNKNOWN_VERSION,
     apartment_display_name,
     apartment_error,
@@ -125,6 +127,7 @@ from fleet.ui_inventory import (
     length_error,
     property_error,
     removal_blocker_texts,
+    replace_device_href,
 )
 from fleet.ui_nav import (
     nav_context,
@@ -1492,6 +1495,7 @@ def _removal_response(
     action: str,
     back: str,
     blockers: list[tuple[str, str]],
+    replace_href: str | None = None,
     status_code: int = 200,
 ) -> HTMLResponse:
     """The question before removing: either the button or what is in the way."""
@@ -1507,6 +1511,8 @@ def _removal_response(
             "action": action,
             "back": back,
             "blockers": removal_blocker_texts(blockers),
+            "replace_action": REPLACE_DEVICE_ACTION,
+            "replace_href": replace_href,
         },
         status_code=status_code,
     )
@@ -1582,6 +1588,7 @@ def _apartment_removal(
         action=f"/ui/inventory/apartments/{quote(apartment_id, safe='')}/remove",
         back=f"/ui/inventory/apartments/{quote(apartment_id, safe='')}/edit",
         blockers=blockers,
+        replace_href=replace_device_href(apartment_id),
         status_code=status_code,
     )
 
@@ -1869,7 +1876,7 @@ def replace_device_form(
     view = build_replace_device_view(storage, apartment_id)
     if view is None:
         raise HTTPException(
-            status_code=404, detail="Unbekannte Wohnung oder kein Gerät zugewiesen."
+            status_code=404, detail="Unbekannte Wohnung oder keine Basisstation zugewiesen."
         )
 
     response = templates.TemplateResponse(
@@ -1926,7 +1933,7 @@ def replace_device_submit(
     view = build_replace_device_view(storage, apartment_id)
     if view is None:
         raise HTTPException(
-            status_code=404, detail="Unbekannte Wohnung oder kein Gerät zugewiesen."
+            status_code=404, detail="Unbekannte Wohnung oder keine Basisstation zugewiesen."
         )
 
     def _error(message: str) -> HTMLResponse:
@@ -2324,6 +2331,22 @@ def _build_desired_state_from_form(
     )
 
 
+@dataclass(frozen=True)
+class ActiveRolloutHint:
+    """The running rollout an apartment belongs to; `name` is what people read."""
+
+    id: str
+    name: str
+
+
+def _active_rollout_hint(storage: Storage, apartment_id: str) -> ActiveRolloutHint | None:
+    rollout = storage.get_active_rollout_for_apartment(apartment_id)
+    if rollout is None:
+        return None
+    label = ROLLOUT_SERVICE_LABELS.get(rollout.service, rollout.service)
+    return ActiveRolloutHint(rollout.id, f"{label} {rollout.version}")
+
+
 def _desired_state_edit_response(
     request: Request,
     authenticated: AuthenticatedUiSession,
@@ -2335,7 +2358,7 @@ def _desired_state_edit_response(
     window_from: str,
     window_until: str,
     window_temp: str,
-    active_rollout_id: str | None,
+    active_rollout: ActiveRolloutHint | None,
     error: str | None,
     pilot_mode: bool = True,
     status_code: int = 200,
@@ -2355,7 +2378,7 @@ def _desired_state_edit_response(
             "window_until": window_until,
             "window_temp": window_temp,
             "max_version_length": MAX_VERSION_LENGTH,
-            "active_rollout_id": active_rollout_id,
+            "active_rollout": active_rollout,
             "error": error,
             "pilot_mode": pilot_mode,
             "z2m": z2m if z2m is not None else ui_z2m_form.Z2mFormValues(mode="unmanaged"),
@@ -2403,8 +2426,6 @@ def desired_state_edit_form(
         window_until = "16:00"
         window_temp = "-2"
 
-    active_rollout = storage.get_active_rollout_for_apartment(apartment_id)
-
     return _desired_state_edit_response(
         request,
         authenticated,
@@ -2415,7 +2436,7 @@ def desired_state_edit_form(
         window_from=window_from,
         window_until=window_until,
         window_temp=window_temp,
-        active_rollout_id=active_rollout.id if active_rollout is not None else None,
+        active_rollout=_active_rollout_hint(storage, apartment_id),
         error=None,
         pilot_mode=apartment.pilot_mode,
         z2m=z2m_prefill,
@@ -2468,8 +2489,7 @@ def desired_state_edit_submit(
         )
         for name in DESIRED_STATE_SERVICE_ORDER
     ]
-    active_rollout = storage.get_active_rollout_for_apartment(apartment_id)
-    active_rollout_id = active_rollout.id if active_rollout is not None else None
+    active_rollout = _active_rollout_hint(storage, apartment_id)
     current = storage.get_desired_state(apartment_id)
     current_state = (
         DesiredState.model_validate_json(current.state_json) if current is not None else None
@@ -2486,7 +2506,7 @@ def desired_state_edit_submit(
             window_from=window_from,
             window_until=window_until,
             window_temp=window_temp,
-            active_rollout_id=active_rollout_id,
+            active_rollout=active_rollout,
             error=message,
             pilot_mode=apartment.pilot_mode,
             status_code=400,
@@ -2549,7 +2569,7 @@ def desired_state_edit_submit(
             "window_until": desired.window.until.strftime("%H:%M"),
             "window_temp": str(desired.window.not_below_outdoor_temp_c),
             "both_thermoctl_and_zigbee_changed": both_changed,
-            "active_rollout_id": active_rollout_id,
+            "active_rollout": active_rollout,
             "error": None,
             "pilot_mode": apartment.pilot_mode,
             "z2m": ui_z2m_form.values_from_config(desired.z2m_external),
