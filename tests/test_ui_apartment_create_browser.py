@@ -79,14 +79,14 @@ def test_creating_and_state_change_are_confirmed_on_screen(
         page.locator("#device_id").fill("sn-neu-1")
         page.locator("#device_model").fill("Raspberry Pi 5")
         page.get_by_role("button", name="Registrieren").click()
-        _expect_line(page, "Gerät sn-neu-1 registriert.")
+        _expect_line(page, "Basisstation sn-neu-1 registriert.")
         seen("device")
 
         row = page.locator(".inventory-device-row", has_text="sn-neu-1")
         row.locator("select[name=target_state]").select_option("faulty")
         row.locator("input[name=reason]").fill("Kein Strom")
         row.get_by_role("button", name="Zustand ändern").click()
-        _expect_line(page, "Gerät sn-neu-1 steht jetzt auf „Defekt“.")
+        _expect_line(page, "Basisstation sn-neu-1 steht jetzt auf „Defekt“.")
         seen("state")
         browser.close()
 

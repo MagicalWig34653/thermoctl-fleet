@@ -5,9 +5,10 @@
 Wartungszugang: Auswahl, Freigabeliste, Erfolgsmeldung und Protokoll nennen „Liegenschaft · Wohnung“, die Kennung nur
 als Zusatz. Der Hinweis „Laufender Rollout“ verlinkt „thermoctl <Version> ansehen“ ohne Kennung im Text. Ausbauen und
 Austauschen sagen „Basisstation“, „ist 1 Sicherung gespeichert“, der Verweis ist ein Link. Test
-`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel, im CI-Job `browser`). Auf `main` vom 30.12. gebracht; Bilder: `docs/pflege/0934d374/`. Offen: „Gerät registrieren/vorbereiten/
-bestätigen“ und „Gerätezustand“ sagen weiter „Gerät“; der Browser-Tab einer Rollout-Seite zeigt noch die Kennung. Kein
-Deploy, kein Image.
+`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel, im CI-Job `browser`). Auf `main` vom 30.12. gebracht; Bilder: `docs/pflege/0934d374/`. Nach der Abnahme
+heißt die Basisstation auch beim Registrieren, Vorbereiten und Bestätigen, in Meldungen und im Gerätezustand
+„Basisstation“; „Gerät“ steht nur noch für Zigbee-Geräte, angemeldete Browser und die Sicherungsart
+„Gerätekonfiguration“. Der Browser-Tab einer Rollout-Seite nennt Software und Version. Kein Deploy.
 
 ## 2026-12-29: Lange Namen und „Nur ansehen“, die vier hohen HIG-Punkte (Karte 513F9CD2)
 

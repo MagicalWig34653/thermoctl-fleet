@@ -352,7 +352,7 @@ def test_set_device_age_recipient_returns_false_for_an_unknown_device(storage: S
 def test_create_pending_restore_refuses_without_a_currently_assigned_device(
     storage: Storage,
 ) -> None:
-    with pytest.raises(ValueError, match="kein aktuell zugewiesenes Gerät"):
+    with pytest.raises(ValueError, match="keine aktuell zugewiesene Basisstation"):
         storage.create_pending_restore(
             "unknown-apartment",
             "some-backup-id",

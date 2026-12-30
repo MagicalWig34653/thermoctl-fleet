@@ -6,10 +6,12 @@ pictures."""
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import threading
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pyotp
@@ -63,6 +65,11 @@ def _check(page: Page, name: str, selector: str) -> None:
         path = Path(output) / f"{name}-{size['width']}.png"
         page.locator(selector).first.screenshot(path=str(path))
         page.set_viewport_size(size)
+
+
+def _no_device_word(page: Page) -> None:
+    text = page.locator("main").inner_text() + page.title()
+    assert re.findall(r".{0,40}Gerät.{0,40}", text) == [], page.url
 
 
 @pytest.mark.parametrize(
@@ -121,6 +128,7 @@ def test_property_and_apartment_stay_recognisable(
         _check(page, "4-rollout", ".notice.warn:has-text('Laufender Rollout')")
         link.click()
         expect(page.locator(".rollout-card h2")).to_have_text("thermoctl 0.9.6")
+        expect(page).to_have_title("Rollout thermoctl 0.9.6 – thermoctl-fleet")
 
         # "Remove apartment" names what is in the way and leads to the swap.
         page.goto(instance.url + "/ui/inventory/apartments/gartenweg8-w01/remove")
@@ -136,5 +144,42 @@ def test_property_and_apartment_stay_recognisable(
             "Basisstation gateway-gartenweg8-w01 ist aus der Wohnung 01 (Gartenweg 8) ausgebaut."
         )
         _check(page, "7-ausgebaut", ".notice.success")
+
+        # The second half of the swap: register, prepare and confirm the replacement.
+        page.goto(instance.url + "/ui/inventory?bereich=basisstationen")
+        _no_device_word(page)
+        page.locator("#device_id").fill("sn-ersatz")
+        page.locator("#device_model").fill("Raspberry Pi 5")
+        page.get_by_role("button", name="Registrieren").click()
+        expect(page.locator(".notice.success")).to_contain_text(
+            "Basisstation sn-ersatz registriert."
+        )
+        _no_device_word(page)
+
+        page.goto(instance.url + "/ui/inventory/devices/sn-ersatz/prepare")
+        _no_device_word(page)
+        _check(page, "8-vorbereiten", "main")
+        page.locator("main form button[type=submit]").click()
+        expect(page.locator(".subpage-title")).to_have_text("Basisstation sn-ersatz vorbereitet")
+        _no_device_word(page)
+        _check(page, "9-vorbereitet", "main")
+
+        # The base station reports with the code of this preparation.
+        code = instance.storage.prepare_device(
+            "sn-ersatz", ui_username="mara", confirmed_reset=False, now=datetime.now(UTC)
+        )
+        assert instance.storage.record_device_report(
+            code, "pubkey-ersatz", "4711-0815", datetime.now(UTC)
+        )
+        page.goto(instance.url + "/ui/inventory/devices/confirm")
+        _no_device_word(page)
+        _check(page, "10-bestaetigen", "main")
+        page.locator("#verification_code_sn-ersatz").fill("4711-0815")
+        page.locator("select[name=apartment_id]").select_option("gartenweg8-w01")
+        page.locator("#reason_sn-ersatz").fill("Austausch")
+        page.locator("main form button[type=submit]").click()
+        expect(page.locator(".notice.success")).to_be_visible()
+        _no_device_word(page)
+        _check(page, "11-eingebaut", ".notice.success")
         assert errors == []
         browser.close()

@@ -80,7 +80,7 @@ def test_registering_a_device_is_confirmed(
 ) -> None:
     response = _post(client, "/ui/inventory/devices", **DEVICE)
 
-    assert _success_title(client, response) == "Gerät sn-1 registriert."
+    assert _success_title(client, response) == "Basisstation sn-1 registriert."
 
 
 def test_changing_a_device_state_is_confirmed(
@@ -92,7 +92,7 @@ def test_changing_a_device_state_is_confirmed(
         client, "/ui/inventory/devices/sn-1/state", target_state="faulty", reason="Kein Strom"
     )
 
-    assert _success_title(client, response) == "Gerät sn-1 steht jetzt auf „Defekt“."
+    assert _success_title(client, response) == "Basisstation sn-1 steht jetzt auf „Defekt“."
 
 
 @pytest.mark.parametrize(

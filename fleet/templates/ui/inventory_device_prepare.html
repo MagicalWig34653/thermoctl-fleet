@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_icons.html" as icons %}
 
-{% block title %}Gerät vorbereiten – thermoctl-fleet{% endblock %}
+{% block title %}Basisstation vorbereiten – thermoctl-fleet{% endblock %}
 
 {% block crumb %}Einrichtung{% endblock %}
 
@@ -11,7 +11,7 @@
    registration code for one device. Already derived by
    fleet/ui_routes.py::device_prepare_form/device_prepare_submit; this
    template only iterates and prints. #}
-<h2 class="subpage-title">Gerät vorbereiten: {{ device.id }}</h2>
+<h2 class="subpage-title">Basisstation vorbereiten: {{ device.id }}</h2>
 
 {% if error %}
 <p class="error" role="alert">{{ error }}</p>
@@ -21,7 +21,7 @@
 
 {% if device.state not in ("registered", "prepared", "in_storage") %}
 <div class="panel">
-    <p>Dieses Gerät steht auf „{{ device.state | device_state_label }}“, deshalb gibt es hier keinen neuen Code.</p>
+    <p>Diese Basisstation steht auf „{{ device.state | device_state_label }}“, deshalb gibt es hier keinen neuen Code.</p>
     {% if device.state == "reported" %}
     <p>Es hat sich schon gemeldet: Bestätigen Sie es unter <a href="/ui/inventory/devices/confirm">Registrierung bestätigen</a>.</p>
     {% elif device.state == "faulty" %}
@@ -36,7 +36,7 @@
     {% if device.state == "in_storage" %}
     <label>
         <input type="checkbox" name="confirmed_reset" value="1">
-        Gerät wurde zurückgesetzt (Werkseinstellungen)
+        Basisstation wurde zurückgesetzt (Werkseinstellungen)
     </label>
     {% endif %}
     {% if device.state == "prepared" %}

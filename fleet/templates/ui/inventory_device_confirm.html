@@ -18,7 +18,7 @@
 {% endif %}
 
 {% if rows %}
-<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Sie lesen ihn an der Basisstation ab: per USB-C-Kabel am Computer (oder mit Bildschirm und Tastatur), im Konsolenmenü „View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4) wählen. Er gehört zu genau diesem Gerät; stimmt er nicht, ist es ein anderes.</p>
+<p class="subtitle">Den Bestätigungscode zeigt die Basisstation nicht auf einer Anzeige: Sie lesen ihn an der Basisstation ab: per USB-C-Kabel am Computer (oder mit Bildschirm und Tastatur), im Konsolenmenü „View logs“ (Punkt 5) und dann „Fleet registration“ (Punkt 4) wählen. Er gehört zu genau dieser Basisstation; stimmt er nicht, ist es eine andere.</p>
 {% for row in rows %}
 {% set kept = submitted if submitted.device_id == row.device_id else {} %}
 <article class="inventory-property panel">
@@ -34,18 +34,18 @@
                 {% endfor %}
             </select>
         </label>
-        <label for="verification_code_{{ row.device_id }}"><span class="field-label-text">Bestätigungscode (vom Gerät, siehe Hinweis oben)<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
+        <label for="verification_code_{{ row.device_id }}"><span class="field-label-text">Bestätigungscode (von der Basisstation, siehe Hinweis oben)<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <input type="text" id="verification_code_{{ row.device_id }}" name="verification_code" required>
         </label>
         <label for="reason_{{ row.device_id }}"><span class="field-label-text">Grund<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
             <input type="text" id="reason_{{ row.device_id }}" name="reason" required{% if kept.reason %} value="{{ kept.reason }}"{% endif %} placeholder="z. B. Erstinstallation">
-            <span class="field-note">Kurz festhalten, warum Sie das Gerät zuordnen, z. B. Erstinstallation oder Austausch. Der Grund steht im Verlauf.</span>
+            <span class="field-note">Kurz festhalten, warum Sie die Basisstation zuordnen, z. B. Erstinstallation oder Austausch. Der Grund steht im Verlauf.</span>
         </label>
         <label>
             <input type="checkbox" name="replace_previous" value="1"{% if kept.replace_previous %} checked{% endif %}>
-            Bisheriges Gerät der Wohnung ersetzen (falls dort bereits eines aktiv ist)
+            Bisherige Basisstation der Wohnung ersetzen (falls dort bereits eine aktiv ist)
         </label>
-        <label for="previous_device_target_state_{{ row.device_id }}"><span class="field-label-text">Zielzustand für das bisherige Gerät (nur bei Ersetzen)<span class="field-optional"> (optional)</span></span>
+        <label for="previous_device_target_state_{{ row.device_id }}"><span class="field-label-text">Zielzustand für die bisherige Basisstation (nur bei Ersetzen)<span class="field-optional"> (optional)</span></span>
             <select id="previous_device_target_state_{{ row.device_id }}"
                     name="previous_device_target_state">
                 <option value="in_storage">Im Lager</option>
@@ -57,8 +57,8 @@
 </article>
 {% endfor %}
 {% else %}
-<p>Keine Geräte warten auf Bestätigung.</p>
-<p class="muted">So erscheint eines: Basisstation einschalten und ans Netz hängen. Sie meldet sich innerhalb weniger Minuten hier; dann die Seite neu laden.</p>
+<p>Keine Basisstationen warten auf Bestätigung.</p>
+<p class="muted">So erscheint eine: Basisstation einschalten und ans Netz hängen. Sie meldet sich innerhalb weniger Minuten hier; dann die Seite neu laden.</p>
 {% endif %}
 
 <p class="back"><a class="text-button" href="/ui/inventory">Zurück zur Einrichtung</a></p>

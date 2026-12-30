@@ -155,7 +155,7 @@ def validate_manual_device_transition(current: str, target: str) -> str | None:
     the two layers."""
 
     if current not in _ALL_STATES or target not in _ALL_STATES:
-        return f"Unbekannter Gerätezustand: {current!r} oder {target!r}."
+        return f"Unbekannter Zustand der Basisstation: {current!r} oder {target!r}."
     if current == DeviceLifecycle.DECOMMISSIONED.value:
         return "Ausgemustert ist ein Endzustand -- keine Zustandsänderung mehr möglich."
     if (current, target) not in ALLOWED_MANUAL_DEVICE_TRANSITIONS:

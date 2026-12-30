@@ -425,7 +425,7 @@ def test_inventory_sections_and_apartment_line_render_without_script(
     devices = client.get("/ui/inventory?bereich=basisstationen")
     assert 'href="/ui/inventory?bereich=basisstationen" aria-current="page"' in devices.text
     assert 'action="/ui/inventory/devices"' in devices.text
-    assert "Geräteregistrierungen bestätigen" in devices.text
+    assert "Registrierungen bestätigen" in devices.text
     assert 'action="/ui/inventory/properties"' not in devices.text
 
     steps = client.get("/ui/inventory?bereich=vorbereiten")
