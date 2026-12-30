@@ -12,9 +12,11 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
+import pyotp
 import pytest
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from sqlalchemy import text
 
 from fleet.maintenance_signer import create_signer_app
 from tests.test_ui_account_browser import Instance, _login, instance  # noqa: F401
@@ -53,8 +55,14 @@ def _check(page: Page, name: str, selector: str) -> None:
     ), name
     output = os.environ.get("FLEET_NAMES_SCREENSHOTS")
     if output:
-        width = page.viewport_size["width"] if page.viewport_size else 0
-        page.locator(selector).first.screenshot(path=str(Path(output) / f"{name}-{width}.png"))
+        size = page.viewport_size
+        assert size is not None
+        # A tall window for the picture: the sticky header and the skip link would
+        # otherwise lie across a tall part.
+        page.set_viewport_size({"width": size["width"], "height": 2400})
+        path = Path(output) / f"{name}-{size['width']}.png"
+        page.locator(selector).first.screenshot(path=str(path))
+        page.set_viewport_size(size)
 
 
 @pytest.mark.parametrize(
@@ -83,6 +91,11 @@ def test_property_and_apartment_stay_recognisable(
             page.locator("#grant-reason").fill("Zigbee-Netz instabil")
             if apartment_id == "gartenweg8-w01":
                 _check(page, "1-auswahl", "section[aria-labelledby=grant-heading]")
+            # Every grant asks for a fresh code; the replay guard is reset so that two
+            # grants fit into one 30 s step.
+            with instance.storage.session() as session:
+                session.execute(text("UPDATE ui_users SET last_totp_step = NULL"))
+            page.locator("#grant-totp").fill(pyotp.TOTP(instance.totp).now())
             page.get_by_role("button", name="Freigabe erteilen").click()
             expect(page.locator(".notice.success")).to_be_visible()
         expect(page.locator(".notice.success")).to_contain_text(
@@ -105,7 +118,7 @@ def test_property_and_apartment_stay_recognisable(
         expect(link).to_be_visible()
         _check(page, "4-rollout", ".notice.warn:has-text('Laufender Rollout')")
         link.click()
-        expect(page.locator("h1")).to_contain_text("thermoctl 0.9.6")
+        expect(page.locator(".rollout-card h2")).to_have_text("thermoctl 0.9.6")
 
         # "Remove apartment" names what is in the way and leads to the swap.
         page.goto(instance.url + "/ui/inventory/apartments/gartenweg8-w01/remove")

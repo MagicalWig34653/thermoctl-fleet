@@ -184,7 +184,7 @@ def test_removing_a_device_says_that_it_worked(
 
     assert response.status_code == 200
     assert f"Basisstation sn-1 ist aus der Wohnung {LABEL} (Lindenhaus) ausgebaut." in response.text
-    assert "Es steht jetzt auf „Im Lager“." in response.text
+    assert "Sie steht jetzt auf „Im Lager“." in response.text
 
 
 def test_saving_an_apartment_says_that_it_worked(

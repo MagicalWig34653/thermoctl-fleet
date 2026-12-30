@@ -1,13 +1,13 @@
 # Status
 
-## 2026-12-25: Liegenschaft im Wartungszugang, klarer Rollout-Hinweis, „Basisstation“ (Karte 0934D374)
+## 2026-12-30: Liegenschaft im Wartungszugang, klarer Rollout-Hinweis, „Basisstation“ (Karte 0934D374)
 
 Wartungszugang: Auswahl, Freigabeliste, Erfolgsmeldung und Protokoll nennen „Liegenschaft · Wohnung“, die Kennung nur
 als Zusatz. Der Hinweis „Laufender Rollout“ verlinkt „thermoctl <Version> ansehen“ ohne Kennung im Text. Ausbauen und
 Austauschen sagen „Basisstation“, „ist 1 Sicherung gespeichert“, der Verweis ist ein Link. Test
-`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel). Stand beim Commit: ruff und mypy grün, die Tests sind noch nicht grün gelaufen (VM-Sperre belegt). Offen: „Gerät registrieren/vorbereiten/
+`tests/test_ui_property_names_browser.py` (390 px hell, 1440 px dunkel, im CI-Job `browser`). Auf `main` vom 30.12. gebracht; Bilder: `docs/pflege/0934d374/`. Offen: „Gerät registrieren/vorbereiten/
 bestätigen“ und „Gerätezustand“ sagen weiter „Gerät“; der Browser-Tab einer Rollout-Seite zeigt noch die Kennung. Kein
-Deploy.
+Deploy, kein Image.
 
 ## 2026-12-29: Lange Namen und „Nur ansehen“, die vier hohen HIG-Punkte (Karte 513F9CD2)
 

@@ -6,7 +6,7 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
-## 2026-12-25: „Liegenschaft · Wohnung“ im Wartungszugang (Karte 0934D374)
+## 2026-12-30: „Liegenschaft · Wohnung“ im Wartungszugang (Karte 0934D374)
 
 - Entscheidung: Der Wartungszugang bildet den Namen mit `fleet.storage.place_text` („Gartenweg 8 · Wohnung 01“, wie auf
   der Wohnungsseite), nicht mit `apartment_display_name` („Wohnung 01 (Gartenweg 8)“). Die Kennung steht als Zusatz.

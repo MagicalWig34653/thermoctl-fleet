@@ -836,6 +836,21 @@ def test_rollout_hint_names_the_software_and_keeps_the_id_in_the_link(
     client: TestClient, storage: Storage, password: str, totp_secret: str, user_id: int
 ) -> None:
     _make_apartment(storage)
+    # A rollout only starts where a desired state already exists.
+    pinned = ServiceState(image="x", version="1.0", digest=_VALID_DIGEST_A)
+    storage.create_desired_state_revision(
+        APARTMENT,
+        DesiredState(
+            revision=0,
+            services=Services(
+                thermoctl=pinned, zigbee2mqtt=pinned, mosquitto=pinned, agent=pinned
+            ),
+            window=UpdateWindow(from_="09:00", until="16:00", not_below_outdoor_temp_c=-2.0),
+        ),
+        ui_username="landlord",
+        reason="initial",
+        now=datetime.now(UTC),
+    )
     rollout = storage.create_rollout(
         service="thermoctl",
         version="0.9.6",
