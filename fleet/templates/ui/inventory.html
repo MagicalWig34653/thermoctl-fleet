@@ -113,13 +113,13 @@
 
 {% elif bereich == "basisstationen" %}
 <section class="panel inventory-device-panel" aria-labelledby="inventory-devices-heading">
-    <div class="section-head"><h2 id="inventory-devices-heading">{{ {"in_storage": "Im Lager", "faulty": "Defekt", "decommissioned": "Außer Dienst"}.get(view.active_filter, "Basisstationen im Bestand") }}</h2><a class="button primary" href="#device-register-form">Gerät registrieren {{ icons.icon("plus") }}</a></div>
+    <div class="section-head"><h2 id="inventory-devices-heading">{{ {"in_storage": "Im Lager", "faulty": "Defekt", "decommissioned": "Außer Dienst"}.get(view.active_filter, "Basisstationen im Bestand") }}</h2><a class="button primary" href="#device-register-form">Basisstation registrieren {{ icons.icon("plus") }}</a></div>
     <nav class="inventory-filters" aria-label="Filter">
         {% for value, name in [("", "Bestand"), ("in_storage", "Im Lager"), ("faulty", "Defekt"), ("decommissioned", "Außer Dienst")] %}
         <a href="/ui/inventory?bereich=basisstationen{% if value %}&amp;filter={{ value }}{% endif %}"{% if (view.active_filter or "") == value %} aria-current="page"{% endif %}>{{ name }}</a>
         {% endfor %}
     </nav>
-    <p><a class="text-button" href="/ui/inventory/devices/confirm">Geräteregistrierungen bestätigen {{ icons.icon("arrow") }}</a></p>
+    <p><a class="text-button" href="/ui/inventory/devices/confirm">Registrierungen bestätigen {{ icons.icon("arrow") }}</a></p>
     {% if view.devices_not_in_service %}
     <ul class="inventory-devices">
         {% for device in view.devices_not_in_service %}
@@ -128,7 +128,7 @@
             <a class="text-button" href="{{ device.prepare_href }}">{{ "Neu vorbereiten" if device.state == "prepared" else "Vorbereiten" }} {{ icons.icon("arrow") }}</a>
             {% endif %}
             </div>{% if device.allowed_target_states %}
-            <h3>Gerätezustand ändern</h3>
+            <h3>Zustand der Basisstation ändern</h3>
             <form class="ui-form" method="post" action="{{ device.state_action_href }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <label><span class="field-label-text">Neuer Zustand<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
@@ -148,11 +148,11 @@
         {% endfor %}
     </ul>
     {% else %}
-    <p>Keine Geräte in dieser Ansicht.</p>
+    <p>Keine Basisstationen in dieser Ansicht.</p>
     {% endif %}
 </section>
 <article class="inventory-form-card panel" id="device-register-form">
-    <h2>Gerät registrieren</h2>
+    <h2>Basisstation registrieren</h2>
     <form class="ui-form" method="post" action="/ui/inventory/devices">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="device_id"><span class="field-label-text">Seriennummer / Hardware-ID<span class="field-required" aria-hidden="true"> *</span><span class="visually-hidden"> Pflichtfeld</span></span>
@@ -189,9 +189,9 @@
        is made explicit. #}
     <ol class="setup-flow__steps steps">
         <li class="step"><div><h3>Wohnung auswählen</h3><p>Liegenschaft und Wohnung zuordnen oder eine neue Wohnung anlegen.</p><a class="button" href="/ui/inventory?bereich=objekte">Wohnung zuordnen</a></div></li>
-        <li class="step"><div><h3>Basisstation vorbereiten</h3><p>Gerät registrieren, aus dem Lager auswählen und den einmaligen Registrierungscode erzeugen.</p><a class="button" href="/ui/inventory?bereich=basisstationen#device-register-form">Gerät registrieren</a></div></li>
+        <li class="step"><div><h3>Basisstation vorbereiten</h3><p>Basisstation registrieren, aus dem Lager auswählen und den einmaligen Registrierungscode erzeugen.</p><a class="button" href="/ui/inventory?bereich=basisstationen#device-register-form">Basisstation registrieren</a></div></li>
         <li class="step"><div><h3>Vor Ort verbinden</h3><p>Basisstation mit Strom und Internet verbinden. Die Anmeldung erscheint anschließend zur Bestätigung.</p></div></li>
-        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Gerätedaten und Bestätigungscode prüfen und die Zuordnung freigeben.</p><a class="button" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
+        <li class="step"><div><h3>Registrierung bestätigen</h3><p>Angaben zur Basisstation und Bestätigungscode prüfen und die Zuordnung freigeben.</p><a class="button" href="/ui/inventory/devices/confirm">Registrierung bestätigen</a></div></li>
     </ol>
 </section>
 {% endif %}

@@ -61,7 +61,7 @@
             <label><input type="checkbox" name="apartment_ids" value="{{ apartment.apartment_id }}" {% if apartment.apartment_id in selected_apartment_ids %}checked{% endif %}><span class="visually-hidden">{{ apartment.label }} in Rollout aufnehmen</span></label>
             <label><input type="radio" name="test_apartment_id" value="{{ apartment.apartment_id }}" {% if apartment.apartment_id == selected_test_apartment_id %}checked{% endif %}><span class="visually-hidden">{{ apartment.label }} als Testwohnung markieren</span></label>
             <span class="rollout-choice-label"><strong>{{ apartment.label }}</strong><small>{{ apartment.apartment_id }}</small></span>
-            {% if apartment.pilot_mode %}<span class="badge gray">Pilotbetrieb (Gerät)</span>{% endif %}
+            {% if apartment.pilot_mode %}<span class="badge gray">Pilotbetrieb (Basisstation)</span>{% endif %}
             {% if not apartment.has_desired_state %}<span class="badge gray">kein Sollzustand gesetzt</span>{% endif %}
         </div>
         {% endfor %}</div>

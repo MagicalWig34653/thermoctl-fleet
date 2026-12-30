@@ -155,7 +155,7 @@ def test_no_task_and_no_count_for_apartments_out_of_operation(storage: Storage) 
     assert metrics.reachable_ok
     labels = {tile.apartment_id: tile.status_label for tile in overview.tiles}
     assert labels[RETIRED] == "Außer Betrieb"
-    assert labels["house7-a05"] == "Kein Gerät"
+    assert labels["house7-a05"] == "Keine Basisstation"
     assert overview.activity == [] or all(
         "house7-a03" not in entry.subtitle for entry in overview.activity
     )

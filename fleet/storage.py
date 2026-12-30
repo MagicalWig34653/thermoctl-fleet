@@ -2581,7 +2581,7 @@ class Storage:
         assignment = self.get_current_assignment(apartment_id)
         if assignment is None:
             raise ValueError(
-                f"Wohnung {apartment_id!r} hat kein aktuell zugewiesenes Gerät."
+                f"Wohnung {apartment_id!r} hat keine aktuell zugewiesene Basisstation."
             )
         device_id = assignment.device_id
 
@@ -5698,16 +5698,16 @@ class Storage:
         with self.session() as session:
             device = session.get(DeviceRecord, device_id)
             if device is None:
-                raise ValueError(f"Gerät {device_id!r} ist unbekannt.")
+                raise ValueError(f"Basisstation {device_id!r} ist unbekannt.")
             if device.state not in self._PREPARABLE_DEVICE_STATES:
                 raise ValueError(
-                    f"Gerät {device_id!r} kann im Zustand {device.state!r} nicht "
+                    f"Basisstation {device_id!r} kann im Zustand {device.state!r} nicht "
                     "vorbereitet werden."
                 )
             if device.state == "in_storage" and not confirmed_reset:
                 raise ValueError(
-                    "Für ein Gerät im Lager muss bestätigt werden, dass es "
-                    "zurückgesetzt wurde, bevor es erneut vorbereitet werden kann."
+                    "Für eine Basisstation im Lager muss bestätigt werden, dass sie "
+                    "zurückgesetzt wurde, bevor sie erneut vorbereitet werden kann."
                 )
 
             if device.state == "in_storage":
@@ -5985,10 +5985,10 @@ class Storage:
         with self.session() as session:
             device = session.get(DeviceRecord, device_id)
             if device is None:
-                raise ValueError(f"Gerät {device_id!r} ist unbekannt.")
+                raise ValueError(f"Basisstation {device_id!r} ist unbekannt.")
             if device.state != "reported":
                 raise ValueError(
-                    f"Gerät {device_id!r} hat sich nicht gemeldet oder ist bereits "
+                    f"Basisstation {device_id!r} hat sich nicht gemeldet oder ist bereits "
                     "zugewiesen."
                 )
 
@@ -6004,7 +6004,7 @@ class Storage:
             )
             if registration is None or registration.verification_code is None:
                 raise ValueError(
-                    f"Für Gerät {device_id!r} liegt keine offene Registrierung vor."
+                    f"Für die Basisstation {device_id!r} liegt keine offene Registrierung vor."
                 )
             if normalized_now >= registration.expires_at:
                 raise ValueError("Die Registrierung ist abgelaufen.")
@@ -6025,7 +6025,7 @@ class Storage:
                 is not None
             ):
                 raise ValueError(
-                    f"Gerät {device_id!r} ist bereits einer anderen Wohnung zugewiesen."
+                    f"Basisstation {device_id!r} ist bereits einer anderen Wohnung zugewiesen."
                 )
 
             code_matches = hmac.compare_digest(registration.verification_code, verification_code)
@@ -6053,7 +6053,7 @@ class Storage:
                 # commit) too narrow to hit deterministically without an
                 # artificially injected pause between phase 1 and phase 2.
                 raise ValueError(  # pragma: no cover -- see comment above
-                    f"Gerät {device_id!r} wurde inzwischen anderweitig bearbeitet."
+                    f"Basisstation {device_id!r} wurde inzwischen anderweitig bearbeitet."
                 )
             registration = session.get(DeviceRegistrationRecord, registration_id)
             if (
@@ -6118,12 +6118,12 @@ class Storage:
             if previous_assignment is not None:
                 if not replace_previous:
                     raise ValueError(
-                        f"Wohnung {apartment_id!r} hat bereits ein aktives Gerät – "
+                        f"Wohnung {apartment_id!r} hat bereits eine aktive Basisstation – "
                         "Ersetzen muss ausdrücklich bestätigt werden."
                     )
                 if previous_device_target_state not in ("faulty", "in_storage"):
                     raise ValueError(
-                        "Ungültiger Zielzustand für das bisherige Gerät (nur "
+                        "Ungültiger Zielzustand für die bisherige Basisstation (nur "
                         "'faulty' oder 'in_storage')."
                     )
 
@@ -6210,7 +6210,7 @@ class Storage:
             except IntegrityError as error:
                 session.rollback()
                 raise ValueError(
-                    f"Wohnung {apartment_id!r} oder Gerät {device_id!r} hat "
+                    f"Wohnung {apartment_id!r} oder Basisstation {device_id!r} hat "
                     "bereits eine offene Zuweisung."
                 ) from error
             self._write_inventory_audit_log(
@@ -6263,7 +6263,7 @@ class Storage:
             )
             if not device_result.rowcount:
                 raise ValueError(
-                    f"Gerät {device_id!r} wurde inzwischen anderweitig bearbeitet."
+                    f"Basisstation {device_id!r} wurde inzwischen anderweitig bearbeitet."
                 )
             self._write_inventory_audit_log(
                 session,
@@ -7144,7 +7144,7 @@ class Storage:
             )
             if not result.rowcount:
                 raise ValueError(
-                    f"Gerät {device_id!r} wurde inzwischen anderweitig bearbeitet – "
+                    f"Basisstation {device_id!r} wurde inzwischen anderweitig bearbeitet – "
                     "bitte erneut versuchen."
                 )
 

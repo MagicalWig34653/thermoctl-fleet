@@ -390,7 +390,7 @@ def test_confirm_list_shows_no_row_for_a_device_not_yet_reported(
     response = client.get("/ui/inventory/devices/confirm")
 
     assert response.status_code == 200
-    assert "Keine Geräte warten auf Bestätigung." in response.text
+    assert "Keine Basisstationen warten auf Bestätigung." in response.text
 
 
 def test_confirm_submit_success_redirects_and_assigns(

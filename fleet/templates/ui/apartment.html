@@ -392,9 +392,9 @@
        own age recipient -- there is nothing this form could encrypt to
        otherwise. #}
     {% if detail.restore_pending %}
-    <p class="subtitle">Eine Wiederherstellung wartet bereits auf das Gerät ({{ detail.restore_pending_expires_text }}).</p>
+    <p class="subtitle">Eine Wiederherstellung wartet bereits auf die Basisstation ({{ detail.restore_pending_expires_text }}).</p>
     {% elif not detail.restore_device_recipient %}
-    <p class="subtitle">Kein Gerät mit gemeldetem Schlüssel für diese Wohnung – keine Wiederherstellung möglich.</p>
+    <p class="subtitle">Keine Basisstation mit gemeldetem Schlüssel für diese Wohnung – keine Wiederherstellung möglich.</p>
     {% elif not detail.restore_operational_backups %}
     <p class="subtitle">Keine Betriebsdaten-Sicherung für diese Wohnung vorhanden.</p>
     {% else %}
@@ -438,7 +438,7 @@
 {% if "tenant_change" in perms or "inventory.manage" in perms %}
 <section class="panel panel-wide" aria-labelledby="tenant-change-heading">
     <h2 id="tenant-change-heading">Wohnung übergeben</h2>
-    <p class="subtitle">Mieterwechsel und Gerätetausch werden als eigene, geführte Vorgänge behandelt. Der Mieterwechsel setzt Zugangsdaten und Verlauf dieser Wohnung zurück – nicht rückgängig zu machen.</p>
+    <p class="subtitle">Mieterwechsel und Austausch der Basisstation werden als eigene, geführte Vorgänge behandelt. Der Mieterwechsel setzt Zugangsdaten und Verlauf dieser Wohnung zurück – nicht rückgängig zu machen.</p>
     <div class="action-grid">
         {% if "tenant_change" in perms %}<a class="button danger" href="/ui/apartments/{{ apartment_id | urlpath }}/tenant-change/confirm">{{ icons.icon("key") }}Mieterwechsel durchführen</a>{% endif %}
         {% if "inventory.manage" in perms %}<a class="button" href="/ui/inventory/apartments/{{ apartment_id | urlpath }}/replace-device">{{ icons.icon("server") }}Basisstation austauschen</a>{% endif %}

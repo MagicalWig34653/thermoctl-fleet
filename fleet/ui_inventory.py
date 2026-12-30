@@ -749,13 +749,13 @@ def build_success_line(storage: Storage, params: Mapping[str, str]) -> SuccessLi
         )
     if device_id := params.get("registered"):
         device = storage.get_device(device_id)
-        return SuccessLine(f"Gerät {device.id} registriert.") if device else None
+        return SuccessLine(f"Basisstation {device.id} registriert.") if device else None
     if device_id := params.get("state_changed"):
         device = storage.get_device(device_id)
         if device is None:
             return None
         return SuccessLine(
-            f"Gerät {device.id} steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“."
+            f"Basisstation {device.id} steht jetzt auf „{DEVICE_LIFECYCLE_LABELS[device.state]}“."
         )
     if deleted := params.get("deleted"):
         title = {

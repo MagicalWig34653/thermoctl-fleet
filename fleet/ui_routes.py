@@ -1650,7 +1650,7 @@ def device_prepare_form(
 
     device = storage.get_device(device_id)
     if device is None:
-        raise HTTPException(status_code=404, detail="Unbekanntes Gerät.")
+        raise HTTPException(status_code=404, detail="Unbekannte Basisstation.")
 
     response = templates.TemplateResponse(
         request,
@@ -1684,7 +1684,7 @@ def device_prepare_submit(
 
     device = storage.get_device(device_id)
     if device is None:
-        raise HTTPException(status_code=404, detail="Unbekanntes Gerät.")
+        raise HTTPException(status_code=404, detail="Unbekannte Basisstation.")
 
     try:
         raw_code = storage.prepare_device(
@@ -2015,7 +2015,7 @@ def device_state_submit(
     """
 
     if storage.get_device(device_id) is None:
-        raise HTTPException(status_code=404, detail="Unbekanntes Gerät.")
+        raise HTTPException(status_code=404, detail="Unbekannte Basisstation.")
 
     if not reason.strip():
         return _inventory_response(

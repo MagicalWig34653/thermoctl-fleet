@@ -159,7 +159,7 @@ STATUS_LABELS: dict[str, str] = {
     "awaiting_report": "Wartet auf Meldung",
     "ok": "In Ordnung",
     "retired": "Außer Betrieb",
-    "no_device": "Kein Gerät",
+    "no_device": "Keine Basisstation",
 }
 
 # Out of operation: not watched, no task, no count (card BB17D150).
@@ -179,7 +179,7 @@ NEXT_STEP_TEXT: dict[str, str | None] = {
     "notice_open": None,
     "outdated": "Update der Protokollversion einplanen.",
     "retired": "Diese Wohnung ist außer Betrieb. Sie wird nicht überwacht.",
-    "no_device": "Dieser Wohnung ist kein Gerät zugeordnet. Sie wird nicht überwacht.",
+    "no_device": "Dieser Wohnung ist keine Basisstation zugeordnet. Sie wird nicht überwacht.",
     "never_reported": "Einrichtung der Basisstation prüfen.",
     "awaiting_report": (
         "Sie müssen jetzt nichts tun. Kommt 15 Minuten nach dem Mieterwechsel keine "
