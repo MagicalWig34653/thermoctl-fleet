@@ -1,5 +1,11 @@
 # Status
 
+## 2026-12-31: Pflege-Runde, nur gelesen (Auftrag f-b2dfdb56)
+
+Durchsicht des Stands `2ebf7c68`: Fleet-Server, Agent und Kern des Watchdogs. Regelwerk und Artefakte ohne Abweichung.
+Am Code ist nichts geändert, die volle Testsuite lief nicht. Nicht durchgesehen: `rust/`, `image/`, Swarm-Skripte,
+LED-Dienst und Restore-Mover. Der Bericht geht an die Karte, nicht ins Repo. Kein Deploy.
+
 ## 2026-12-30: Liegenschaft im Wartungszugang, klarer Rollout-Hinweis, „Basisstation“ (Karte 0934D374)
 
 Wartungszugang: Auswahl, Freigabeliste, Erfolgsmeldung und Protokoll nennen „Liegenschaft · Wohnung“, die Kennung nur
