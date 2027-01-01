@@ -1286,3 +1286,10 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Grund: Der Server bildet vor der ersten Antwort einen Argon2id-Hash (64 MiB). Unoptimiert dauerte das 2,95 s
   (arm64, gemessen), optimiert 0,18 s. `maintenance_device` hat für Start und Antwort 3,5 s und fiel in der CI.
   Das ausgelieferte Programm (Release) ändert sich nicht.
+
+## 2027-01-01: Ergebnis einer Wiederherstellung auf der Wohnungsseite (Karte A10771FA) – Entwurf, noch nicht entschieden
+- Bisher (P5.5b, 28.9.2026): Die Rückmeldung wird nur protokolliert, weil der Auftrag mit dem verschlüsselten Schlüssel
+  beim Abholen sofort gelöscht wird und die Meldung kein zweites Protokoll sein sollte.
+- Lino (Frage F7B9390E, 1.1.2027): „Ja, Entwurf machen“. Vorschlag: nur der letzte Stand je Wohnung (ohne Schlüssel,
+  ohne Mieterdaten). „Erfolgreich“ erst nach der Meldung, dass die Daten eingespielt sind, nicht schon beim Abholen.
+- Gebaut wird erst nach Linos Ja zum Entwurf.
