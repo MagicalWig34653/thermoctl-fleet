@@ -1,5 +1,5 @@
 # Pakete, die beide Abbilder installieren (Abschnitt 19.1, 19.3).
-# Eine Zeile je Paketname, Kommentare mit "#". tools/pruefe_abbild_konfiguration.py
+# Eine Zeile je Paketname, Kommentare mit "#". tools/check_image_config.py
 # prüft diese Datei (nicht leer, keine Duplikate, keine Leerzeichen in einem
 # Paketnamen) -- keine echte Installation, siehe deren Docstring.
 #

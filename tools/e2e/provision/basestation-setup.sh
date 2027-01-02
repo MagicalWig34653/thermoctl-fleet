@@ -2,7 +2,7 @@
 # Provisions a "base station" following the build steps DOCUMENTED in
 # image/README.md, image/common/README.md, image/pi/README.md and
 # image/x86/README.md as literally as possible. Run as root INSIDE the
-# Lima VM (tools/e2e/00_provision_vm.sh copies this file in and runs it).
+# Lima VM (tools/e2e/01_provision.sh runs it from the mounted repo).
 #
 # This script is NOT the missing image/ build tool (section 19.4/19.5)
 # itself -- it is a one-off, non-idempotent-by-design stand-in that
@@ -17,11 +17,10 @@ REPO=/repo
 AGENT_UID=10002
 AGENT_GID=10002
 
-# Packages, the container runtime, and the docker-compose-v2 workaround are
-# handled by tools/e2e/provision/install-packages.sh and
-# install-compose-plugin.sh, run by tools/e2e/01_provision.sh before this
-# script -- see tools/e2e/README.md's "Discrepancies found" section for
-# what was and was not installable from a real Debian 13 "trixie" apt
+# Packages and the container runtime (with its compose plugin) are handled by
+# tools/e2e/provision/install-packages.sh, run by tools/e2e/01_provision.sh
+# before this script -- see tools/e2e/README.md's "Discrepancies found" section
+# for what was and was not installable from a real Debian 13 "trixie" apt
 # repository.
 
 echo "== agent uid/gid 10002 (matching docker/Dockerfile.agent exactly) =="
@@ -58,7 +57,7 @@ echo "== build-time state file (section 17 'Fallback without a proven revision':
 # initial state file's exact key=value shape from watchdog/state.go
 # (ParseState) itself, not from any image/ doc. Filled in with the real
 # digest of the locally built/pulled v1 agent image by the caller
-# (00_provision_vm.sh), via SHIPPED_DIGEST/SHIPPED_SINCE env vars.
+# (01_provision.sh), via SHIPPED_DIGEST/SHIPPED_SINCE env vars.
 : "${SHIPPED_DIGEST:?SHIPPED_DIGEST env var (agent v1 digest, sha256:...) is required}"
 SHIPPED_SINCE="${SHIPPED_SINCE:-$(date +%s)}"
 cat > /var/lib/thermoctl-watchdog/state.env <<EOF

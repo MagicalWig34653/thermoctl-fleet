@@ -1,5 +1,10 @@
 # Status
 
+## 2027-01-02: Zwei tote Dateiverweise berichtigt (Karte 0ECA271D)
+
+`image/common/packages.txt` nennt jetzt `tools/check_image_config.py`, `tools/e2e/provision/basestation-setup.sh`
+nennt `01_provision.sh` und nicht mehr das entfernte Compose-Hilfsskript. Nur Kommentare, kein Verhalten.
+
 ## 2027-01-02: Beim Knopf steht, ob die Wiederherstellung geklappt hat (Karte 7B6FBD53)
 
 Kasten „Wiederherstellen“: wartet, läuft, erfolgreich, fehlgeschlagen mit Grund, nicht abgeholt, keine Rückmeldung;
