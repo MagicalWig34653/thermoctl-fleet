@@ -1306,6 +1306,18 @@ als Aufgabe zählt, was nicht in der Liste steht.
   ohne Mieterdaten). „Erfolgreich“ erst nach der Meldung, dass die Daten eingespielt sind, nicht schon beim Abholen.
 - Gebaut wird erst nach Linos Ja zum Entwurf.
 
+## 2027-01-02: GitHub lässt `check (3.13)` aus, wenn ein eigener Rechner den Commit schon geprüft hat (Karte DCDF05FC)
+- Entscheidung: Ein Rechner des Eigentümers holt genau den gepushten Commit, führt `tools/check.sh` aus (dieselbe Datei
+  wie der Job) und setzt einen Commit-Status mit Zahl und Prüfsumme der bestandenen Tests. Der Job `outside` liest ihn
+  (`tools/outside_proof.py`). Gültig ist nur der neueste Status, grün, höchstens 24 Stunden alt, gesetzt vom Konto des
+  Eigentümers (nicht von einem Bot), x86_64 und Python 3.13, und nur wenn der Zweig `main` schon enthält. Sonst prüft
+  GitHub wie bisher.
+- Entscheidung: `check (3.14)` läuft immer auf GitHub und vergleicht am Ende die Liste der bestandenen Tests. Weicht sie ab,
+  holt `check-again` die Prüfung auf GitHub nach.
+- Grund: Runner sind knapp, der Job dauert rund 13 Minuten. Einen Commit-Status kann nur setzen, wer Schreibrecht hat; ein
+  Pull Request aus einem Fork kann das nicht. Kein eigener GitHub-Runner, weil öffentliche Repos fremde Pull Requests
+  annehmen. Docker, Datenbanken, Browser, Veröffentlichung und alles mit Geheimnissen bleibt auf GitHub.
+
 ## 2027-01-02: Main prüft einen schon grün getesteten Stand nicht noch einmal (Karte DCDF05FC)
 - Entscheidung: `ci.yml`, `rust.yml` und `go.yml` suchen bei einem Push auf `main` zuerst den grünen PR-Lauf mit genau
   denselben Dateien (`tools/green_tree.py`). Gibt es ihn, starten die Testjobs nicht. Ist etwas unklar (PR-Zweig enthielt

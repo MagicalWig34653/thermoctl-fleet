@@ -32,7 +32,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: find
-        run: python3 tools/green_tree.py --unless-changed pyproject.toml frontend/package-lock.json
+        run: python3 tools/green_tree.py --unused outside check-again --unless-changed pyproject.toml frontend/package-lock.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # A machine of the owner may already have run `check (3.13)` for exactly this commit
+  # (tools/outside_proof.py). Without a valid commit status everything runs here.
+  outside:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.accept.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The merge commit and the head of the branch.
+          fetch-depth: 2
+      - id: accept
+        run: python3 tools/outside_proof.py accept
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
@@ -47,31 +65,38 @@ jobs:
   # Their data lies in memory (--tmpfs): creating a database waits for the disk
   # several hundred times, and no test restarts the server.
   check:
-    needs: reuse
+    needs: [reuse, outside]
     if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.13", "3.14"]
-    env:
-      # The faster way to measure coverage, which Python 3.14 uses anyway.
-      COVERAGE_CORE: sysmon
-    steps:
+        python-version: ${{ fromJSON(needs.outside.outputs.tests != '' && '["3.14"]' || '["3.13", "3.14"]') }}
+    outputs:
+      same: ${{ steps.compare.outputs.same }}
+    steps: &check
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: pip install -e ".[dev,fleet,agent,flash]"
-      - run: ruff check .
-      # watchdog/ has been a Go module since section 18.3, not part of this
-      # Python check -- its own CI track in go.yml (section 18.3, "the
-      # existing Python track stays as it is").
-      - run: mypy protocol fleet agent tools
-      # Includes tests/test_watchdog_contract.py (the Python side of the
-      # contract, section 18.3) and tests/test_image_config.py (section 19).
-      - run: pytest -v -n auto
+      - run: tools/check.sh "$RUNNER_TEMP/report.xml"
+      # Both machines have to pass the same tests, or `check-again` runs the part here.
+      - id: compare
+        if: needs.outside.outputs.tests != ''
+        run: python tools/outside_proof.py compare "$TESTS" "$RUNNER_TEMP/report.xml"
+        env:
+          TESTS: ${{ needs.outside.outputs.tests }}
+
+  check-again:
+    needs: [outside, check]
+    if: ${{ !cancelled() && needs.check.outputs.same == 'false' && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.13"]
+    steps: *check
 
   # Card 0DC50CB8: the agent reads a real thermoctl (`GET /api/v1/health`) and
   # `run` delivers heartbeats. thermoctl gets its own environment.

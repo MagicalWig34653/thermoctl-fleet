@@ -122,6 +122,8 @@ MAIN_ONLY = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 REUSING = ["ci.yml", "go.yml", "rust.yml"]
 # Runs on main every time: the result also depends on the newest release tag.
 NOT_REUSED = {"n-minus-1"}
+# What a machine of the owner may run instead of GitHub (tools/outside_proof.py).
+OUTSIDE = {"outside", "check", "check-again"}
 
 
 @pytest.mark.parametrize("name", PR_WORKFLOWS)
@@ -155,6 +157,8 @@ def test_only_a_named_green_run_keeps_the_jobs_of_a_main_run_from_starting(name:
     for job_name, job in jobs.items():
         if job_name == "reuse":
             continue
+        if name == "ci.yml" and job_name in OUTSIDE:
+            continue
         if job_name in NOT_REUSED:
             assert "needs" not in job and job["if"] == DRAFT_GUARD, (name, job_name)
             continue
@@ -165,6 +169,36 @@ def test_only_a_named_green_run_keeps_the_jobs_of_a_main_run_from_starting(name:
         else:
             assert job["needs"] == ["reuse", "check"], (name, job_name)
             assert job["if"] == f"{start}check.result == 'success'{end}", (name, job_name)
+
+
+def test_github_leaves_out_one_python_version_only_with_a_valid_commit_status() -> None:
+    jobs = _load("ci.yml")["jobs"]
+    assert isinstance(jobs, dict)
+    outside, check, again = jobs["outside"], jobs["check"], jobs["check-again"]
+    assert outside["if"] == f"github.event_name == 'pull_request' && {DRAFT_GUARD}"
+    # The merge commit and the head of the branch, which have to be the same files.
+    assert outside["steps"][0]["with"] == {"fetch-depth": 2}
+    assert outside["steps"][1]["run"] == "python3 tools/outside_proof.py accept"
+    assert outside["outputs"] == {"tests": "${{ steps.accept.outputs.tests }}"}
+    # A skipped (main) or failed `outside` names no tests, so both versions run here.
+    assert check["needs"] == ["reuse", "outside"]
+    assert check["if"] == (
+        "${{ !cancelled() && needs.reuse.outputs.run == '' && " + DRAFT_GUARD + " }}"
+    )
+    assert check["strategy"]["matrix"]["python-version"] == (
+        "${{ fromJSON(needs.outside.outputs.tests != '' && '[\"3.14\"]' || "
+        '\'["3.13", "3.14"]\') }}'
+    )
+    compare = check["steps"][-1]
+    assert compare["if"] == "needs.outside.outputs.tests != ''"
+    assert compare["run"].startswith("python tools/outside_proof.py compare ")
+    # Other tests over there: the part runs here after all, with the very same steps.
+    assert check["outputs"] == {"same": "${{ steps.compare.outputs.same }}"}
+    assert "needs.check.outputs.same == 'false'" in again["if"]
+    assert again["strategy"]["matrix"]["python-version"] == ["3.13"]
+    assert again["steps"] == check["steps"]
+    # Whoever looks for a green run of the same files must not stumble over the job that never ran.
+    assert "--unused outside check-again " in jobs["reuse"]["steps"][-1]["run"]
 
 
 @pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)
