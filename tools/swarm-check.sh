@@ -42,5 +42,16 @@ def upgrade():
 def downgrade():
     op.drop_table("swarm_smoke_migration")
 """)' | docker build --platform "linux/$arch" -t "$migrated" -
-tools/swarm-e2e.sh update "$base" "$next" "$broken" "$migrated"
-FLEET_E2E_DB=mariadb tools/swarm-e2e.sh update "$base" "$next" "$broken" "$migrated"
+# SQLite and MariaDB at the same time: both mostly wait for Swarm, and each run has its own stack and port.
+update_path() { # DATABASE PORT, every line of the output names the database
+  FLEET_E2E_DB=$1 FLEET_E2E_PORT=$2 tools/swarm-e2e.sh update "$base" "$next" "$broken" "$migrated" 2>&1 |
+    sed -u "s/^/[$1] /"
+}
+update_path sqlite 28000 &
+sqlite=$!
+update_path mariadb 28001 &
+mariadb=$!
+failed=0
+wait "$sqlite" || failed=1
+wait "$mariadb" || failed=1
+exit "$failed"

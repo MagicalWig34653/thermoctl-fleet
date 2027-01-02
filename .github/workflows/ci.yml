@@ -19,6 +19,21 @@ permissions:
   contents: read
 
 jobs:
+  # A merge whose branch contained main puts the files on main that the pull request has just
+  # tested. The jobs below then do not run a second time (tools/green_tree.py).
+  reuse:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: python3 tools/green_tree.py --unless-changed pyproject.toml frontend/package-lock.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   # `check` runs the suite on SQLite (the default database): every test
   # builds its database from a `sqlite:///<tmp_path>/...` URL via the Alembic
   # migrations. `check-mariadb` and `check-postgresql` run the same suite
@@ -27,13 +42,19 @@ jobs:
   # test SQLite itself are marked `sqlite_only` and skipped there; coverage
   # is measured by `check` only (--no-cov). Server jobs run with pytest-xdist:
   # each test creates and drops its own server database.
+  # Their data lies in memory (--tmpfs): creating a database waits for the disk
+  # several hundred times, and no test restarts the server.
   check:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.13", "3.14"]
+    env:
+      # The faster way to measure coverage, which Python 3.14 uses anyway.
+      COVERAGE_CORE: sysmon
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,7 +74,8 @@ jobs:
   # Card 0DC50CB8: the agent reads a real thermoctl (`GET /api/v1/health`) and
   # `run` delivers heartbeats. thermoctl gets its own environment.
   thermoctl-e2e:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     env:
       THERMOCTL_E2E_SOURCE: ${{ github.workspace }}/.thermoctl
@@ -81,7 +103,8 @@ jobs:
   # it writes the gateway's real paths. thermoctl pinned by digest (main 89bf411,
   # the first release with `health.read`).
   gateway-e2e:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     # Pinned: `playwright install --with-deps` has no dependency list for ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -104,7 +127,8 @@ jobs:
   # account, units and sudo rule as root on the throwaway runner and proves that
   # database, keys, Wi-Fi profile and journal are not readable and every command ends.
   shell-e2e:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +148,8 @@ jobs:
   # LTE closed. Every probe is first sent without the ruleset as a control.
   # Also the technician net: DHCP and SSH only over the USB-C gadget.
   firewall-e2e:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,7 +164,8 @@ jobs:
       - run: THERMOCTL_COMPOSE_UPDATE_E2E=1 pytest --no-cov -v -rs tests/test_compose_update_e2e.py
 
   check-mariadb:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     services:
       mariadb:
@@ -148,6 +174,7 @@ jobs:
           MARIADB_ROOT_PASSWORD: fleettest
         ports: ["3306:3306"]
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
@@ -162,7 +189,8 @@ jobs:
       - run: pytest --no-cov -n auto
 
   check-postgresql:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -171,6 +199,7 @@ jobs:
           POSTGRES_PASSWORD: fleettest
         ports: ["5432:5432"]
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd pg_isready --health-interval 5s
           --health-timeout 5s --health-retries 20
     env:
@@ -193,7 +222,8 @@ jobs:
   # (tools/n_minus_1_check.py). A skip counts as a failure: without the release
   # tag the run would be green and prove nothing.
   n-minus-1:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -229,7 +259,8 @@ jobs:
           ! grep -E "[0-9]+ skipped" n1-mariadb.log
 
   browser:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -250,7 +281,8 @@ jobs:
       - run: pytest -q --no-cov -n auto tests/test_ui_theme_browser.py tests/test_ui_account_browser.py tests/test_ui_passkey_browser.py tests/test_alarm_delivery_browser.py tests/test_alarm_mail_link_browser.py tests/test_fault_battery_browser.py tests/test_system_alarms_browser.py tests/test_open_alarms_browser.py tests/test_ui_calm_pages_browser.py tests/test_ui_checklist_fixes_browser.py tests/test_e2e_system_links.py tests/test_ui_inventory_browser.py tests/test_ui_apartment_create_browser.py tests/test_inventory_mcp_browser.py tests/test_ui_phone_lists_browser.py tests/test_ui_role_delete_browser.py tests/test_ui_action_success_browser.py tests/test_ui_confirm_code_browser.py tests/test_ui_long_names_browser.py tests/test_body_limit_browser.py tests/test_ui_property_names_browser.py
 
   docker-build:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

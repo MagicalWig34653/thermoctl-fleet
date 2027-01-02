@@ -97,6 +97,9 @@ def test_every_main_push_tags_sha_and_latest() -> None:
 # never run on a PR anyway.
 DRAFT_GUARD = "github.event.pull_request.draft != true"
 RELEASE_ONLY = "startsWith(github.ref, 'refs/tags/v')"
+# The job that looks for the green PR run of the same files (tools/green_tree.py).
+MAIN_ONLY = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+REUSING = ["ci.yml", "go.yml", "rust.yml"]
 
 
 @pytest.mark.parametrize("name", PR_WORKFLOWS)
@@ -109,7 +112,34 @@ def test_a_draft_pr_starts_no_job_and_ready_for_review_starts_them(name: str) ->
     assert isinstance(jobs, dict)
     for job_name, job in jobs.items():
         condition = str(job.get("if", ""))
+        if job_name == "reuse":
+            assert condition == MAIN_ONLY, name
+            continue
         assert DRAFT_GUARD in condition or RELEASE_ONLY in condition, (name, job_name)
+
+
+@pytest.mark.parametrize("name", PR_WORKFLOWS)
+def test_only_a_named_green_run_keeps_the_jobs_of_a_main_run_from_starting(name: str) -> None:
+    jobs = _load(name)["jobs"]
+    assert isinstance(jobs, dict)
+    # Images are published from main: those workflows always run in full.
+    assert ("reuse" in jobs) == (name in REUSING)
+    if name not in REUSING:
+        return
+    find = jobs["reuse"]["steps"][-1]
+    assert find["run"].startswith("python3 tools/green_tree.py")
+    assert jobs["reuse"]["outputs"] == {"run": "${{ steps.find.outputs.run }}"}
+    assert find["id"] == "find"
+    for job_name, job in jobs.items():
+        if job_name == "reuse":
+            continue
+        # `!cancelled()`: a skipped (PR) or failed `reuse` must not skip the tests with it.
+        start, end = "${{ !cancelled() && needs.", f" && {DRAFT_GUARD} }}}}"
+        if job["needs"] == "reuse":
+            assert job["if"] == f"{start}reuse.outputs.run == ''{end}", (name, job_name)
+        else:
+            assert job["needs"] == ["reuse", "check"], (name, job_name)
+            assert job["if"] == f"{start}check.result == 'success'{end}", (name, job_name)
 
 
 @pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)

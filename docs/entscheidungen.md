@@ -1305,3 +1305,14 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Lino (Frage F7B9390E, 1.1.2027): „Ja, Entwurf machen“. Vorschlag: nur der letzte Stand je Wohnung (ohne Schlüssel,
   ohne Mieterdaten). „Erfolgreich“ erst nach der Meldung, dass die Daten eingespielt sind, nicht schon beim Abholen.
 - Gebaut wird erst nach Linos Ja zum Entwurf.
+
+## 2027-01-02: Main prüft einen schon grün getesteten Stand nicht noch einmal (Karte DCDF05FC)
+- Entscheidung: `ci.yml`, `rust.yml` und `go.yml` suchen bei einem Push auf `main` zuerst den grünen PR-Lauf mit genau
+  denselben Dateien (`tools/green_tree.py`). Gibt es ihn, starten die Testjobs nicht. Ist etwas unklar (PR-Zweig enthielt
+  `main` nicht, ein Job fehlte oder war rot, Lauf älter als 24 Stunden, GitHub antwortet nicht), läuft alles wie bisher.
+  `docker.yml` und `image.yml` bleiben unverändert, weil daraus Images entstehen.
+- Entscheidung: Die Datenbanken der CI liegen im Arbeitsspeicher, die Vergleichstests der beiden Server laufen in drei
+  Prozessen, `tools/swarm-check.sh` prüft SQLite und MariaDB gleichzeitig, `cargo-audit` kommt als fertiges Programm mit
+  fester Prüfsumme.
+- Grund: Runner sind knapp. Ein Lauf auf `main` kostete rund zwei Stunden Rechenzeit und wiederholte in 11 von 12 Fällen
+  nur den PR-Lauf. Kein Test entfällt.

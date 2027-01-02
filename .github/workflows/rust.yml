@@ -38,8 +38,24 @@ permissions:
   contents: read
 
 jobs:
+  # A merge whose branch contained main puts the files on main that the pull request has just
+  # tested. The jobs below then do not run a second time (tools/green_tree.py).
+  reuse:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: python3 tools/green_tree.py --unless-changed pyproject.toml
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   check:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +77,8 @@ jobs:
   # Ignored: `age`, `rusqlite` and `sqlx` have no release with the newer versions; remove
   # both before the Rust programs are shipped.
   dependencies:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -69,13 +86,19 @@ jobs:
       - run: rustup toolchain install
         working-directory: rust
       - run: python3 rust/licences.py --check
-      - run: cargo install cargo-audit --version 0.23.0 --locked
+      # The release binary of the project; compiling it takes three minutes.
+      - run: |
+          name=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0
+          curl -fsSL --retry 3 -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/$name.tgz"
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz" | sha256sum -c
+          tar -xzf audit.tgz -C "$HOME/.cargo/bin" --strip-components=1 "$name/cargo-audit"
       - run: cargo audit --file rust/Cargo.lock --ignore RUSTSEC-2026-0620 --ignore RUSTSEC-2026-0459
 
   # The fleet server against the Python server on the same database: HTTP
   # requests, background jobs, and the Python agent moving between the two.
   server-parity:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -92,13 +115,14 @@ jobs:
         working-directory: rust
       - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
-      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v -n 3 --dist loadfile rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
   # The existing Python HTTP tests, answered by the Rust server.
   server-forwarded:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -117,7 +141,8 @@ jobs:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
   server-mariadb:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -127,6 +152,7 @@ jobs:
           MARIADB_ROOT_PASSWORD: fleettest
         ports: ["3306:3306"]
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
@@ -144,12 +170,13 @@ jobs:
         working-directory: rust
       - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
-      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v -n 3 --dist loadfile rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
   server-postgresql:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -159,6 +186,7 @@ jobs:
           POSTGRES_PASSWORD: fleettest
         ports: ["5432:5432"]
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd pg_isready --health-interval 5s
           --health-timeout 5s --health-retries 20
     env:
@@ -176,13 +204,14 @@ jobs:
         working-directory: rust
       - run: cargo build --locked -p fleet-server --bins --examples
         working-directory: rust
-      - run: python -m pytest --no-cov -v rust/crates/server/tests/parity
+      - run: python -m pytest --no-cov -v -n 3 --dist loadfile rust/crates/server/tests/parity
         env:
           FLEET_RUST_SERVER_BIN: ${{ github.workspace }}/rust/target/debug/fleet-server
 
   # The Go programs on the base station against their Rust ports.
   go-parity:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -198,7 +227,8 @@ jobs:
   # The Python fleet server against the Rust agent, then the Python agent on the
   # data directory it left behind, and back.
   agent-parity:
-    if: github.event.pull_request.draft != true
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
