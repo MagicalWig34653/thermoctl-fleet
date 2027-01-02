@@ -1,5 +1,13 @@
 # Status
 
+## 2027-01-02: Pflege-Runde, nur gelesen (Auftrag f-6f272ed8)
+
+Durchsicht des Stands `2938f4a0`, Schwerpunkt auf dem, was die Runde vom 31.12. ausließ: Restore-Mover, LED-Dienst,
+Skripte des Abbilds (`image/common`), Swarm-Skripte ohne `setup.sh` und `settings.sh`; dazu Wiederherstellung, Sicherung
+und Container-Tausch im Agenten, Wartungszugang im Agenten, Kontoseite und externe API. Am Code ist nichts geändert, die
+volle Testsuite lief nicht. Nicht durchgesehen: `rust/`, Abbild-Bau für Pi und x86. Der Bericht geht an die Karte, nicht
+ins Repo. Kein Deploy.
+
 ## 2026-12-31: Pflege-Runde, nur gelesen (Auftrag f-b2dfdb56)
 
 Durchsicht des Stands `2ebf7c68`: Fleet-Server, Agent und Kern des Watchdogs. Regelwerk und Artefakte ohne Abweichung.
