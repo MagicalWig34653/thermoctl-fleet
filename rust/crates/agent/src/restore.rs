@@ -245,6 +245,19 @@ pub fn apply_pending_restore(
         );
         return Ok(result(false, UNSAFE_STAGING));
     }
+    // Before any outcome of this restore, refusals included: a status left by an
+    // earlier run must not be reported as its result.
+    let mark_earlier_run = || -> Result<(), String> {
+        if let Some((run_id, _)) = read_mover_status(targets)? {
+            let marker = targets.data_dir.join(REPORTED_MARKER);
+            write_bytes_safe(&marker, run_id.as_bytes(), 0o600).map_err(text)?;
+        }
+        Ok(())
+    };
+    if let Err(error) = mark_earlier_run() {
+        warning!("Restore files could not be written -- nothing staged: {error}");
+        return Ok(result(false, WRITE_FAILED));
+    }
     if !store_is_empty(targets) {
         return Ok(result(false, STORE_NOT_EMPTY));
     }
@@ -268,12 +281,6 @@ pub fn apply_pending_restore(
     };
 
     let stage = || {
-        // Before the manifest triggers the mover: a status left by an earlier
-        // run must not be reported as the outcome of this restore.
-        if let Some((run_id, _)) = read_mover_status(targets)? {
-            let marker = targets.data_dir.join(REPORTED_MARKER);
-            write_bytes_safe(&marker, run_id.as_bytes(), 0o600).map_err(text)?;
-        }
         for (path, content) in &files {
             write_bytes_safe(&targets.staging_dir.join(path), content, 0o600).map_err(text)?;
         }

@@ -1334,3 +1334,27 @@ def test_a_full_disk_is_reported_instead_of_staying_silent(
 
     assert result == RestoreResult(success=False, detail=DETAIL_WRITE_FAILED)
     assert not (targets.staging_dir / "manifest.json").exists()
+
+
+def test_a_refused_restore_does_not_send_an_earlier_mover_result(tmp_path: Path) -> None:
+    targets = _targets(tmp_path)
+    pending = _build_pending_restore(targets.data_dir)
+    _write_mover_status(
+        targets, backup_id=pending.operational_backup_id, result="success", detail="applied"
+    )
+    # Refused before anything is staged: the store already holds data.
+    targets.thermoctl_db_path.parent.mkdir(parents=True, exist_ok=True)
+    targets.thermoctl_db_path.write_bytes(b"live data")
+
+    reports: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reports.append(request.url.path)
+        return httpx.Response(204)
+
+    client = httpx.Client(
+        base_url="https://fleet.invalid", transport=httpx.MockTransport(handler)
+    )
+    assert not apply_pending_restore(pending, targets).success
+    _check_and_report_mover_status(client, targets)
+    assert reports == []

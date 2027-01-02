@@ -601,6 +601,19 @@ def apply_pending_restore(pending: PendingRestore, targets: RestoreTargets) -> R
         )
         return RestoreResult(success=False, detail=DETAIL_UNSAFE_STAGING)
 
+    # Before any outcome of this restore, refusals included: a status left by an
+    # earlier run must not be reported as its result.
+    try:
+        earlier_run = _read_mover_status(targets)
+        if earlier_run is not None:
+            write_bytes_safe(
+                targets.data_dir / MOVER_STATUS_REPORTED_MARKER_FILENAME,
+                earlier_run.run_id.encode("utf-8"),
+            )
+    except OSError:
+        logger.warning("Restore files could not be written -- nothing staged.")
+        return RestoreResult(success=False, detail=DETAIL_WRITE_FAILED)
+
     if not _operational_store_is_empty(targets):
         return RestoreResult(success=False, detail=DETAIL_STORE_NOT_EMPTY)
     if _staged_restore_already_pending(targets):
@@ -659,14 +672,6 @@ def apply_pending_restore(pending: PendingRestore, targets: RestoreTargets) -> R
     # `_assert_staging_layout_is_safe` above -- nothing left to `mkdir`
     # here, only to write into.
     try:
-        # Before the manifest triggers the mover: a status left by an earlier
-        # run must not be reported as the outcome of this restore.
-        earlier_run = _read_mover_status(targets)
-        if earlier_run is not None:
-            write_bytes_safe(
-                targets.data_dir / MOVER_STATUS_REPORTED_MARKER_FILENAME,
-                earlier_run.run_id.encode("utf-8"),
-            )
         for staged in staged_files:
             destination = targets.staging_dir / staged.relative_path
             write_bytes_safe(destination, staged.content, mode=0o600)

@@ -29,7 +29,7 @@ async fn refuses_an_unknown_revision() {
     .await;
     assert_eq!(
         refusal(&db).await,
-        "unknown schema revision \"9999\", this server expects \"0027\""
+        "unknown schema revision \"9999\", this server expects \"0028\""
     );
     run(&store, "DELETE FROM alembic_version", &[]).await;
     assert!(refusal(&db).await.contains("unknown schema revision \"\""));
