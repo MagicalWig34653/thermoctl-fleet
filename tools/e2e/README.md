@@ -135,7 +135,7 @@ scope for this package.
    provisions this VM from those same shipped repo files, and the former
    `install-compose-plugin.sh` workaround has been removed.
 2. **The "watchdog" package's own `watchdog.service` (the *hardware*
-   watchdog, section 19.3 -- not `waechter/thermoctl-watchdog.service`)
+   watchdog, section 19.3 -- not `watchdog/thermoctl-watchdog.service`)
    cannot be enabled in this VM at all** (`/dev/watchdog` does not exist
    under QEMU/vz) -- expected for a VM, but `image/common/README.md`'s
    "hardware watchdog enabled" line does not flag this as

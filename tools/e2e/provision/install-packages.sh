@@ -60,7 +60,7 @@ done < /tmp/e2e-packages.txt
 systemctl enable --now docker.service
 docker compose version
 if [ -e /dev/watchdog ]; then
-  systemctl enable --now watchdog.service || echo "DISCREPANCY: watchdog.service (the HARDWARE watchdog package, not waechter/thermoctl-watchdog) present but failed to start." >&2
+  systemctl enable --now watchdog.service || echo "DISCREPANCY: watchdog.service (the HARDWARE watchdog package, not watchdog/thermoctl-watchdog.service) present but failed to start." >&2
 else
   echo "DISCREPANCY: no /dev/watchdog device in this VM -- the 'watchdog' package's own watchdog.service cannot be enabled here; image/ docs do not flag this as host-dependent." >&2
 fi

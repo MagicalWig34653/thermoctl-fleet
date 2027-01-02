@@ -40,7 +40,7 @@ docker-compose-plugin
 chrony
 
 # Hardware-Watchdog, eingeschaltet gemäß Abschnitt 19.3. Nicht zu verwechseln
-# mit dem Wächter (waechter/) -- dieser Watchdog überwacht den Kernel selbst,
+# mit dem Wächter (watchdog/) -- dieser Watchdog überwacht den Kernel selbst,
 # nicht den Agent-Container.
 watchdog
 
