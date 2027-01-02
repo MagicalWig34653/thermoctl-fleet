@@ -222,10 +222,10 @@ jobs:
   # fail the check). If the job fails, a migration is not rollback-safe: split it
   # in two releases (Expand/Contract) or mark it `n_minus_1_ausnahme = "reason"`
   # (tools/n_minus_1_check.py). A skip counts as a failure: without the release
-  # tag the run would be green and prove nothing.
+  # tag the run would be green and prove nothing. Also runs on main for files the PR has
+  # tested: the result depends on the newest release tag too.
   n-minus-1:
-    needs: reuse
-    if: ${{ !cancelled() && needs.reuse.outputs.run == '' && github.event.pull_request.draft != true }}
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:

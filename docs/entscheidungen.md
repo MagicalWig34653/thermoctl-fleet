@@ -1310,6 +1310,7 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Entscheidung: `ci.yml`, `rust.yml` und `go.yml` suchen bei einem Push auf `main` zuerst den grünen PR-Lauf mit genau
   denselben Dateien (`tools/green_tree.py`). Gibt es ihn, starten die Testjobs nicht. Ist etwas unklar (PR-Zweig enthielt
   `main` nicht, ein Job fehlte oder war rot, Lauf älter als 24 Stunden, GitHub antwortet nicht), läuft alles wie bisher.
+  `n-minus-1` läuft auf `main` immer, weil es auch vom neuesten Freigabe-Tag abhängt.
   `docker.yml` und `image.yml` bleiben unverändert, weil daraus Images entstehen.
 - Entscheidung: Die Datenbanken der CI liegen im Arbeitsspeicher, die Vergleichstests der beiden Server laufen in drei
   Prozessen, `tools/swarm-check.sh` prüft SQLite und MariaDB gleichzeitig, `cargo-audit` kommt als fertiges Programm mit

@@ -120,6 +120,8 @@ RELEASE_ONLY = "startsWith(github.ref, 'refs/tags/v')"
 # The job that looks for the green PR run of the same files (tools/green_tree.py).
 MAIN_ONLY = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
 REUSING = ["ci.yml", "go.yml", "rust.yml"]
+# Runs on main every time: the result also depends on the newest release tag.
+NOT_REUSED = {"n-minus-1"}
 
 
 @pytest.mark.parametrize("name", PR_WORKFLOWS)
@@ -152,6 +154,9 @@ def test_only_a_named_green_run_keeps_the_jobs_of_a_main_run_from_starting(name:
     assert find["id"] == "find"
     for job_name, job in jobs.items():
         if job_name == "reuse":
+            continue
+        if job_name in NOT_REUSED:
+            assert "needs" not in job and job["if"] == DRAFT_GUARD, (name, job_name)
             continue
         # `!cancelled()`: a skipped (PR) or failed `reuse` must not skip the tests with it.
         start, end = "${{ !cancelled() && needs.", f" && {DRAFT_GUARD} }}}}"
