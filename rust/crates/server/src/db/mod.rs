@@ -20,7 +20,7 @@ pub use row::Row;
 pub use url::{Backend, DatabaseUrl};
 
 /// The Alembic head this server was written against.
-pub const SCHEMA_REVISION: &str = "0027";
+pub const SCHEMA_REVISION: &str = "0028";
 
 const MYSQL_SESSION: &str = "SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_IN_DATE,\
 NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION,SIMULTANEOUS_ASSIGNMENT', \

@@ -54,10 +54,12 @@ from fleet.hardening import (
 )
 from fleet.maintenance_mcp import pending_maintenance
 from fleet.maintenance_mcp import router as maintenance_router
+from fleet.restore_status import APPLIED_DETAIL, reason_code
 from fleet.rollout import advance_all_rollouts
 from fleet.server_settings import notification_channels, retention_days
 from fleet.storage import (
     RecordCommandResultOutcome,
+    RestoreState,
     Storage,
     StoreDiagnosticBundleOutcome,
     StoreLogExcerptOutcome,
@@ -1298,7 +1300,10 @@ def fetch_pending_restore(
     operational_path = storage.get_backup_storage_path(
         authenticated_apartment, summary.backup_id
     )
-    if operational_path is None:  # pragma: no cover -- would mean the backup row vanished
+    if operational_path is None:  # the backup was removed after the request
+        storage.finish_restore(
+            authenticated_apartment, RestoreState.FAILED, "backup_gone", datetime.now(UTC)
+        )
         return Response(status_code=204)
     operational_bytes = backup_storage.read(operational_path)
 
@@ -1333,19 +1338,23 @@ def fetch_pending_restore(
 def report_restore_result(
     result: RestoreResult,
     authenticated_apartment: str = Depends(require_apartment_token_by_hash),
+    storage: Storage = Depends(get_storage),  # noqa: B008 -- FastAPI's own idiom
 ) -> None:
-    """"Report result to the fleet (success/failure, no content)" (owner
-    decision) -- logged, not stored: there is no per-restore row left to
-    attach this to by the time it arrives (`fetch_and_delete_pending_restore`
-    already deleted it), and the work order is explicit that this is a
-    report, not a second audit trail. `authenticated_apartment` is
-    required (this must still be the assigned device, not an arbitrary
-    caller), and is used in the log line below -- never in an exception
-    message or anything that could echo `result.detail`'s content
-    unfiltered into a log an operator did not expect it in (it does not,
-    but the bound is worth stating: `detail` is always one of `agent
-    .restore`'s own closed set of values, never attacker-influenced free
-    text)."""
+    """The device's report, success or failure, no content. A staging success
+    changes nothing: the restore counts as done only once the mover reports
+    the data applied. Kept is a reason code, never the device's own text."""
+
+    if not result.success:
+        storage.finish_restore(
+            authenticated_apartment,
+            RestoreState.FAILED,
+            reason_code(result.detail),
+            datetime.now(UTC),
+        )
+    elif result.detail == APPLIED_DETAIL:
+        storage.finish_restore(
+            authenticated_apartment, RestoreState.SUCCESS, None, datetime.now(UTC)
+        )
 
     if result.success:
         logger.info("Restore reported successful for apartment %r.", authenticated_apartment)

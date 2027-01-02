@@ -403,6 +403,9 @@ pub async fn restore(State(state): State<AppState>, request: Request) -> ApiResu
         .backup_storage_path(&apartment, &pending.backup_id)
         .await?
     else {
+        store
+            .finish_restore(&apartment, Some("backup_gone"), Micros::now())
+            .await?;
         return nothing();
     };
     let operational = state.backups.read(&path).await?;

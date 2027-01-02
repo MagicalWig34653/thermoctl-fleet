@@ -239,6 +239,12 @@ impl Store {
         if deleted != 1 {
             return Ok(None);
         }
+        tx.execute(
+            "UPDATE restore_statuses SET state = 'running', changed_at = ? \
+             WHERE apartment_id = ? AND state = 'waiting'",
+            &args![now, apartment],
+        )
+        .await?;
         audit(
             &mut tx,
             Audit {
@@ -257,6 +263,29 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(Some(fetched))
+    }
+
+    /// The device's final report; only a fetched restore takes one.
+    /// `failure` is a reason code, never the device's own text.
+    pub async fn finish_restore(
+        &self,
+        apartment: &str,
+        failure: Option<&str>,
+        now: Micros,
+    ) -> Result<()> {
+        let state = if failure.is_some() {
+            "failed"
+        } else {
+            "success"
+        };
+        self.database()
+            .execute(
+                "UPDATE restore_statuses SET state = ?, reason = ?, changed_at = ? \
+                 WHERE apartment_id = ? AND state = 'running'",
+                &args![state, failure, now, apartment],
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn purge_expired_pending_restores(&self, now: Micros) -> Result<u64> {

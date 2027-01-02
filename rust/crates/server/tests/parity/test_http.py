@@ -422,6 +422,14 @@ def cases(seeded: dict[str, Any]) -> list[Case | Action]:
     case("restore, second fetch", "GET", "/v1/restore")
     post("restore result", "/v1/restore/result", json={"success": True, "detail": "ok"},
          status_only=True)
+    for detail, success in (("staged, awaiting apply", True),
+                            ("staged manifest is malformed", False), ("applied", True)):
+        post(f"restore result, {detail}", "/v1/restore/result",
+             json={"success": success, "detail": detail}, status_only=True)
+    out.append(Action(pend))
+    case("restore again", "GET", "/v1/restore")
+    post("restore result, applied again", "/v1/restore/result",
+         json={"success": True, "detail": "applied"}, status_only=True)
 
     registration = {"registration_code": code, "public_key": public(key_c)}
     post("registration, low order key", "/v1/registration", token=None,

@@ -100,6 +100,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from fleet.alarms import ABSENCE_THRESHOLD, ALARM_TEXTS, AlarmKind, control_stalled
+from fleet.restore_status import RestoreView, describe_restore
 from fleet.restore_vendor import AGE_VENDOR_JS_SHA256
 from fleet.storage import (
     AlarmRecord,
@@ -924,9 +925,8 @@ class ApartmentDetail:
     # currently assigned device *and* that device has already reported an
     # age recipient (`restore_device_recipient`); `restore_operational_
     # backups` is `backups` filtered to `operational_data` -- the only kind
-    # a restore can target. `restore_pending`/`restore_pending_expires_
-    # text` reflect an already-created restore still waiting on the
-    # device to fetch it (`Storage.get_pending_restore_status`).
+    # a restore can target. `restore` is the last restore and its outcome,
+    # `None` if there never was one.
     # `restore_vendor_js_sha256` is the vendored browser age script's own
     # sha256 (owner decision, 2026-09-28, cross-review, "limit of the
     # browser-side encryption" paragraph, section 15.3): shown next to the
@@ -937,8 +937,7 @@ class ApartmentDetail:
     # the next restore (accepted deliberately, see that paragraph).
     restore_device_recipient: str | None
     restore_operational_backups: list[BackupDisplay]
-    restore_pending: bool
-    restore_pending_expires_text: str | None
+    restore: RestoreView | None
     restore_vendor_js_sha256: str
     # Desired state (P5.4b, section 13). `desired_state` is the current
     # (highest-revision) row, if any was ever set; `desired_state_outcome`
@@ -1250,13 +1249,8 @@ def build_apartment_detail(
         _build_backup_display(summary)
         for summary in storage.get_operational_data_backups_for_apartment(apartment_id)
     ]
-    pending_restore = storage.get_pending_restore_status(apartment_id)
-    restore_pending = pending_restore is not None
-    restore_pending_expires_text = (
-        f"gültig bis {_format_timestamp(pending_restore.expires_at)}"
-        if pending_restore is not None
-        else None
-    )
+    restore_status = storage.get_restore_status(apartment_id)
+    restore = describe_restore(restore_status, now) if restore_status is not None else None
 
     desired_state_record = storage.get_desired_state(apartment_id)
     desired_state_display = (
@@ -1412,8 +1406,7 @@ def build_apartment_detail(
             backups=backups,
             restore_device_recipient=restore_device_recipient,
             restore_operational_backups=restore_operational_backups,
-            restore_pending=restore_pending,
-            restore_pending_expires_text=restore_pending_expires_text,
+            restore=restore,
             restore_vendor_js_sha256=AGE_VENDOR_JS_SHA256,
             desired_state=desired_state_display,
             desired_state_history=desired_state_history_displays,
@@ -1484,8 +1477,7 @@ def build_apartment_detail(
         backups=backups,
         restore_device_recipient=restore_device_recipient,
         restore_operational_backups=restore_operational_backups,
-        restore_pending=restore_pending,
-        restore_pending_expires_text=restore_pending_expires_text,
+        restore=restore,
         restore_vendor_js_sha256=AGE_VENDOR_JS_SHA256,
         desired_state=desired_state_display,
         desired_state_history=desired_state_history_displays,

@@ -63,7 +63,7 @@ from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.backups import BackupKind
 from tests import server_database
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, pending_restore, store_encrypted_totp_secret
 from tests.restore_helpers import make_confirmed_device
 from tests.tls_support import run_tls_fleet_app
 
@@ -270,7 +270,7 @@ def test_restore_end_to_end_over_the_real_fleet_app(
     assert files_by_path["thermoctl.db"]["size_bytes"] == len(THERMOCTL_DB_CONTENT)
 
     # The restore is single-fetch and gone.
-    assert app_storage.get_pending_restore_status(APARTMENT) is None
+    assert pending_restore(app_storage, APARTMENT) is None
 
     # -- Step 6: the landlord's key string is nowhere it must never be.
     landlord_key_bytes = str(landlord_identity).encode("ascii")

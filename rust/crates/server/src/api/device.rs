@@ -173,7 +173,35 @@ pub async fn desired_state_result(State(state): State<AppState>, request: Reques
     Ok(no_content())
 }
 
-/// Logged only; the pending restore is already gone.
+/// `fleet.restore_status.reason_code`.
+fn reason_code(detail: &str) -> &'static str {
+    match detail {
+        "operational data store is not empty" | "live operational data store is not empty" => {
+            "store_not_empty"
+        }
+        "a staged restore already exists, awaiting the mover" => "leftover",
+        "key block or operational data could not be decrypted" => "wrong_key",
+        "decrypted archive is missing expected files"
+        | "staged manifest is malformed"
+        | "staged manifest exceeds the maximum allowed size"
+        | "staging directory contains an entry not listed in the manifest"
+        | "manifest names a file outside the known set"
+        | "manifest path is unsafe (absolute, escapes staging, or not clean)"
+        | "a file named in the manifest is missing from staging"
+        | "a file named in the manifest is not a regular file"
+        | "a file named in the manifest has more than one hard link"
+        | "a staged file exceeds the maximum allowed size"
+        | "staged file size does not match the manifest"
+        | "staged file sha256 does not match the manifest" => "damaged",
+        "staged files could not be written"
+        | "destination could not be written (full or read-only)"
+        | "could not persist the pre-rename journal" => "write_failed",
+        "move failed partway; remaining files left staged" => "partial",
+        _ => "other",
+    }
+}
+
+/// A staging success changes nothing: done only once the mover applied the data.
 pub async fn restore_result(State(state): State<AppState>, request: Request) -> ApiResult {
     let (body, apartment) = read(&state, request).await?;
     let result: RestoreResult = body.model()?;
@@ -181,6 +209,13 @@ pub async fn restore_result(State(state): State<AppState>, request: Request) -> 
         tracing::info!(apartment = ?apartment, "Restore reported successful");
     } else {
         tracing::warn!(apartment = ?apartment, detail = ?result.detail, "Restore reported failed");
+    }
+    let failure = (!result.success).then(|| reason_code(&result.detail));
+    if failure.is_some() || result.detail == "applied" {
+        state
+            .store
+            .finish_restore(&apartment, failure, Micros::now())
+            .await?;
     }
     Ok(no_content())
 }

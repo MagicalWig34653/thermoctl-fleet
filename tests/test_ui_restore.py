@@ -26,7 +26,7 @@ from fleet.storage import Storage, create_storage, get_storage, upgrade
 from fleet.ui_auth import generate_totp_secret, hash_password
 from protocol.backups import BackupKind
 from tests import server_database
-from tests.conftest import ensure_admin_role, store_encrypted_totp_secret
+from tests.conftest import ensure_admin_role, pending_restore, store_encrypted_totp_secret
 from tests.restore_helpers import make_confirmed_device
 from tests.test_ui_create_success import _success_title
 
@@ -235,7 +235,7 @@ def test_restore_create_stores_the_ciphertext_and_redirects(
     )
     assert response.status_code == 303
 
-    pending = storage.get_pending_restore_status(APARTMENT)
+    pending = pending_restore(storage, APARTMENT)
     assert pending is not None
     assert pending.backup_id == backup_id
     assert pending.device_id == DEVICE
@@ -300,7 +300,7 @@ def test_restore_create_rejects_non_base64_key_block(
         },
     )
     assert response.status_code == 400
-    assert storage.get_pending_restore_status(APARTMENT) is None
+    assert pending_restore(storage, APARTMENT) is None
 
 
 def test_restore_create_rejects_a_plaintext_key_submitted_directly(
@@ -334,7 +334,7 @@ def test_restore_create_rejects_a_plaintext_key_submitted_directly(
         },
     )
     assert response.status_code == 400
-    assert storage.get_pending_restore_status(APARTMENT) is None
+    assert pending_restore(storage, APARTMENT) is None
 
     # And the plaintext key must never have reached the database file.
     # (On a MariaDB/PostgreSQL run: any value of any table.)

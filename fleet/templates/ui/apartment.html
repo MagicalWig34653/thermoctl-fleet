@@ -391,8 +391,21 @@
        only offered once a device is assigned *and* has already reported its
        own age recipient -- there is nothing this form could encrypt to
        otherwise. #}
-    {% if detail.restore_pending %}
-    <p class="subtitle">Eine Wiederherstellung wartet bereits auf die Basisstation ({{ detail.restore_pending_expires_text }}).</p>
+    {% set last = detail.restore %}
+    {% if last %}
+    <div class="restore-status">
+        <div class="restore-status-head">
+            <div>
+                <h3>Letzte Wiederherstellung</h3>
+                <p class="tiny muted">{{ last.backup_text }}</p>
+            </div>
+            <span class="badge{% if last.tone %} {{ last.tone }}{% endif %}">{{ last.label }}</span>
+        </div>
+        <p>{{ last.message }}</p>
+        {% if last.hint %}<p class="tiny muted">{{ last.hint }}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if last and last.blocks_new_restore %}
     {% elif not detail.restore_device_recipient %}
     <p class="subtitle">Keine Basisstation mit gemeldetem Schlüssel für diese Wohnung – keine Wiederherstellung möglich.</p>
     {% elif not detail.restore_operational_backups %}
@@ -590,7 +603,7 @@
 {% endblock %}
 
 {% block scripts %}
-{% if detail and active_tab == "wartung" and detail.restore_device_recipient and detail.restore_operational_backups and not detail.restore_pending %}
+{% if detail and active_tab == "wartung" and detail.restore_device_recipient and detail.restore_operational_backups and not (detail.restore and detail.restore.blocks_new_restore) %}
 <script src="/ui/static/vendor/age-encryption.vendor.js"></script>
 <script src="/ui/static/restore_form.js"></script>
 {% endif %}

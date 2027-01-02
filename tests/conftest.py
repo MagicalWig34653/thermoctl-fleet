@@ -37,6 +37,7 @@ from fleet.storage import (
     EventRecord,
     HeartbeatRecord,
     InventoryAuditLogRecord,
+    PendingRestoreRecord,
     Storage,
     UiLoginThrottleRecord,
     UiUserRecord,
@@ -417,3 +418,17 @@ def login_as(client: Any, storage: Storage) -> Callable[..., UiUserRecord]:
         return login_with_role(client, storage, role_id)
 
     return _login
+
+
+def pending_restore(storage: Storage, apartment_id: str) -> PendingRestoreRecord | None:
+    """The still fetchable restore of an apartment."""
+
+    with storage.session() as session:
+        row = session.scalar(
+            select(PendingRestoreRecord).where(
+                PendingRestoreRecord.apartment_id == apartment_id,
+                PendingRestoreRecord.expires_at > datetime.now(UTC).replace(tzinfo=None),
+            )
+        )
+        session.expunge_all()
+        return row
