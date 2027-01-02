@@ -425,3 +425,10 @@ def test_starting_a_restore_is_confirmed_on_the_following_page(
     )
 
     assert _success_title(client, response) == "Wiederherstellung angestoßen."
+    # Back to the box that shows the outcome, not to the overview tab.
+    assert response.headers["location"].endswith(
+        "?ansicht=wartung&restore_started=1#restore-heading"
+    )
+    page = client.get(response.headers["location"]).text
+    assert "Letzte Wiederherstellung" in page
+    assert "Laden Sie die Seite neu" in page

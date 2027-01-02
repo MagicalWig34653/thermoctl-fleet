@@ -76,7 +76,9 @@
     {% endif %}
 </div>
 
-{{ success_line(success) }}
+{# A started restore is confirmed inside its own box: the redirect jumps there. #}
+{% set restore_confirmed = active_tab == "wartung" and request.query_params.get("restore_started") %}
+{% if not restore_confirmed %}{{ success_line(success) }}{% endif %}
 {% if bundle_cleanup_failed %}
 {# Cross-review fix (2026-10-02): the tenant change itself (token rotation,
    history deletion) already succeeded by the time this notice can appear --
@@ -387,6 +389,7 @@
 {% if "backups.manage" in perms %}
 <section class="panel" aria-labelledby="restore-heading">
     <h2 id="restore-heading">Wiederherstellen</h2>
+    {% if restore_confirmed %}{{ success_line(success) }}{% endif %}
     {# P5.5b, section 15.2/15.3's "Decided afterward" paragraph (2026-09-28):
        only offered once a device is assigned *and* has already reported its
        own age recipient -- there is nothing this form could encrypt to
@@ -403,6 +406,7 @@
         </div>
         <p>{{ last.message }}</p>
         {% if last.hint %}<p class="tiny muted">{{ last.hint }}</p>{% endif %}
+        {% if last.blocks_new_restore %}<p class="tiny muted">Laden Sie die Seite neu, um den neuen Stand zu sehen.</p>{% endif %}
     </div>
     {% endif %}
     {% if last and last.blocks_new_restore %}

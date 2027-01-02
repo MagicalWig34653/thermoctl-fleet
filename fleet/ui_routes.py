@@ -3124,7 +3124,11 @@ def apartment_restore_create(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     return RedirectResponse(
-        url=f"{apartment_href(apartment_id)}?restore_started=1", status_code=303
+        url=(
+            apartment_href(apartment_id)
+            + "?ansicht=wartung&restore_started=1#restore-heading"
+        ),
+        status_code=303,
     )
 
 

@@ -23,6 +23,7 @@ import shutil
 import tarfile
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -1358,3 +1359,55 @@ def test_a_refused_restore_does_not_send_an_earlier_mover_result(tmp_path: Path)
     assert not apply_pending_restore(pending, targets).success
     _check_and_report_mover_status(client, targets)
     assert reports == []
+
+
+def _mover_verdict(targets: RestoreTargets, detail: str, *, result: str = "failure") -> None:
+    targets.mover_status_path.write_text(
+        json.dumps(
+            {
+                "backup_id": _manifest(targets)["backup_id"],
+                "result": result,
+                "detail": detail,
+                "timestamp": int(time.time()),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_a_restore_the_mover_rejected_does_not_block_the_next_one(tmp_path: Path) -> None:
+    targets = _targets(tmp_path)
+    assert apply_pending_restore(_build_pending_restore(targets.data_dir), targets).success
+    _mover_verdict(targets, "staged file sha256 does not match the manifest")
+
+    second = _build_pending_restore(targets.data_dir, operational_backup_id="backup-9")
+    assert apply_pending_restore(second, targets).success
+    assert _manifest(targets)["backup_id"] == "backup-9"
+
+
+@pytest.mark.parametrize(
+    "detail", [None, "move failed partway; remaining files left staged"]
+)
+def test_a_staged_restore_the_mover_may_still_finish_is_kept(
+    tmp_path: Path, detail: str | None
+) -> None:
+    targets = _targets(tmp_path)
+    assert apply_pending_restore(_build_pending_restore(targets.data_dir), targets).success
+    if detail is not None:
+        _mover_verdict(targets, detail)
+
+    second = _build_pending_restore(targets.data_dir, operational_backup_id="backup-9")
+    assert apply_pending_restore(second, targets).detail == DETAIL_ALREADY_STAGED
+    assert _manifest(targets)["backup_id"] == "backup-1"
+
+
+def test_a_backup_without_zigbee_data_stages_no_empty_directory(tmp_path: Path) -> None:
+    # The mover refuses any staging entry the manifest does not list.
+    targets = _targets(tmp_path)
+    tar_bytes = _build_operational_tar(include_z2m_database=False, include_coordinator_backup=False)
+    pending = _build_pending_restore(targets.data_dir, tar_bytes=tar_bytes)
+    assert apply_pending_restore(pending, targets).success
+    assert sorted(path.name for path in targets.staging_dir.iterdir()) == [
+        "manifest.json",
+        "thermoctl.db",
+    ]
