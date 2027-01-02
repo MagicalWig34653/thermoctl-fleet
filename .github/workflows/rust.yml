@@ -29,10 +29,10 @@ on:
       - "pyproject.toml"
       - ".github/workflows/rust.yml"
 
-# One run per PR: a newer commit cancels the older run, as in ci.yml.
+# One run per PR, on main only the newest commit waits, as in ci.yml.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

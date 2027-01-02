@@ -23,12 +23,14 @@ on:
   # Manual run for a specific commit, e.g. to confirm a merge commit on main.
   workflow_dispatch:
 
-# One run per PR: a newer commit cancels the older run (card D837E75D). Runs
-# outside a PR (main, tags, by hand) each get their own group via run_id, so a
-# main commit is never cancelled or replaced while waiting.
+# One run per PR: a newer commit cancels the older run (card D837E75D). On main one
+# run at a time, and only the newest commit waits: a run that started is never
+# cancelled, an older one still waiting is replaced (card DCDF05FC). Every run covers
+# all files, so the newest one also covers the commits before it. Tags and runs by
+# hand have their own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

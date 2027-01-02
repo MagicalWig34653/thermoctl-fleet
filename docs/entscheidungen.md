@@ -1316,3 +1316,7 @@ als Aufgabe zählt, was nicht in der Liste steht.
   fester Prüfsumme.
 - Grund: Runner sind knapp. Ein Lauf auf `main` kostete rund zwei Stunden Rechenzeit und wiederholte in 11 von 12 Fällen
   nur den PR-Lauf. Kein Test entfällt.
+- Entscheidung: Auf `main` läuft je Workflow höchstens ein Testlauf, und nur der neueste Stand wartet (`ci`, `go`,
+  `rust`). Ein begonnener Lauf wird nie abgebrochen. Das ersetzt für diese drei die eigene Gruppe je Lauf vom 2026-12-04.
+  Jeder Lauf prüft alle Dateien, der neueste deckt die ersetzten Stände also mit ab. `docker.yml` bleibt: jeder Stand auf
+  `main` bekommt sein Image. Folge: ein ersetzter Stand hat kein eigenes Testergebnis.
