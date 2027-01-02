@@ -153,6 +153,8 @@ DETAIL_DECRYPT_FAILED = "key block or operational data could not be decrypted"
 DETAIL_MALFORMED_ARCHIVE = "decrypted archive is missing expected files"
 DETAIL_UNSAFE_STAGING = "staging directory is unsafe (symlink or overlaps live data)"
 DETAIL_WRITE_FAILED = "staged files could not be written"
+# The mover's `DetailPartialMove` (watchdog/cmd/thermoctl-restore-mover).
+_MOVER_PARTIAL_DETAIL = "move failed partway; remaining files left staged"
 
 
 class RestoreError(Exception):
@@ -498,6 +500,33 @@ def _assert_staging_layout_is_safe(targets: RestoreTargets) -> None:
     )
 
 
+def _discard_staged_files(targets: RestoreTargets) -> None:
+    """Removes what a restore stages, the manifest first: its presence is
+    what the mover acts on."""
+    for name in (
+        MANIFEST_FILENAME,
+        "thermoctl.db",
+        "zigbee2mqtt/database.db",
+        "zigbee2mqtt/coordinator_backup.json",
+    ):
+        (targets.staging_dir / name).unlink(missing_ok=True)
+
+
+def _mover_rejected_staged(targets: RestoreTargets, status: _MoverStatus | None) -> bool:
+    """Whether the mover has refused exactly the restore that is staged now.
+    A partial move stays: the mover can still finish it."""
+    if status is None or status.success or status.detail == _MOVER_PARTIAL_DETAIL:
+        return False
+    backup_id, _, timestamp = status.run_id.rpartition("@")
+    manifest = targets.staging_dir / MANIFEST_FILENAME
+    try:
+        staged = json.loads(manifest.read_text(encoding="utf-8"))["backup_id"]
+        # An older verdict on the same backup says nothing about this staging.
+        return backup_id == staged and int(timestamp) >= int(manifest.stat().st_mtime)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 @dataclass(frozen=True)
 class _StagedFile:
     relative_path: str
@@ -616,7 +645,9 @@ def apply_pending_restore(pending: PendingRestore, targets: RestoreTargets) -> R
 
     if not _operational_store_is_empty(targets):
         return RestoreResult(success=False, detail=DETAIL_STORE_NOT_EMPTY)
-    if _staged_restore_already_pending(targets):
+    if _staged_restore_already_pending(targets) and not _mover_rejected_staged(
+        targets, earlier_run
+    ):
         return RestoreResult(success=False, detail=DETAIL_ALREADY_STAGED)
 
     identity = load_or_create_identity(targets.data_dir)
@@ -672,9 +703,14 @@ def apply_pending_restore(pending: PendingRestore, targets: RestoreTargets) -> R
     # `_assert_staging_layout_is_safe` above -- nothing left to `mkdir`
     # here, only to write into.
     try:
+        # Whatever is still here was refused or never got a manifest.
+        _discard_staged_files(targets)
         for staged in staged_files:
             destination = targets.staging_dir / staged.relative_path
             write_bytes_safe(destination, staged.content, mode=0o600)
+        # The mover refuses any entry the manifest does not list.
+        if not any(staged.relative_path.startswith("zigbee2mqtt/") for staged in staged_files):
+            (targets.staging_dir / "zigbee2mqtt").rmdir()
         _write_manifest(targets, pending.operational_backup_id, staged_files, datetime.now(UTC))
     except OSError:
         logger.warning("Restore files could not be written -- nothing staged.")

@@ -403,6 +403,7 @@
         </div>
         <p>{{ last.message }}</p>
         {% if last.hint %}<p class="tiny muted">{{ last.hint }}</p>{% endif %}
+        {% if last.blocks_new_restore %}<p class="tiny muted">Laden Sie die Seite neu, um den neuen Stand zu sehen.</p>{% endif %}
     </div>
     {% endif %}
     {% if last and last.blocks_new_restore %}

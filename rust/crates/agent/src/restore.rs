@@ -25,6 +25,8 @@ use crate::sync::Event;
 
 pub const DEFAULT_POLL_INTERVAL_S: f64 = 60.0;
 const MANIFEST_FILENAME: &str = "manifest.json";
+/// The mover's `DetailPartialMove`.
+const MOVER_PARTIAL: &str = "move failed partway; remaining files left staged";
 const REPORTED_MARKER: &str = "mover_status_reported_backup_id";
 
 // The only texts ever reported: none of them can carry decrypted content.
@@ -207,6 +209,49 @@ fn unpack(tar: &[u8]) -> Option<Vec<(&'static str, Vec<u8>)>> {
     )
 }
 
+/// Removes what a restore stages, the manifest first: the mover acts on its presence.
+fn discard_staged_files(targets: &RestoreTargets) -> io::Result<()> {
+    for name in [
+        MANIFEST_FILENAME,
+        "thermoctl.db",
+        "zigbee2mqtt/database.db",
+        "zigbee2mqtt/coordinator_backup.json",
+    ] {
+        match fs::remove_file(targets.staging_dir.join(name)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Whether the mover has refused exactly the restore that is staged now.
+/// A partial move stays: the mover can still finish it.
+fn mover_rejected_staged(targets: &RestoreTargets) -> Result<bool, String> {
+    let Some((run_id, status)) = read_mover_status(targets)? else {
+        return Ok(false);
+    };
+    if status.success || status.detail == MOVER_PARTIAL {
+        return Ok(false);
+    }
+    // An older verdict on the same backup says nothing about this staging.
+    let judged = || {
+        let (backup_id, timestamp) = run_id.rsplit_once('@')?;
+        let path = targets.staging_dir.join(MANIFEST_FILENAME);
+        let manifest: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;
+        let written = fs::metadata(&path).ok()?.modified().ok()?;
+        let written = written
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        Some(
+            manifest.get("backup_id")?.as_str()? == backup_id
+                && timestamp.parse::<u64>().ok()? >= written,
+        )
+    };
+    Ok(judged().unwrap_or(false))
+}
+
 /// Written last: the mover takes its presence as "the restore is complete".
 fn write_manifest(
     targets: &RestoreTargets,
@@ -261,7 +306,7 @@ pub fn apply_pending_restore(
     if !store_is_empty(targets) {
         return Ok(result(false, STORE_NOT_EMPTY));
     }
-    if targets.staging_dir.join(MANIFEST_FILENAME).is_file() {
+    if targets.staging_dir.join(MANIFEST_FILENAME).is_file() && !mover_rejected_staged(targets)? {
         return Ok(result(false, ALREADY_STAGED));
     }
 
@@ -281,8 +326,17 @@ pub fn apply_pending_restore(
     };
 
     let stage = || {
+        // Whatever is still here was refused or never got a manifest.
+        discard_staged_files(targets).map_err(text)?;
         for (path, content) in &files {
             write_bytes_safe(&targets.staging_dir.join(path), content, 0o600).map_err(text)?;
+        }
+        // The mover refuses any entry the manifest does not list.
+        if !files
+            .iter()
+            .any(|(path, _)| path.starts_with("zigbee2mqtt/"))
+        {
+            fs::remove_dir(targets.staging_dir.join("zigbee2mqtt")).map_err(text)?;
         }
         write_manifest(targets, &pending.operational_backup_id, &files)
     };

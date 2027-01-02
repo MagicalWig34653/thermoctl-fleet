@@ -8,9 +8,9 @@ Sicherung meldet das Endergebnis (Python- und Rust-Agent; Basisstationen brauche
 der Agent auch „konnte nicht speichern“. Rust-Fleet-Server schreibt den Stand gleich mit. Lokal mit erfundenen Daten
 durchgespielt (Browser, Agent, Verschiebeprogramm), nicht am Gerät. Kein Deploy.
 
-Offen (bestand vorher, nicht geändert): Hat eine Sicherung keine Zigbee-Daten, lehnt das Verschiebeprogramm sie ab,
-weil der Agent den leeren Ordner `zigbee2mqtt` im Zwischenspeicher immer anlegt (`validate.go`,
-`validateStagingContentsMatchManifest`).
+Nach der Abnahme behoben: Eine vom Verschiebeprogramm abgelehnte Wiederherstellung blockiert die nächste nicht
+mehr (der Agent räumt sie beim neuen Auftrag weg, außer nach einem Teilabbruch), und eine Sicherung ohne
+Zigbee-Daten wird angenommen. Nach dem Anstoßen bleibt man auf „Wartung“ beim Kasten.
 
 ## 2027-01-02: Pflege-Runde, nur gelesen (Auftrag f-6f272ed8)
 

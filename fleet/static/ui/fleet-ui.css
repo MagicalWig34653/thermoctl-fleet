@@ -1120,3 +1120,4 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
 .restore-status>p{margin:0;font-size:14px}
 .restore-status>p.tiny{margin-top:6px;font-size:12px}
 .restore-status:last-child{border-bottom:0;padding-bottom:0;margin-bottom:0}
+#restore-heading{scroll-margin-top:76px}
