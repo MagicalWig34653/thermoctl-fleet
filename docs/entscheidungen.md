@@ -6,6 +6,18 @@ Abweichung ADR: die Entscheidungen stehen in dieser Datei (docs/entscheidungen.m
 
 Abweichung VORLAGE-DATEI[docs/GITHUB-APP-EINRICHTUNG.md]: Fleet hat keine GitHub-App, nichts einzurichten.
 
+## 2027-01-02: Letzter Stand der Wiederherstellung „beim Knopf“ (Lino 1.1., Review 9525EAD3, Karte 7B6FBD53)
+
+- Entscheidung: Variante A. Eigene Tabelle `restore_statuses`, höchstens eine Zeile je Wohnung: Sicherung, Zeiten,
+  Zustand und ein Grund als feste Kennung. Nie der Text der Basisstation, nie Schlüssel oder Mieterdaten. Mieterwechsel,
+  Ausbau und Tausch der Basisstation und das Löschen der Wohnung löschen Stand und wartenden Auftrag. Derselbe Stand
+  per MCP (`restore_status`, Recht `backups.manage` wie der Kasten).
+- „Erfolgreich“ erst bei der Meldung `applied`. „Nicht abgeholt“ und „keine Rückmeldung“ (nach 30 Minuten) werden beim
+  Anzeigen berechnet. Solange ein Auftrag läuft, nimmt Fleet keinen zweiten an.
+- „Schon gemeldet“ merkt sich die Basisstation je Lauf des Verschiebeprogramms (Sicherung und Zeitstempel), nicht je
+  Sicherung: beim zweiten Einspielen derselben Sicherung kam sonst kein Endergebnis.
+- Grund: Der Vermieter erfuhr nie, ob es geklappt hat. Der Auftrag mit dem Schlüssel wird weiter beim Abholen gelöscht.
+
 ## 2026-12-30: „Liegenschaft · Wohnung“ im Wartungszugang (Karte 0934D374)
 
 - Entscheidung: Der Wartungszugang bildet den Namen mit `fleet.storage.place_text` („Gartenweg 8 · Wohnung 01“, wie auf
@@ -1287,7 +1299,7 @@ als Aufgabe zählt, was nicht in der Liste steht.
   (arm64, gemessen), optimiert 0,18 s. `maintenance_device` hat für Start und Antwort 3,5 s und fiel in der CI.
   Das ausgelieferte Programm (Release) ändert sich nicht.
 
-## 2027-01-01: Ergebnis einer Wiederherstellung auf der Wohnungsseite (Karte A10771FA) – Entwurf, noch nicht entschieden
+## 2027-01-01: Ergebnis einer Wiederherstellung auf der Wohnungsseite (Karte A10771FA) – Entwurf, am 1.1. angenommen (siehe 2.1.)
 - Bisher (P5.5b, 28.9.2026): Die Rückmeldung wird nur protokolliert, weil der Auftrag mit dem verschlüsselten Schlüssel
   beim Abholen sofort gelöscht wird und die Meldung kein zweites Protokoll sein sollte.
 - Lino (Frage F7B9390E, 1.1.2027): „Ja, Entwurf machen“. Vorschlag: nur der letzte Stand je Wohnung (ohne Schlüssel,
