@@ -2,7 +2,7 @@
 # Provisions a "base station" following the build steps DOCUMENTED in
 # image/README.md, image/common/README.md, image/pi/README.md and
 # image/x86/README.md as literally as possible. Run as root INSIDE the
-# Lima VM (tools/e2e/01_provision.sh runs it from the mounted repo).
+# Lima VM (tools/e2e/01_provision.sh copies the repo to /repo there and runs it).
 #
 # This script is NOT the missing image/ build tool (section 19.4/19.5)
 # itself -- it is a one-off, non-idempotent-by-design stand-in that
