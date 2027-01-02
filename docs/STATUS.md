@@ -1,5 +1,13 @@
 # Status
 
+## 2027-01-02: CI braucht weniger Rechenzeit, Testumfang unverändert (Karte DCDF05FC)
+
+`main` wiederholt `ci.yml`, `rust.yml` und `go.yml` nicht mehr, wenn der PR-Lauf genau dieselben Dateien gerade grün
+getestet hat (`tools/green_tree.py`, Tests in `tests/test_green_tree.py` und `tests/test_workflows.py`). Datenbanken der
+CI im Arbeitsspeicher, Vergleichstests parallel, Swarm-Prüfung für SQLite und MariaDB gleichzeitig. Einzelheiten:
+`docs/entscheidungen.md`. Auf `main` wartet nur noch der neueste Stand auf einen Testlauf (`ci`, `go`, `rust`).
+Image-Veröffentlichung unverändert, kein Deploy.
+
 ## 2027-01-02: Beim Knopf steht, ob die Wiederherstellung geklappt hat (Karte 7B6FBD53)
 
 Kasten „Wiederherstellen“: wartet, läuft, erfolgreich, fehlgeschlagen mit Grund, nicht abgeholt, keine Rückmeldung;

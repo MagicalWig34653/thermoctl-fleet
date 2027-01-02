@@ -1305,3 +1305,31 @@ als Aufgabe zählt, was nicht in der Liste steht.
 - Lino (Frage F7B9390E, 1.1.2027): „Ja, Entwurf machen“. Vorschlag: nur der letzte Stand je Wohnung (ohne Schlüssel,
   ohne Mieterdaten). „Erfolgreich“ erst nach der Meldung, dass die Daten eingespielt sind, nicht schon beim Abholen.
 - Gebaut wird erst nach Linos Ja zum Entwurf.
+
+## 2027-01-02: GitHub lässt `check (3.13)` aus, wenn ein eigener Rechner den Commit schon geprüft hat (Karte DCDF05FC)
+- Entscheidung: Ein Rechner des Eigentümers holt genau den gepushten Commit, führt `tools/check.sh` aus (dieselbe Datei
+  wie der Job) und setzt einen Commit-Status mit Zahl und Prüfsumme der bestandenen Tests. Der Job `outside` liest ihn
+  (`tools/outside_proof.py`). Gültig ist nur der neueste Status, grün, höchstens 24 Stunden alt, gesetzt vom Konto des
+  Eigentümers (nicht von einem Bot), x86_64 und Python 3.13, und nur wenn der Zweig `main` schon enthält. Sonst prüft
+  GitHub wie bisher.
+- Entscheidung: `check (3.14)` läuft immer auf GitHub und vergleicht am Ende die Liste der bestandenen Tests. Weicht sie ab,
+  holt `check-again` die Prüfung auf GitHub nach.
+- Grund: Runner sind knapp, der Job dauert rund 13 Minuten. Einen Commit-Status kann nur setzen, wer Schreibrecht hat; ein
+  Pull Request aus einem Fork kann das nicht. Kein eigener GitHub-Runner, weil öffentliche Repos fremde Pull Requests
+  annehmen. Docker, Datenbanken, Browser, Veröffentlichung und alles mit Geheimnissen bleibt auf GitHub.
+
+## 2027-01-02: Main prüft einen schon grün getesteten Stand nicht noch einmal (Karte DCDF05FC)
+- Entscheidung: `ci.yml`, `rust.yml` und `go.yml` suchen bei einem Push auf `main` zuerst den grünen PR-Lauf mit genau
+  denselben Dateien (`tools/green_tree.py`). Gibt es ihn, starten die Testjobs nicht. Ist etwas unklar (PR-Zweig enthielt
+  `main` nicht, ein Job fehlte oder war rot, Lauf älter als 24 Stunden, GitHub antwortet nicht), läuft alles wie bisher.
+  `n-minus-1` läuft auf `main` immer, weil es auch vom neuesten Freigabe-Tag abhängt.
+  `docker.yml` und `image.yml` bleiben unverändert, weil daraus Images entstehen.
+- Entscheidung: Die Datenbanken der CI liegen im Arbeitsspeicher, die Vergleichstests der beiden Server laufen in drei
+  Prozessen, `tools/swarm-check.sh` prüft SQLite und MariaDB gleichzeitig, `cargo-audit` kommt als fertiges Programm mit
+  fester Prüfsumme.
+- Grund: Runner sind knapp. Ein Lauf auf `main` kostete rund zwei Stunden Rechenzeit und wiederholte in 11 von 12 Fällen
+  nur den PR-Lauf. Kein Test entfällt.
+- Entscheidung: Auf `main` läuft je Workflow höchstens ein Testlauf, und nur der neueste Stand wartet (`ci`, `go`,
+  `rust`). Ein begonnener Lauf wird nie abgebrochen. Das ersetzt für diese drei die eigene Gruppe je Lauf vom 2026-12-04.
+  Jeder Lauf prüft alle Dateien, der neueste deckt die ersetzten Stände also mit ab. `docker.yml` bleibt: jeder Stand auf
+  `main` bekommt sein Image. Folge: ein ersetzter Stand hat kein eigenes Testergebnis.

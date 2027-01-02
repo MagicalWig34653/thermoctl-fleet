@@ -3,8 +3,9 @@
 A workflow with `push` on every branch plus `pull_request` ran every PR commit twice and
 reported every red result twice. Branch pushes therefore start these workflows only on
 `main` (plus release tags where a workflow publishes on them); a feature branch gets its
-run through its PR. One concurrency group per PR cancels a superseded PR run but never
-a run on `main`, so every main commit keeps its own verdict.
+run through its PR. One concurrency group per PR cancels a superseded PR run. On `main` a
+run that started always finishes and only the newest commit waits (card DCDF05FC); the
+workflows that publish keep a run of their own for every commit.
 """
 
 import fnmatch
@@ -18,9 +19,18 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 PR_WORKFLOWS = ["ci.yml", "docker.yml", "go.yml", "image.yml", "rust.yml"]
 RELEASE_WORKFLOWS = {"docker.yml", "image.yml"}
-# Outside a PR every run has its own group (run_id): a shared group on main would let
-# GitHub drop a waiting main run in favour of a newer one even without cancel-in-progress.
-GROUP = "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
+# A shared group lets GitHub replace a waiting run by a newer one even without
+# cancel-in-progress. Wanted for the tests on main, not where each commit gets its image.
+PR_NUMBER = "github.event.pull_request.number"
+NEWEST_ON_MAIN = {
+    "group": f"${{{{ github.workflow }}}}-${{{{ {PR_NUMBER} || "
+    "github.event_name == 'push' && github.ref || github.run_id }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+}
+EVERY_COMMIT = {
+    "group": f"${{{{ github.workflow }}}}-${{{{ {PR_NUMBER} || github.run_id }}}}",
+    "cancel-in-progress": True,
+}
 
 
 def _load(name: str) -> dict[object, object]:
@@ -49,9 +59,19 @@ def test_branch_pushes_run_only_on_main_so_a_pr_commit_runs_once(name: str) -> N
 
 
 @pytest.mark.parametrize("name", PR_WORKFLOWS)
-def test_a_newer_pr_commit_cancels_the_older_run_but_main_runs_are_kept(name: str) -> None:
-    concurrency = _load(name).get("concurrency")
-    assert concurrency == {"group": GROUP, "cancel-in-progress": True}
+def test_a_newer_pr_commit_cancels_the_older_run_but_no_started_main_run(name: str) -> None:
+    expected = EVERY_COMMIT if name in RELEASE_WORKFLOWS else NEWEST_ON_MAIN
+    assert _load(name).get("concurrency") == expected
+
+
+def test_no_workflow_outside_the_release_ones_can_publish() -> None:
+    writers = {
+        path.name
+        for path in WORKFLOWS.glob("*.yml")
+        if re.search(r"(packages|contents): write", path.read_text(encoding="utf-8"))
+    }
+    assert "docker.yml" in writers
+    assert not writers & (set(PR_WORKFLOWS) - RELEASE_WORKFLOWS)
 
 
 def test_ci_can_still_be_started_by_hand_on_a_branch_without_pr() -> None:
@@ -97,6 +117,13 @@ def test_every_main_push_tags_sha_and_latest() -> None:
 # never run on a PR anyway.
 DRAFT_GUARD = "github.event.pull_request.draft != true"
 RELEASE_ONLY = "startsWith(github.ref, 'refs/tags/v')"
+# The job that looks for the green PR run of the same files (tools/green_tree.py).
+MAIN_ONLY = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+REUSING = ["ci.yml", "go.yml", "rust.yml"]
+# Runs on main every time: the result also depends on the newest release tag.
+NOT_REUSED = {"n-minus-1"}
+# What a machine of the owner may run instead of GitHub (tools/outside_proof.py).
+OUTSIDE = {"outside", "check", "check-again"}
 
 
 @pytest.mark.parametrize("name", PR_WORKFLOWS)
@@ -109,7 +136,69 @@ def test_a_draft_pr_starts_no_job_and_ready_for_review_starts_them(name: str) ->
     assert isinstance(jobs, dict)
     for job_name, job in jobs.items():
         condition = str(job.get("if", ""))
+        if job_name == "reuse":
+            assert condition == MAIN_ONLY, name
+            continue
         assert DRAFT_GUARD in condition or RELEASE_ONLY in condition, (name, job_name)
+
+
+@pytest.mark.parametrize("name", PR_WORKFLOWS)
+def test_only_a_named_green_run_keeps_the_jobs_of_a_main_run_from_starting(name: str) -> None:
+    jobs = _load(name)["jobs"]
+    assert isinstance(jobs, dict)
+    # Images are published from main: those workflows always run in full.
+    assert ("reuse" in jobs) == (name in REUSING)
+    if name not in REUSING:
+        return
+    find = jobs["reuse"]["steps"][-1]
+    assert find["run"].startswith("python3 tools/green_tree.py")
+    assert jobs["reuse"]["outputs"] == {"run": "${{ steps.find.outputs.run }}"}
+    assert find["id"] == "find"
+    for job_name, job in jobs.items():
+        if job_name == "reuse":
+            continue
+        if name == "ci.yml" and job_name in OUTSIDE:
+            continue
+        if job_name in NOT_REUSED:
+            assert "needs" not in job and job["if"] == DRAFT_GUARD, (name, job_name)
+            continue
+        # `!cancelled()`: a skipped (PR) or failed `reuse` must not skip the tests with it.
+        start, end = "${{ !cancelled() && needs.", f" && {DRAFT_GUARD} }}}}"
+        if job["needs"] == "reuse":
+            assert job["if"] == f"{start}reuse.outputs.run == ''{end}", (name, job_name)
+        else:
+            assert job["needs"] == ["reuse", "check"], (name, job_name)
+            assert job["if"] == f"{start}check.result == 'success'{end}", (name, job_name)
+
+
+def test_github_leaves_out_one_python_version_only_with_a_valid_commit_status() -> None:
+    jobs = _load("ci.yml")["jobs"]
+    assert isinstance(jobs, dict)
+    outside, check, again = jobs["outside"], jobs["check"], jobs["check-again"]
+    assert outside["if"] == f"github.event_name == 'pull_request' && {DRAFT_GUARD}"
+    # The merge commit and the head of the branch, which have to be the same files.
+    assert outside["steps"][0]["with"] == {"fetch-depth": 2}
+    assert outside["steps"][1]["run"] == "python3 tools/outside_proof.py accept"
+    assert outside["outputs"] == {"tests": "${{ steps.accept.outputs.tests }}"}
+    # A skipped (main) or failed `outside` names no tests, so both versions run here.
+    assert check["needs"] == ["reuse", "outside"]
+    assert check["if"] == (
+        "${{ !cancelled() && needs.reuse.outputs.run == '' && " + DRAFT_GUARD + " }}"
+    )
+    assert check["strategy"]["matrix"]["python-version"] == (
+        "${{ fromJSON(needs.outside.outputs.tests != '' && '[\"3.14\"]' || "
+        '\'["3.13", "3.14"]\') }}'
+    )
+    compare = check["steps"][-1]
+    assert compare["if"] == "needs.outside.outputs.tests != ''"
+    assert compare["run"].startswith("python tools/outside_proof.py compare ")
+    # Other tests over there: the part runs here after all, with the very same steps.
+    assert check["outputs"] == {"same": "${{ steps.compare.outputs.same }}"}
+    assert "needs.check.outputs.same == 'false'" in again["if"]
+    assert again["strategy"]["matrix"]["python-version"] == ["3.13"]
+    assert again["steps"] == check["steps"]
+    # Whoever looks for a green run of the same files must not stumble over the job that never ran.
+    assert "--unused outside check-again " in jobs["reuse"]["steps"][-1]["run"]
 
 
 @pytest.mark.parametrize("path", sorted(WORKFLOWS.glob("*.yml")), ids=lambda p: p.name)

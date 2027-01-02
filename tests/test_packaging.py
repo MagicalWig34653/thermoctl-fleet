@@ -17,6 +17,7 @@ own `[build-system]` requirement), so no PyPI access is needed.
 
 from __future__ import annotations
 
+import fcntl
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,9 @@ def built_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
     # error from `build/lib/...`) and any other whole-tree tool run
     # afterward -- cleaned up again once this fixture's one built wheel has
     # been copied out to `out_dir`, regardless of success or failure.
+    # For the same reason only one pytest process builds at a time.
+    lock = (tmp_path_factory.getbasetemp().parent / "wheel.lock").open("w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
     leftover_build_dir = _REPO_ROOT / "build"
     leftover_egg_info_dirs = list(_REPO_ROOT.glob("*.egg-info"))
     try:
@@ -67,6 +71,7 @@ def built_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
         for egg_info_dir in _REPO_ROOT.glob("*.egg-info"):
             if egg_info_dir not in leftover_egg_info_dirs:
                 shutil.rmtree(egg_info_dir, ignore_errors=True)
+        lock.close()
 
 
 def test_wheel_contains_the_ui_templates(built_wheel: Path) -> None:
