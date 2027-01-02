@@ -39,6 +39,7 @@ from agent.restore import (
     DETAIL_STAGED,
     DETAIL_STORE_NOT_EMPTY,
     DETAIL_UNSAFE_STAGING,
+    DETAIL_WRITE_FAILED,
     MANIFEST_FILENAME,
     MOVER_STATUS_REPORTED_MARKER_FILENAME,
     RestoreTargets,
@@ -1255,3 +1256,105 @@ def test_run_restore_poll_loop_also_reports_mover_status(tmp_path: Path) -> None
         client, targets, interval_s=0.0, sleep=fake_sleep, stop_event=stop_event
     )
     assert "/v1/restore/result" in reported_paths
+
+
+def test_second_restore_of_the_same_backup_reports_its_final_result(tmp_path: Path) -> None:
+    """The mover names only the backup id, so "already reported" has to mean
+    this mover run, not this backup (card 7B6FBD53)."""
+
+    targets = _targets(tmp_path)
+    pending = _build_pending_restore(targets.data_dir)
+    reports: list[object] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reports.append(json.loads(request.content)["detail"])
+        return httpx.Response(204)
+
+    client = httpx.Client(
+        base_url="https://fleet.invalid", transport=httpx.MockTransport(handler)
+    )
+
+    def mover_finishes(timestamp: int, detail: str) -> None:
+        targets.mover_status_path.write_text(
+            json.dumps(
+                {
+                    "backup_id": pending.operational_backup_id,
+                    "result": "failure",
+                    "detail": detail,
+                    "timestamp": timestamp,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (targets.staging_dir / "manifest.json").unlink()
+
+    for timestamp in (100, 200):
+        assert apply_pending_restore(pending, targets).success
+        _check_and_report_mover_status(client, targets)  # the previous run is not repeated
+        mover_finishes(timestamp, f"run {timestamp}")
+        _check_and_report_mover_status(client, targets)
+
+    assert reports == ["run 100", "run 200"]
+
+
+def test_an_unreported_earlier_mover_result_is_not_sent_for_the_next_restore(
+    tmp_path: Path,
+) -> None:
+    targets = _targets(tmp_path)
+    pending = _build_pending_restore(targets.data_dir)
+    _write_mover_status(
+        targets, backup_id=pending.operational_backup_id, result="success", detail="applied"
+    )
+
+    reports: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reports.append(request.url.path)
+        return httpx.Response(204)
+
+    client = httpx.Client(
+        base_url="https://fleet.invalid", transport=httpx.MockTransport(handler)
+    )
+    assert apply_pending_restore(pending, targets).success
+    _check_and_report_mover_status(client, targets)
+    assert reports == []
+
+
+def test_a_full_disk_is_reported_instead_of_staying_silent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets = _targets(tmp_path)
+    pending = _build_pending_restore(targets.data_dir)
+
+    def full_disk(*_args: object, **_kwargs: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("agent.restore.write_bytes_safe", full_disk)
+    result = apply_pending_restore(pending, targets)
+
+    assert result == RestoreResult(success=False, detail=DETAIL_WRITE_FAILED)
+    assert not (targets.staging_dir / "manifest.json").exists()
+
+
+def test_a_refused_restore_does_not_send_an_earlier_mover_result(tmp_path: Path) -> None:
+    targets = _targets(tmp_path)
+    pending = _build_pending_restore(targets.data_dir)
+    _write_mover_status(
+        targets, backup_id=pending.operational_backup_id, result="success", detail="applied"
+    )
+    # Refused before anything is staged: the store already holds data.
+    targets.thermoctl_db_path.parent.mkdir(parents=True, exist_ok=True)
+    targets.thermoctl_db_path.write_bytes(b"live data")
+
+    reports: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reports.append(request.url.path)
+        return httpx.Response(204)
+
+    client = httpx.Client(
+        base_url="https://fleet.invalid", transport=httpx.MockTransport(handler)
+    )
+    assert not apply_pending_restore(pending, targets).success
+    _check_and_report_mover_status(client, targets)
+    assert reports == []

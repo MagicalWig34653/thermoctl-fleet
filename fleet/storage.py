@@ -1416,6 +1416,59 @@ class PendingRestoreSummary:
     expires_at: datetime
 
 
+class RestoreState(StrEnum):
+    WAITING = "waiting"
+    RUNNING = "running"
+    SUCCESS = "success"
+    FAILED = "failed"
+
+
+# After this long without a report a fetched restore counts as unanswered,
+# and a new one may be requested.
+RESTORE_NO_REPORT_AFTER = timedelta(minutes=30)
+
+
+class RestoreStatusRecord(Base):
+    """The last restore of an apartment, one row at most. No key, no tenant
+    data, no free text from the device. Deleted on tenant change and base
+    station swap (`_forget_restore`)."""
+
+    __tablename__ = "restore_statuses"
+
+    apartment_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    backup_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    backup_created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # When `state` was last set: fetched (running) or finished.
+    changed_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+
+
+@dataclass(frozen=True)
+class RestoreStatus:
+    backup_id: str
+    backup_created_at: datetime
+    requested_at: datetime
+    expires_at: datetime
+    state: RestoreState
+    reason: str | None
+    changed_at: datetime
+
+
+def _forget_restore(session: Session, apartment_id: str) -> None:
+    """A new tenant or another base station: neither a waiting restore nor the
+    last outcome belongs to them."""
+
+    session.execute(
+        delete(PendingRestoreRecord).where(PendingRestoreRecord.apartment_id == apartment_id)
+    )
+    session.execute(
+        delete(RestoreStatusRecord).where(RestoreStatusRecord.apartment_id == apartment_id)
+    )
+
+
 class StoreLogExcerptOutcome(StrEnum):
     """What `Storage.store_log_excerpt` actually did -- `fleet.app`'s new
     `POST /v1/commands/{id}/logs` route maps each value to its own HTTP
@@ -2602,6 +2655,30 @@ class Storage:
                     f"Backup {backup_id!r} ist kein Betriebsdaten-Backup dieser Wohnung."
                 )
 
+            previous = session.get(RestoreStatusRecord, apartment_id)
+            if previous is not None:
+                if (
+                    previous.state == RestoreState.RUNNING
+                    and normalized_now < previous.changed_at + RESTORE_NO_REPORT_AFTER
+                ):
+                    raise ValueError(
+                        "Die letzte Wiederherstellung läuft noch. Warten Sie auf das Ergebnis."
+                    )
+                session.delete(previous)
+                session.flush()
+            session.add(
+                RestoreStatusRecord(
+                    apartment_id=apartment_id,
+                    backup_id=backup_id,
+                    backup_created_at=backup.created_at,
+                    requested_at=normalized_now,
+                    expires_at=expires_at,
+                    state=RestoreState.WAITING,
+                    reason=None,
+                    changed_at=normalized_now,
+                )
+            )
+
             session.execute(
                 delete(PendingRestoreRecord).where(
                     PendingRestoreRecord.apartment_id == apartment_id
@@ -2639,31 +2716,6 @@ class Storage:
             created_at=normalized_now.replace(tzinfo=UTC),
             expires_at=expires_at.replace(tzinfo=UTC),
         )
-
-    def get_pending_restore_status(self, apartment_id: str) -> PendingRestoreSummary | None:
-        """The currently pending restore for `apartment_id`, if any and not
-        yet expired -- what the apartment detail page shows ("Eine
-        Wiederherstellung wartet auf das Gerät, gültig bis ..."). Never
-        returns `key_block` (not even to this method's own caller -- the
-        summary dataclass has no field for it)."""
-
-        with self.session() as session:
-            row = session.scalar(
-                select(PendingRestoreRecord).where(
-                    PendingRestoreRecord.apartment_id == apartment_id,
-                    PendingRestoreRecord.expires_at > naive_utc(datetime.now(UTC)),
-                )
-            )
-            if row is None:
-                return None
-            return PendingRestoreSummary(
-                id=row.id,
-                apartment_id=row.apartment_id,
-                device_id=row.device_id,
-                backup_id=row.backup_id,
-                created_at=row.created_at.replace(tzinfo=UTC),
-                expires_at=row.expires_at.replace(tzinfo=UTC),
-            )
 
     def fetch_and_delete_pending_restore(
         self, apartment_id: str, device_id: str, now: datetime
@@ -2753,6 +2805,14 @@ class Storage:
             )
             key_block = row.key_block
 
+            session.execute(
+                update(RestoreStatusRecord)
+                .where(
+                    RestoreStatusRecord.apartment_id == apartment_id,
+                    RestoreStatusRecord.state == RestoreState.WAITING,
+                )
+                .values(state=RestoreState.RUNNING, changed_at=normalized_now)
+            )
             self._write_inventory_audit_log(
                 session,
                 ui_username="<device>",
@@ -2764,6 +2824,37 @@ class Storage:
                 after={"backup_id": row.backup_id, "device_id": device_id},
             )
         return summary, key_block
+
+    def finish_restore(
+        self, apartment_id: str, state: RestoreState, reason: str | None, now: datetime
+    ) -> None:
+        """The device's final report. Only a fetched restore takes one: a late
+        report cannot overwrite a newer request or an earlier outcome."""
+
+        with self.session() as session:
+            session.execute(
+                update(RestoreStatusRecord)
+                .where(
+                    RestoreStatusRecord.apartment_id == apartment_id,
+                    RestoreStatusRecord.state == RestoreState.RUNNING,
+                )
+                .values(state=state, reason=reason, changed_at=naive_utc(now))
+            )
+
+    def get_restore_status(self, apartment_id: str) -> RestoreStatus | None:
+        with self.session() as session:
+            row = session.get(RestoreStatusRecord, apartment_id)
+            if row is None:
+                return None
+            return RestoreStatus(
+                backup_id=row.backup_id,
+                backup_created_at=row.backup_created_at.replace(tzinfo=UTC),
+                requested_at=row.requested_at.replace(tzinfo=UTC),
+                expires_at=row.expires_at.replace(tzinfo=UTC),
+                state=RestoreState(row.state),
+                reason=row.reason,
+                changed_at=row.changed_at.replace(tzinfo=UTC),
+            )
 
     def purge_expired_pending_restores(self, now: datetime) -> int:
         """Deletes every pending restore whose `expires_at` has passed --
@@ -5392,6 +5483,7 @@ class Storage:
                         DesiredStateRecord.apartment_id == apartment_id
                     )
                 )
+                _forget_restore(session, apartment_id)
                 session.delete(record)
             return blockers
 
@@ -6276,6 +6368,8 @@ class Storage:
                 after={"state": "in_service"},
             )
 
+            _forget_restore(session, apartment_id)
+
             registration_result = cast(
                 CursorResult[Any],
                 session.execute(
@@ -6948,6 +7042,8 @@ class Storage:
                 ),
             ).rowcount
 
+            _forget_restore(session, apartment_id)
+
             self._write_inventory_audit_log(
                 session,
                 ui_username=ui_username,
@@ -7324,6 +7420,7 @@ class Storage:
             # never had one, exactly the "audit rows claiming actions that
             # did not happen" this package's own tests were asked to rule
             # out. Mirrors `confirm_device`'s own `had_token` computation.
+            _forget_restore(session, apartment_id)
             had_token = apartment.token_hash is not None
             apartment.token_hash = None
             # Cross-review fix (P6.1): removing the device ends any

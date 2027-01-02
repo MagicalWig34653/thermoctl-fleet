@@ -31,22 +31,25 @@ def make_confirmed_device(
     verification_code: str,
     now: datetime,
     token: str,
+    replace: bool = False,
 ) -> None:
     """Creates `apartment_id` and `device_id`, confirms the device to the
     apartment (a real `AssignmentRecord`, `device_id` now `in_service`),
-    and sets `token` as the apartment's own bearer token."""
+    and sets `token` as the apartment's own bearer token. With `replace` the
+    apartment exists and `device_id` takes over from its current device."""
 
-    property_ = storage.create_property("House 7", "Sample Street 7")
-    storage.create_apartment(
-        apartment_id,
-        property_id=property_.id,
-        label="A",
-        floor=None,
-        orientation=None,
-        state="occupied",
-        heating_circuits=1,
-        pilot_mode=False,
-    )
+    if not replace:
+        property_ = storage.create_property("House 7", "Sample Street 7")
+        storage.create_apartment(
+            apartment_id,
+            property_id=property_.id,
+            label="A",
+            floor=None,
+            orientation=None,
+            state="occupied",
+            heating_circuits=1,
+            pilot_mode=False,
+        )
     storage.register_device(
         device_id,
         model="Pi 5",
@@ -64,8 +67,8 @@ def make_confirmed_device(
         verification_code,
         ui_user=USERNAME,
         reason="Inbetriebnahme",
-        replace_previous=False,
-        previous_device_target_state=None,
+        replace_previous=replace,
+        previous_device_target_state="faulty" if replace else None,
         now=now,
     )
     set_apartment_token(storage, apartment_id, token)

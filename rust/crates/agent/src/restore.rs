@@ -34,6 +34,7 @@ const ALREADY_STAGED: &str = "a staged restore already exists, awaiting the move
 const DECRYPT_FAILED: &str = "key block or operational data could not be decrypted";
 const MALFORMED_ARCHIVE: &str = "decrypted archive is missing expected files";
 const UNSAFE_STAGING: &str = "staging directory is unsafe (symlink or overlaps live data)";
+const WRITE_FAILED: &str = "staged files could not be written";
 
 #[derive(Debug, Clone)]
 pub struct RestoreTargets {
@@ -244,6 +245,19 @@ pub fn apply_pending_restore(
         );
         return Ok(result(false, UNSAFE_STAGING));
     }
+    // Before any outcome of this restore, refusals included: a status left by an
+    // earlier run must not be reported as its result.
+    let mark_earlier_run = || -> Result<(), String> {
+        if let Some((run_id, _)) = read_mover_status(targets)? {
+            let marker = targets.data_dir.join(REPORTED_MARKER);
+            write_bytes_safe(&marker, run_id.as_bytes(), 0o600).map_err(text)?;
+        }
+        Ok(())
+    };
+    if let Err(error) = mark_earlier_run() {
+        warning!("Restore files could not be written -- nothing staged: {error}");
+        return Ok(result(false, WRITE_FAILED));
+    }
     if !store_is_empty(targets) {
         return Ok(result(false, STORE_NOT_EMPTY));
     }
@@ -266,10 +280,16 @@ pub fn apply_pending_restore(
         return Ok(result(false, MALFORMED_ARCHIVE));
     };
 
-    for (path, content) in &files {
-        write_bytes_safe(&targets.staging_dir.join(path), content, 0o600).map_err(text)?;
+    let stage = || {
+        for (path, content) in &files {
+            write_bytes_safe(&targets.staging_dir.join(path), content, 0o600).map_err(text)?;
+        }
+        write_manifest(targets, &pending.operational_backup_id, &files)
+    };
+    if let Err(error) = stage() {
+        warning!("Restore files could not be written -- nothing staged: {error}");
+        return Ok(result(false, WRITE_FAILED));
     }
-    write_manifest(targets, &pending.operational_backup_id, &files)?;
 
     if let Some(encoded) = &pending.device_config_b64 {
         let content = base64_decode(encoded).ok_or("device configuration is not base64")?;
@@ -325,10 +345,11 @@ fn fetch(client: &Client) -> Result<Option<PendingRestore>, String> {
     }
 }
 
-/// Forwards what the mover wrote, once; kept for a retry until fleet took it.
-fn forward_mover_status(client: &Client, targets: &RestoreTargets) -> Result<(), String> {
+/// One mover run: its id (backup id plus the mover's timestamp, so restoring
+/// the same backup again is a new run) and its outcome.
+fn read_mover_status(targets: &RestoreTargets) -> Result<Option<(String, RestoreResult)>, String> {
     let Some(raw) = read_text_safe(&targets.mover_status_path).map_err(text)? else {
-        return Ok(());
+        return Ok(None);
     };
     let parsed = || {
         let payload: Value = serde_json::from_str(&raw).ok()?;
@@ -339,21 +360,31 @@ fn forward_mover_status(client: &Client, targets: &RestoreTargets) -> Result<(),
         };
         let backup_id = payload.get("backup_id")?.as_str()?.to_owned();
         let detail = payload.get("detail")?.as_str()?;
-        Some((backup_id, result(success, detail)))
+        let run_id = match payload.get("timestamp").filter(|value| !value.is_null()) {
+            _ if backup_id.is_empty() => String::new(),
+            Some(timestamp) => format!("{backup_id}@{timestamp}"),
+            None => backup_id,
+        };
+        Some((run_id, result(success, detail)))
     };
-    let Some((backup_id, outcome)) = parsed() else {
+    let Some(status) = parsed() else {
         warning!("Restore-mover status file is malformed -- ignoring.");
+        return Ok(None);
+    };
+    Ok(Some(status).filter(|(run_id, _)| !run_id.is_empty()))
+}
+
+/// Forwards what the mover wrote, once; kept for a retry until fleet took it.
+fn forward_mover_status(client: &Client, targets: &RestoreTargets) -> Result<(), String> {
+    let Some((run_id, outcome)) = read_mover_status(targets)? else {
         return Ok(());
     };
-    if backup_id.is_empty() {
-        return Ok(());
-    }
     let marker = targets.data_dir.join(REPORTED_MARKER);
-    if read_text_safe(&marker).map_err(text)?.as_ref() == Some(&backup_id) {
+    if read_text_safe(&marker).map_err(text)?.as_ref() == Some(&run_id) {
         return Ok(());
     }
     if report_result(client, &outcome) {
-        write_bytes_safe(&marker, backup_id.as_bytes(), 0o600).map_err(text)?;
+        write_bytes_safe(&marker, run_id.as_bytes(), 0o600).map_err(text)?;
     }
     Ok(())
 }

@@ -152,6 +152,7 @@ DETAIL_ALREADY_STAGED = "a staged restore already exists, awaiting the mover"
 DETAIL_DECRYPT_FAILED = "key block or operational data could not be decrypted"
 DETAIL_MALFORMED_ARCHIVE = "decrypted archive is missing expected files"
 DETAIL_UNSAFE_STAGING = "staging directory is unsafe (symlink or overlaps live data)"
+DETAIL_WRITE_FAILED = "staged files could not be written"
 
 
 class RestoreError(Exception):
@@ -600,6 +601,19 @@ def apply_pending_restore(pending: PendingRestore, targets: RestoreTargets) -> R
         )
         return RestoreResult(success=False, detail=DETAIL_UNSAFE_STAGING)
 
+    # Before any outcome of this restore, refusals included: a status left by an
+    # earlier run must not be reported as its result.
+    try:
+        earlier_run = _read_mover_status(targets)
+        if earlier_run is not None:
+            write_bytes_safe(
+                targets.data_dir / MOVER_STATUS_REPORTED_MARKER_FILENAME,
+                earlier_run.run_id.encode("utf-8"),
+            )
+    except OSError:
+        logger.warning("Restore files could not be written -- nothing staged.")
+        return RestoreResult(success=False, detail=DETAIL_WRITE_FAILED)
+
     if not _operational_store_is_empty(targets):
         return RestoreResult(success=False, detail=DETAIL_STORE_NOT_EMPTY)
     if _staged_restore_already_pending(targets):
@@ -657,10 +671,14 @@ def apply_pending_restore(pending: PendingRestore, targets: RestoreTargets) -> R
     # Zigbee2MQTT members) were already created and verified safe by
     # `_assert_staging_layout_is_safe` above -- nothing left to `mkdir`
     # here, only to write into.
-    for staged in staged_files:
-        destination = targets.staging_dir / staged.relative_path
-        write_bytes_safe(destination, staged.content, mode=0o600)
-    _write_manifest(targets, pending.operational_backup_id, staged_files, datetime.now(UTC))
+    try:
+        for staged in staged_files:
+            destination = targets.staging_dir / staged.relative_path
+            write_bytes_safe(destination, staged.content, mode=0o600)
+        _write_manifest(targets, pending.operational_backup_id, staged_files, datetime.now(UTC))
+    except OSError:
+        logger.warning("Restore files could not be written -- nothing staged.")
+        return RestoreResult(success=False, detail=DETAIL_WRITE_FAILED)
 
     if pending.device_config_b64 is not None:
         device_config_bytes = base64.b64decode(pending.device_config_b64)
@@ -699,9 +717,44 @@ def _report_restore_result(client: httpx.Client, result: RestoreResult) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class _MoverStatus:
+    """One mover run. `run_id` adds the mover's timestamp to the backup id:
+    restoring the same backup again is a new run."""
+
+    run_id: str
+    success: bool
+    detail: str
+
+
+def _read_mover_status(targets: RestoreTargets) -> _MoverStatus | None:
+    raw = read_text_safe(targets.mover_status_path)
+    if raw is None:
+        return None
+
+    try:
+        payload = json.loads(raw)
+        backup_id = payload["backup_id"]
+        result = payload["result"]
+        detail = payload["detail"]
+        timestamp = payload.get("timestamp")
+        if not isinstance(backup_id, str) or not isinstance(detail, str):
+            raise TypeError
+        if result not in ("success", "failure"):
+            raise ValueError
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        logger.warning("Restore-mover status file is malformed -- ignoring.")
+        return None
+
+    if not backup_id:
+        return None
+    run_id = backup_id if timestamp is None else f"{backup_id}@{timestamp}"
+    return _MoverStatus(run_id=run_id, success=result == "success", detail=detail)
+
+
 def _check_and_report_mover_status(client: httpx.Client, targets: RestoreTargets) -> None:
     """Reads P5.5c's mover status file (`targets.mover_status_path`), and,
-    if it names a `backup_id` not already reported (the marker file,
+    if it describes a mover run not already reported (the marker file,
     `MOVER_STATUS_REPORTED_MARKER_FILENAME`), forwards it to the fleet via
     the same `POST /v1/restore/result` endpoint `_report_restore_result`
     already uses for the staging outcome -- **this is a second, later
@@ -736,32 +789,16 @@ def _check_and_report_mover_status(client: httpx.Client, targets: RestoreTargets
     `PROTOCOL_VERSION` bump (see `docs/STATUS.md`'s P5.5c section for the
     explicit reasoning)."""
 
-    raw = read_text_safe(targets.mover_status_path)
-    if raw is None:
-        return
-
-    try:
-        payload = json.loads(raw)
-        backup_id = payload["backup_id"]
-        result = payload["result"]
-        detail = payload["detail"]
-        if not isinstance(backup_id, str) or not isinstance(detail, str):
-            raise TypeError
-        if result not in ("success", "failure"):
-            raise ValueError
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-        logger.warning("Restore-mover status file is malformed -- ignoring.")
-        return
-
-    if not backup_id:
+    status = _read_mover_status(targets)
+    if status is None:
         return
 
     marker_path = targets.data_dir / MOVER_STATUS_REPORTED_MARKER_FILENAME
-    if read_text_safe(marker_path) == backup_id:
+    if read_text_safe(marker_path) == status.run_id:
         return
 
     reported = _report_restore_result(
-        client, RestoreResult(success=result == "success", detail=detail)
+        client, RestoreResult(success=status.success, detail=status.detail)
     )
     # **Cross-review finding:** the marker used to be written unconditionally
     # here, even when the POST above failed -- `_report_restore_result`
@@ -775,7 +812,7 @@ def _check_and_report_mover_status(client: httpx.Client, targets: RestoreTargets
     # (`run_restore_poll_loop`) finds the same still-unmarked `backup_id` and
     # retries the report.
     if reported:
-        write_bytes_safe(marker_path, backup_id.encode("utf-8"))
+        write_bytes_safe(marker_path, status.run_id.encode("utf-8"))
 
 
 def check_and_apply_pending_restore(client: httpx.Client, targets: RestoreTargets) -> bool:

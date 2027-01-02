@@ -303,6 +303,17 @@ CREATE TABLE properties (
 	notes TEXT, 
 	PRIMARY KEY (id)
 );
+CREATE TABLE restore_statuses (
+	apartment_id VARCHAR(128) NOT NULL, 
+	backup_id VARCHAR(64) NOT NULL, 
+	backup_created_at DATETIME NOT NULL, 
+	requested_at DATETIME NOT NULL, 
+	expires_at DATETIME NOT NULL, 
+	state VARCHAR(16) NOT NULL, 
+	reason VARCHAR(32), 
+	changed_at DATETIME NOT NULL, 
+	PRIMARY KEY (apartment_id)
+);
 CREATE TABLE rollout_apartments (
 	id INTEGER NOT NULL, 
 	rollout_id VARCHAR(64) NOT NULL, 
@@ -412,7 +423,7 @@ CREATE TABLE webauthn_credentials (
 	last_used_at DATETIME, 
 	PRIMARY KEY (id)
 );
-INSERT INTO "alembic_version" VALUES('0027');
+INSERT INTO "alembic_version" VALUES('0028');
 INSERT INTO "fleet_epoch" VALUES(1,'00000000000000000000000000000000','2026-01-01 00:00:00.000000');
 INSERT INTO "ui_role_permissions" VALUES(1,'backups.manage');
 INSERT INTO "ui_role_permissions" VALUES(1,'commands.send');

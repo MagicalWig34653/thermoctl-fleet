@@ -1,5 +1,17 @@
 # Status
 
+## 2027-01-02: Beim Knopf steht, ob die Wiederherstellung geklappt hat (Karte 7B6FBD53)
+
+Kasten „Wiederherstellen“: wartet, läuft, erfolgreich, fehlgeschlagen mit Grund, nicht abgeholt, keine Rückmeldung;
+derselbe Stand per MCP `restore_status`. Migration 0028 (nur neue Tabelle). Behoben: zweites Einspielen derselben
+Sicherung meldet das Endergebnis (Python- und Rust-Agent; Basisstationen brauchen dafür den neuen Agent). Neu meldet
+der Agent auch „konnte nicht speichern“. Rust-Fleet-Server schreibt den Stand gleich mit. Lokal mit erfundenen Daten
+durchgespielt (Browser, Agent, Verschiebeprogramm), nicht am Gerät. Kein Deploy.
+
+Offen (bestand vorher, nicht geändert): Hat eine Sicherung keine Zigbee-Daten, lehnt das Verschiebeprogramm sie ab,
+weil der Agent den leeren Ordner `zigbee2mqtt` im Zwischenspeicher immer anlegt (`validate.go`,
+`validateStagingContentsMatchManifest`).
+
 ## 2027-01-02: Pflege-Runde, nur gelesen (Auftrag f-6f272ed8)
 
 Durchsicht des Stands `2938f4a0`, Schwerpunkt auf dem, was die Runde vom 31.12. ausließ: Restore-Mover, LED-Dienst,

@@ -6,9 +6,11 @@ gateway grant is involved, nothing here reaches a device."""
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from fleet.permissions import Permission
+from fleet.restore_status import describe_restore
 from fleet.storage import Storage, UiUserRecord
 from fleet.ui_inventory import (
     apartment_error,
@@ -96,7 +98,15 @@ _TOOLS = [
         ["apartment"],
     ),
 ]
-TOOL_NAMES = frozenset(tool["name"] for tool in _TOOLS)
+# Read only, with the right the "Wiederherstellen" box on the apartment page needs.
+_RESTORE_TOOL = _schema(
+    "restore_status",
+    "Stand der letzten Wiederherstellung einer Wohnung, wie auf der Wohnungsseite. "
+    "restore ist leer, wenn es keine gibt.",
+    {"apartment": _APARTMENT},
+    ["apartment"],
+)
+TOOL_NAMES = frozenset(tool["name"] for tool in [*_TOOLS, _RESTORE_TOOL])
 
 
 def _allowed(storage: Storage, user: UiUserRecord) -> bool:
@@ -104,7 +114,41 @@ def _allowed(storage: Storage, user: UiUserRecord) -> bool:
 
 
 def tool_schemas(storage: Storage, user: UiUserRecord) -> list[dict[str, Any]]:
-    return _TOOLS if _allowed(storage, user) else []
+    tools = list(_TOOLS) if _allowed(storage, user) else []
+    if _may_restore(storage, user):
+        tools.append(_RESTORE_TOOL)
+    return tools
+
+
+def _may_restore(storage: Storage, user: UiUserRecord) -> bool:
+    return Permission.BACKUPS_MANAGE in storage.get_ui_role_permissions(user.role_id)
+
+
+def _restore_status(
+    storage: Storage, user: UiUserRecord, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    if not _may_restore(storage, user):
+        return _refuse("Dafür fehlt das Recht, Sicherungen zu verwalten.")
+    key = arguments.get("apartment")
+    if not isinstance(key, str) or not 0 < len(key) <= 128 or storage.get_apartment(key) is None:
+        return _refuse("apartment: Wohnungs-ID aus list_inventory.")
+    status = storage.get_restore_status(key)
+    if status is None:
+        return _result({"apartment": key, "restore": None})
+    view = describe_restore(status, datetime.now(UTC))
+    return _result(
+        {
+            "apartment": key,
+            "restore": {
+                "state": view.state,
+                "label": view.label,
+                "message": view.message,
+                "hint": view.hint,
+                "backup": view.backup_text,
+                "requested_at": status.requested_at.isoformat(),
+            },
+        }
+    )
 
 
 def _result(structured: dict[str, Any], *, error: bool = False) -> dict[str, Any]:
@@ -122,6 +166,8 @@ def _refuse(message: str) -> dict[str, Any]:
 def call_tool(
     storage: Storage, user: UiUserRecord, name: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
+    if name == "restore_status":
+        return _restore_status(storage, user, arguments)
     if not _allowed(storage, user):
         return _refuse("Dafür fehlt das Recht, die Einrichtung zu ändern.")
     if name == "list_inventory":

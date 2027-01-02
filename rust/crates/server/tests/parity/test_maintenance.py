@@ -612,7 +612,7 @@ def test_revocation_and_tokens(make_sides: MakeSides) -> None:
 
 INVENTORY = {
     "list_inventory", "create_property", "create_apartment", "update_property",
-    "update_apartment", "remove_property", "remove_apartment",
+    "update_apartment", "remove_property", "remove_apartment", "restore_status",
 }
 
 

@@ -24,6 +24,7 @@ from fleet.app import app
 from fleet.backup_storage import BackupBlobStorage, get_backup_storage
 from fleet.storage import Storage, create_storage, get_storage, upgrade
 from protocol.backups import BackupKind
+from tests.conftest import pending_restore
 from tests.restore_helpers import bearer, make_confirmed_device
 
 APARTMENT = "house7-a03"
@@ -416,4 +417,4 @@ def test_fetch_and_delete_pending_restore_is_race_safe_under_concurrency(
 
     # And the row is genuinely gone afterward -- not just invisible to the
     # nine losers.
-    assert storage.get_pending_restore_status(APARTMENT) is None
+    assert pending_restore(storage, APARTMENT) is None

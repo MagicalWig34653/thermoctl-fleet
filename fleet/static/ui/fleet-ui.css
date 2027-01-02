@@ -1112,3 +1112,11 @@ p.error{margin:18px 0 0;padding:12px 14px;border:1px solid var(--danger);border-
 .labeled-cards.stacking tbody td:empty{display:none}
 .labeled-cards.stacking .shell-command{max-width:none}
 }
+
+/* Last restore, above the restore form. */
+.restore-status{margin:14px 0 6px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.restore-status h3{margin:0;font-size:14px}
+.restore-status-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.restore-status>p{margin:0;font-size:14px}
+.restore-status>p.tiny{margin-top:6px;font-size:12px}
+.restore-status:last-child{border-bottom:0;padding-bottom:0;margin-bottom:0}
