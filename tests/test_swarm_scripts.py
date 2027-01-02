@@ -88,6 +88,8 @@ case "$1" in
   config)
     case "$2" in
       create)
+        # As the real one. Unread, a slow writer dies of SIGPIPE and the lock seems taken.
+        cat >/dev/null
         if [[ "${STUB_RACE:-0}" == 1 && "$args" == *lock.token=* ]]; then
           sed 's/_TAG=sha-.*/_TAG=sha-9999999/' "$FLEET_SWARM_ENV" > "$STUB/raced"
           cat "$STUB/raced" > "$FLEET_SWARM_ENV"
